@@ -1,10 +1,11 @@
 {
-  "label": "patched-queen-trap-v9",
+  "label": "patched-queen-trap-v10",
   "depths": [
     8,
     10,
     12,
     14
   ],
-  "patch": "benches/diagnostics/queen-trap-fix.patch"
+  "patch": "benches/diagnostics/queen-trap-fix-v4.patch",
+  "description": "ENGINE-5 v4 probe: bounded queen-flight qsearch (QUEEN_FLIGHT_BUDGET=2, module-level const) + RFP guard + 14-test queen_trap_tests. v3 probe (run 46217872984) failed at cargo build: the budget const was declared as an associated const and referenced unqualified (not name-resolved); v4 moves it to module scope. Same semantics; fixtures use inert queens c1/h2. Probes diagnostic only. Depth grid 8/10/12/14 covers the frozen 10/12 contract plus bounding depths."
 }
