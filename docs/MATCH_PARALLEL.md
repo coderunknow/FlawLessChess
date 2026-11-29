@@ -22,7 +22,7 @@ python3 scripts/match.py ... [--parallel-games N] [--assume-engine-threads K] [-
 
 * `--parallel-games N` — play up to N scheduled games concurrently.
   **Default 1 = the historical serial harness** (same code path, one worker;
-  proven byte-compatible by `scripts/test_match.py` — 112/112).
+  proven byte-compatible by `scripts/test_match.py` — 119/119).
 * `--assume-engine-threads K` — declares the threads each engine process
   actually uses per move, when `--threads` is not set. Required with
   `--parallel-games > 1`: the CPU budget must be verifiable, never guessed.
@@ -76,7 +76,7 @@ construction; the study's G1/G2 measurements confirm it under real load.
    `merged_sha256` and every seeded downstream resample depend only on the
    record SET — never on completion/line order.
 
-Regression suite: `scripts/test_match_parallel.py` (51 checks; in the ci.yml
+Regression suite: `scripts/test_match_parallel.py` (63 checks; in the ci.yml
 suite list) covers parallel completion, serial equivalence, replay/abort under
 concurrency, the oversubscription guard, parallel recovery, interruption crash
 semantics, duplicate rejection, and pipeline determinism.

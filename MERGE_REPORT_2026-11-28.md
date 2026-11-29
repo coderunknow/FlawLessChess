@@ -194,7 +194,8 @@ authoritative). The sections below replace sections A–F's state where they dif
   per-game engine pairs, one lock over queue/counters/error-ledger/whole-record
   writes, fail-closed oversubscription guard. `aggregate_shards.py` merges in
   canonical `(shard_id, schedule_index, replay_depth)` order (merged_sha256
-  depends only on the record set). 51-check regression suite
+  depends only on the record set). 63-check regression suite (incl. study-analyzer
+  checks)
   (`scripts/test_match_parallel.py`) + full 20-suite battery green.
 - Protocol §3 conformance fix: engine-error abort counting is per ENGINE
   IDENTITY (was per seat — AB/BA reversal split one engine's failures and

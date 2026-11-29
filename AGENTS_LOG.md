@@ -1765,7 +1765,7 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
   keys, replay/abort policy, exact-index recovery all unchanged.
   `aggregate_shards.py` merges canonically (record-set-only merged_sha256).
 - New `scripts/test_match_parallel.py` (51 checks) registered in ci.yml; full
-  20-suite battery green (112/112 serial, 95/95 estimator, 76/76 policy).
+  20-suite battery green (119/119 serial, 95/95 estimator, 76/76 policy).
 - `rating-run.yml` appends `--parallel-games min(4, vCPUs)` only when the
   checked-out harness supports the flag: frozen trees (§8.3 at 356a3ef) run
   byte-identically; PREREG registers the operational amendment + activation

@@ -40,7 +40,7 @@ condition and will be repeated there.
 
 ## Invariants re-verified
 
-* Serial mode (default / `--parallel-games 1`) is byte-compatible: 112/112 of
+* Serial mode (default / `--parallel-games 1`) is byte-compatible: 119/119 of
   `test_match.py` plus the explicit serial-equivalence test (identical records
   incl. `game_index` numbering).
 * Authoritative game key `(shard_id, schedule_index, replay_depth)` unchanged;
@@ -60,7 +60,7 @@ condition and will be repeated there.
 ## Validation results (all re-run post-change)
 
 * `scripts/test_match.py` 119/119 (incl. the alternating-seat abort regression)
-  · `scripts/test_match_parallel.py` 51/51 ·
+  · `scripts/test_match_parallel.py` 63/63 (incl. study-analyzer checks) ·
   `scripts/test_workflow_concurrency.py` 76/76 (covers the new workflow) ·
   full 20-suite battery green (`test_rating_estimator.py` 95/95,
   `test_aggregate_60.py` PASS, `test_run_table.py` 121/121, etc.).
