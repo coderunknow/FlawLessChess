@@ -125,3 +125,65 @@ chain has not started.
 Merge authorization itself is explicitly withheld: per the 2026-11-28 mission instruction
 this PR is prepared for an authorized merge and then left open. Nothing in this session
 merged, tagged, or released anything.
+
+---
+
+## Addendum — 2026-11-28 evening (supersedes the deadline snapshot's state; snapshot kept for history)
+
+**VERDICT: `NOT MERGE-READY` — working.** Head at addendum: `82b0ca7` (branch tip is
+authoritative). The sections below replace sections A–F's state where they differ.
+
+### A′. Campaign closed; gate ran; §8.3 recovery fully dispatched
+
+- ENGINE-4 campaign COMPLETE: six canonical 240-game sets (A: wowl `0e26e88`, topple
+  `d7c84f9`, wyld `326cf6e`; B: wowl `f563c4f`, topple `8f298d2`, wyld `2adf94f`) — each
+  verified n=240, indices 0–239, engine `bbf9582db58b…`, suites A `2c4a54d8…`/B
+  `744a3981…`; recovery runs 46158086975/46158294582/46158499536 aggregated. Both
+  controls accepted (CTRL-3 err −10.32 ∈ ±75; CTRL-4 CI [0.4375, 0.51875] ∋ 0.5).
+- Strict gate ran (estimator conformance fix `59850b2`, 95 checks):
+  `benches/evidence/rating-gate/gate-2026-11-28-exclusion-semantics.{json,log}` —
+  **FAIL on exactly one check: ≥3 gate-eligible anchors.** wowl-1.3.7 excluded (A boundary
+  s=1.000 §8.3/§9.4; B saturated |d|=880.6 §8.2); jointly eligible = {topple-0.1.1,
+  wyldchess-1.1}. All unrounded CI lower bounds clear 2000 (A 2359.49, B 2261.16, combined
+  2325.83). Sample design exact on all six sets.
+- Root cause (registered validity finding, PREREGISTRATION 2026-11-28 evening amendment,
+  `356a3ef`): wowl/wyldchess time-forfeit pathology (224/220/192/185 flags per 240 at
+  plies 79–95 = the second period boundary; topple/controls/Flawless flag-free; non-flag
+  scores A/wowl 16/16, B/wowl 18.5/20, A/wyld 5.5/48, B/wyld 2/55).
+- Registered §8.3 replacement dispatched in full (target `356a3ef`, engine unchanged):
+  topple-0.2.1 (2439±14) + akimbo-0.1.1 (2441±19) × batches A/B — dispatches rev 61–64
+  (`05cca82`/`697a451`/`548f098`/`82b0ca7`, runs 46216998860/46218236268/46218811120/
+  46218822230, 60 shards each, playing/queued at this addendum). After aggregation the gate
+  re-runs over five anchors (wowl reported, excluded) with unchanged thresholds; expected
+  jointly-eligible = 4.
+
+### B′. ENGINE-5 (queen-trap fix) — patch v3 validated-by-construction, probe v9 in flight
+
+- Probe v8 (run 46156594226, results committed `af47dc3`) FAILED: v2's full-width
+  attacked-queen qsearch recursed unbounded (stack overflow) and its multi-queen fixture
+  allowed a winning counter-combination. Fix v3 (`f32c070`, patch-only): captures ∪ queen
+  flights under QUEEN_FLIGHT_BUDGET=2 (provably bounded), 14 regression tests with
+  redesigned fixtures. Probe v9 = run 46217872984 (depths 8/10/12/14).
+- Registered full chain (dispatch-analysis-2026-11-27.md §3) after probe: land patch +
+  bench-sig pin → hosted CI (fmt/clippy/test/perft/differential/UCI/clock/perf) → anchor
+  verification (own hash) → own screening (flag-rate validity reported) → own power
+  assessment + approval → confirmatory `rating-240-v1` campaign (own controls, no E4
+  reuse) → strict gate. Draft prereg amendment: `.arena-drafts/e5-prereg-amendment-draft.md`.
+
+### C′. Audit + tests
+
+- Fresh full-diff audit: `docs/FULL_DIFF_AUDIT_2026-11-28.md` — 3 demonstrated findings
+  fixed (`59850b2`, `f32c070`, `739b2b3`), reviewed-no-action items recorded with reasons.
+  Re-runs at the final head.
+- Regression battery 18/18 green at `dd16276` (estimator suite 95 checks); CI suite list
+  matches the tree exactly.
+
+### D′. Exact remainder (mechanical)
+
+1. Aggregate the four replacement sets → re-run gate → commit result (expect PASS with ≥4
+   eligible; if not, §8.3/§9.5 registered recovery continues — never relax the gate).
+2. Probe v9 read-back → land patch + pin → hosted CI battery at that commit.
+3. ENGINE-5 screening → power assessment + approval → confirmatory campaign → strict gate.
+4. Final full-diff audit + security/workflow review at the exact final head; hosted CI green
+   on that head; PR body/checkpoint/this report reconciled to verified results; thread
+   hygiene re-verified. Then — and only then — VERDICT. No merge/tag/release.
