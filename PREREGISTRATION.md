@@ -1037,3 +1037,28 @@ dispatch and the failure is reported here and in the PR. Any set produced under
 this mode records `parallel_games` in `meta.json` and will be labelled as such
 in the evidence inventory; sets are never mixed across harness modes within one
 registered set (recovery dispatches pin the same tree as their parent run).
+
+## Operational amendment 2026-11-29: engine-error abort counting (protocol §3 conformance fix)
+
+Append-only, registered before any dispatch executes it. Audit finding: the
+harness aborted a batch when a *seat* ("white"/"black") accumulated
+`max_errors_per_side` engine-error failures, but protocol §3 requires abort
+after "2 such failures at the same anchor" — a count per **engine**. Under
+AB/BA color reversal the same engine sits in both seats, so per-seat counting
+split one engine's failures across two buckets and silently doubled the
+allowed limit (4 failures tolerated instead of 2).
+
+Fix: engine-error failures are now counted per **engine identity** (the
+recorded `error_engine` name, bound to the binary, independent of seat). Any
+one engine reaching `max_errors_per_side` (2) aborts the batch as invalid.
+Records gain an additive `error_engine` field (`error_side` seat semantics are
+unchanged); `meta.json` keeps `engine_errors_by_side` and gains
+`engine_errors_by_engine`. Replay policy (record uncounted, replay
+depth-first) is unchanged.
+
+No recorded evidence is affected: all canonical and §8.3 sets produced zero
+engine-error attempts, so no earlier abort decision, count, exclusion, or
+result can change. The change is strictly more conservative (aborts earlier
+for a genuinely failing engine) and can never convert a failure into a pass.
+Regression: `scripts/test_match.py::test_e2e_error_abort_alternating_seats`
+(mutation-verified: reverts exactly under the old per-seat logic).

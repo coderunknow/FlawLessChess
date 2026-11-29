@@ -500,7 +500,7 @@ def play_game(
     engine_error_turns: list[int] = []
     clock = GameClock(clock_tc) if clock_tc is not None else None
 
-    def err_result(reason: str, error_side: str) -> dict:
+    def err_result(reason: str, error_side: str, error_engine: str) -> dict:
         loser = error_side
         return {
             "opening": oname,
@@ -513,6 +513,10 @@ def play_game(
             "move_count": len(board.move_stack),
             "engine_error": True,
             "error_side": error_side,
+            # Engine IDENTITY that failed (name-bound to the binary, independent
+            # of the seat). Protocol §3 counts failures per engine/anchor across
+            # AB/BA color reversal; the seat alone splits that count.
+            "error_engine": error_engine,
             "engine_error_turns": engine_error_turns,
             "clock_ms_at_end": dict(clock.left_ms) if clock else None,
         }
@@ -538,6 +542,7 @@ def play_game(
                 "move_count": len(board.move_stack),
                 "engine_error": False,
                 "error_side": None,
+                "error_engine": None,
                 "engine_error_turns": engine_error_turns,
                 "clock_ms_at_end": dict(clock.left_ms),
             }
@@ -551,10 +556,10 @@ def play_game(
                 move_uci = mover.go(movetime_ms=movetime_ms, depth=depth)
         except EngineExited:
             harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns)
-            return err_result("engine_exited", error_side)
+            return err_result("engine_exited", error_side, mover_name)
         except TimeoutError:
             harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns)
-            return err_result("timeout_forfeit", error_side)
+            return err_result("timeout_forfeit", error_side, mover_name)
         dt_ms = int((time.time() - t0) * 1000)
         if clock is not None:
             # Charge ACTUAL elapsed wall time to the mover (not a nominal movetime).
@@ -570,6 +575,7 @@ def play_game(
                     "move_count": len(board.move_stack),
                     "engine_error": False,
                     "error_side": None,
+                    "error_engine": None,
                     "engine_error_turns": engine_error_turns,
                     "clock_ms_at_end": dict(clock.left_ms),
                 }
@@ -577,10 +583,10 @@ def play_game(
             move = chess.Move.from_uci(move_uci)
             if move not in board.legal_moves:
                 harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns)
-                return err_result("illegal_move", error_side)
+                return err_result("illegal_move", error_side, mover_name)
         except ValueError:
             harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns)
-            return err_result("unparseable_move", error_side)
+            return err_result("unparseable_move", error_side, mover_name)
         board.push(move)
         if clock is not None:
             clock.on_move_made(board.turn)
@@ -606,6 +612,7 @@ def play_game(
                 "move_count": len(board.move_stack),
                 "engine_error": bool(engine_error_turns),
                 "error_side": None,
+                "error_engine": None,
                 "engine_error_turns": engine_error_turns,
                 "adjudicated": False,
                 "clock_ms_at_end": dict(clock.left_ms) if clock else None,
@@ -621,6 +628,7 @@ def play_game(
         "move_count": len(board.move_stack),
         "engine_error": bool(engine_error_turns),
         "error_side": None,
+        "error_engine": None,
         "engine_error_turns": engine_error_turns,
         "adjudicated": True,
         "clock_ms_at_end": dict(clock.left_ms) if clock else None,
@@ -949,7 +957,10 @@ def main() -> int:
             "max_replays_per_game": args.max_replays_per_game,
             "move_cap_policy": args.move_cap_policy,
             "note": "engine-error attempts are recorded uncounted and replayed; "
-                    "batch aborts as invalid at max_errors_per_side for any side",
+                    "batch aborts as invalid when ONE ENGINE accumulates "
+                    "max_errors_per_side failures (counted by engine identity across "
+                    "AB/BA color reversal — protocol §3: 2 failures at the same anchor "
+                    "invalidate it)",
         },
         # Probe archaeology: which exact binaries produced this batch, and which commit.
         "white_artifact": probe_artifact(args.white_cmd, args.white_artifact),
@@ -975,6 +986,7 @@ def main() -> int:
     write_meta()
 
     errors_by_side: Counter = Counter()
+    errors_by_engine: Counter = Counter()
     counts = {"attempts": 0, "counted": 0, "replays": 0, "engine_errors": 0, "unadjudicated": 0}
     completion_status = "completed"
     pending: deque[tuple[dict, int]] = deque((s, 0) for s in schedule)  # (schedule entry, replay depth)
@@ -1039,17 +1051,23 @@ def main() -> int:
                 counts["attempts"] += 1
                 if result.get("engine_error"):
                     # Engine errors are NEVER ordinary results: recorded uncounted, replayed
-                    # per policy, and any side hitting the per-side limit aborts the batch.
+                    # per policy, and any single ENGINE hitting the per-side limit aborts
+                    # the batch (protocol §3: 2 failures at the same anchor invalidate it —
+                    # counted per ENGINE IDENTITY across AB/BA color reversal, since the
+                    # seat alternates between the pair; per-seat counting would split one
+                    # engine's failures and silently double the allowed limit).
                     result["counted"] = False
                     counts["engine_errors"] += 1
                     culprit = result.get("error_side") or "unknown"
                     errors_by_side[culprit] += 1
+                    culprit_engine = result.get("error_engine") or "unknown"
+                    errors_by_engine[culprit_engine] += 1
                     if replay_depth < args.max_replays_per_game:
                         counts["replays"] += 1
                         # Replay IMMEDIATELY (depth-first): a second consecutive failure must
                         # abort the batch promptly, not after thousands of queued games.
                         pending.appendleft((entry, replay_depth + 1))
-                    if errors_by_side[culprit] >= args.max_errors_per_side:
+                    if errors_by_engine[culprit_engine] >= args.max_errors_per_side:
                         completion_status = "aborted_engine_errors"
                 elif result.get("adjudicated") is False:
                     result["counted"] = False
@@ -1129,6 +1147,7 @@ def main() -> int:
     meta["n_engine_errors"] = counts["engine_errors"]
     meta["n_unadjudicated"] = counts["unadjudicated"]
     meta["engine_errors_by_side"] = dict(errors_by_side)
+    meta["engine_errors_by_engine"] = dict(errors_by_engine)
     write_meta()
 
     if completion_status != "completed":

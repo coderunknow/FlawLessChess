@@ -65,6 +65,19 @@ Light-utility workflows each get a private `flawlesschess-light-*` group with
 `queue: max` so burst pushes cannot stack duplicates of themselves (and
 evidence-bridge commits serialize instead of racing).
 
+## Run-amplification gates (top-commit triggers)
+
+On a long-lived PR, GitHub's `pull_request` paths filters match the *whole* PR
+diff, so every docs/marker push used to re-fire the 40-game quick screen and
+the 13-job anchor-verify with unchanged inputs (observed 2026-11-29: ~41 of 47
+queued runs were such duplicates). `relative-benchmark.yml` (quick) and
+`anchor-verify.yml` therefore run only when the **top commit** touches code,
+`Cargo.*`, `benches/benchmark-request.json` or workflow files (the `rating-run`
+deliberate-dispatch pattern); docs/markers/evidence-only pushes skip them.
+This is scheduling-only: evidence dispatch triggers (`benches/dispatch.json`,
+`benchmarks/diagnostics/*-request.json`) are unaffected. Details:
+`docs/MATCH_PARALLEL.md`.
+
 ## Dispatching multiple campaigns safely
 
 1. Push each dispatch as its own commit (the existing rule: one commit whose

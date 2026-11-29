@@ -187,3 +187,25 @@ authoritative). The sections below replace sections A–F's state where they dif
 4. Final full-diff audit + security/workflow review at the exact final head; hosted CI green
    on that head; PR body/checkpoint/this report reconciled to verified results; thread
    hygiene re-verified. Then — and only then — VERDICT. No merge/tag/release.
+
+## Addendum 2026-11-29 (later same day): parallel game execution + audit fixes
+
+- `scripts/match.py --parallel-games N` (default 1, byte-compatible serial):
+  per-game engine pairs, one lock over queue/counters/error-ledger/whole-record
+  writes, fail-closed oversubscription guard. `aggregate_shards.py` merges in
+  canonical `(shard_id, schedule_index, replay_depth)` order (merged_sha256
+  depends only on the record set). 51-check regression suite
+  (`scripts/test_match_parallel.py`) + full 20-suite battery green.
+- Protocol §3 conformance fix: engine-error abort counting is per ENGINE
+  IDENTITY (was per seat — AB/BA reversal split one engine's failures and
+  doubled the tolerated limit). Records gain `error_engine`; no recorded
+  evidence affected (zero engine errors in all sets). Mutation-verified
+  regression `test_e2e_error_abort_alternating_seats`.
+- Activation for confirmatory dispatch is gated on the pre-registered
+  serial-vs-parallel study (`match-parallel-validation.yml`, run 46269740125):
+  G1 utilization, G2 NPS ratio [0.85, 1.15] fail-closed, G3 result deltas.
+  Registered in PREREGISTRATION.md before use. §8.3 evidence stays serial
+  (frozen tree 356a3ef predates the feature).
+- Fresh full-diff audit: `docs/FULL_DIFF_AUDIT_2026-11-29.md` (findings fixed:
+  color-aware study scoring, fail-closed G2, persist-credentials, dead code).
+- Run-amplification gates on quick-screen/anchor-verify (top-commit triggers).

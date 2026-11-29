@@ -42,10 +42,13 @@ focus engine; the validation study empirically verifies the total CPU demand.
 3. The authoritative game key `(shard_id, schedule_index, replay_depth)` is
    unique per attempt; `game_index` is a monotone attempt counter assigned at
    dispatch (serial mode: identical to the historical numbering).
-4. Engine-error semantics (protocol §3) are unchanged: error attempts are
-   recorded uncounted and replayed depth-first; `max_errors_per_side` aborts
+4. Engine-error semantics (protocol §3) are unchanged in shape: error attempts
+   are recorded uncounted and replayed depth-first; `max_errors_per_side` aborts
    the batch (exit 2, `meta.completion_status = aborted_engine_errors`); on
-   abort, in-flight games finish and are recorded — nothing is lost.
+   abort, in-flight games finish and are recorded — nothing is lost. One audit
+   fix (registered 2026-11-29): failures are counted per **engine identity**
+   (`error_engine`, bound to the binary) rather than per seat, so AB/BA color
+   reversal cannot split one engine's failures and double the tolerated limit.
 5. Interruption: a killed batch leaves only whole records (at most a torn final
    line, never a mid-file fragment) and `meta.completion_status = in_progress`;
    exact `--schedule-indices` recovery covers missing slots exactly as before.
@@ -90,3 +93,15 @@ byte-identically: the workflow detects harness support and stays serial.
 (or the fields are absent on pre-amendment trees); evidence inventory labels
 sets by mode. Recovery dispatches always pin the same tree as their parent run,
 so one registered set is never mixed across harness modes.
+
+## Run-amplification gates (deliberate top-commit triggers)
+
+On a long-lived PR, GitHub's `pull_request` paths filters match the *whole* PR
+diff, so every docs/marker push used to re-fire 40-game quick screens and
+13-job anchor-verify runs with unchanged inputs. `relative-benchmark.yml`
+(quick job) and `anchor-verify.yml` therefore gate on the **top commit's**
+changed paths (the `rating-run` deliberate-dispatch pattern): a push whose top
+commit touches only `docs/`, `*.md`, `.arena-drafts/`, `benches/evidence/`,
+`benches/evidence-request.json`, `benches/dispatch.json`, `benches/diagnostics/`
+or `.github/` skips those jobs; code, `Cargo.*`, `benches/benchmark-request.json`
+or workflow changes still run them. Fail-open on unclassifiable paths.

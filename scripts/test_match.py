@@ -414,6 +414,32 @@ def test_e2e_exact_schedule_index_recovery():
         check(proc.returncode != 0 and meta is None,
               "recovery rejects combination with --games cap")
 
+def test_e2e_error_abort_alternating_seats():
+    # Protocol §3 aborts the batch after 2 engine-error failures "at the same
+    # anchor" — per ENGINE identity across AB/BA color reversal. A failing
+    # engine alternates seats between the AB and BA game of a pair; per-seat
+    # counting would split its failures (white:1, black:1) and never abort at
+    # 2. Regression: the same engine failing once per seat must abort.
+    with tempfile.TemporaryDirectory() as td:
+        proc, meta, games = run_match(td, ["--movetime", "50", "--repetitions", "1",
+                                           "--max-errors-per-side", "2",
+                                           "--max-replays-per-game", "0"],
+                                      ["opX|e2e4 e7e5"], "batch-alt",
+                                      white_mode="crash", black_mode="mate")
+        check(proc.returncode == 2, "alternating-seat failures abort at 2 (rc=2)")
+        check(meta["completion_status"] == "aborted_engine_errors", "manifest records abort")
+        check(meta["engine_errors_by_engine"] == {"engine-white": 2},
+              f"per-ENGINE identity count is 2 (got {meta.get('engine_errors_by_engine')})")
+        check(meta["engine_errors_by_side"] == {"white": 1, "black": 1},
+              f"seats alternated across the pair (got {meta.get('engine_errors_by_side')})")
+        check(len(games) == 2 and all(g["engine_error"] and not g["counted"] for g in games),
+              "exactly the two failing attempts recorded, uncounted")
+        check(all(g["error_engine"] == "engine-white" for g in games),
+              "both failures attributed to the same engine identity")
+        check({g["error_side"] for g in games} == {"white", "black"},
+              "failures occurred in opposite seats (AB/BA reversal)")
+
+
 def main():
     test_parse_tc()
     test_game_clock()
@@ -421,6 +447,7 @@ def main():
     test_anchor_schema()
     test_e2e_clock_batch()
     test_e2e_error_abort()
+    test_e2e_error_abort_alternating_seats()
     test_e2e_replay_recovery()
     test_e2e_move_cap()
     test_e2e_shard_manifest()
