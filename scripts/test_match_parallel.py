@@ -411,6 +411,88 @@ def test_pipeline_determinism_estimator():
               "per-opening score sums/counts order-insensitive (estimator input invariant)")
 
 
+# ---------------------------------------------------------------------------
+# 10. Study analysis script: color-aware scoring, fail-closed G2, gate math.
+# ---------------------------------------------------------------------------
+
+def test_study_analysis():
+    import analyze_match_parallel_study as study
+
+    # score_for must honor AB/BA color reversal (audit finding: a naive
+    # result-based score counts BA games backwards).
+    ab_win = {"color_pair": "AB", "result": "1-0"}   # flawless white wins -> 1
+    ba_win = {"color_pair": "BA", "result": "0-1"}   # flawless black wins -> 1
+    ab_loss = {"color_pair": "AB", "result": "0-1"}
+    ba_loss = {"color_pair": "BA", "result": "1-0"}
+    check(study.score_for(ab_win) == 1.0 and study.score_for(ba_win) == 1.0,
+          "wins counted for flawless in both color pairs")
+    check(study.score_for(ab_loss) == 0.0 and study.score_for(ba_loss) == 0.0,
+          "losses counted against flawless in both color pairs")
+    check(study.score_for({"color_pair": "BA", "result": "1/2-1/2"}) == 0.5, "draw")
+    check(study.score_for({"color_pair": "AB", "result": "*"}) is None, "unadjudicated -> None")
+
+    with tempfile.TemporaryDirectory() as td:
+        def arm(name, busy, nps_w, nps_b, games):
+            base = os.path.join(td, name)
+            os.makedirs(os.path.join(base, "out"), exist_ok=True)
+            json.dump({"completion_status": "completed"}, open(os.path.join(base, "out", "meta.json"), "w"))
+            with open(os.path.join(base, "out", "games.jsonl"), "w") as f:
+                for g in games:
+                    f.write(json.dumps(g) + "\n")
+            json.dump({"wall_seconds": 100.0, "cpu_seconds": busy * 100.0,
+                       "busy_cores_avg": busy}, open(os.path.join(base, "cpu-stats.json"), "w"))
+            for side, vals in (("white", nps_w), ("black", nps_b)):
+                path = os.path.join(base, f"nps-{side}.log")
+                if vals is None:
+                    if os.path.exists(path):
+                        os.remove(path)  # re-arm without telemetry must not leave stale logs
+                    continue
+                with open(path, "w") as f:
+                    for v in vals:
+                        f.write(f'{{"ts": 0, "pid": 1, "line": "info depth 10 nps {v}"}}\n')
+
+        gA = [{"color_pair": "AB", "result": "1-0", "opening": "op1", "wall_seconds": 10.0},
+              {"color_pair": "BA", "result": "0-1", "opening": "op1", "wall_seconds": 10.0},
+              {"color_pair": "AB", "result": "1/2-1/2", "opening": "op2", "wall_seconds": 10.0},
+              {"color_pair": "BA", "result": "1/2-1/2", "opening": "op2", "wall_seconds": 10.0}]
+        gB = [dict(g) for g in gA]
+        # Identical results both arms + healthy telemetry + 4 busy cores -> PASS.
+        arm("serial-clock", 1.0, [100000] * 20, [90000] * 20, gA)
+        arm("parallel-clock", 3.9, [101000] * 20, [89000] * 20, gB)
+        arm("serial-movetime", 1.0, [100000] * 20, [90000] * 20, gA)
+        arm("parallel-movetime", 3.8, [102000] * 20, [88000] * 20, gB)
+        out = study.analyze(td)
+        check(out["verdict_accept_parallel"] is True,
+              f"healthy study passes (gates={out['gates']})")
+        check(out["gates"]["clock"]["G2_nps_ratios"]["flawless"] == 1.01, "NPS ratio computed")
+
+        # Missing telemetry must FAIL G2 closed, never pass vacuously.
+        arm("parallel-movetime", 3.8, None, None, gB)
+        out = study.analyze(td)
+        check(out["verdict_accept_parallel"] is False, "missing telemetry fails G2 closed")
+        check("insufficient telemetry" in out["gates"]["movetime"]["G2_nps_ratios"]["flawless"],
+              "G2 reports the reason")
+
+        # Low utilization fails G1.
+        arm("parallel-movetime", 3.8, [102000] * 20, [88000] * 20, gB)
+        arm("parallel-clock", 1.2, [101000] * 20, [89000] * 20, gB)
+        out = study.analyze(td)
+        check(out["verdict_accept_parallel"] is False, "low utilization fails G1")
+        check(out["gates"]["clock"]["G1_utilization"] is False, "G1 flag set")
+
+        # Color-aware G3 deltas: BA win counted as +1 for flawless.
+        arm("parallel-clock", 3.9, [101000] * 20, [89000] * 20, gB)
+        out = study.analyze(td)
+        d = out["gates"]["clock"]["G3_pair_deltas"]
+        check(all(x["delta"] == 0.0 for x in d), "identical results -> zero deltas")
+        gB2 = [dict(g) for g in gA]
+        gB2[1]["result"] = "1-0"  # BA: white (topple) wins -> flawless loses
+        arm("parallel-clock", 3.9, [101000] * 20, [89000] * 20, gB2)
+        out = study.analyze(td)
+        d = out["gates"]["clock"]["G3_pair_deltas"]
+        check(d[1]["delta"] == -1.0, f"BA reversal delta color-aware (got {d[1]})")
+
+
 def main() -> int:
     tests = [
         test_parallel_batch_complete,
@@ -422,6 +504,7 @@ def main() -> int:
         test_interruption_atomic_records,
         test_aggregate_canonical_and_strict,
         test_pipeline_determinism_estimator,
+        test_study_analysis,
     ]
     for t in tests:
         t()

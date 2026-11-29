@@ -7,18 +7,25 @@ name: match-parallel-validation
 # --parallel-games 1) and arm P (parallel, --parallel-games N) — and measures
 # wall-clock, CPU utilization (cgroup cpu.stat), engine NPS (via scripts/uci_tee.py
 # side telemetry) and game results. DIAGNOSTIC ONLY: never evidence for a rating
-# gate; results are committed under benches/diagnostics/match-parallel-validation/.
+# gate; results are COMMITTED under
+# benches/diagnostics/match-parallel-validation/run-<id>/ (artifact downloads
+# are unreachable from the working sandbox — the engine-probe pattern).
+#
+# Modes (benches/diagnostics/match-parallel-validation-request.json):
+#   - study   (default): run the two-section study and commit its outputs.
+#   - salvage: set "artifact_import_run_id" — download ANOTHER run's
+#     match-parallel-validation artifact, re-run the committed analyzer on it
+#     (corrected analysis), and commit. Used to recover run data whose original
+#     workflow predates the commit step.
 #
 # Pre-registered acceptance (docs/MATCH_PARALLEL.md):
 #   G1 utilization: parallel-arm busy cores >= 3.0 (vCPUs actually used);
-#   G2 performance: per-engine median-NPS ratio P/S in [0.85, 1.15];
-#   G3 results: per-(opening,pair) score deltas show no color-correlated
-#      divergence; discordance table reported with exact counts.
+#   G2 performance: per-engine median-NPS ratio P/S in [0.85, 1.15], fail-closed
+#      on missing telemetry;
+#   G3 results: per-(opening,pair) score deltas (color-aware) with exact
+#      discordance counts; divergence correlated with color = bias finding.
 # On any gate failure the confirmatory workflow stays/returns at serial
 # execution and the failure is reported before any evidence dispatch.
-#
-# Medium-integration queue (docs/WORKFLOW_CONCURRENCY.md): one job, long
-# timeout, joins the retained medium queue.
 
 on:
   workflow_dispatch:
@@ -41,6 +48,9 @@ on:
       engine_ref:
         description: "git ref of the engine source to build (same binary both arms)"
         default: "cb7242cbb9a88a17e9c1a2b11437a507733e46eb"
+      artifact_import_run_id:
+        description: "salvage mode: run id whose study artifact to import and re-analyze"
+        default: ""
   # Deliberate dispatch: this branch-only workflow cannot be workflow_dispatch'ed
   # (GHA requires the file on the default branch), so the registered marker file
   # is the dispatch trigger — the repo's established engine-probe pattern. The
@@ -50,7 +60,8 @@ on:
       - "benches/diagnostics/match-parallel-validation-request.json"
 
 permissions:
-  contents: read
+  contents: write   # commit study outputs (engine-probe pattern; branch only)
+  actions: read     # salvage mode: download another run's artifact
 
 concurrency:
   group: flawlesschess-medium-integration-queue
@@ -58,8 +69,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  resolve:
+    name: Resolve study mode
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.r.outputs.mode }}
+      import_run_id: ${{ steps.r.outputs.import_run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: r
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          IN_IMPORT: ${{ inputs.artifact_import_run_id }}
+        run: |
+          set -euo pipefail
+          mode=study
+          import_run_id="${IN_IMPORT}"
+          if [ "$EVENT_NAME" = "push" ] && [ -f benches/diagnostics/match-parallel-validation-request.json ]; then
+            import_run_id=$(python3 -c "import json;print(json.load(open('benches/diagnostics/match-parallel-validation-request.json')).get('artifact_import_run_id') or '')")
+          fi
+          if [ -n "$import_run_id" ]; then mode=salvage; fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "import_run_id=$import_run_id" >> "$GITHUB_OUTPUT"
+          echo "resolved: mode=$mode import_run_id=$import_run_id"
+
   study:
     name: serial-vs-parallel study
+    needs: resolve
+    if: needs.resolve.outputs.mode == 'study'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -126,7 +166,6 @@ jobs:
           [ -n "$BIN" ] || { echo "::error::no anchor binary produced"; exit 1; }
           echo "$BIN" > /tmp/anchor-bin.txt
           sha256sum "$BIN" | tee /tmp/anchor-binary-sha.txt
-          cat /tmp/anchor.json | head -20
 
       - name: Record runner hardware and schedule identity
         run: |
@@ -187,103 +226,64 @@ jobs:
           run_arm serial-movetime movetime --parallel-games 1
           run_arm parallel-movetime movetime --parallel-games "$PAR" --assume-engine-threads 1 --cpu-budget "$nproc_"
 
-      - name: Analyze (NPS ratios, CPU, results) and apply pre-registered gates
+      - name: Analyze (committed analyzer; pre-registered gates)
         run: |
-          python3 - <<'PY' | tee /tmp/study-summary.md
-          import json, os, re, statistics
-
-          def load(arm):
-              base = f"/tmp/study-{arm}"
-              meta = json.load(open(f"{base}/out/meta.json"))
-              games = [json.loads(l) for l in open(f"{base}/out/games.jsonl") if l.strip()]
-              cpu = json.load(open(f"{base}/cpu-stats.json"))
-              # tee logs are bound to the COMMAND (= engine identity): "white" log
-              # is always flawless, "black" log always topple, even in BA games.
-              nps = {"flawless": [], "topple": []}
-              for side, key in (("white", "flawless"), ("black", "topple")):
-                  p = f"{base}/nps-{side}.log"
-                  if os.path.exists(p):
-                      for line in open(p):
-                          m = re.search(r"\bnps (\d+)", line)
-                          if m:
-                              nps[key].append(int(m.group(1)))
-              return {"meta": meta, "games": games, "cpu": cpu, "nps": nps}
-
-          def score_for(game):
-              # score from flawless's perspective, honoring AB/BA color reversal
-              flawless_is_white = game["color_pair"] == "AB"
-              if game["result"] == "1/2-1/2":
-                  return 0.5
-              if game["result"] == "*":
-                  return None
-              white_won = game["result"] == "1-0"
-              return 1.0 if (white_won == flawless_is_white) else 0.0
-
-          arms = {a: load(a) for a in ("serial-clock", "parallel-clock",
-                                       "serial-movetime", "parallel-movetime")}
-          out = {"arms": {}, "gates": {}}
-          print("# Serial-vs-parallel validation study\n")
-          for a, d in arms.items():
-              med = {s: (statistics.median(v) if v else None) for s, v in d["nps"].items()}
-              scores = [score_for(g) for g in d["games"]]
-              scored = [s for s in scores if s is not None]
-              out["arms"][a] = {
-                  "cpu": d["cpu"], "n_games": len(d["games"]),
-                  "results": [g["result"] for g in d["games"]],
-                  "score_flawless": sum(scored) if len(scored) == len(scores) else
-                                   f"{sum(scored)} over {len(scored)} scored ({len(scores) - len(scored)} unadjudicated)",
-                  "nps_median": med, "nps_samples": {s: len(v) for s, v in d["nps"].items()},
-                  "wall_seconds_per_game_mean": round(
-                      statistics.mean(g["wall_seconds"] for g in d["games"]), 2) if d["games"] else None,
-              }
-              print(f"## {a}: {len(d['games'])} games, busy_cores={d['cpu']['busy_cores_avg']}, "
-                    f"wall={d['cpu']['wall_seconds']}s, nps_med={med}, "
-                    f"score_flawless={out['arms'][a]['score_flawless']}")
-          # Gates per mode
-          for mode in ("clock", "movetime"):
-              s, p = out["arms"][f"serial-{mode}"], out["arms"][f"parallel-{mode}"]
-              g1 = p["cpu"]["busy_cores_avg"] >= 3.0
-              ratios = {}
-              g2 = True
-              for eng in ("flawless", "topple"):
-                  ns, np_ = s["nps_samples"][eng], p["nps_samples"][eng]
-                  if ns < 10 or np_ < 10 or not s["nps_median"][eng] or not p["nps_median"][eng]:
-                      # FAIL CLOSED: telemetry missing/insufficient cannot verify G2.
-                      g2 = False
-                      ratios[eng] = f"insufficient telemetry (serial={ns}, parallel={np_} samples)"
-                      continue
-                  r = p["nps_median"][eng] / s["nps_median"][eng]
-                  ratios[eng] = round(r, 4)
-                  if not (0.85 <= r <= 1.15):
-                      g2 = False
-              # G3: per-pair score deltas (flawless perspective, color-aware)
-              sg, pg = s["games"], p["games"]
-              deltas = []
-              for i in range(min(len(sg), len(pg))):
-                  sp, pp = score_for(sg[i]), score_for(pg[i])
-                  deltas.append({"i": i, "pair": sg[i]["color_pair"], "opening": sg[i]["opening"],
-                                 "serial": sp, "parallel": pp,
-                                 "delta": None if (sp is None or pp is None) else round(pp - sp, 3)})
-              out["gates"][mode] = {"G1_utilization": g1, "G2_nps_ratios": ratios, "G2_pass": g2,
-                                    "G3_pair_deltas": deltas}
-              print(f"\n### gates/{mode}: G1={g1} (par {p['cpu']['busy_cores_avg']} cores) "
-                    f"G2={g2} (ratios {ratios})")
-              print("G3 pair deltas:", json.dumps(deltas))
-          verdict = all(g["G1_utilization"] and g["G2_pass"] for g in out["gates"].values())
-          out["verdict_accept_parallel"] = verdict
-          print(f"\n**VERDICT: gates G1/G2 {'PASS' if verdict else 'FAIL'} in both modes.** "
-                f"G3 tables above are descriptive (small n).")
-          json.dump(out, open("/tmp/study-analysis.json", "w"), indent=2)
+          set -euo pipefail
+          python3 scripts/analyze_match_parallel_study.py /tmp | tee /tmp/study-summary-run.txt
+          # API-readable fallback for the gate verdicts (artifact access can be
+          # blocked in downstream tooling; annotations ride the checks API).
+          verdict=$(python3 -c "import json;print(json.load(open('/tmp/analysis.json'))['verdict_accept_parallel'])")
+          echo "::notice title=match-parallel-validation gates::verdict_accept_parallel=$verdict"
+          python3 - <<'PY'
+          import json
+          out = json.load(open("/tmp/analysis.json"))
+          for mode, g in out["gates"].items():
+              print(f"::notice title=gates/{mode}::G1={g['G1_utilization']} G2={g['G2_pass']} "
+                    f"ratios={g['G2_nps_ratios']}")
           PY
 
       - name: Collect study outputs
         if: always()
         run: |
-          mkdir -p /tmp/study-all
-          cp -r /tmp/study-serial-clock /tmp/study-parallel-clock \
-                /tmp/study-serial-movetime /tmp/study-parallel-movetime /tmp/study-all/ 2>/dev/null || true
-          cp /tmp/study-analysis.json /tmp/study-summary.md /tmp/study-hardware.txt \
+          set -euo pipefail
+          rm -rf /tmp/study-all && mkdir -p /tmp/study-all
+          for a in serial-clock parallel-clock serial-movetime parallel-movetime; do
+            [ -d "/tmp/study-$a" ] || continue
+            mkdir -p "/tmp/study-all/$a"
+            cp -r "/tmp/study-$a/." "/tmp/study-all/$a/" 2>/dev/null || true
+            for f in "/tmp/study-$a"/nps-*.log; do
+              [ -f "$f" ] && gzip -c "$f" > "/tmp/study-all/$a/$(basename "$f").gz" && rm -f "/tmp/study-all/$a/$(basename "$f")"
+            done
+          done
+          cp /tmp/analysis.json /tmp/summary.md /tmp/study-hardware.txt \
              /tmp/engine-binary-sha.txt /tmp/anchor-binary-sha.txt /tmp/study-all/ 2>/dev/null || true
+
+      - name: Commit study outputs
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          DEST="benches/diagnostics/match-parallel-validation/run-${GITHUB_RUN_ID}"
+          mkdir -p "$DEST"
+          cp -r /tmp/study-all/. "$DEST/" 2>/dev/null || echo "no study outputs to commit"
+          for f in "$DEST"/analysis.json "$DEST"/summary.md; do
+            [ -f "$f" ] || echo "not present: $f"
+          done
+          if git diff --cached --quiet && [ -z "$(git status --porcelain "$DEST")" ]; then
+            echo "no study output to commit"
+          else
+            git add "$DEST"
+            git commit -m "diagnostics: serial-vs-parallel study outputs (run ${GITHUB_RUN_ID})"
+            COMMIT_SHA=$(git rev-parse HEAD)
+            git fetch origin "$GITHUB_REF_NAME"
+            git checkout -B study-commit "origin/$GITHUB_REF_NAME"
+            if git cherry-pick -x "$COMMIT_SHA" >/dev/null 2>&1; then
+              git push origin "HEAD:$GITHUB_REF_NAME"
+            else
+              echo "cherry-pick produced no new commit (identical output already on tip)"
+              git cherry-pick --abort 2>/dev/null || true
+            fi
+          fi
 
       - name: Upload study artifacts
         if: always()
@@ -291,4 +291,72 @@ jobs:
         with:
           name: match-parallel-validation
           path: /tmp/study-all
+          if-no-files-found: error
+
+  salvage:
+    name: import + re-analyze another run's study artifact
+    needs: resolve
+    if: needs.resolve.outputs.mode == 'salvage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download study artifact from the given run
+        uses: actions/download-artifact@v4
+        with:
+          name: match-parallel-validation
+          path: /tmp/imported
+          run-id: ${{ needs.resolve.outputs.import_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Normalize layout (artifact may carry study- prefixed arm dirs)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/study-root
+          for a in serial-clock parallel-clock serial-movetime parallel-movetime; do
+            if [ -d "/tmp/imported/$a" ]; then cp -r "/tmp/imported/$a" "/tmp/study-root/$a"
+            elif [ -d "/tmp/imported/study-$a" ]; then cp -r "/tmp/imported/study-$a" "/tmp/study-root/$a"
+            else echo "::error::arm $a missing from imported artifact"; exit 1; fi
+            for gz in "/tmp/study-root/$a"/nps-*.log.gz; do
+              [ -f "$gz" ] && gunzip -c "$gz" > "/tmp/study-root/$a/$(basename "$gz" .gz)"
+            done
+          done
+          ls -R /tmp/study-root | head -30
+
+      - name: Re-analyze with the committed analyzer (corrected gates)
+        run: |
+          set -euo pipefail
+          python3 scripts/analyze_match_parallel_study.py /tmp/study-root | tee /tmp/summary-run.txt
+          verdict=$(python3 -c "import json;print(json.load(open('/tmp/study-root/analysis.json'))['verdict_accept_parallel'])")
+          echo "::notice title=salvaged study gates::verdict_accept_parallel=$verdict"
+
+      - name: Commit salvaged study evidence
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          DEST="benches/diagnostics/match-parallel-validation/run-${{ needs.resolve.outputs.import_run_id }}"
+          mkdir -p "$DEST"
+          cp -r /tmp/study-root/. "$DEST/"
+          echo "Salvaged from run ${{ needs.resolve.outputs.import_run_id }} artifact; analysis re-run with scripts/analyze_match_parallel_study.py (corrected color-aware scoring, fail-closed G2)." >> "$DEST/SALVAGE_NOTE.md"
+          git add "$DEST"
+          git commit -m "diagnostics: salvage study artifact of run ${{ needs.resolve.outputs.import_run_id }} + corrected analysis" || echo "nothing to commit"
+          COMMIT_SHA=$(git rev-parse HEAD)
+          git fetch origin "$GITHUB_REF_NAME"
+          git checkout -B salvage-commit "origin/$GITHUB_REF_NAME"
+          if git cherry-pick -x "$COMMIT_SHA" >/dev/null 2>&1; then
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          else
+            echo "cherry-pick produced no new commit"
+            git cherry-pick --abort 2>/dev/null || true
+          fi
+
+      - name: Upload re-analyzed artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: match-parallel-validation-salvaged
+          path: /tmp/study-root
           if-no-files-found: error
