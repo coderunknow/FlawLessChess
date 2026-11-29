@@ -90,3 +90,49 @@ point of use.
 
 This contract is STRICTER than the old one in the over-penalisation direction
 and drops only the assertions that demanded objectively wrong play.
+
+---
+
+## Root-cause analysis of the case-2 known disagreement (2026-11-29 evening)
+
+Fresh Stockfish 19 depth-18 verification of case 2
+(`r3r1k1/pp3ppp/1qbb4/2nQP3/8/3P1N1P/PPPB2P1/1R1K1B1R w`), mover (White)
+perspective, positions built by python-chess move application:
+
+| position | SF19 cp | SF best |
+|----------|---------|---------|
+| root (White to move) | −145 | d5c4 |
+| after Qxd6 (d5d6) | −356 | Rad8 |
+| after d5c4 | −147 | Bxf3 |
+
+The detector is right here: d5d6 is ~200 cp worse than d5c4 (consistent with
+the −184 recorded at the first adjudication pass). The engine's own numbers,
+however, are: static root **+151**, after-Qxd6 **+502**, after-d5c4 **+126**
+(component breakdown of `eval::breakdown`, White perspective):
+
+```
+case2-root:   mat=+200  pst=−27  mob=−12  pawns=+10  ks=−56  space=+24
+after-d5d6:   mat=−530* (*Black to move, sign-mirrored print) -> White +530 material swing vs Black
+after-d5c4:   mat=White +200 retained
+```
+
+**Mechanism.** White is materially ahead (+200 pieces in the root breakdown)
+with the king on d1 while Black's Qb6 + Ra8 + Re8 + Bc6 + Bd6 + Nc5 all aim at
+the centre. The engine's `king_safety` term contributes only −56 cp for White
+in the root — it counts pawn shelter/file proximity and misses the piece-attack
+danger entirely — and there is no attacker-count/danger-signal term. The search
+sees part of the trouble (static +502 → depth-8 root score +134 for the trap
+line) but the material optimism survives.
+
+**Bias is NOT uniform** (fresh SF cross-check of other roots): case 1 root
+engine +239 vs SF +170 (bias +69 — healthy); case 2 root engine +151 vs SF
+−145 (bias +296). The optimism concentrates in exactly the exposed-king +
+material-grab pattern the trap detector fires on.
+
+**Disposition.** This is an EVAL DESIGN limitation (missing king-attack danger
+attribution), not a search bug, and it is recorded as the identified open
+weakness behind the case-2 known-disagreement assert. A principled fix is a
+king-danger term (attacker-weighted, fixture-independent); it must not be tuned
+against these fixtures (PREREGISTRATION: no fixture-fitting) and needs its own
+adjudication pass, so it is registered as follow-up engineering — the current
+patch keeps the honest documented disagreement instead of over-fitting.
