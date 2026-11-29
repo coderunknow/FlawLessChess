@@ -1755,3 +1755,26 @@ rhysd/actionlint#657; `ubuntu-24.04` label) — both pre-date this change /
 are accepted by GitHub. Live canary `concurrency-smoke.yml` demonstrates
 pending-run retention with two rapid pushes. Benchmark evidence requirements
 are untouched; PREREGISTRATION.md carries the append-only operational note.
+
+## 2026-11-29 — parallel game execution (--parallel-games) + validation study
+
+- `scripts/match.py` gains opt-in `--parallel-games N` (default 1 = byte-identical
+  serial; same worker code path) with fail-closed oversubscription guard
+  (`--assume-engine-threads`/`--cpu-budget`). One lock guards queue/counters/
+  error-ledger/whole-record writes; `(shard_id, schedule_index, replay_depth)`
+  keys, replay/abort policy, exact-index recovery all unchanged.
+  `aggregate_shards.py` merges canonically (record-set-only merged_sha256).
+- New `scripts/test_match_parallel.py` (51 checks) registered in ci.yml; full
+  20-suite battery green (112/112 serial, 95/95 estimator, 76/76 policy).
+- `rating-run.yml` appends `--parallel-games min(4, vCPUs)` only when the
+  checked-out harness supports the flag: frozen trees (§8.3 at 356a3ef) run
+  byte-identically; PREREG registers the operational amendment + activation
+  rule (G1/G2 of the study must pass before any parallel-mode evidence dispatch).
+- Diagnostic study `match-parallel-validation.yml` dispatched (run 46269740125):
+  Flawless@cb7242c vs topple-0.2.1, identical schedules, clock 40/2 x8/arm +
+  movetime 300ms x16/arm; gates G1 utilization, G2 NPS ratio [0.85,1.15],
+  G3 result deltas. Results -> benches/diagnostics/match-parallel-validation/.
+- Fresh full-diff audit `docs/FULL_DIFF_AUDIT_2026-11-29.md`: findings fixed
+  (color-aware study scoring, fail-closed G2, persist-credentials on study
+  checkouts); rustup/GH_TOKEN pre-existing patterns documented accepted.
+  CodeRabbit review requested on PR #6 (13:57Z) — pending response.
