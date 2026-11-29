@@ -1,11 +1,11 @@
 {
-  "label": "patched-queen-trap-v10",
+  "label": "patched-queen-trap-v11",
   "depths": [
     8,
     10,
     12,
     14
   ],
-  "patch": "benches/diagnostics/queen-trap-fix-v4.patch",
-  "description": "ENGINE-5 v4 probe: bounded queen-flight qsearch (QUEEN_FLIGHT_BUDGET=2, module-level const) + RFP guard + 14-test queen_trap_tests. v3 probe (run 46217872984) failed at cargo build: the budget const was declared as an associated const and referenced unqualified (not name-resolved); v4 moves it to module scope. Same semantics; fixtures use inert queens c1/h2. Probes diagnostic only. Depth grid 8/10/12/14 covers the frozen 10/12 contract plus bounding depths."
+  "patch": "benches/diagnostics/queen-trap-fix-v5.patch",
+  "description": "ENGINE-5 v5 probe: bounded queen-flight qsearch + THE MISSING RFP GUARD (static null-move s-150*depth>=beta now skips when the mover queen is attacked) + fixture material fixes (3-queen FENs need 2 missing pawns). v10 (run 46233863226) built+ran, 10/14 tests green: failures exposed the absent RFP guard (patch v3 header promised it but the diff never added it) and invalid 3-queen fixtures. Probes diagnostic only. Depth grid 8/10/12/14."
 }
