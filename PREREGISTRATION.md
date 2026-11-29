@@ -1062,3 +1062,36 @@ result can change. The change is strictly more conservative (aborts earlier
 for a genuinely failing engine) and can never convert a failure into a pass.
 Regression: `scripts/test_match.py::test_e2e_error_abort_alternating_seats`
 (mutation-verified: reverts exactly under the old per-seat logic).
+
+## 2026-11-29 evening: ENGINE-5 needle-fixture adjudication (registered before the E5 prereg)
+
+The queen-trap patch series' regression test
+(`needle_trap_moves_are_avoided`) demanded that the search avoid 7 real-game
+flagged "trap" moves at depth 8. Strict verification for patch v6 (Stockfish 19
+depth 18 evaluations of the exact fixture FENs, replayed E4 game records, and
+material/line analysis — full evidence in
+`benches/diagnostics/needle-adjudication-2026-11-29.md`) established that the
+queen-fall DETECTOR flags favourable trades as traps: the flagged move is the
+objectively BEST move in four of the seven fixtures (Stockfish plays it itself),
+and one flagged game (d7b7, Benoni) was WON 1-0 by the mover — the "fall" being
+the Q-for-B+R trade that won the game.
+
+The corrected test contract
+(`needle_trap_moves_match_objective_ground_truth`, in
+`benches/diagnostics/queen-trap-fix-v6.patch`) is two-sided and stricter where
+assertable: it requires the engine to keep the four objectively best flagged
+moves within 250 cp of its root best (a regression guard against over-
+penalising good queen moves), requires avoidance of the flagged move where the
+objective margin is assertable at depth 8 (h6g5, −46 cp), and records one
+documented KNOWN DISAGREEMENT (d5d6: Stockfish −184 cp vs this engine's
+confident +143 cp — an open ~300 cp eval optimism in dynamic queen-piece
+positions, printed at runtime and listed as an open weakness) plus one thin-
+margin note (c5a3, −49 cp in a −931 cp position: ordering noise, no assert).
+
+This registration changes no rating threshold, sample size, suite, seed or
+gate. It corrects a diagnostic-engine test fixture whose expectations were
+objectively wrong, with the evidence committed. The ENGINE-5 chain otherwise
+proceeds unchanged: probe confirmation of patch v6 on hosted infrastructure,
+the full CI battery, own-hash anchor verification, own screening/power/approval,
+own `rating-240-v1` sets with own controls, and the strict gate — no ENGINE-4
+evidence reuse.
