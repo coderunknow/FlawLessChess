@@ -1,4 +1,18 @@
+# concurrency-policy: heavy-benchmark
+# Scheduling only (docs/WORKFLOW_CONCURRENCY.md): this engine-match family joins
+# the repository-wide heavy benchmark queue so it can never run concurrently
+# with another heavy campaign and exhaust the shared runner pool. queue: max
+# retains pending runs; nothing is cancelled. The quick and extended matrices
+# each cap at 8 concurrent match jobs (aggregate <= 16 even if both profiles
+# ever ran together — and `extended` additionally sequences after `quick`).
+# Scheduling never changes games, seeds, suites, variants or evidence shape.
+
 name: Relative strength benchmark
+
+concurrency:
+  group: flawlesschess-heavy-benchmark-queue
+  queue: max
+  cancel-in-progress: false
 
 on:
   pull_request:
@@ -140,6 +154,7 @@ jobs:
     timeout-minutes: 150
     strategy:
       fail-fast: false
+      max-parallel: 8
       matrix:
         variant: ${{ fromJSON(needs.request.outputs.variants) }}
     env:
@@ -235,12 +250,20 @@ jobs:
 
   extended:
     name: Extended paired engine match (replicate ${{ matrix.replicate }})
-    needs: request
-    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'extended' || github.event_name == 'push' && needs.request.outputs.profile == 'extended'
+    # Sequenced after `quick` so two independent benchmark matrices can never
+    # consume the heavy budget at the same time (docs/WORKFLOW_CONCURRENCY.md).
+    # Profiles are mutually exclusive today (quick vs extended), so `quick` is
+    # normally skipped and this starts immediately — the sequencing only binds
+    # if a future request ever runs both. The custom if preserves the original
+    # semantics exactly: extended runs whenever its own condition holds,
+    # regardless of quick's outcome.
+    needs: [request, quick]
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.profile == 'extended' || github.event_name == 'push' && needs.request.outputs.profile == 'extended') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
       fail-fast: false
+      max-parallel: 8
       matrix:
         replicate: [1, 2, 3]
     env:

@@ -13,6 +13,16 @@
 
 name: evidence-bridge
 
+# concurrency-policy: light-utility
+# Scheduling only (docs/WORKFLOW_CONCURRENCY.md): single short job; a private
+# retained queue (queue: max, nothing cancelled) stops burst stacking and
+# serialises its evidence commits. Not in the heavy or medium benchmark queues.
+
+concurrency:
+  group: flawlesschess-light-evidence-bridge
+  queue: max
+  cancel-in-progress: false
+
 on:
   pull_request:
     paths:

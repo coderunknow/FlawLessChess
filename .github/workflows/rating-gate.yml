@@ -26,6 +26,17 @@
 
 name: rating-gate
 
+# concurrency-policy: light-utility
+# Scheduling only (docs/WORKFLOW_CONCURRENCY.md): the gate is a single short
+# computation over committed evidence; a private retained queue stops the runs
+# triggered by each rating-run completion from stacking. Not in the heavy or
+# medium benchmark queues — the gate never waits behind campaigns.
+
+concurrency:
+  group: flawlesschess-light-rating-gate
+  queue: max
+  cancel-in-progress: false
+
 on:
   workflow_dispatch:
   workflow_run:

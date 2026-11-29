@@ -18,8 +18,23 @@
 # != "confirmatory" only): the first runner build of the target commit records
 # the hash into the manifest + annotations, and preregistration pins it before
 # any confirmatory batch. Placeholders are never valid evidence.
+#
+# concurrency-policy: heavy-benchmark
+# Scheduling only (docs/WORKFLOW_CONCURRENCY.md): heavy benchmark campaign runs
+# serialize on one repository queue so concurrent campaigns can never exhaust
+# the shared runner pool (2026-11-29 incident: two 60-shard campaigns held every
+# runner and starved CI). queue: max retains pending dispatches instead of
+# letting a newer run replace them; no run is ever cancelled. The shard matrix
+# caps fan-out at HEAVY_BUDGET (16) aggregate jobs; fail-fast stays false so
+# partial evidence and recovery survive. Scheduling never changes shards,
+# games, seeds, thresholds or evidence shape.
 
 name: rating-run
+
+concurrency:
+  group: flawlesschess-heavy-benchmark-queue
+  queue: max
+  cancel-in-progress: false
 
 on:
   workflow_dispatch:
@@ -385,6 +400,10 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      # Heavy-workload budget (docs/WORKFLOW_CONCURRENCY.md): cap aggregate
+      # concurrent shard jobs at 16. This limits scheduling only — the matrix
+      # still contains every registered shard_index and every shard still runs.
+      max-parallel: 16
       matrix:
         shard_index: ${{ fromJson(needs.resolve.outputs.indices) }}
     steps:

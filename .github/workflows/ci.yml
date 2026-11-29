@@ -1,3 +1,8 @@
+# concurrency-policy: light-ci
+# Ordinary lint/format/unit-test PR checks stay responsive and independent of
+# the heavy benchmark queue (docs/WORKFLOW_CONCURRENCY.md) — deliberately no
+# repository-wide concurrency group here.
+
 name: CI
 
 on:
@@ -67,7 +72,7 @@ jobs:
         run: |
           PY=$(command -v python3 || command -v python)
           "$PY" --version 2>&1 | sed 's/^/::notice::python: /'
-          "$PY" -m pip install --user chess==1.11.2 2> pip-err.txt || "$PY" -m pip install chess==1.11.2 2>> pip-err.txt
+          "$PY" -m pip install --user chess==1.11.2 pyyaml 2> pip-err.txt || "$PY" -m pip install chess==1.11.2 pyyaml 2>> pip-err.txt
           status=$?
           if [ $status -ne 0 ]; then
             echo "::error::pip install chess==1.11.2 failed"
@@ -75,7 +80,7 @@ jobs:
             exit $status
           fi
           "$PY" -c "import chess; print('::notice::chess', chess.__version__)"
-          for suite in scripts/test_match.py scripts/test_relative_benchmark.py scripts/test_rating_estimator.py scripts/test_reduced_sample.py scripts/test_make_batch_dispatch.py scripts/test_power_analysis.py scripts/test_merge_batch_runs.py scripts/test_windows_artifact.py scripts/test_aggregate_60.py scripts/test_analyze_game_losses.py scripts/test_benchmark_request_resolver.py scripts/test_diagnose_weaknesses.py scripts/test_mate_proof_classify.py scripts/test_probe_io.py scripts/test_recover_download.py scripts/test_run_table.py scripts/test_refresh_run_table.py scripts/test_adjudicate_traps.py; do
+          for suite in scripts/test_match.py scripts/test_relative_benchmark.py scripts/test_rating_estimator.py scripts/test_reduced_sample.py scripts/test_make_batch_dispatch.py scripts/test_power_analysis.py scripts/test_merge_batch_runs.py scripts/test_windows_artifact.py scripts/test_aggregate_60.py scripts/test_analyze_game_losses.py scripts/test_benchmark_request_resolver.py scripts/test_diagnose_weaknesses.py scripts/test_mate_proof_classify.py scripts/test_probe_io.py scripts/test_recover_download.py scripts/test_run_table.py scripts/test_refresh_run_table.py scripts/test_adjudicate_traps.py scripts/test_workflow_concurrency.py; do
             if ! "$PY" "$suite" > suite-out.txt 2>&1; then
               echo "::error::$suite FAILED"
               # Surface the REAL diagnostic through annotations (logs are unreadable
@@ -148,7 +153,7 @@ jobs:
           PY=$(command -v python3 || command -v python)
           exe=./target/release/flawless
           [ -f "$exe.exe" ] && exe="$exe.exe"
-          "$PY" -m pip install --user chess==1.11.2 >/dev/null 2>&1 || "$PY" -m pip install chess==1.11.2
+          "$PY" -m pip install --user chess==1.11.2 pyyaml >/dev/null 2>&1 || "$PY" -m pip install chess==1.11.2 pyyaml
           "$PY" scripts/uci_protocol_probe.py "$exe" || { echo "::error::uci_protocol_probe failed"; exit 1; }
           "$PY" scripts/uci_malformed_probe.py "$exe" || { echo "::error::uci_malformed_probe failed"; exit 1; }
           "$PY" scripts/selfplay_games.py "$exe" "${RUNNER_TEMP:-/tmp}/selfplay" --tc 3000+50 \

@@ -10,8 +10,20 @@
 # Fail-closed: any build failure, UCI-id mismatch, bench-signature mismatch, or SF10
 # node-count mismatch fails the job. Evidence leaves the runner via check-run
 # annotations (the sandbox cannot read artifacts) and artifacts (durable record).
+#
+# concurrency-policy: medium-integration
+# Scheduling only (docs/WORKFLOW_CONCURRENCY.md): anchor builds are medium-cost
+# compile workloads; they serialize with the engine-probe family on a shared
+# queue with retained pending runs, and the build matrix caps at 4 concurrent
+# jobs so this family cannot crowd out benchmark or CI work. Nothing is
+# cancelled; builds, hashes and verification semantics are unchanged.
 
 name: anchor-verify
+
+concurrency:
+  group: flawlesschess-medium-integration-queue
+  queue: max
+  cancel-in-progress: false
 
 on:
   workflow_dispatch:
@@ -33,6 +45,10 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      # Medium-integration budget (docs/WORKFLOW_CONCURRENCY.md): anchor builds
+      # are full engine compiles — cap the matrix at 4 concurrent jobs. All
+      # registered anchors still build; only scheduling is bounded.
+      max-parallel: 4
       matrix:
         anchor:
           # Frozen pool anchors (see benches/anchor-pool.json). Raven 0.50-0.90 legs

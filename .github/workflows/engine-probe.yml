@@ -5,8 +5,19 @@
 #
 # The workflow touches nothing in the drift-frozen measurement paths (src/ is
 # only modified in the runner's working copy, never committed).
+#
+# concurrency-policy: medium-integration
+# Scheduling only (docs/WORKFLOW_CONCURRENCY.md): the probe is a single
+# medium-cost job (build + test + probe); it joins the medium integration queue
+# (retained pending runs, nothing cancelled) so probe retries cannot pile up
+# alongside anchor builds and crowd out CI or benchmark runners.
 
 name: engine-probe
+
+concurrency:
+  group: flawlesschess-medium-integration-queue
+  queue: max
+  cancel-in-progress: false
 
 on:
   workflow_dispatch:
