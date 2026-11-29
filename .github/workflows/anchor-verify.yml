@@ -40,8 +40,50 @@ permissions:
   contents: read
 
 jobs:
+  gate:
+    name: Deliberate-verify gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - id: gate
+        name: Top commit must touch code or anchor inputs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          # pull_request paths filters match the WHOLE PR diff, so on a long-lived PR
+          # every docs/marker push re-fires all 13 build/verify jobs unchanged. Follow
+          # rating-run's deliberate-dispatch pattern: only the TOP commit counts. Code,
+          # Cargo, anchor scripts/pool, or workflow changes run; everything else skips.
+          run=true
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            touched=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo unknown)
+            if [ "$touched" = "unknown" ]; then
+              run=true
+            else
+              run=false
+              while IFS= read -r f; do
+                [ -z "$f" ] && continue
+                case "$f" in
+                  docs/*|*.md|PREREGISTRATION.md|AGENTS_LOG.md|MERGE_REPORT*|.arena-drafts/*|benches/evidence/*|benches/evidence-request.json|benches/dispatch.json|benches/diagnostics/*|.github/*) ;;
+                  *) run=true ;;
+                esac
+              done <<EOF
+          $touched
+          EOF
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "deliberate-verify gate: run=$run"
+
   build-anchor:
     name: build-${{ matrix.anchor }}
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -136,6 +178,8 @@ jobs:
 
   verify-flawless:
     name: verify-flawless
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -202,6 +246,8 @@ jobs:
 
   sf10-calibration:
     name: sf10-calibration
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

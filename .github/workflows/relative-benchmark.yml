@@ -58,12 +58,45 @@ jobs:
       seed: ${{ steps.resolve.outputs.seed }}
       variants: ${{ steps.resolve.outputs.variants }}
       suites: ${{ steps.resolve.outputs.suites }}
+      run: ${{ steps.gate.outputs.run }}
     steps:
       - name: Check out the exact candidate source
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - id: gate
+        name: Deliberate-screen gate (top commit must touch code or the request marker)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          # The pull_request paths filter matches the WHOLE PR diff, so on a long-lived
+          # PR every docs/marker push re-fires the quick screen even though nothing the
+          # screen measures changed. Follow rating-run's deliberate-dispatch pattern: only
+          # the TOP commit counts. A pull_request push whose top commit touches only
+          # non-code paths skips the screen (run=false); marker pushes of
+          # benches/benchmark-request.json always run. Everything else always runs.
+          run=true
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            touched=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo unknown)
+            if [ "$touched" = "unknown" ]; then
+              run=true
+            else
+              run=false
+              while IFS= read -r f; do
+                [ -z "$f" ] && continue
+                case "$f" in
+                  benches/benchmark-request.json) run=true ;;
+                  docs/*|*.md|PREREGISTRATION.md|AGENTS_LOG.md|MERGE_REPORT*|.arena-drafts/*|benches/evidence/*|benches/evidence-request.json|benches/dispatch.json|benches/diagnostics/*|.github/*) ;;
+                  *) run=true ;;
+                esac
+              done <<EOF
+          $touched
+          EOF
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "deliberate-screen gate: run=$run (top-commit touch set decides)"
       - id: resolve
         name: Resolve profile, seed and ablation variants
         env:
@@ -149,7 +182,7 @@ jobs:
     # Pull requests from forks are excluded: the job checks out the pull request's own code and
     # runs it, and the job holds a pull-requests: write token, so untrusted code from another
     # repository must not be able to run here.
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'workflow_dispatch' && inputs.profile == 'quick' || github.event_name == 'push' && (needs.request.outputs.profile == 'quick' || needs.request.outputs.profile == 'screen')
+    if: ${{ needs.request.outputs.run == 'true' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'workflow_dispatch' && inputs.profile == 'quick' || github.event_name == 'push' && (needs.request.outputs.profile == 'quick' || needs.request.outputs.profile == 'screen')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     strategy:
