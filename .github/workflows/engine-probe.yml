@@ -70,8 +70,15 @@ jobs:
       - name: Build engine + release tests
         run: |
           set -o pipefail
-          cargo build --release --locked
-          sha256sum target/release/flawless | tee "benches/diagnostics/probe-$LABEL-build.txt"
+          # Capture build output even on failure: probe-patched-queen-trap-v9
+          # (run 46217872984) failed at cargo build before any tee ran, so no
+          # output was committed and the compile error was unrecoverable (job
+          # log blobs are not downloadable). The build log is the deliverable.
+          if ! cargo build --release --locked 2>&1 | tee "benches/diagnostics/probe-$LABEL-build.txt"; then
+            echo "::error::cargo build failed (full output committed below)"
+            exit 1
+          fi
+          sha256sum target/release/flawless | tee -a "benches/diagnostics/probe-$LABEL-build.txt"
           set +e
           cargo test --release --locked 2>&1 | tee "benches/diagnostics/probe-$LABEL-tests.txt" | tail -20
           rc=${PIPESTATUS[0]}
