@@ -90,3 +90,19 @@ Re-verified invariants: downstream record consumers (`aggregate_shards`,
 `merge_batch_runs`, estimator) are all order-insensitive (set/dict/sorted-key
 based) — canonical merge reordering cannot change any verdict; the tee
 wrapper's PDEATHSIG covers `UciEngine.quit()`'s `proc.kill()` path exactly.
+
+---
+
+## Session extension 2 — 15:00–16:40Z (study salvage machinery + mission-critical path audit)
+
+| # | Area checked | Method | Result / disposition |
+|---|---|---|---|
+| 16 | Study-analysis factor-out (`scripts/analyze_match_parallel_study.py`) | new test `test_study_analysis` (12 checks) drove the implementation | **2 real bugs caught before commit** (telemetry key mapping; summary-dict key) — fixed; suite now 63/63 |
+| 17 | `match-parallel-validation.yml` resolve/study/salvage rewrite | bash -n + heredoc AST + policy suite (76/76) | clean; salvage path (`actions/download-artifact@v4` run-id) verified structurally |
+| 18 | Evidence bridge: `evidence-bridge.yml`, `collect_completed_shards.py`, `aggregate_shards.py` | line-by-line review of every fail-closed rule; traced the `"*"` record lifecycle through `match.py` counted rules (:1050-1070) to `rating_estimator.py:100` | **clean**; `"*"` (move-cap unadjudicated) records are `counted=False`, skipped by the estimator — `focus_score` in `make_gate_plan.py` filters `counted` first (:109) so its draw-default cannot inflate screening scores. `aggregate_shards.py` present since `6ab5b33` (all dispatch refs) |
+| 19 | `merge_batch_runs.py` + `try_merge_confirmatory.py` + gate wrapper | line-by-line; cross-checked identities (id_keys), TC chain `parse_tc("40/15")`=900 s == aggregator/merge `period_seconds 900.0`, AB/BA seat checks per pair leg, digest read-back | **clean**; registered design table (100/120/240/360) and per-index opening/pair/seats validation complete |
+| 20 | `reduced_sample.py` + `make_gate_plan.py` + `verify_opening_subsets.py` header + rating-run resolve validation block | reviewed each fail-closed rule against the frozen protocol (240 = 60×4 with AB/BA per rep; exact-count; suite shapes) | **clean**; `validate_counted_sample` covers the 4-games-per-opening AB/BA via its per-index pair check |
+
+Remaining known limitations (unchanged): CodeRabbit availability (silent >2.5 h on the
+large diff — this audit is the documented equivalent); `gh run download` blocked in the
+working sandbox (mitigated by the committed study analyzer + salvage job).
