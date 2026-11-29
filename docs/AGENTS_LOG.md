@@ -1,0 +1,10 @@
+
+## Session 20:00-22:20Z (deep-work window, mandate to 04:00 UTC)
+- **Engine-5 patch v6 shipped + probe v13 dispatched (`0f5e67a`, `444d343`):** needle-fixture objective adjudication (Stockfish 19 depth-18 + exact game replays) proved the fall detector flags favourable trades (SF plays the flagged move itself in 4/7; one flagged game won 1-0). Patch v6 = bounded quiet-queen-threat qsearch + order_and_score flag-misalignment fix (stack-overflow root cause) + SF-grounded two-sided test contract. 70/70 on a fresh cb7242c tree. PREREGISTRATION entry registered (append-only).
+- **Evidence-bridge rev9 validated (`4148304`):** run-46216998860's 58 completed shards (A/topple-0.2.1 replacement; shards 5+9 runner-evicted) → 232 games + manifest. STRICT verification: all games replay legal, merged_sha256 = exact file hash, identities correct. Recovery run 46251542933 (8 slots) queued.
+- **B/topple-0.2.1 replacement set COMPLETE (`c037d3b`):** run 46218236268 62/62; run-dir + canonical 240-game evidence verified strictly. Flawless 36/240 (15.0%) vs the 2439 anchor — consistent across runs.
+- **A/akimbo-0.1.1:** run 46218811120 lost shards 5/11/35 (cancelled) → bridge request rev10 dispatched (`54d807a`) for the 57 completed shards; 12 slots to recover after.
+- **Eval root cause found + documented (`a0e34be`):** case-2 known disagreement = missing king-attack danger term (king_safety only −56 cp for a d1 king under Q+2R+2B+N fire; material greed +200). Bias non-uniform (+69 vs +296). Registered follow-up (fixture-independent fix; no fixture-fitting).
+- **Local battery subset on the v6 build:** perft 336/336, fuzz_legal, uci_protocol 12/12, tt_bestmove, mate1, pv_legality, multipv, negative_mate — all PASS.
+- **Audit sweeps:** final_gate.sh (F-37 head/tree/dirty + fail-closed), preview_estimate.py, publish_benchmark_summary.py, collect_completed_shards.py, verify_opening_subsets.py, check_workflow_queue.py (cosmetic docstring nit) — all clean.
+- Toolchain + venv + scratch trees rebuilt after full sandbox restore (nested rust-std path note added to the session memory).
