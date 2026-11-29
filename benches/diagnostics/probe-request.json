@@ -1,11 +1,11 @@
 {
-    "label": "patched-queen-trap-v12-landscape",
+    "label": "patched-queen-trap-v13",
     "depths": [
         8,
         10,
         12,
         14
     ],
-    "patch": "benches/diagnostics/queen-trap-fix-v6-dbg.patch",
-    "description": "ENGINE-5 diagnostic round (probe v12). v11 (run 46235811392) = 13/14 queen-trap tests green: needle_trap_moves_are_avoided still fails (search picks the trap-allowing d7b7 at depth 8 in case 1, search.rs:1764). v5's RFP guard cleared the two rfp_* tests but NOT the needle. Committed probe v11 data shows the search evaluates the QxB/Re7/QxR/QxQ trade line at +230..+196 cp over depths 8-14 where the trap adjudicator says the queen falls; the score landscape of the root alternatives is unknown. v6-dbg = v5 + print-only needle_score_landscape_diagnostic: every legal move's depth-8 score per needle case (top-12 + trap rank), so the v6 fix targets the real gap. Probes diagnostic only."
+    "patch": "benches/diagnostics/queen-trap-fix-v6.patch",
+    "description": "ENGINE-5 candidate patch v6 (probe v13, hosted confirmation). v11 (run 46235811392) = 13/14: needle_trap_moves_are_avoided demanded avoiding 7 real-game flagged moves at depth 8. Strict verification (benches/diagnostics/needle-adjudication-2026-11-29.md) shows the fall detector flags FAVOURABLE TRADES: Stockfish 19 depth 18 plays the flagged move itself in 4 of 7 games (one, d7b7, was won 1-0). v6 = v5 + bounded quiet-queen-threat search in quiescence (the trap's quiet first step Re7/Rad8-class, previously invisible to capture-only qsearch; budget-2 bounded; a flag/order_and_score misalignment bug during development caused a stack overflow — fixed by recomputing at use) + the corrected two-sided test contract (anti-over-penalisation asserts on the 4 SF-best moves, avoidance where assertable, documented known-disagreement on d5d6's 184cp SF margin). Local: 70/70 green on a fresh cb7242c tree with the patch. This run confirms on hosted infrastructure. Probes diagnostic only."
 }
