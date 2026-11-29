@@ -1,11 +1,11 @@
 {
-    "label": "patched-queen-trap-v13",
+    "label": "patched-queen-trap-v14",
     "depths": [
         8,
         10,
         12,
         14
     ],
-    "patch": "benches/diagnostics/queen-trap-fix-v6.patch",
-    "description": "ENGINE-5 candidate patch v6 (probe v13, hosted confirmation). v11 (run 46235811392) = 13/14: needle_trap_moves_are_avoided demanded avoiding 7 real-game flagged moves at depth 8. Strict verification (benches/diagnostics/needle-adjudication-2026-11-29.md) shows the fall detector flags FAVOURABLE TRADES: Stockfish 19 depth 18 plays the flagged move itself in 4 of 7 games (one, d7b7, was won 1-0). v6 = v5 + bounded quiet-queen-threat search in quiescence (the trap's quiet first step Re7/Rad8-class, previously invisible to capture-only qsearch; budget-2 bounded; a flag/order_and_score misalignment bug during development caused a stack overflow — fixed by recomputing at use) + the corrected two-sided test contract (anti-over-penalisation asserts on the 4 SF-best moves, avoidance where assertable, documented known-disagreement on d5d6's 184cp SF margin). Local: 70/70 green on a fresh cb7242c tree with the patch. This run confirms on hosted infrastructure. Probes diagnostic only."
+    "patch": "benches/diagnostics/queen-trap-fix-v7.patch",
+    "description": "ENGINE-5 candidate patch v7 (probe v14 — supersedes v13/run 46282411243 before it started; the v6 tree it would confirm differs from the final landing tree by one eval edge fix). v7 = v6 + eval.rs a1-sentinel fix: the space term gated the king's attack squares on `king_sq != 0`, silently dropping a king on a1 (square index 0) — fixed with a found-flag + regression test `eval::tests::space_counts_the_king_on_a1` (kings-only a1/a8 FEN, net space must be 0; the sentinel gave -1). Needle outcomes unaffected (no needle FEN has a king on a1; worst-case score shift 2cp). v6 content unchanged: bounded quiet-queen-threat qsearch, order_and_score flag-misalignment fix, pawn-geometry fix, SF-grounded two-sided needle contract (benches/diagnostics/needle-adjudication-2026-11-29.md). Local: 71/71 on a fresh cb7242c tree with git apply clean. Probe v13 (46282411243, v6) remains valid diagnostic evidence. Probes diagnostic only."
 }

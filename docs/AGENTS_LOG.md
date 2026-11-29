@@ -8,3 +8,9 @@
 - **Local battery subset on the v6 build:** perft 336/336, fuzz_legal, uci_protocol 12/12, tt_bestmove, mate1, pv_legality, multipv, negative_mate — all PASS.
 - **Audit sweeps:** final_gate.sh (F-37 head/tree/dirty + fail-closed), preview_estimate.py, publish_benchmark_summary.py, collect_completed_shards.py, verify_opening_subsets.py, check_workflow_queue.py (cosmetic docstring nit) — all clean.
 - Toolchain + venv + scratch trees rebuilt after full sandbox restore (nested rust-std path note added to the session memory).
+
+## Session 22:20-22:50Z — eval a1-sentinel bug found + fixed (patch v7, probe v14)
+- Deep eval audit (following the case-2 root-cause work) found a genuine edge bug: the space term gated the king's attack squares on `king_sq != 0`, silently dropping a king on **a1 (square index 0 = the "unset" sentinel)**. Fixed with a found-flag; regression test `eval::tests::space_counts_the_king_on_a1` (kings-only a1/a8 FEN discriminates exactly: net space 0 with the fix, −1 without). Also reviewed tt.rs (clean: contextual clock key, ply-relative mates, sound replacement — one non-bug note: stores with `best_move: None` don't preserve an older move), the pawn/rook/space/outpost/king-safety terms (careful, documented; king_safety scale is the known weakness), collect_completed_shards.py + verify_opening_subsets.py (fail-closed, clean).
+- `queen-trap-fix-v7.patch` (744 ln) = v6 + the eval fix + test. 71/71 on a fresh cb7242c tree (git apply clean). Needle outcomes unaffected (no needle FEN has a king on a1; ≤2cp shifts).
+- Probe v14 dispatched (supersedes queued v13/`46282411243`, which remains valid diagnostic evidence for v6 — the landing tree must match the probed tree, hence the re-dispatch).
+- `check_workflow_queue.py` docstring nit fixed (output wording vs report).
