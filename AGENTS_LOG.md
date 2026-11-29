@@ -1650,3 +1650,71 @@ verify the bridge commit → dispatch rev 58 → A/wyld recovery → read back p
 `ci95_calibrated[0] > 2000` strictly for A/B/combined + both controls, `--exact-games 240
 --required-openings 60 --games-per-opening 4 --suite-a --suite-b`) → Phase F → fresh
 full-diff review + hosted CI at the final head → Phase K report.
+
+## 2026-11-28 (evening): campaign closed; gate ran with registered exclusions; §8.3 replacement dispatched; queen-trap patch v3
+
+ENGINE-4 campaign + recovery obligations CLOSED (six canonical 240-game sets —
+`0e26e88`/`d7c84f9`/`326cf6e`/`f563c4f`/`8f298d2`/`2adf94f`, indices 0–239 each,
+E4 `bbf9582db58b…`, suites A `2c4a54d8…`/B `744a3981…`; recovery runs
+46158086975/46158294582/46158499536 all resolved + aggregated; both controls
+committed). Source freeze lifted: Phase E/F scripts restored verbatim (`dd16276`,
+exact inverse of `c902c76`; battery 18/18 green).
+
+**Gate verdict (evidence committed `benches/evidence/rating-gate/gate-2026-11-28-exclusion-semantics.{json,log}`):**
+FAIL, exactly one check — `>= 3 gate-eligible anchors`. Under the registered
+§8.2/§8.3/§9.4 exclusion semantics (estimator conformance fix `59850b2`,
+`test_rating_estimator.py` 95 checks incl. reproductions of the old
+die-on-boundary crash), wowl-1.3.7 is excluded (batch A boundary s=1.000; batch B
+saturated |d|=880.6) and reported with reasons; jointly eligible =
+{topple-0.1.1, wyldchess-1.1}. All unrounded calibrated CI lower bounds cleared
+2000 (A 2359.49, B 2261.16, combined 2325.83); both null controls passed
+(anchor-vs-anchor err −10.32; self-match CI [0.4375, 0.51875] ∋ 0.5); sample
+design exact 240/60×4/indices 0–239 on all six sets.
+
+**Root cause of the boundary anomaly (defect-scan category (d), documented in
+the PREREGISTRATION amendment):** opponent time-forfeits dominate wowl/wyldchess
+games (A/wowl 224/240, B/wowl 220/240, A/wyld 192/240, B/wyld 185/240 flags at
+plies 79–95, median 84–87 = the second 40-move period boundary), while all 480
+topple-0.1.1 games and both controls are flag-free and Flawless never flags.
+Flawless ends games at a median 0.3–3 s reserve (CLOCK-1 reserve floor 300 ms);
+the anchors exhaust the 40/15 repeating clock. Non-flag scores: A/wowl 16/16,
+B/wowl 18.5/20, A/wyld 5.5/48, B/wyld 2/55. Flags are counted results under the
+registered adjudication rules; no post-hoc exclusion was invented. The pattern
+is registered as a validity finding.
+
+**Registered recovery (PREREGISTRATION.md, 2026-11-28 evening amendment,
+`356a3ef` — registered BEFORE dispatch):** replace wowl-1.3.7 with the two
+nearest calibrated non-flag-pathology pool anchors — topple-0.2.1 (2439±14) and
+akimbo-0.1.1 (2441±19) — rating-240-v1, 240 games per anchor per batch on the
+batches' registered suites/seeds (A 20261121 / B 20261122), engine unchanged.
+Dispatches one at a time (deliberate-dispatch gate: each dispatch = one commit
+touching only `benches/dispatch.json`): rev 61 topple-0.2.1/A = rating-run
+46216998860 (resolve passed the drift gate at target `356a3ef`; 60-shard matrix
+playing at this entry); revs 62–64 queued behind it. After all four sets land,
+the gate re-runs over five anchors (wowl reported, excluded) with the unchanged
+thresholds.
+
+**Queen-trap fix (ENGINE-5):** probe v8 (run 46156594226, results committed
+`af47dc3`) FAILED — v2's qsearch widening kept the FULL legal list at
+attacked-queen nodes with stand pat disabled and no recursion bound: stack
+overflow in `in_check_attacked_queen_stays_legal`, and `multiple_queens_scanned`
+assertion failed because its h4-queen fixture turns Qd6xd8 Rxd8 Qh4xd8 into a
+winning two-rook combination (the fixture was wrong, not the scan). Fix v3
+(`f32c070`, patch only — shipping source untouched): attacked-queen qsearch
+nodes search captures/promotions UNION the attacked queen's flight moves with
+`QUEEN_FLIGHT_BUDGET = 2` (each flight strictly consumes budget; the only other
+extensions are captures, which are finite — recursion provably bounded), stand
+pat disabled while budget remains; RFP guard unchanged; queen_trap_tests now 14
+(fixtures redesigned with inert safe queens c1/h2 that precede d6 in scan order;
++ flight-chain termination). `git apply --check` clean against `cb7242c`. Probe
+v9 dispatched via `benches/diagnostics/probe-request.json` marker push (the
+workflow_dispatch API returns 403; the marker push is the registered channel):
+run 46217872984, label `patched-queen-trap-v9`, depths 8/10/12/14. Expected:
+14/14 tests, 8 needles gone at all depths, `-build.txt` sha.
+
+Next: verify rev-61 aggregate → dispatch rev 62 (topple-0.2.1/B) → 63/64
+(akimbo-0.1.1 A/B) → gate re-run + commit → probe v9 read-back → ENGINE-5 chain
+(land patch + bench-sig pin, own CI/perft/differential/UCI/clock/perf,
+anchor-verify, screening, power assessment + review, confirmatory campaign,
+strict gate per `.arena-drafts/engine5-chain-checklist.md`) → full-diff audit +
+reconciliation. No merge/tag/release.
