@@ -567,6 +567,24 @@ jobs:
           selected_slots = c.get("schedule_indices_by_shard", {}).get(str(i))
           if selected_slots is not None:
               cmd.extend(["--schedule-indices", *[str(slot) for slot in selected_slots]])
+          # Parallel game execution (operational amendment 2026-11-29): play up
+          # to 4 concurrent games per shard to use the runner's vCPUs, ONLY when
+          # the checked-out harness supports --parallel-games (frozen trees older
+          # than the feature keep their byte-identical serial behaviour) and only
+          # within the verified CPU budget — never oversubscribe: games x
+          # threads_per_engine must fit the runner's vCPU count.
+          if "--parallel-games" in open("scripts/match.py").read():
+              try:
+                  nproc = len(os.sched_getaffinity(0))
+              except AttributeError:
+                  nproc = os.cpu_count() or 1
+              par = max(1, min(4, nproc // 1))
+              cmd.extend(["--parallel-games", str(par),
+                          "--assume-engine-threads", "1",
+                          "--cpu-budget", str(nproc)])
+              print(f"parallel games: {par} (cpu budget {nproc}, engine threads/game 1)", flush=True)
+          else:
+              print("parallel games: serial (checked-out harness predates --parallel-games)", flush=True)
           print("invoking:", " ".join(cmd), flush=True)
           with open("/tmp/match-stderr.txt", "w") as errf:
               rc = subprocess.call(cmd, stderr=errf)

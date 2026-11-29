@@ -147,6 +147,18 @@ def main() -> int:
         print(f"WARNING: mixed runner hardware across shards (documented, recorded): {sorted(hw_models)}")
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    # Canonical deterministic merge order: (shard_id, schedule_index, replay_depth).
+    # Parallel shards complete games in scheduling-dependent order; sorting here
+    # makes the merged bytes — and therefore merged_sha256 and every seeded
+    # downstream resample — depend only on the record SET, never on file line
+    # order. The strict key check above already guarantees the sort is total.
+    def _record_key(g: dict) -> tuple:
+        si, rd = g.get("schedule_index"), g.get("replay_depth")
+        if not isinstance(si, int) or not isinstance(rd, int):
+            fail(f"record with non-integer schedule_index/replay_depth: {si!r}/{rd!r}")
+        return (str(g.get("_shard_id")), si, rd)
+
+    merged_games.sort(key=_record_key)
     with open(args.out, "w") as f:
         for g in merged_games:
             f.write(json.dumps(g) + "\n")

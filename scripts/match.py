@@ -43,7 +43,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import dataclass
 
 import chess
@@ -755,6 +755,18 @@ def main() -> int:
     ap.add_argument("--hash", type=int, default=None)
     ap.add_argument("--threads", type=int, default=None,
                     help="set each engine's UCI Threads option (e.g. 1 for single-thread benchmarks)")
+    ap.add_argument("--parallel-games", type=int, default=1,
+                    help="play up to N scheduled games concurrently (default 1 = serial, the "
+                         "backward-compatible mode). Each game always gets its OWN engine pair, "
+                         "so per-game engine behaviour is unchanged; only scheduling overlaps.")
+    ap.add_argument("--assume-engine-threads", type=int, default=None,
+                    help="threads each engine process actually uses per move when --threads is "
+                         "not set; REQUIRED with --parallel-games > 1 so the CPU budget is "
+                         "verifiable rather than assumed away")
+    ap.add_argument("--cpu-budget", type=int, default=None,
+                    help="vCPUs this batch may occupy (default: detected CPU count). "
+                         "Oversubscription is refused: parallel_games * threads_per_engine "
+                         "must fit the budget.")
     ap.add_argument("--skill-white", type=int, default=None)
     ap.add_argument("--skill-black", type=int, default=None)
     ap.add_argument("--max-moves", type=int, default=300)
@@ -789,6 +801,29 @@ def main() -> int:
 
     if args.threads is not None and args.threads < 1:
         ap.error("--threads must be >= 1")
+    if args.parallel_games < 1:
+        ap.error("--parallel-games must be >= 1")
+    if args.assume_engine_threads is not None and args.assume_engine_threads < 1:
+        ap.error("--assume-engine-threads must be >= 1")
+    if args.cpu_budget is not None and args.cpu_budget < 1:
+        ap.error("--cpu-budget must be >= 1")
+
+    # Oversubscription guard (parallel modes only; serial keeps its historical
+    # behaviour byte-for-byte). The CPU budget must be VERIFIABLE: either the
+    # engine thread count is set explicitly (--threads) or it is declared
+    # (--assume-engine-threads). Guessing is refused.
+    threads_per_engine = args.threads if args.threads is not None else args.assume_engine_threads
+    cpu_budget = args.cpu_budget if args.cpu_budget is not None else (os.cpu_count() or 1)
+    if args.parallel_games > 1 and threads_per_engine is None:
+        ap.error("--parallel-games > 1 requires --threads or --assume-engine-threads so the "
+                 "CPU budget is verifiable (parallel_games * threads_per_engine <= --cpu-budget)")
+    if args.parallel_games > 1 and threads_per_engine is not None \
+            and args.parallel_games * threads_per_engine > cpu_budget:
+        ap.error(
+            f"oversubscription refused: {args.parallel_games} games x {threads_per_engine} "
+            f"engine threads > CPU budget {cpu_budget} (raise --cpu-budget only with real "
+            f"extra vCPUs, or lower --parallel-games)"
+        )
 
     tc_modes = [m for m in (args.movetime, args.depth, args.tc) if m is not None]
     if len(tc_modes) != 1:
@@ -892,6 +927,10 @@ def main() -> int:
         "time_control": tc_desc,
         "hash_mb": args.hash,
         "threads": args.threads,
+        "parallel_games": args.parallel_games,
+        "engine_threads_per_game": threads_per_engine,
+        "cpu_budget": cpu_budget,
+        "cpu_count_detected": os.cpu_count(),
         "skill_white": args.skill_white,
         "skill_black": args.skill_black,
         "openings_file": os.path.abspath(args.openings),
@@ -938,13 +977,24 @@ def main() -> int:
     errors_by_side: Counter = Counter()
     counts = {"attempts": 0, "counted": 0, "replays": 0, "engine_errors": 0, "unadjudicated": 0}
     completion_status = "completed"
-    pending: list[tuple[dict, int]] = [(s, 0) for s in schedule]  # (schedule entry, replay depth)
+    pending: deque[tuple[dict, int]] = deque((s, 0) for s in schedule)  # (schedule entry, replay depth)
+
+    # Parallel execution (operational amendment 2026-11-29): up to --parallel-games
+    # scheduled games run concurrently. Every shared structure (work queue, counters,
+    # error ledger, output streams, abort state) is guarded by ONE lock, and the two
+    # output files are written whole-record under that lock, so concurrent games can
+    # never tear, interleave, duplicate or drop a record. Games themselves never hold
+    # the lock (each game owns its engine pair). Serial batches run this SAME code
+    # path with one worker: records, accounting, replay and abort semantics are
+    # identical to the historical serial harness.
+    state_lock = threading.Lock()
+    game_no = 0
+    fatal: list[BaseException] = []
 
     with open(jsonl_path, "w") as jf, open(pgn_path, "w") as pgn:
-        game_no = 0
-        while pending:
-            entry, replay_depth = pending.pop(0)
-            game_no += 1
+
+        def run_one_game(entry: dict, replay_depth: int, my_game_no: int) -> None:
+            nonlocal completion_status
             pair = entry["color_pair"]
             if pair == "AB":
                 w_name, b_name = args.white_name, args.black_name
@@ -979,61 +1029,92 @@ def main() -> int:
                 b.quit()
             result["wall_seconds"] = round(time.time() - t0, 3)
             result["color_pair"] = pair
-            result["game_index"] = game_no
+            result["game_index"] = my_game_no
             result["schedule_index"] = entry["schedule_index"]
             result["repetition"] = entry["repetition"]
             result["replay_of_schedule_index"] = entry["schedule_index"] if replay_depth else None
             result["replay_depth"] = replay_depth
 
-            counts["attempts"] += 1
-            if result.get("engine_error"):
-                # Engine errors are NEVER ordinary results: recorded uncounted, replayed
-                # per policy, and any side hitting the per-side limit aborts the batch.
-                result["counted"] = False
-                counts["engine_errors"] += 1
-                culprit = result.get("error_side") or "unknown"
-                errors_by_side[culprit] += 1
-                if replay_depth < args.max_replays_per_game:
-                    counts["replays"] += 1
-                    # Replay IMMEDIATELY (depth-first): a second consecutive failure must
-                    # abort the batch promptly, not after thousands of queued games.
-                    pending.insert(0, (entry, replay_depth + 1))
-                if errors_by_side[culprit] >= args.max_errors_per_side:
-                    completion_status = "aborted_engine_errors"
-            elif result.get("adjudicated") is False:
-                result["counted"] = False
-                counts["unadjudicated"] += 1
-            else:
-                result["counted"] = True
-                counts["counted"] += 1
+            with state_lock:
+                counts["attempts"] += 1
+                if result.get("engine_error"):
+                    # Engine errors are NEVER ordinary results: recorded uncounted, replayed
+                    # per policy, and any side hitting the per-side limit aborts the batch.
+                    result["counted"] = False
+                    counts["engine_errors"] += 1
+                    culprit = result.get("error_side") or "unknown"
+                    errors_by_side[culprit] += 1
+                    if replay_depth < args.max_replays_per_game:
+                        counts["replays"] += 1
+                        # Replay IMMEDIATELY (depth-first): a second consecutive failure must
+                        # abort the batch promptly, not after thousands of queued games.
+                        pending.appendleft((entry, replay_depth + 1))
+                    if errors_by_side[culprit] >= args.max_errors_per_side:
+                        completion_status = "aborted_engine_errors"
+                elif result.get("adjudicated") is False:
+                    result["counted"] = False
+                    counts["unadjudicated"] += 1
+                else:
+                    result["counted"] = True
+                    counts["counted"] += 1
 
-            jf.write(json.dumps(result) + "\n")
-            jf.flush()
+                jf.write(json.dumps(result) + "\n")
+                jf.flush()
 
-            game = chess.pgn.Game()
-            game.headers["Event"] = f"benchmark match {args.batch_id or ''}".strip()
-            game.headers["Site"] = "local"
-            game.headers["Date"] = time.strftime("%Y.%m.%d", time.gmtime())
-            game.headers["Round"] = str(game_no)
-            game.headers["White"] = w_name
-            game.headers["Black"] = b_name
-            game.headers["Opening"] = entry["opening"]
-            game.headers["Result"] = result["result"]
-            node = game
-            for uci in opening[1]:
-                mv = chess.Move.from_uci(uci)
-                node = node.add_variation(mv)
-            for uci in result["moves"][len(opening[1]):]:
-                mv = chess.Move.from_uci(uci)
-                node = node.add_variation(mv)
-            pgn.write(str(game) + "\n\n")
-            pgn.flush()
-            print(
-                f"[game {game_no:4d}] sched#{entry['schedule_index']:4d} rep{entry['repetition']:2d} "
-                f"{entry['opening'][:28]:<28} {w_name} vs {b_name} -> {result['result']} ({result['reason']})"
-            )
-            if completion_status != "completed":
-                break
+                game = chess.pgn.Game()
+                game.headers["Event"] = f"benchmark match {args.batch_id or ''}".strip()
+                game.headers["Site"] = "local"
+                game.headers["Date"] = time.strftime("%Y.%m.%d", time.gmtime())
+                game.headers["Round"] = str(my_game_no)
+                game.headers["White"] = w_name
+                game.headers["Black"] = b_name
+                game.headers["Opening"] = entry["opening"]
+                game.headers["Result"] = result["result"]
+                node = game
+                for uci in opening[1]:
+                    mv = chess.Move.from_uci(uci)
+                    node = node.add_variation(mv)
+                for uci in result["moves"][len(opening[1]):]:
+                    mv = chess.Move.from_uci(uci)
+                    node = node.add_variation(mv)
+                pgn.write(str(game) + "\n\n")
+                pgn.flush()
+                print(
+                    f"[game {my_game_no:4d}] sched#{entry['schedule_index']:4d} rep{entry['repetition']:2d} "
+                    f"{entry['opening'][:28]:<28} {w_name} vs {b_name} -> {result['result']} ({result['reason']})"
+                )
+
+        def worker() -> None:
+            nonlocal game_no
+            while True:
+                with state_lock:
+                    if completion_status != "completed" or not pending:
+                        return
+                    entry, replay_depth = pending.popleft()
+                    game_no += 1
+                    my_game_no = game_no
+                run_one_game(entry, replay_depth, my_game_no)
+
+        def guarded_worker() -> None:
+            nonlocal completion_status
+            try:
+                worker()
+            except BaseException as e:  # noqa: BLE001 — re-raised in main after join
+                with state_lock:
+                    # Stop dispatching new games; in-flight games finish and record.
+                    completion_status = "aborted_harness_error"
+                    fatal.append(e)
+
+        workers = [
+            threading.Thread(target=guarded_worker, name=f"match-worker-{i}", daemon=True)
+            for i in range(args.parallel_games)
+        ]
+        for t in workers:
+            t.start()
+        for t in workers:
+            t.join()
+        if fatal:
+            raise fatal[0]
 
     white.quit()
     black.quit()

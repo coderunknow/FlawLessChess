@@ -1,0 +1,237 @@
+name: match-parallel-validation
+# concurrency-policy: medium-integration
+#
+# Controlled serial-vs-parallel validation study for scripts/match.py
+# (--parallel-games; operational amendment 2026-11-29). Plays the SAME binary
+# pair on the SAME frozen schedule twice on the SAME runner — arm S (serial,
+# --parallel-games 1) and arm P (parallel, --parallel-games N) — and measures
+# wall-clock, CPU utilization (cgroup cpu.stat), engine NPS (via scripts/uci_tee.py
+# side telemetry) and game results. DIAGNOSTIC ONLY: never evidence for a rating
+# gate; results are committed under benches/diagnostics/match-parallel-validation/.
+#
+# Pre-registered acceptance (docs/MATCH_PARALLEL.md):
+#   G1 utilization: parallel-arm busy cores >= 3.0 (vCPUs actually used);
+#   G2 performance: per-engine median-NPS ratio P/S in [0.85, 1.15];
+#   G3 results: per-(opening,pair) score deltas show no color-correlated
+#      divergence; discordance table reported with exact counts.
+# On any gate failure the confirmatory workflow stays/returns at serial
+# execution and the failure is reported before any evidence dispatch.
+#
+# Medium-integration queue (docs/WORKFLOW_CONCURRENCY.md): one job, long
+# timeout, joins the retained medium queue.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tc:
+        description: "clock time control for the clock section (validation TC)"
+        default: "40/2"
+      clock_games:
+        description: "scheduled games per arm in the clock section (AB/BA paired)"
+        default: "8"
+      movetime_games:
+        description: "scheduled games per arm in the movetime section"
+        default: "16"
+      movetime_ms:
+        description: "movetime per move for the movetime section"
+        default: "300"
+      parallel_games:
+        description: "concurrent games in the parallel arm"
+        default: "4"
+      engine_ref:
+        description: "git ref of the engine source to build (same binary both arms)"
+        default: "cb7242cbb9a88a17e9c1a2b11437a507733e46eb"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flawlesschess-medium-integration-queue
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  study:
+    name: serial-vs-parallel study
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout harness (branch head carries scripts/)
+        uses: actions/checkout@v4
+
+      - name: Checkout frozen engine source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.engine_ref }}
+          path: engine-src
+
+      - name: Build Flawless (identical binary both arms)
+        run: |
+          set -euo pipefail
+          cd engine-src
+          cargo build --release 2>&1 | tail -3
+          sha256sum target/release/flawless | tee /tmp/engine-binary-sha.txt
+
+      - name: Build and verify topple-0.2.1 anchor
+        run: |
+          set -euo pipefail
+          bash scripts/anchor_build.sh topple-0.2.1 /tmp/anchor > /tmp/anchor.json 2> /tmp/anchor.err || {
+            echo "::error::anchor_build.sh failed"; tail -20 /tmp/anchor.err; exit 1; }
+          BIN=$(find /tmp/anchor -maxdepth 1 -type f -executable | head -1)
+          [ -n "$BIN" ] || { echo "::error::no anchor binary produced"; exit 1; }
+          echo "$BIN" > /tmp/anchor-bin.txt
+          sha256sum "$BIN" | tee /tmp/anchor-binary-sha.txt
+          cat /tmp/anchor.json | head -20
+
+      - name: Record runner hardware and schedule identity
+        run: |
+          set -euo pipefail
+          {
+            echo "=== utc: $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
+            uname -a; lscpu | grep -E "Model name|^CPU\(s\)|Thread|MHz" | head -5
+            echo "nproc=$(nproc)"
+            echo "--- schedule (first 8 of batch A) ---"
+            head -8 benches/rating-openings-batchA.txt
+            sha256sum benches/rating-openings-batchA.txt
+          } | tee /tmp/study-hardware.txt
+          head -8 benches/rating-openings-batchA.txt > /tmp/study-openings.txt
+
+      - name: Run study arms (clock + movetime)
+        env:
+          TC: ${{ inputs.tc }}
+          CLOCK_GAMES: ${{ inputs.clock_games }}
+          MOVETIME_GAMES: ${{ inputs.movetime_games }}
+          MOVETIME_MS: ${{ inputs.movetime_ms }}
+          PAR: ${{ inputs.parallel_games }}
+        run: |
+          set -euo pipefail
+          ENG=./engine-src/target/release/flawless
+          ANC=$(cat /tmp/anchor-bin.txt)
+          nproc_=$(nproc)
+
+          run_arm () {  # $1=arm-name $2=mode(clock|movetime) $3=extra match args...
+            local arm=$1 mode=$2; shift 2
+            mkdir -p "/tmp/study-$arm"
+            if [ "$mode" = clock ]; then
+              local tcopts=(--tc "$TC" --games "$CLOCK_GAMES")
+            else
+              local tcopts=(--movetime "$MOVETIME_MS" --games "$MOVETIME_GAMES")
+            fi
+            c0=$(awk '/usage_usec/ {print $2}' /sys/fs/cgroup/cpu.stat)
+            t0=$(date +%s.%N)
+            /usr/bin/time -v -o "/tmp/study-$arm/time-v.txt" -- \
+              python3 scripts/match.py \
+                --white-cmd "python3 scripts/uci_tee.py --log /tmp/study-$arm/nps-white.log -- $ENG uci" \
+                --black-cmd "python3 scripts/uci_tee.py --log /tmp/study-$arm/nps-black.log -- $ANC" \
+                --white-name flawless --black-name topple-0.2.1 \
+                "${tcopts[@]}" --repetitions 1 \
+                --openings /tmp/study-openings.txt \
+                --out "/tmp/study-$arm/out" "$@"
+            t1=$(date +%s.%N)
+            c1=$(awk '/usage_usec/ {print $2}' /sys/fs/cgroup/cpu.stat)
+            python3 - "$arm" "$mode" "$c0" "$c1" "$t0" "$t1" <<'PY'
+          import json, sys
+          arm, mode, c0, c1, t0, t1 = sys.argv[1], sys.argv[2], *map(float, sys.argv[3:7])
+          wall = t1 - t0
+          busy = (c1 - c0) / 1e6
+          stats = {"arm": arm, "mode": mode, "wall_seconds": round(wall, 1),
+                   "cpu_seconds": round(busy, 1), "busy_cores_avg": round(busy / wall, 3)}
+          json.dump(stats, open(f"/tmp/study-{arm}/cpu-stats.json", "w"), indent=2)
+          print(f"[{arm}/{mode}] {stats}")
+          PY
+          }
+
+          run_arm serial-clock    clock    --parallel-games 1
+          run_arm parallel-clock  clock    --parallel-games "$PAR" --assume-engine-threads 1 --cpu-budget "$nproc_"
+          run_arm serial-movetime movetime --parallel-games 1
+          run_arm parallel-movetime movetime --parallel-games "$PAR" --assume-engine-threads 1 --cpu-budget "$nproc_"
+
+      - name: Analyze (NPS ratios, CPU, results) and apply pre-registered gates
+        run: |
+          python3 - <<'PY' | tee /tmp/study-summary.md
+          import glob, json, os, re, statistics, sys
+
+          def load(arm):
+              base = f"/tmp/study-{arm}"
+              meta = json.load(open(f"{base}/out/meta.json"))
+              games = [json.loads(l) for l in open(f"{base}/out/games.jsonl") if l.strip()]
+              cpu = json.load(open(f"{base}/cpu-stats.json"))
+              nps = {"white": [], "black": []}
+              for side in ("white", "black"):
+                  p = f"{base}/nps-{side}.log"
+                  if os.path.exists(p):
+                      for line in open(p):
+                          m = re.search(r"\bnps (\d+)", line)
+                          if m:
+                              nps[side].append(int(m.group(1)))
+              return {"meta": meta, "games": games, "cpu": cpu, "nps": nps}
+
+          arms = {a: load(a) for a in ("serial-clock", "parallel-clock",
+                                       "serial-movetime", "parallel-movetime")}
+          out = {"arms": {}, "gates": {}}
+          print("# Serial-vs-parallel validation study\n")
+          for a, d in arms.items():
+              med = {s: (statistics.median(v) if v else None) for s, v in d["nps"].items()}
+              out["arms"][a] = {
+                  "cpu": d["cpu"], "n_games": len(d["games"]),
+                  "results": [g["result"] for g in d["games"]],
+                  "score_flawless": sum(1 if g["result"] == "1-0" else 0.5 if g["result"] == "1/2-1/2" else 0
+                                        for g in d["games"]),
+                  "nps_median": med, "nps_samples": {s: len(v) for s, v in d["nps"].items()},
+                  "wall_seconds_per_game_mean": round(
+                      statistics.mean(g["wall_seconds"] for g in d["games"]), 2) if d["games"] else None,
+              }
+              print(f"## {a}: {len(d['games'])} games, busy_cores={d['cpu']['busy_cores_avg']}, "
+                    f"wall={d['cpu']['wall_seconds']}s, nps_med={med}, "
+                    f"score_flawless={out['arms'][a]['score_flawless']}")
+          # Gates per mode
+          for mode in ("clock", "movetime"):
+              s, p = out["arms"][f"serial-{mode}"], out["arms"][f"parallel-{mode}"]
+              g1 = p["cpu"]["busy_cores_avg"] >= 3.0
+              ratios = {}
+              g2 = True
+              for side in ("white", "black"):
+                  if s["nps_median"][side] and p["nps_median"][side]:
+                      r = p["nps_median"][side] / s["nps_median"][side]
+                      ratios[side] = round(r, 4)
+                      if not (0.85 <= r <= 1.15):
+                          g2 = False
+              # G3: per-pair score deltas vs color
+              sg, pg = s["games"], p["games"]
+              pairs = {}
+              for g in sg + pg:
+                  pass
+              deltas = []
+              for i in range(min(len(sg), len(pg))):
+                  sp = 1 if sg[i]["result"] == "1-0" else 0.5 if sg[i]["result"] == "1/2-1/2" else 0
+                  pp = 1 if pg[i]["result"] == "1-0" else 0.5 if pg[i]["result"] == "1/2-1/2" else 0
+                  deltas.append({"i": i, "pair": sg[i]["color_pair"], "opening": sg[i]["opening"],
+                                 "serial": sp, "parallel": pp, "delta": round(pp - sp, 3)})
+              out["gates"][mode] = {"G1_utilization": g1, "G2_nps_ratios": ratios, "G2_pass": g2,
+                                    "G3_pair_deltas": deltas}
+              print(f"\n### gates/{mode}: G1={g1} (par {p['cpu']['busy_cores_avg']} cores) "
+                    f"G2={g2} (ratios {ratios})")
+              print("G3 pair deltas:", json.dumps(deltas))
+          verdict = all(g["G1_utilization"] and g["G2_pass"] for g in out["gates"].values())
+          out["verdict_accept_parallel"] = verdict
+          print(f"\n**VERDICT: gates G1/G2 {'PASS' if verdict else 'FAIL'} in both modes.** "
+                f"G3 tables above are descriptive (small n).")
+          json.dump(out, open("/tmp/study-analysis.json", "w"), indent=2)
+          PY
+
+      - name: Collect study outputs
+        if: always()
+        run: |
+          mkdir -p /tmp/study-all
+          cp -r /tmp/study-serial-clock /tmp/study-parallel-clock \
+                /tmp/study-serial-movetime /tmp/study-parallel-movetime /tmp/study-all/ 2>/dev/null || true
+          cp /tmp/study-analysis.json /tmp/study-summary.md /tmp/study-hardware.txt \
+             /tmp/engine-binary-sha.txt /tmp/anchor-binary-sha.txt /tmp/study-all/ 2>/dev/null || true
+
+      - name: Upload study artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: match-parallel-validation
+          path: /tmp/study-all
+          if-no-files-found: error

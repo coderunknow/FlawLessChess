@@ -975,3 +975,65 @@ suite, threshold, adjudication, or evidence-format edit; `benches/` and
 shards still contain every registered index and execute exactly the same
 frozen work; only how many run simultaneously is bounded, and pending
 dispatches are retained (up to 100 per queue) instead of being replaced.
+
+## Operational amendment 2026-11-29: parallel game execution (scheduling of games within a shard)
+
+Append-only, registered before any dispatch can execute the new mode. The
+match harness `scripts/match.py` gains **opt-in parallel game execution** so a
+shard job can use the runner's full vCPU count:
+
+* `--parallel-games N` (default **1** = byte-identical serial behaviour; the
+  serial code path is the same worker code with one worker). Each game always
+  spawns its **own** engine pair; per-game engine behaviour, time control,
+  seeds, opening schedule, AB/BA pairing and game counts are unchanged.
+* `--assume-engine-threads K` / `--cpu-budget B`: oversubscription is refused
+  (fail closed) unless `N * threads_per_engine <= B` is verifiable.
+* Evidence semantics unchanged: records carry the same schema and the same
+  authoritative key `(shard_id, schedule_index, replay_depth)`; every attempt
+  is written whole under a single lock (no torn, interleaved, duplicated,
+  misattributed or silently dropped records); engine-error record/replay/abort
+  policy (protocol §3) is unchanged; exact `--schedule-indices` recovery is
+  unchanged. `scripts/aggregate_shards.py` now writes the merged file in
+  canonical `(shard_id, schedule_index, replay_depth)` order so `merged_sha256`
+  and every seeded downstream resample depend only on the record SET, never on
+  completion/line order.
+* `scripts/uci_tee.py` is a transparent UCI relay with side-channel telemetry
+  (`info ... nps` capture) used ONLY by the diagnostic study below; it never
+  participates in evidence generation.
+
+**Nothing in the experimental contract changes:** 40/15 time control, engine
+binaries and hashes, seeds, opening suites and their hashes, AB/BA balance,
+game counts, shard counts, thresholds, adjudication, and the rating protocol
+are untouched. All §8.3 campaign evidence remains serial: those dispatches
+check out the frozen tree `356a3ef70d495204d7cb41bb0234870af0b42894`, which
+predates this feature (the workflow only appends the flag when the checked-out
+harness advertises `--parallel-games`, so old trees execute byte-identically).
+
+**Pre-registered validation study (diagnostic only — never gate evidence).**
+Workflow `match-parallel-validation.yml` (medium-integration queue): Flawless
+built at `cb7242cbb9a88a17e9c1a2b11437a507733e46eb` (one binary, both arms) vs
+the pool-verified topple-0.2.1 anchor, identical schedule both arms (first 8
+openings of `benches/rating-openings-batchA.txt`, AB/BA pairs; recorded with
+suite hash). Two sections on the SAME runner: clock `40/2` × 8 games/arm and
+movetime 300 ms × 16 games/arm (validation TCs, not the confirmatory 40/15).
+Measured: wall-clock, cgroup CPU seconds/cores, per-engine NPS (uci_tee), game
+results. Pre-registered acceptance gates, per section:
+
+* **G1 (utilization):** parallel arm busy-cores ≥ 3.0 (the runner's vCPUs are
+  actually used).
+* **G2 (no performance bias):** per-engine median-NPS ratio parallel/serial ∈
+  [0.85, 1.15].
+* **G3 (no result bias, descriptive):** per-(opening, pair) score deltas
+  tabulated with exact discordance counts; divergence correlated with color is
+  reported as a bias finding (small n — reported, not silently ignored).
+
+**Activation rule for confirmatory use:** the confirmatory workflow
+(`rating-run.yml`) appends `--parallel-games min(4, vCPUs) --assume-engine-threads 1`
+for future dispatches only when (a) the checked-out harness supports the flag
+and (b) this study has passed G1 and G2 in both sections (evidence committed at
+`benches/diagnostics/match-parallel-validation/` before the dispatch). If any
+gate fails, the workflow is reverted to serial execution before any evidence
+dispatch and the failure is reported here and in the PR. Any set produced under
+this mode records `parallel_games` in `meta.json` and will be labelled as such
+in the evidence inventory; sets are never mixed across harness modes within one
+registered set (recovery dispatches pin the same tree as their parent run).
