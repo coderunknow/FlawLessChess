@@ -59,7 +59,8 @@ condition and will be repeated there.
 
 ## Validation results (all re-run post-change)
 
-* `scripts/test_match.py` 112/112 · `scripts/test_match_parallel.py` 51/51 ·
+* `scripts/test_match.py` 119/119 (incl. the alternating-seat abort regression)
+  · `scripts/test_match_parallel.py` 51/51 ·
   `scripts/test_workflow_concurrency.py` 76/76 (covers the new workflow) ·
   full 20-suite battery green (`test_rating_estimator.py` 95/95,
   `test_aggregate_60.py` PASS, `test_run_table.py` 121/121, etc.).
@@ -69,3 +70,23 @@ condition and will be repeated there.
   results to be committed under `benches/diagnostics/match-parallel-validation/`
   before any parallel-mode evidence dispatch (activation rule in
   PREREGISTRATION.md).
+
+## Session extension 2026-11-29 (deep-bug pass, work-until mandate)
+
+Additional findings, verification and sweeps:
+
+| # | Finding | Disposition |
+|---|---------|-------------|
+| 9 | Engine-error abort counting keyed by SEAT split one engine's failures across AB/BA colors (4 tolerated where §3 says 2 per engine/anchor) | **FIXED** (`c44ca11`): per-engine-identity counting (`error_engine`), mutation-verified regression, PREREG-registered, no recorded evidence affected |
+| 10 | `--assume-engine-threads 1` unverified for non-topple anchors | **VERIFIED IN SOURCE**: topple 0.2.1/0.1.1 `threads = 1` default; akimbo/wowl/wyld have no threading APIs or Threads option; Flawless clamped 1 — recorded in `docs/MATCH_PARALLEL.md` |
+| 11 | pyflakes sweep over `scripts/` (22 hits) | **No real bugs**: unused imports in probe/diagnostics; `make_batch_dispatch.py:275` unused `power` is an intentional side-effect call (`validate_power` dies on invalid approval — the registered approval gate); `refresh_run_table.py:361` walrus artifact; `screen2_partial_stats.py` leftover list. Evidence-adjacent code left untouched (minimal-change discipline) |
+| 12 | Whole-repo workflow script sweep (93 run blocks, all embedded heredocs, bash + ast) | **Clean** |
+| 13 | E5 preconditions re-verified: `queen-trap-fix-v5.patch` (`6013f95a…`) applies cleanly to `cb7242c`; E5 prereg draft consistent (fill-ins: date/seeds/anchor set at commit) | **Verified** |
+| 14 | Gate wrapper `.arena-drafts/run-gate-when-evidence-complete.sh` dry-run on current tree | **EXIT=2 fail-closed** (missing replacement sets) — correct |
+| 15 | Chaos stress (5 rounds × concurrency-critical tests), parallel suite ×3 | **Stable** (25/25 per round; 51/51 ×3) |
+
+Re-verified invariants: downstream record consumers (`aggregate_shards`,
+`verify_evidence`, `reduced_sample.validate_counted_sample`,
+`merge_batch_runs`, estimator) are all order-insensitive (set/dict/sorted-key
+based) — canonical merge reordering cannot change any verdict; the tee
+wrapper's PDEATHSIG covers `UciEngine.quit()`'s `proc.kill()` path exactly.
