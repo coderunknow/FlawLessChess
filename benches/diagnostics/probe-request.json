@@ -1,11 +1,11 @@
 {
-  "label": "patched-queen-trap-v11",
-  "depths": [
-    8,
-    10,
-    12,
-    14
-  ],
-  "patch": "benches/diagnostics/queen-trap-fix-v5.patch",
-  "description": "ENGINE-5 v5 probe: bounded queen-flight qsearch + THE MISSING RFP GUARD (static null-move s-150*depth>=beta now skips when the mover queen is attacked) + fixture material fixes (3-queen FENs need 2 missing pawns). v10 (run 46233863226) built+ran, 10/14 tests green: failures exposed the absent RFP guard (patch v3 header promised it but the diff never added it) and invalid 3-queen fixtures. Probes diagnostic only. Depth grid 8/10/12/14."
+    "label": "patched-queen-trap-v12-landscape",
+    "depths": [
+        8,
+        10,
+        12,
+        14
+    ],
+    "patch": "benches/diagnostics/queen-trap-fix-v6-dbg.patch",
+    "description": "ENGINE-5 diagnostic round (probe v12). v11 (run 46235811392) = 13/14 queen-trap tests green: needle_trap_moves_are_avoided still fails (search picks the trap-allowing d7b7 at depth 8 in case 1, search.rs:1764). v5's RFP guard cleared the two rfp_* tests but NOT the needle. Committed probe v11 data shows the search evaluates the QxB/Re7/QxR/QxQ trade line at +230..+196 cp over depths 8-14 where the trap adjudicator says the queen falls; the score landscape of the root alternatives is unknown. v6-dbg = v5 + print-only needle_score_landscape_diagnostic: every legal move's depth-8 score per needle case (top-12 + trap rank), so the v6 fix targets the real gap. Probes diagnostic only."
 }
