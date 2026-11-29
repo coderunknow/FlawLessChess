@@ -957,3 +957,21 @@ akimbo-0.1.1 with the unchanged rule: unrounded `ci95_calibrated[0] > 2000`
 for batch A, batch B, combined, and both registered controls, with ≥3 jointly
 gate-eligible anchors. Thresholds, suites, schedules, seeds and sample sizes
 are unchanged.
+
+## Operational amendment 2026-11-29: workflow scheduling concurrency only
+
+Append-only, registered before any further dispatch (the §8.3 recovery
+dispatches and the ENGINE-5 chain are still outstanding). The repository's
+GitHub Actions workflows gained a concurrency policy
+(`docs/WORKFLOW_CONCURRENCY.md`, commits `1c0c5f4`/`61ac698`) after two
+60-shard campaigns exhausted the shared runner pool on 2026-11-29. The change
+is **scheduling-only**: workflow-level concurrency queues
+(`flawlesschess-heavy-benchmark-queue`, `queue: max`, `cancel-in-progress:
+false`) and `strategy.max-parallel` caps (16 heavy / 8 medium). Nothing in the
+experimental contract changes — no shard, game, seed, schedule, opening
+suite, threshold, adjudication, or evidence-format edit; `benches/` and
+`scripts/` measurement code are untouched (the drift gate over `src`,
+`Cargo.*`, `scripts/`, pool and suites still enforces this). A campaign run's
+shards still contain every registered index and execute exactly the same
+frozen work; only how many run simultaneously is bounded, and pending
+dispatches are retained (up to 100 per queue) instead of being replaced.

@@ -1718,3 +1718,40 @@ Next: verify rev-61 aggregate → dispatch rev 62 (topple-0.2.1/B) → 63/64
 anchor-verify, screening, power assessment + review, confirmatory campaign,
 strict gate per `.arena-drafts/engine5-chain-checklist.md`) → full-diff audit +
 reconciliation. No merge/tag/release.
+
+## 2026-11-29: repository-wide GitHub Actions concurrency policy (scheduling-only)
+
+The 2026-11-29 incident (two ~60-shard campaigns held the whole shared runner
+pool; CI/gate/probe runs queued for hours) led to an explicit repository-wide
+concurrency policy, implemented and validated this session. Inventory of all
+8 workflows found zero concurrency groups and zero max-parallel caps — the
+`rating-run` shard matrix alone held 40 concurrent jobs.
+
+Policy (`docs/WORKFLOW_CONCURRENCY.md`): heavy benchmark family (rating-run,
+relative-benchmark) serializes on `flawlesschess-heavy-benchmark-queue` with
+`queue: max` (up to 100 pending runs retained; `cancel-in-progress: false`;
+the GitHub-supported `concurrency.queue` key added 2026-05-07 — verified
+against current docs and production usage; `queue: max` + `cancel-in-progress:
+true` is rejected by GitHub). Heavy budget 16 aggregate concurrent jobs,
+enforced structurally: shard matrix `max-parallel: 16`; quick/extended 8+8
+with `extended` sequenced after `quick` so independent matrices can never
+jointly exceed the budget. Medium family (anchor-verify, engine-probe) shares
+`flawlesschess-medium-integration-queue` (anchor builds capped 4; family peak
+6 ≤ 8). Light utilities (evidence-bridge, rating-gate, anchor-research) get
+private retained queues; CI stays independent. Recovery dispatches obey the
+same queue and caps.
+
+Regression suite `scripts/test_workflow_concurrency.py` (70 checks, in the
+ci.yml suite list) parses the real workflow files and fails closed on: missing
+classification marker (new workflows cannot bypass), missing shared heavy
+queue, `cancel-in-progress: true`, missing/over-budget max-parallel, antichain
+(aggregate) concurrency above budget computed from the needs graph, non-`max`
+queue configs, and benchmark-shaped work claiming light class. Mutation-tested
+(dropping max-parallel, setting cancel-in-progress, unclassified workflow,
+oversized independent matrices all fail the suite). All 19 suites green
+locally (112+43+95+7/7+7/7+33+44+121+17+16+70 + short ones). actionlint
+(WASM build) reports only its two known stale-schema gaps (`queue:` key —
+rhysd/actionlint#657; `ubuntu-24.04` label) — both pre-date this change /
+are accepted by GitHub. Live canary `concurrency-smoke.yml` demonstrates
+pending-run retention with two rapid pushes. Benchmark evidence requirements
+are untouched; PREREGISTRATION.md carries the append-only operational note.
