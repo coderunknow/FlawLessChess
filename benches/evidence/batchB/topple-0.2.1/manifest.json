@@ -1,0 +1,25 @@
+{
+  "anchor": "topple-0.2.1",
+  "anchor_sha256": "c5443e6f81aef3bfa033ee6233e2064c9fcc50c64cd41f74adbbf66d61c38ac6",
+  "batch": "B",
+  "engine_sha256": "bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329",
+  "merge_rule": "counted games only; schedule_index must cover 0..n-1 exactly once; 60 registered openings x 4 slots (AB/BA pairs)",
+  "merged_sha256": "38c58f0919129df08ed9a9a8a531aaa63adfffd93ec6bff28627479f3b096dce",
+  "n_counted": 240,
+  "n_runs": 1,
+  "opening_suite_sha256": "744a3981cc312a676ba259962309858b7d2fc645094bf2dccf5391e77f2f9dd4",
+  "provenance": [
+    {
+      "manifest": "4e50a15a252a440de498698840e84524d7c130d18e8248b2f9f9426b5f800dfe",
+      "n_counted": 240,
+      "n_replay": 0,
+      "run": "run-46218236268",
+      "run_games_sha256": "4e50a15a252a440de498698840e84524d7c130d18e8248b2f9f9426b5f800dfe"
+    }
+  ],
+  "time_control": {
+    "mode": "clock",
+    "period_moves": 40,
+    "period_seconds": 900.0
+  }
+}
