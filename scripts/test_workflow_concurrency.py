@@ -1,0 +1,416 @@
+#!/usr/bin/env python3
+"""Regression tests for the repository-wide GitHub Actions concurrency policy.
+
+The policy (docs/WORKFLOW_CONCURRENCY.md) exists because two 60-shard benchmark
+campaigns once consumed essentially the entire shared runner pool and starved
+unrelated CI. These tests parse the REAL workflow files and fail closed:
+
+  * every workflow must carry exactly one explicit ``# concurrency-policy:``
+    class marker (a brand-new workflow cannot silently bypass the policy);
+  * heavy benchmark workflows share ONE retained queue (``queue: max``) and
+    never cancel running or pending runs;
+  * every heavy/medium matrix pins ``strategy.max-parallel`` within its budget
+    and keeps ``fail-fast: false`` where partial evidence matters;
+  * the AGGREGATE concurrent heavy-job count per workflow run is proved from
+    the needs graph (max-weight antichain), not assumed per matrix;
+  * ``cancel-in-progress: true`` and single-pending (non-``max``) queues are
+    rejected wherever benchmark requests must be retained.
+
+Budgets are deliberate and documented: HEAVY_BUDGET = 16 (the initial
+heavy-workload budget set on 2026-11-29), MEDIUM_BUDGET = 8. Changing them is
+a policy change: update docs/WORKFLOW_CONCURRENCY.md and these constants
+together, on purpose.
+"""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import sys
+
+try:
+    import yaml
+except ImportError:  # pragma: no cover - CI installs pyyaml alongside chess
+    print("PyYAML is required for the workflow concurrency policy tests")
+    raise
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+WORKFLOWS = ROOT / ".github" / "workflows"
+
+HEAVY_BUDGET = 16
+MEDIUM_BUDGET = 8
+HEAVY_GROUP = "flawlesschess-heavy-benchmark-queue"
+MEDIUM_GROUP = "flawlesschess-medium-integration-queue"
+VALID_CLASSES = {
+    "heavy-benchmark",
+    "medium-integration",
+    "light-ci",
+    "light-utility",
+}
+BENCHMARK_MATRIX_AXES = {"shard_index", "replicate", "variant"}
+BENCHMARK_STEP_RE = re.compile(
+    r"(^|[\s/'\"])scripts/(match|relative_benchmark|reduce_for_offline)\.py[\s'\"]"
+)
+MARKER_RE = re.compile(r"^#\s*concurrency-policy:\s*([a-z-]+)\s*$", re.MULTILINE)
+
+PASS = 0
+FAIL = 0
+
+
+def check(cond: bool, msg: str) -> bool:
+    global PASS, FAIL
+    if cond:
+        PASS += 1
+    else:
+        FAIL += 1
+        print(f"FAIL: {msg}")
+    return cond
+
+
+class Workflow:
+    def __init__(self, path: pathlib.Path):
+        self.path = path
+        self.rel = str(path.relative_to(ROOT))
+        self.text = path.read_text()
+        self.data = yaml.safe_load(self.text) or {}
+        markers = MARKER_RE.findall(self.text)
+        self.markers = markers
+        self.policy = markers[0] if len(markers) == 1 else None
+        self.name = self.data.get("name", path.stem)
+
+    # ---- structural accessors -------------------------------------------------
+    def jobs(self) -> dict:
+        return self.data.get("jobs") or {}
+
+    def workflow_concurrency(self) -> dict | None:
+        c = self.data.get("concurrency")
+        return c if isinstance(c, dict) else None
+
+    def all_concurrency_blocks(self) -> list[tuple[str, dict]]:
+        blocks = []
+        w = self.workflow_concurrency()
+        if w is not None:
+            blocks.append(("(workflow)", w))
+        for jn, j in self.jobs().items():
+            if isinstance(j, dict) and isinstance(j.get("concurrency"), dict):
+                blocks.append((jn, j["concurrency"]))
+        return blocks
+
+    def matrix_jobs(self) -> list[tuple[str, dict, dict]]:
+        out = []
+        for jn, j in self.jobs().items():
+            strat = (j or {}).get("strategy") or {}
+            if isinstance(strat.get("matrix"), dict):
+                out.append((jn, j, strat))
+        return out
+
+    def needs(self, job_name: str) -> list[str]:
+        n = self.jobs()[job_name].get("needs") or []
+        return [n] if isinstance(n, str) else list(n)
+
+    def reaches(self, a: str, b: str) -> bool:
+        """True if job b is reachable from a through `needs` (a runs before b)."""
+        seen, stack = set(), [a]
+        while stack:
+            cur = stack.pop()
+            for nxt in self.needs(cur):
+                if nxt == b:
+                    return True
+                if nxt not in seen:
+                    seen.add(nxt)
+                    stack.append(nxt)
+        return False
+
+    def job_weight(self, job_name: str) -> int:
+        """Concurrent-job weight: max-parallel for matrices, 1 for singletons."""
+        j = self.jobs()[job_name]
+        strat = j.get("strategy") or {}
+        if isinstance(strat.get("matrix"), dict):
+            mp = strat.get("max-parallel")
+            return int(mp) if isinstance(mp, int) and not isinstance(mp, bool) else 0
+        return 1
+
+    def peak_concurrent_jobs(self) -> int:
+        """Max-weight antichain: jobs that can execute simultaneously (no
+        needs-ordering between any pair) with the sum of their weights."""
+        names = list(self.jobs())
+        worst = 0
+        for mask in range(1 << len(names)):
+            subset = [names[i] for i in range(len(names)) if mask & (1 << i)]
+            ordered = any(
+                self.reaches(a, b) or self.reaches(b, a)
+                for i, a in enumerate(subset)
+                for b in subset[i + 1 :]
+            )
+            if not ordered:
+                worst = max(worst, sum(self.job_weight(n) for n in subset))
+        return worst
+
+    def has_benchmark_shape(self) -> bool:
+        for _, _j, strat in self.matrix_jobs():
+            axes = set(strat.get("matrix") or {})
+            if axes & BENCHMARK_MATRIX_AXES:
+                return True
+        for _jn, j in self.jobs().items():
+            for step in (j or {}).get("steps") or []:
+                run = step.get("run") if isinstance(step, dict) else None
+                if isinstance(run, str) and BENCHMARK_STEP_RE.search(run):
+                    return True
+        return False
+
+    def has_long_running_matrix_job(self) -> bool:
+        for _jn, _j, _strat in self.matrix_jobs():
+            t = _j.get("timeout-minutes")
+            if isinstance(t, int) and t >= 60:
+                return True
+        return False
+
+
+def load_workflows() -> list[Workflow]:
+    return [Workflow(p) for p in sorted(WORKFLOWS.glob("*.yml"))]
+
+
+# ---------------------------------------------------------------------------
+# 1. Classification: a new workflow cannot bypass the policy.
+# ---------------------------------------------------------------------------
+def test_every_workflow_has_exactly_one_policy_class() -> None:
+    for wf in load_workflows():
+        check(
+            wf.policy in VALID_CLASSES,
+            f"{wf.rel}: needs exactly one '# concurrency-policy: <class>' marker "
+            f"with class in {sorted(VALID_CLASSES)}; found markers={wf.markers}",
+        )
+
+
+# ---------------------------------------------------------------------------
+# 2. Heavy workflows share the retained benchmark queue.
+# ---------------------------------------------------------------------------
+def test_heavy_workflows_share_the_retained_benchmark_queue() -> None:
+    for wf in load_workflows():
+        if wf.policy != "heavy-benchmark":
+            continue
+        c = wf.workflow_concurrency()
+        if not check(
+            c is not None,
+            f"{wf.rel}: heavy-benchmark workflow is missing the shared concurrency group",
+        ):
+            continue
+        check(
+            c.get("group") == HEAVY_GROUP,
+            f"{wf.rel}: heavy group must be '{HEAVY_GROUP}', got {c.get('group')!r}",
+        )
+        check(
+            c.get("queue") == "max",
+            f"{wf.rel}: heavy queue must be 'max' so pending runs are retained, "
+            f"got {c.get('queue')!r}",
+        )
+        check(
+            c.get("cancel-in-progress") is not True,
+            f"{wf.rel}: heavy queue must never set cancel-in-progress: true",
+        )
+
+
+# ---------------------------------------------------------------------------
+# 3. No benchmark-family workflow cancels running work.
+# ---------------------------------------------------------------------------
+def test_no_cancel_in_progress_in_benchmark_families() -> None:
+    for wf in load_workflows():
+        if wf.policy not in ("heavy-benchmark", "medium-integration"):
+            continue
+        for where, block in wf.all_concurrency_blocks():
+            check(
+                block.get("cancel-in-progress") is not True,
+                f"{wf.rel} ({where}): cancel-in-progress: true is forbidden in the "
+                "benchmark families — it discards running work",
+            )
+
+
+# ---------------------------------------------------------------------------
+# 4. Heavy matrices are explicitly capped within the budget.
+# ---------------------------------------------------------------------------
+def test_heavy_matrices_have_explicit_budgeted_max_parallel() -> None:
+    for wf in load_workflows():
+        if wf.policy != "heavy-benchmark":
+            continue
+        for jn, _j, strat in wf.matrix_jobs():
+            mp = strat.get("max-parallel")
+            check(
+                isinstance(mp, int) and not isinstance(mp, bool) and 1 <= mp <= HEAVY_BUDGET,
+                f"{wf.rel}:{jn}: heavy matrix must set strategy.max-parallel to an "
+                f"integer in 1..{HEAVY_BUDGET}, got {mp!r}",
+            )
+            check(
+                strat.get("fail-fast") is False,
+                f"{wf.rel}:{jn}: heavy matrix must set fail-fast: false so partial "
+                "evidence and recovery survive",
+            )
+
+
+# ---------------------------------------------------------------------------
+# 5. AGGREGATE heavy concurrency is enforced, not assumed per matrix.
+# ---------------------------------------------------------------------------
+def test_heavy_aggregate_concurrency_within_budget() -> None:
+    for wf in load_workflows():
+        if wf.policy != "heavy-benchmark":
+            continue
+        peak = wf.peak_concurrent_jobs()
+        check(
+            peak <= HEAVY_BUDGET,
+            f"{wf.rel}: needs-graph peak concurrent heavy jobs is {peak} "
+            f"(> {HEAVY_BUDGET}); independent matrices must be sequenced or "
+            "capped so their combined execution fits the budget",
+        )
+
+
+# ---------------------------------------------------------------------------
+# 6. Medium matrices are capped too.
+# ---------------------------------------------------------------------------
+def test_medium_matrices_capped() -> None:
+    for wf in load_workflows():
+        if wf.policy != "medium-integration":
+            continue
+        for jn, _j, strat in wf.matrix_jobs():
+            mp = strat.get("max-parallel")
+            check(
+                isinstance(mp, int) and not isinstance(mp, bool) and 1 <= mp <= MEDIUM_BUDGET,
+                f"{wf.rel}:{jn}: medium matrix must set strategy.max-parallel to an "
+                f"integer in 1..{MEDIUM_BUDGET}, got {mp!r}",
+            )
+            check(
+                strat.get("fail-fast") is False,
+                f"{wf.rel}:{jn}: medium matrix must set fail-fast: false",
+            )
+        peak = wf.peak_concurrent_jobs()
+        check(
+            peak <= MEDIUM_BUDGET,
+            f"{wf.rel}: needs-graph peak concurrent medium jobs is {peak} "
+            f"(> {MEDIUM_BUDGET})",
+        )
+
+
+# ---------------------------------------------------------------------------
+# 7. Light work stays out of the benchmark queues.
+# ---------------------------------------------------------------------------
+def test_light_workflows_stay_out_of_benchmark_queues() -> None:
+    groups_in_use: dict[str, str] = {}
+    for wf in load_workflows():
+        for where, block in wf.all_concurrency_blocks():
+            g = block.get("group")
+            if not isinstance(g, str):
+                continue
+            check(
+                g not in (HEAVY_GROUP, MEDIUM_GROUP) or wf.policy in ("heavy-benchmark", "medium-integration"),
+                f"{wf.rel} ({where}): group {g!r} is reserved for the benchmark "
+                "families; light workflows must not join it",
+            )
+            if wf.policy in ("light-ci", "light-utility"):
+                check(
+                    not g.startswith("flawlesschess-heavy") and not g.startswith("flawlesschess-medium"),
+                    f"{wf.rel} ({where}): light workflow uses benchmark-family group {g!r}",
+                )
+            if wf.policy == "light-ci":
+                check(
+                    g is None or g.startswith("flawlesschess-light-"),
+                    f"{wf.rel} ({where}): light-ci must be ungrouped or use a "
+                    f"'flawlesschess-light-*' group, got {g!r}",
+                )
+            if wf.policy == "light-utility":
+                check(
+                    isinstance(g, str) and g.startswith("flawlesschess-light-"),
+                    f"{wf.rel} ({where}): light-utility workflows need a private "
+                    f"'flawlesschess-light-*' group, got {g!r}",
+                )
+            # group-name uniqueness outside the two shared families
+            if g in (HEAVY_GROUP, MEDIUM_GROUP):
+                expected = "heavy-benchmark" if g == HEAVY_GROUP else "medium-integration"
+                check(
+                    wf.policy == expected,
+                    f"{wf.rel} ({where}): group {g!r} only belongs to {expected} workflows",
+                )
+            else:
+                prev = groups_in_use.get(g)
+                if prev is not None and prev != wf.rel:
+                    check(
+                        False,
+                        f"{wf.rel} and {prev} share group {g!r}; light groups must be "
+                        "private per workflow or they serialize against each other",
+                    )
+                groups_in_use[g] = wf.rel
+
+
+# ---------------------------------------------------------------------------
+# 8. Queue configuration must never silently replace pending runs.
+# ---------------------------------------------------------------------------
+def test_queue_is_never_single_where_runs_must_be_retained() -> None:
+    for wf in load_workflows():
+        if wf.policy not in ("heavy-benchmark", "medium-integration", "light-utility"):
+            continue
+        for where, block in wf.all_concurrency_blocks():
+            check(
+                block.get("queue") == "max",
+                f"{wf.rel} ({where}): queue must be 'max' (retain pending runs); "
+                f"got {block.get('queue')!r} — the default single-pending queue "
+                "silently replaces older pending runs",
+            )
+
+
+# ---------------------------------------------------------------------------
+# 9. Benchmark-shaped work cannot be downgraded to light.
+# ---------------------------------------------------------------------------
+def test_benchmark_shaped_workflows_cannot_claim_light() -> None:
+    for wf in load_workflows():
+        if wf.policy in ("heavy-benchmark", "medium-integration"):
+            continue
+        check(
+            not wf.has_benchmark_shape(),
+            f"{wf.rel}: runs benchmark-shaped work (shard/replicate/variant matrix "
+            "or scripts/match.py / scripts/relative_benchmark.py execution) but is "
+            f"classified {wf.policy!r} — it must join the heavy benchmark family",
+        )
+        if wf.has_long_running_matrix_job():
+            check(
+                False,
+                f"{wf.rel}: a matrix job with timeout-minutes >= 60 must be "
+                "classified heavy-benchmark or medium-integration, not "
+                f"{wf.policy!r}",
+            )
+
+
+# ---------------------------------------------------------------------------
+# 10. The smoke canary can never become a campaign path.
+# ---------------------------------------------------------------------------
+def test_smoke_workflow_cannot_dispatch_benchmarks() -> None:
+    smoke = WORKFLOWS / "concurrency-smoke.yml"
+    if not smoke.exists():  # pragma: no cover - canary is optional
+        return
+    wf = Workflow(smoke)
+    check(
+        not wf.has_benchmark_shape() and not wf.has_long_running_matrix_job(),
+        f"{wf.rel}: the concurrency canary must stay trivial — no benchmark "
+        "machinery may be added to it",
+    )
+    text = wf.text
+    for forbidden in ("benches/dispatch.json", "make_batch_dispatch.py", "rating-run"):
+        check(
+            forbidden not in text,
+            f"{wf.rel}: must not reference {forbidden!r}",
+        )
+
+
+def main() -> int:
+    test_every_workflow_has_exactly_one_policy_class()
+    test_heavy_workflows_share_the_retained_benchmark_queue()
+    test_no_cancel_in_progress_in_benchmark_families()
+    test_heavy_matrices_have_explicit_budgeted_max_parallel()
+    test_heavy_aggregate_concurrency_within_budget()
+    test_medium_matrices_capped()
+    test_light_workflows_stay_out_of_benchmark_queues()
+    test_queue_is_never_single_where_runs_must_be_retained()
+    test_benchmark_shaped_workflows_cannot_claim_light()
+    test_smoke_workflow_cannot_dispatch_benchmarks()
+    print(f"\n{PASS} checks passed, {FAIL} failed")
+    return 1 if FAIL else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
