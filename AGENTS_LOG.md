@@ -1778,3 +1778,38 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
   (color-aware study scoring, fail-closed G2, persist-credentials on study
   checkouts); rustup/GH_TOKEN pre-existing patterns documented accepted.
   CodeRabbit review requested on PR #6 (13:57Z) — pending response.
+
+---
+
+## Session 2026-11-29 15:00–16:20Z (study salvage + deep audit continued)
+
+- Discovered `gh run download` is blocked in the working sandbox (artifact blob
+  host unreachable) — the dispatched study's artifact would be UNREADABLE from
+  here. Built the salvage path instead: `scripts/analyze_match_parallel_study.py`
+  (the corrected study analysis — color-aware AB/BA scoring, fail-closed G2,
+  G1/G3 gates — factored into a committed, tested script) and rewrote
+  `match-parallel-validation.yml` with resolve/study/salvage jobs. The study job
+  now COMMITS results (`benches/diagnostics/match-parallel-validation/run-<id>/`,
+  engine-probe cherry-pick pattern) and emits API-readable gate annotations; the
+  salvage job imports another run's artifact INSIDE Actions
+  (`actions/download-artifact@v4` + run-id), re-runs the corrected analyzer, and
+  commits — this recovers run 46269740125 without a duplicate study execution.
+- The new tests caught two real bugs in the analysis script before commit (telemetry
+  key mapping; summary-dict key). Parallel suite now 63/63 (`test_study_analysis`,
+  12 checks).
+- Deep audit of the evidence bridge: `sha_of` (pool-resolved), pagination,
+  attempt-specific completion filter, `collect_completed_shards.py`,
+  `aggregate_shards.py` (fail-closed identity/completeness/duplicate checks,
+  canonical record-set sort) — all clean. The `"*"` move-cap records are
+  `counted=False` and the estimator skips them (`rating_estimator.py:100`);
+  score_for never sees them. `aggregate_shards.py` exists since `6ab5b33`
+  (present at every dispatch ref). Recovery mechanism is dispatch.json
+  `recovery_dispatch` + slot lists — no `mark-batch-complete.yml` exists or is
+  needed (earlier narrative shorthand was misleading).
+- `try_merge_confirmatory.py` + `run_gate_when_evidence-complete.sh` re-audited:
+  exact registered gate contract, fail-closed missing evidence (exit 2).
+- Doc count sync (`dd4d22b`): 119 serial / 63 parallel across FULL_DIFF_AUDIT,
+  MATCH_PARALLEL, MERGE_REPORT, this log.
+- Commits: `c7a2ae3` (analyzer + salvage machinery), `dd4d22b` (doc sync).
+  Campaign runs untouched (rev62 draining 54+/61; rev63 32 running; rev64 60
+  queued; study/recovery/bridge/probe all queued or pending).
