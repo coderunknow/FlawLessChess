@@ -13,7 +13,6 @@ backward compatibility of the default serial mode.
 """
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -21,7 +20,6 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import match  # noqa: E402
 import test_match as base  # noqa: E402  (stub engine + runner helpers)
 
 HERE = os.path.dirname(os.path.abspath(__file__))

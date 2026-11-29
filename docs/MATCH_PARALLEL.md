@@ -33,6 +33,25 @@ Flawless is clamped to `Threads: 1` (`src/uci.rs`: `option name Threads type
 spin default 1 min 1 max 1`), so `--assume-engine-threads 1` is exact for the
 focus engine; the validation study empirically verifies the total CPU demand.
 
+## Thread-usage verification (source audit, 2026-11-29)
+
+`--assume-engine-threads 1` is exact for **every** engine the confirmatory
+workflow seats, verified in each engine's source (frozen tag tarballs from
+`binary_source_url` in `benches/anchor-pool.json`):
+
+| Engine | Evidence |
+|--------|----------|
+| Flawless (cb7242c) | `src/uci.rs`: `Threads` option `default 1 min 1 max 1` — clamped single-threaded |
+| Topple 0.2.1 (v0.2.1) | `main.cpp`: `unsigned int threads = 1;` + `option name Threads ... default 1` |
+| Topple 0.1.1 (v0.1.1) | same code line (`threads = 1`) |
+| akimbo 0.1.1 | no threading APIs, no `Threads` option (single-threaded) |
+| Wowl 1.3.7 | no threading APIs, no `Threads` option |
+| WyldChess 1.1/1.2 | no threading APIs, no `Threads` option |
+
+With `--threads` unset, every seated engine uses exactly one thread per move,
+so `4 games × 1 thread = 4 busy cores` on a 4-vCPU runner is within budget by
+construction; the study's G1/G2 measurements confirm it under real load.
+
 ## Concurrency-safety invariants (enforced + tested)
 
 1. Every game runs its **own** engine pair; nothing engine-side is shared.

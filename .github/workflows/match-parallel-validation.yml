@@ -209,7 +209,7 @@ jobs:
                               nps[key].append(int(m.group(1)))
               return {"meta": meta, "games": games, "cpu": cpu, "nps": nps}
 
-          def score_for(game, engine_is_white_seat_of):
+          def score_for(game):
               # score from flawless's perspective, honoring AB/BA color reversal
               flawless_is_white = game["color_pair"] == "AB"
               if game["result"] == "1/2-1/2":
@@ -225,7 +225,7 @@ jobs:
           print("# Serial-vs-parallel validation study\n")
           for a, d in arms.items():
               med = {s: (statistics.median(v) if v else None) for s, v in d["nps"].items()}
-              scores = [score_for(g, True) for g in d["games"]]
+              scores = [score_for(g) for g in d["games"]]
               scored = [s for s in scores if s is not None]
               out["arms"][a] = {
                   "cpu": d["cpu"], "n_games": len(d["games"]),
@@ -260,7 +260,7 @@ jobs:
               sg, pg = s["games"], p["games"]
               deltas = []
               for i in range(min(len(sg), len(pg))):
-                  sp, pp = score_for(sg[i], True), score_for(pg[i], True)
+                  sp, pp = score_for(sg[i]), score_for(pg[i])
                   deltas.append({"i": i, "pair": sg[i]["color_pair"], "opening": sg[i]["opening"],
                                  "serial": sp, "parallel": pp,
                                  "delta": None if (sp is None or pp is None) else round(pp - sp, 3)})
