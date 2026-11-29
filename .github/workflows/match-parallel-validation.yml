@@ -65,6 +65,8 @@ jobs:
     steps:
       - name: Checkout harness (branch head carries scripts/)
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Resolve study parameters (marker file wins over inputs)
         env:
@@ -106,6 +108,7 @@ jobs:
         with:
           ref: ${{ env.ENGINE_REF }}
           path: engine-src
+          persist-credentials: false
 
       - name: Build Flawless (identical binary both arms)
         run: |
@@ -187,22 +190,34 @@ jobs:
       - name: Analyze (NPS ratios, CPU, results) and apply pre-registered gates
         run: |
           python3 - <<'PY' | tee /tmp/study-summary.md
-          import glob, json, os, re, statistics, sys
+          import json, os, re, statistics
 
           def load(arm):
               base = f"/tmp/study-{arm}"
               meta = json.load(open(f"{base}/out/meta.json"))
               games = [json.loads(l) for l in open(f"{base}/out/games.jsonl") if l.strip()]
               cpu = json.load(open(f"{base}/cpu-stats.json"))
-              nps = {"white": [], "black": []}
-              for side in ("white", "black"):
+              # tee logs are bound to the COMMAND (= engine identity): "white" log
+              # is always flawless, "black" log always topple, even in BA games.
+              nps = {"flawless": [], "topple": []}
+              for side, key in (("white", "flawless"), ("black", "topple")):
                   p = f"{base}/nps-{side}.log"
                   if os.path.exists(p):
                       for line in open(p):
                           m = re.search(r"\bnps (\d+)", line)
                           if m:
-                              nps[side].append(int(m.group(1)))
+                              nps[key].append(int(m.group(1)))
               return {"meta": meta, "games": games, "cpu": cpu, "nps": nps}
+
+          def score_for(game, engine_is_white_seat_of):
+              # score from flawless's perspective, honoring AB/BA color reversal
+              flawless_is_white = game["color_pair"] == "AB"
+              if game["result"] == "1/2-1/2":
+                  return 0.5
+              if game["result"] == "*":
+                  return None
+              white_won = game["result"] == "1-0"
+              return 1.0 if (white_won == flawless_is_white) else 0.0
 
           arms = {a: load(a) for a in ("serial-clock", "parallel-clock",
                                        "serial-movetime", "parallel-movetime")}
@@ -210,11 +225,13 @@ jobs:
           print("# Serial-vs-parallel validation study\n")
           for a, d in arms.items():
               med = {s: (statistics.median(v) if v else None) for s, v in d["nps"].items()}
+              scores = [score_for(g, True) for g in d["games"]]
+              scored = [s for s in scores if s is not None]
               out["arms"][a] = {
                   "cpu": d["cpu"], "n_games": len(d["games"]),
                   "results": [g["result"] for g in d["games"]],
-                  "score_flawless": sum(1 if g["result"] == "1-0" else 0.5 if g["result"] == "1/2-1/2" else 0
-                                        for g in d["games"]),
+                  "score_flawless": sum(scored) if len(scored) == len(scores) else
+                                   f"{sum(scored)} over {len(scored)} scored ({len(scores) - len(scored)} unadjudicated)",
                   "nps_median": med, "nps_samples": {s: len(v) for s, v in d["nps"].items()},
                   "wall_seconds_per_game_mean": round(
                       statistics.mean(g["wall_seconds"] for g in d["games"]), 2) if d["games"] else None,
@@ -228,23 +245,25 @@ jobs:
               g1 = p["cpu"]["busy_cores_avg"] >= 3.0
               ratios = {}
               g2 = True
-              for side in ("white", "black"):
-                  if s["nps_median"][side] and p["nps_median"][side]:
-                      r = p["nps_median"][side] / s["nps_median"][side]
-                      ratios[side] = round(r, 4)
-                      if not (0.85 <= r <= 1.15):
-                          g2 = False
-              # G3: per-pair score deltas vs color
+              for eng in ("flawless", "topple"):
+                  ns, np_ = s["nps_samples"][eng], p["nps_samples"][eng]
+                  if ns < 10 or np_ < 10 or not s["nps_median"][eng] or not p["nps_median"][eng]:
+                      # FAIL CLOSED: telemetry missing/insufficient cannot verify G2.
+                      g2 = False
+                      ratios[eng] = f"insufficient telemetry (serial={ns}, parallel={np_} samples)"
+                      continue
+                  r = p["nps_median"][eng] / s["nps_median"][eng]
+                  ratios[eng] = round(r, 4)
+                  if not (0.85 <= r <= 1.15):
+                      g2 = False
+              # G3: per-pair score deltas (flawless perspective, color-aware)
               sg, pg = s["games"], p["games"]
-              pairs = {}
-              for g in sg + pg:
-                  pass
               deltas = []
               for i in range(min(len(sg), len(pg))):
-                  sp = 1 if sg[i]["result"] == "1-0" else 0.5 if sg[i]["result"] == "1/2-1/2" else 0
-                  pp = 1 if pg[i]["result"] == "1-0" else 0.5 if pg[i]["result"] == "1/2-1/2" else 0
+                  sp, pp = score_for(sg[i], True), score_for(pg[i], True)
                   deltas.append({"i": i, "pair": sg[i]["color_pair"], "opening": sg[i]["opening"],
-                                 "serial": sp, "parallel": pp, "delta": round(pp - sp, 3)})
+                                 "serial": sp, "parallel": pp,
+                                 "delta": None if (sp is None or pp is None) else round(pp - sp, 3)})
               out["gates"][mode] = {"G1_utilization": g1, "G2_nps_ratios": ratios, "G2_pass": g2,
                                     "G3_pair_deltas": deltas}
               print(f"\n### gates/{mode}: G1={g1} (par {p['cpu']['busy_cores_avg']} cores) "
