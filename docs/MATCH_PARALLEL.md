@@ -83,14 +83,27 @@ semantics, duplicate rejection, and pipeline determinism.
 
 ## Validation study (`match-parallel-validation.yml`)
 
-Dispatched manually (workflow_dispatch) as a diagnostic — never evidence.
-Identical binary (Flawless @ `cb7242c…`, one build) and identical schedule
+Dispatched through the registered marker
+`benches/diagnostics/match-parallel-validation-request.json` (push-triggered —
+deliberate dispatch of a branch-only workflow) or workflow_dispatch, as a
+diagnostic — never evidence. Identical binary (Flawless @ `cb7242c…`, one
+build) and identical schedule
 (first 8 openings of `benches/rating-openings-batchA.txt`, AB/BA) in both arms
 on the same runner; opponent is the pool-verified topple-0.2.1 build.
 Two sections: clock `40/2` × 8 games/arm, movetime 300 ms × 16 games/arm.
 
 Measured per arm: wall-clock, cgroup CPU seconds → busy cores, per-engine
 median NPS (via `scripts/uci_tee.py` side telemetry), and game results.
+
+The study job COMMITS its outputs (games/meta/cpu-stats/NPS + the corrected
+analysis from `scripts/analyze_match_parallel_study.py`) to
+`benches/diagnostics/match-parallel-validation/run-<id>/` and emits the gate
+values as run annotations — artifact blobs are unreachable from the working
+sandbox, so committed evidence is the record. A `salvage` mode
+(`artifact_import_run_id` in the marker) re-imports another run's study
+artifact inside Actions and re-runs the committed analyzer — used to recover
+runs whose workflow predates the commit step. The analyzer's gates are
+fail-closed: G2 requires ≥ 10 NPS samples per engine/arm.
 
 Pre-registered gates (see PREREGISTRATION.md):
 
