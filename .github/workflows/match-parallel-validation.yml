@@ -41,6 +41,13 @@ on:
       engine_ref:
         description: "git ref of the engine source to build (same binary both arms)"
         default: "cb7242cbb9a88a17e9c1a2b11437a507733e46eb"
+  # Deliberate dispatch: this branch-only workflow cannot be workflow_dispatch'ed
+  # (GHA requires the file on the default branch), so the registered marker file
+  # is the dispatch trigger — the repo's established engine-probe pattern. The
+  # marker carries the study parameters and doubles as the registered record.
+  push:
+    paths:
+      - "benches/diagnostics/match-parallel-validation-request.json"
 
 permissions:
   contents: read
@@ -59,10 +66,45 @@ jobs:
       - name: Checkout harness (branch head carries scripts/)
         uses: actions/checkout@v4
 
+      - name: Resolve study parameters (marker file wins over inputs)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          IN_TC: ${{ inputs.tc }}
+          IN_CLOCK_GAMES: ${{ inputs.clock_games }}
+          IN_MOVETIME_GAMES: ${{ inputs.movetime_games }}
+          IN_MOVETIME_MS: ${{ inputs.movetime_ms }}
+          IN_PAR: ${{ inputs.parallel_games }}
+          IN_ENGINE_REF: ${{ inputs.engine_ref }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee -a "$GITHUB_ENV"
+          import json, os
+          marker = "benches/diagnostics/match-parallel-validation-request.json"
+          p = {
+              "TC": os.environ.get("IN_TC") or "40/2",
+              "CLOCK_GAMES": os.environ.get("IN_CLOCK_GAMES") or "8",
+              "MOVETIME_GAMES": os.environ.get("IN_MOVETIME_GAMES") or "16",
+              "MOVETIME_MS": os.environ.get("IN_MOVETIME_MS") or "300",
+              "PAR": os.environ.get("IN_PAR") or "4",
+              "ENGINE_REF": os.environ.get("IN_ENGINE_REF") or "cb7242cbb9a88a17e9c1a2b11437a507733e46eb",
+          }
+          if os.environ.get("EVENT_NAME") == "push" and os.path.exists(marker):
+              m = json.load(open(marker))
+              for k_src, k_dst in (("tc", "TC"), ("clock_games", "CLOCK_GAMES"),
+                                   ("movetime_games", "MOVETIME_GAMES"),
+                                   ("movetime_ms", "MOVETIME_MS"),
+                                   ("parallel_games", "PAR"), ("engine_ref", "ENGINE_REF")):
+                  if k_src in m:
+                      p[k_dst] = str(m[k_src])
+              print("marker:", json.dumps(m))
+          for k, v in p.items():
+              print(f"{k}={v}")
+          PY
+
       - name: Checkout frozen engine source
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.engine_ref }}
+          ref: ${{ env.ENGINE_REF }}
           path: engine-src
 
       - name: Build Flawless (identical binary both arms)
@@ -97,12 +139,8 @@ jobs:
           head -8 benches/rating-openings-batchA.txt > /tmp/study-openings.txt
 
       - name: Run study arms (clock + movetime)
-        env:
-          TC: ${{ inputs.tc }}
-          CLOCK_GAMES: ${{ inputs.clock_games }}
-          MOVETIME_GAMES: ${{ inputs.movetime_games }}
-          MOVETIME_MS: ${{ inputs.movetime_ms }}
-          PAR: ${{ inputs.parallel_games }}
+        # Parameters arrive as environment variables (TC, CLOCK_GAMES,
+        # MOVETIME_GAMES, MOVETIME_MS, PAR) resolved by the previous step.
         run: |
           set -euo pipefail
           ENG=./engine-src/target/release/flawless

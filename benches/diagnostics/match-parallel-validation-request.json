@@ -1,0 +1,18 @@
+{
+  "study": "serial-vs-parallel game execution validation",
+  "registration": "PREREGISTRATION.md — Operational amendment 2026-11-29: parallel game execution",
+  "diagnostic_only": true,
+  "tc": "40/2",
+  "clock_games": 8,
+  "movetime_games": 16,
+  "movetime_ms": 300,
+  "parallel_games": 4,
+  "engine_ref": "cb7242cbb9a88a17e9c1a2b11437a507733e46eb",
+  "opponent": "topple-0.2.1 (benches/anchor-pool.json, pool-verified build via scripts/anchor_build.sh)",
+  "schedule": "first 8 openings of benches/rating-openings-batchA.txt, repetitions 1, AB/BA pairs (identical both arms)",
+  "gates": {
+    "G1_utilization": "parallel arm busy-cores >= 3.0",
+    "G2_nps": "per-engine median-NPS ratio parallel/serial in [0.85, 1.15]",
+    "G3_results": "per-(opening,pair) score deltas + exact discordance; color-correlated divergence = bias finding"
+  }
+}
