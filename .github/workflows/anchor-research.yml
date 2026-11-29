@@ -15,6 +15,11 @@
 
 name: anchor-research
 
+# Least privilege (full-diff audit 2026-11-28): this workflow only fetches public pages and
+# uploads artifacts — it never writes to the repository.
+permissions:
+  contents: read
+
 on:
   workflow_dispatch:
     inputs:
