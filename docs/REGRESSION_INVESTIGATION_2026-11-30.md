@@ -49,18 +49,27 @@ halves: `98e5cd9 → a33065e` (check-extension bounding, `7ba0576`) −8.7 pts,
 `a33065e → 8e9cc8f` (ENGINE-5 patch v7) −8.8 pts. Each step is ≈1.1 SE on 40
 games — attribution requires the ablation screens below.
 
-## 3. Component ablation screens (in progress)
+## 3. Component ablation screens
 
 All vs the same baseline, same quick protocol, seed 20261124. Each ablation
-build = HEAD with exactly one play-affecting component disabled:
+build = HEAD with exactly one play-affecting component disabled. Each screen
+detects only effects ≳ 15 points (40-game noise ≈ ± 12.5 at ± 1 SE): these
+runs attribution-NARROW, they do not confirm (§5 is the confirmation plan).
 
-| build | disabled component | score | vs HEAD |
-|---|---|---|---|
-| ablA | RFP queen-attack guard (V7-A) | 42.5% | +2.5 (noise) |
-| ablB | qsearch queen-flight extension (V7-B) | (running) | |
-| ablC | qsearch quiet-threat search (V7-C) | (running) | |
-| ablF | eval a1 king-sentinel fix (V7-F) | (running) | |
-| ablEXT | check-extension bound EXT_BUDGET=3 | (running) | |
+| build | disabled component | W/D/L | score | vs HEAD (40.0%) |
+|---|---|---|---|---|
+| ablA | RFP queen-attack guard (V7-A) | 13/8/19 | 42.5% | +2.5 — ruled out |
+| ablB | qsearch queen-flight extension (V7-B) | 11/10/19 | 40.0% | +0.0 — ruled out |
+| ablC | qsearch quiet-threat search (V7-C) | 12/12/16 | 45.0% | +5.0 — mild signal, within noise |
+| ablF | eval a1 king-sentinel fix (V7-F) | 10/10/20 | 37.5% | −2.5 — ruled out |
+| ablEXT | ext_path ply+1 fix off (on `a33065e` base) | (running) | | isolates the extension half |
+
+**Screen reading:** no single v7 heuristic costs the ~18 points between
+`98e5cd9` (57.5%) and HEAD (40.0%). Standing candidates: (a) the extension
+half (`7ba0576` EXT_BUDGET=3 + `a33065e` ext_path fix) — pending ablEXT;
+(b) an interaction across v7 pieces; (c) a noisy local gradient (each bisect
+step ≈ 1.2 SE). The hosted aggregate (34.0%, 479 games) pins the true deficit
+as real and large; §5's confirmation design resolves the attribution.
 
 ## 4. Game-level evidence
 
