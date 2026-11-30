@@ -1003,8 +1003,35 @@ impl<'a> Searcher<'a> {
         best_score
     }
 
+    /// Trap-geometry gate (registered follow-up (2), REGRESSION_INVESTIGATION_2026-11-30
+    /// §6): the queen-trap qsearch layers are only needed where static stand-pat would
+    /// misprice the endangered queen — i.e. where the queen cannot fly to safety. A
+    /// queen's quiet flights are "covered" when it has at least one quiet flight square
+    /// and EVERY quiet flight square is attacked by the enemy. When a safe flight exists
+    /// the rescue is real and ordinary stand-pat is right; when no quiet flight exists
+    /// the hanging capture is already visible to capture-only quiescence. This is pure
+    /// attack geometry (no mobility counting — a trapped queen can have ample raw
+    /// mobility whose squares all die).
+    fn quiet_flights_all_covered(pos: &Position, us: usize, sq: Square) -> bool {
+        let flights = crate::attack::queen_attacks(sq, pos.occ_all) & !pos.occ_all;
+        if flights == 0 {
+            return false;
+        }
+        let opp = us ^ 1;
+        let mut f = flights;
+        while f != 0 {
+            let t = f.trailing_zeros() as Square;
+            if !pos.is_attacked(t, opp) {
+                return false;
+            }
+            f &= f - 1;
+        }
+        true
+    }
+
     /// Test-only convenience wrapper (the search itself calls `quiesce_with_moves`).
     #[cfg(test)]
+
     fn quiesce(&mut self, pos: &mut Position, alpha: i32, beta: i32, ply: i32) -> i32 {
         self.quiesce_with_moves(pos, alpha, beta, ply, None, QUEEN_FLIGHT_BUDGET)
     }
@@ -1136,7 +1163,12 @@ impl<'a> Searcher<'a> {
             n_enemy_queens += 1;
             eq &= eq - 1;
         }
-        let threat_mode = n_enemy_queens > 0 && flights_left > 0;
+        let threat_mode = n_enemy_queens > 0
+            && flights_left > 0
+            && (0..n_enemy_queens).any(|i| {
+                let esq = enemy_queen_squares[i] as Square;
+                pos.is_attacked(esq, us) || Self::quiet_flights_all_covered(pos, opp, esq)
+            });
         let stand_pat = if !in_chk && !queen_flight_mode {
             let sp = self.static_eval(pos);
             if sp >= beta {
