@@ -707,7 +707,14 @@ impl<'a> Searcher<'a> {
             };
         }
         if depth <= 0 {
-            return self.quiesce_with_moves(pos, alpha, beta, ply, Some(moves), QUEEN_FLIGHT_BUDGET);
+            return self.quiesce_with_moves(
+                pos,
+                alpha,
+                beta,
+                ply,
+                Some(moves),
+                QUEEN_FLIGHT_BUDGET,
+            );
         }
 
         // Null-move pruning (not in check, not PV, non-trivial material). Skip it in positions
@@ -757,7 +764,14 @@ impl<'a> Searcher<'a> {
         if depth <= 2 && !in_chk && !is_pv && !fifty_claim && alpha.abs() < MATE_BOUND && !sparse {
             let s = self.static_eval(pos);
             if s + 150 * depth <= alpha {
-                return self.quiesce_with_moves(pos, alpha, beta, ply, Some(moves), QUEEN_FLIGHT_BUDGET);
+                return self.quiesce_with_moves(
+                pos,
+                alpha,
+                beta,
+                ply,
+                Some(moves),
+                QUEEN_FLIGHT_BUDGET,
+            );
             }
         }
 
