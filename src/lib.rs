@@ -32,6 +32,7 @@ pub mod ablation;
 pub mod attack;
 pub mod endgame;
 pub mod eval;
+pub mod htn;
 pub mod movegen;
 pub mod position;
 pub mod search;

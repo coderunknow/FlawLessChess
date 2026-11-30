@@ -127,6 +127,10 @@ pub struct Searcher<'a> {
     /// this piece that improve its PST placement get a bounded ordering bonus.
     /// Ordering-only: no pruning, no eval effect. Feature switch `progress`.
     progress_piece: Option<(crate::types::Square, usize)>,
+    /// HTN strategic plan (ROADMAP_DESIGN §3): root-move ordering candidates
+    /// from the task analysis. Ordering-only; computed at root for depth >= 6;
+    /// feature switch `htn`.
+    htn_moves: Option<Vec<Move>>,
     lmr: [[i32; 256]; MAX_PLY as usize + 1],
     nodes: u64,
     /// `max_nodes` from the limits at construction. Enforced exactly, per node, by
@@ -168,6 +172,7 @@ impl<'a> Searcher<'a> {
             ablate: crate::ablation::mask(),
             history: [[0; 64 * 64]; 2],
             progress_piece: None,
+            htn_moves: None,
             lmr: build_lmr_table(),
             nodes: 0,
             node_cap,
@@ -339,6 +344,14 @@ impl<'a> Searcher<'a> {
                 quiet += (gain * 2).clamp(0, 1_500);
             }
         }
+        // HTN plan candidates (§3): a small root-only ordering bias.
+        if ply == 0 {
+            if let Some(ref plan_moves) = self.htn_moves {
+                if plan_moves.contains(&m) {
+                    quiet += 2_000;
+                }
+            }
+        }
         quiet
     }
 
@@ -386,6 +399,18 @@ impl<'a> Searcher<'a> {
     ) -> SearchResult {
         self.progress_piece = if (self.ablate & crate::ablation::PROGRESS) == 0 {
             crate::eval::worst_placed_piece(pos, pos.side)
+        } else {
+            None
+        };
+        // HTN strategic planning (§3): root-only, depth >= 6, ordering-only.
+        let max_depth = match self.limits.lock() {
+            Ok(l) => l.max_depth,
+            Err(e) => e.into_inner().max_depth,
+        };
+        self.htn_moves = if (self.ablate & crate::ablation::HTN) == 0 && max_depth >= 6 {
+            let legal = crate::movegen::generate_legal(pos);
+            let plan = crate::htn::analyze(pos, legal.as_slice());
+            Some(plan.candidates)
         } else {
             None
         };

@@ -17,13 +17,14 @@
 use std::sync::OnceLock;
 
 /// Term names understood by the switch. Keep in sync with `docs/ABLATIONS.md`.
-pub const TERMS: [&str; 6] = [
+pub const TERMS: [&str; 7] = [
     "space",
     "counter_move",
     "outpost",
     "pawn_structure",
     "fortress",
     "progress",
+    "htn",
 ];
 
 /// Mask bit for the `space` evaluation term.
@@ -42,6 +43,8 @@ pub const FORTRESS: u32 = 1 << 4;
 /// Mask bit for the `progress` move-ordering heuristic: root-tracked
 /// worst-placed-piece improvement bonuses in quiet-move ordering only.
 pub const PROGRESS: u32 = 1 << 5;
+/// Mask bit for the `htn` strategic planner: root move-ordering bias only.
+pub const HTN: u32 = 1 << 6;
 
 /// Maps a term name to its mask bit. Unknown names map to `0`, i.e. they disable nothing.
 pub fn term_bit(name: &str) -> u32 {
@@ -52,6 +55,7 @@ pub fn term_bit(name: &str) -> u32 {
         "pawn_structure" => PAWN_STRUCTURE,
         "fortress" => FORTRESS,
         "progress" => PROGRESS,
+        "htn" => HTN,
         _ => 0,
     }
 }
