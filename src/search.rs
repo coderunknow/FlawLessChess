@@ -2202,5 +2202,4 @@ mod queen_trap_tests {
         let r = s.search_root(&mut pos, Some(vec![illegal]), 1, &mut |_| {});
         assert_eq!(r.best_move, Move::NULL);
     }
-
 }
