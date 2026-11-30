@@ -36,6 +36,36 @@ FIXTURE = REPO_ROOT / "benches" / "quick-run-summaries.json"
 STATUS = REPO_ROOT / "STATUS.md"
 BRANCH = "arena/247fe7df-flawlesschess"
 
+
+def _resolve_branch_ref() -> str:
+    """Resolve the branch to a rev that `git log`/`rev-list` accept here.
+
+    CI checkouts are detached (pull_request: refs/pull/N/merge) and may carry
+    only remote-tracking refs or just the merge commit, so fall back through
+    the usual spellings before failing. The table must be reproducible on CI,
+    not only on a developer clone with the branch checked out.
+    """
+
+    def ok(rev: str) -> bool:
+        proc = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        return proc.returncode == 0
+
+    for cand in (BRANCH, f"origin/{BRANCH}", f"refs/remotes/origin/{BRANCH}"):
+        if ok(cand):
+            return cand
+    if ok("HEAD^2"):  # pull_request merge commit: second parent = branch tip
+        return "HEAD^2"
+    return BRANCH  # let git() fail with its usual diagnostic
+
+
+BRANCH_REF = _resolve_branch_ref()
+
 BEGIN = "<!-- BEGIN GENERATED: hosted quick-run table -->"
 END = "<!-- END GENERATED: hosted quick-run table -->"
 
@@ -169,7 +199,7 @@ def resolve_candidate(prefix: str) -> str | None:
 
 def branch_order() -> dict[str, int]:
     """Map every commit on the branch to its position in the branch history."""
-    commits = git("rev-list", "--reverse", "--first-parent", BRANCH).split("\n")
+    commits = git("rev-list", "--reverse", "--first-parent", BRANCH_REF).split("\n")
     return {commit: index for index, commit in enumerate(commits)}
 
 
@@ -188,7 +218,7 @@ def src_tree(commit: str) -> str | None:
 
 def last_src_change() -> str | None:
     proc = subprocess.run(
-        ["git", "log", "-1", "--format=%H", BRANCH, "--", "src/"],
+        ["git", "log", "-1", "--format=%H", BRANCH_REF, "--", "src/"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -207,7 +237,7 @@ def boundary_for_tree(tree: str) -> str | None:
     introduced more than once).
     """
     proc = subprocess.run(
-        ["git", "log", "--format=%H", BRANCH, "--", "src/"],
+        ["git", "log", "--format=%H", BRANCH_REF, "--", "src/"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -252,7 +282,7 @@ def build_rows(fixture: dict) -> tuple[list[dict], dict]:
     plainly that the candidate has no hosted quick runs yet.
     """
     order = branch_order()
-    head = git("rev-parse", BRANCH)
+    head = git("rev-parse", BRANCH_REF)
     head_src = src_tree(head)
     if head_src is None:
         raise RuntimeError(f"cannot read the `src/` tree of {BRANCH}")
