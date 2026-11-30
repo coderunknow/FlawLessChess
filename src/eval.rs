@@ -313,6 +313,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         outpost: 0,
     };
     let mut king_sq: Square = 0;
+    let mut king_found = false;
     let mut bishops = 0u32;
 
     // material + PST
@@ -330,6 +331,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
                 bishops += 1;
             } else if piece == KING {
                 king_sq = sq;
+                king_found = true;
             }
         }
     }
@@ -500,7 +502,9 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
             q &= q - 1;
         }
         // King
-        if king_sq != 0 {
+        // A king on a1 has square index 0; gate on a found-flag, never on the square value
+        // (the old `king_sq != 0` sentinel silently dropped the king's space on a1).
+        if king_found {
             add_space(attack::KING_ATTACKS[king_sq as usize]);
         }
         out.space = space_mg;
@@ -720,5 +724,23 @@ pub fn breakdown(pos: &Position) -> EvalBreakdown {
         eg,
         phase,
         total,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Regression: the space term gates the king's attack squares on a found-flag.
+    /// A king on a1 has square index 0; the previous `king_sq != 0` sentinel skipped it.
+    /// With only the two kings on a1/a8, both sides' king-space contributions are
+    /// SPACE_WEIGHT[a2]+SPACE_WEIGHT[b1]+SPACE_WEIGHT[b2] = 0+0+1 = 1 (a8 mirrors to
+    /// the same weights), so the net `space` breakdown must be 0 — with the old
+    /// sentinel it was −1 (white skipped, black counted).
+    #[test]
+    fn space_counts_the_king_on_a1() {
+        let pos = crate::position::Position::from_fen("k7/8/8/8/8/8/8/K7 w - - 0 1").expect("fen");
+        let b = breakdown(&pos);
+        assert_eq!(b.space, 0, "white king on a1 must contribute its space squares");
     }
 }

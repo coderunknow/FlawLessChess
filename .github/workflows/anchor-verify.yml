@@ -216,8 +216,11 @@ jobs:
           # ENGINE-3 (the in-flight campaign's frozen engine, binary 733de4e5...) carried the
           # pinned-baseline signature 141943aa23b3fc68. The bounded check-extension fix
           # (7ba0576 + a33065e) intentionally changes the search, so ENGINE-4's identity is
-          # 849a85bf7e8e1eba; that is the signature this workflow now pins and reports.
-          WANT_SIG="849a85bf7e8e1eba"
+          # 849a85bf7e8e1eba. ENGINE-5 = cb7242c + benches/diagnostics/queen-trap-fix-v7.patch
+          # (bounded quiet-queen-threat qsearch + flag-misalignment fix + pawn-geometry fix +
+          # SF-grounded needle contract + eval a1-sentinel fix; PREREGISTRATION 2026-11-29
+          # ENGINE-5 amendment): identity f888ca99ca4ddd00.
+          WANT_SIG="f888ca99ca4ddd00"
           [ "$SIG" = "$WANT_SIG" ] || { echo "::error::bench signature mismatch: got $SIG want $WANT_SIG"; exit 7; }
           SHA=$(sha256sum "./$BIN" | cut -d' ' -f1)
           echo "binary_sha256=$SHA"
