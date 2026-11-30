@@ -269,19 +269,27 @@ jobs:
 
       - name: Analyze (committed analyzer; pre-registered gates)
         run: |
-          set -euo pipefail
-          python3 scripts/analyze_match_parallel_study.py /tmp | tee /tmp/study-summary-run.txt
-          # API-readable fallback for the gate verdicts (artifact access can be
-          # blocked in downstream tooling; annotations ride the checks API).
-          verdict=$(python3 -c "import json;print(json.load(open('/tmp/analysis.json'))['verdict_accept_parallel'])")
-          echo "::notice title=match-parallel-validation gates::verdict_accept_parallel=$verdict"
+          set -uo pipefail
+          # Surface the analyzer's verdict even (especially) when it fails:
+          # annotations are the API-readable channel.
+          python3 scripts/analyze_match_parallel_study.py /tmp > /tmp/study-summary-run.txt 2>&1
+          rc=$?
+          cat /tmp/study-summary-run.txt
+          tail -15 /tmp/study-summary-run.txt | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | sed 's/^/::error::analysis: /'
           python3 - <<'PY'
           import json
-          out = json.load(open("/tmp/analysis.json"))
-          for mode, g in out["gates"].items():
+          try:
+              out = json.load(open("/tmp/analysis.json"))
+          except Exception as exc:
+              print(f"::error::analysis.json unreadable: {exc}")
+              raise SystemExit(0)
+          verdict = out.get("verdict_accept_parallel")
+          print(f"::notice title=match-parallel-validation gates::verdict_accept_parallel={verdict}")
+          for mode, g in out.get("gates", {}).items():
               print(f"::notice title=gates/{mode}::G1={g['G1_utilization']} G2={g['G2_pass']} "
                     f"ratios={g['G2_nps_ratios']}")
           PY
+          exit "$rc"
 
       - name: Collect study outputs
         if: always()

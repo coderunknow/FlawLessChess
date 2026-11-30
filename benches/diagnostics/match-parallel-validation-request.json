@@ -15,6 +15,6 @@
     "G2_nps": "per-engine median-NPS ratio parallel/serial in [0.85, 1.15]",
     "G3_results": "per-(opening,pair) score deltas + exact discordance; color-correlated divergence = bias finding"
   },
-  "revision": 5,
-  "rerun_note": "ROOT CAUSE FOUND via rev 4's committed annotations: match.py needs python-chess and the study workflow never installed it (ModuleNotFoundError: No module named 'chess' at match.py:49) \u2014 the cause of every arm failure including rev 2's bare exit 128. rating-run.yml:470 installs chess==1.11.2; the study now does the same. Identical study parameters. Diagnostic only."
+  "revision": 6,
+  "rerun_note": "Rev 5 (run 46351589394): the python-chess fix worked \u2014 study arms COMPLETED for the first time (both clock + movetime, all 4 arms) and artifacts uploaded. The committed analyzer's pre-registered gates then judged the results and the analyze step exited non-zero, but its verdict was invisible (set -e aborted before the ::notice lines). This run surfaces the analyzer's summary tail + gate values as ::error/::notice annotations on failure. Identical study parameters. Diagnostic only."
 }
