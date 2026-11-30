@@ -191,6 +191,9 @@ jobs:
           } | tee /tmp/study-hardware.txt
           head -8 benches/rating-openings-batchA.txt > /tmp/study-openings.txt
 
+      - name: Install Python + python-chess (pinned)
+        run: python3 -m pip install --user chess==1.11.2
+
       - name: Run study arms (clock + movetime)
         # Parameters arrive as environment variables (TC, CLOCK_GAMES,
         # MOVETIME_GAMES, MOVETIME_MS, PAR) resolved by the previous step.

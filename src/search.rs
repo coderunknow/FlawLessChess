@@ -2166,7 +2166,10 @@ mod queen_trap_tests {
         // least a draw (it does not cap winning scores).
         let fifty = "4k3/8/8/8/8/8/4P3/4K3 w - - 100 100";
         let (_, q) = run_quiesce(fifty);
-        assert!(q >= DRAW_SCORE, "fifty-move claim must hold the draw, got {q}");
+        assert!(
+            q >= DRAW_SCORE,
+            "fifty-move claim must hold the draw, got {q}"
+        );
     }
 
     /// Endgame behaviour preservation: an attacked queen with a safe flight and
