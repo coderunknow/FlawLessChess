@@ -207,3 +207,42 @@ All manifests/gates checked: the 12 hosted quick runs, the local runs, and the
 six §8.3 sets pin `engine_sha256` explicitly; no evidence crosses identities.
 ENGINE-4 gate data (sets `run-46216998860`, `run-46218811120`,
 `run-46218236268`, `run-46327393370`) never represents ENGINE-5.
+
+
+---
+
+## 8. Final state and verdict (2026-11-30 14:20Z)
+
+**Engine identity:** ENGINE-6, bench signature `f3861daae6a2f867`, final head (see PR #6).
+All suites green untruncated at the final head: Rust 85 + 3 + 3 + 3 + 45 + 12 + 51 (protocol incl.
+F-64 + queen-trap needles) + 11; Python harness suites (incl. run-table 121/121); fmt + clippy
+clean. Hosted CI green on the exact final head (all 4 jobs: ubuntu, windows, windows-artifact,
+msrv); anchor-verify green at the registered identity; concurrency-smoke green. rating-gate
+red BY DESIGN (§8.3 canonical evidence incomplete — unchanged registered state).
+
+**Benchmark evidence (this report):** hosted 479-game aggregate 34.0% (12 runs, ENGINE-5-era,
+diagnostic for ENGINE-6); local same-seed screens (§3/§6 ledger); 3-seed registered confirmations
+(§5.1): fixB2 39.6% vs baseline, 42.5% vs `98e5cd9` (≈ −52 Elo); fixed-node 250k 40.0% vs
+`98e5cd9`. Module overhead measured (§6).
+
+**VERDICT: NOT MERGE-READY.** Blockers, all evidence-backed and none silently lowered:
+
+1. **Strength regression unresolved.** The ENGINE-6 tree plays ≈ 50 Elo below `98e5cd9` (3-seed
+   paired + fixed-node complement). No registered fix candidate passed both gates: budgets 1/2
+   break F-64; the narrow trigger failed the recovery screen and its mechanism was unsound. The
+   registered follow-up studies (§6) must produce a candidate that keeps every suite green AND
+   meets the ≥ −30 Elo acceptance before the strength blocker clears.
+2. **Rating gate unmet (strict, unchanged):** `ci95_calibrated[0] > 2000` unrounded + both
+   controls + `>= 3 gate-eligible` canonical sets — the §8.3 gate fails on eligibility count, and
+   the ENGINE-6 identity makes all ENGINE-5-era sets diagnostic-only (prereg identity rule).
+   A fresh ENGINE-6 evidence campaign is required, and the registered sequencing forbids
+   dispatching it before blocker 1 is resolved.
+3. **rating-run pipeline gap:** the §15.12 calibration contract is not implemented in the run
+   workflow; runs keep failing closed on it. Either implement the contract in the workflow or
+   amend the protocol registration — a decision that belongs to the owner, not to this agent.
+
+**What is ready:** the selective-symbolic-reasoning roadmap modules (all tested, feature-switched,
+ablatable, overhead-measured), the regression attribution (complete to the evidence's resolution),
+the Texel tuning pipeline with its integrity gates, the endgame seam + survey, the benchmark
+tooling extensions, CI/anchor-verify/concurrency green on the final head, and an evidence trail
+whose engine identities are strictly separated (ENGINE-4 / ENGINE-5 / ENGINE-6).
