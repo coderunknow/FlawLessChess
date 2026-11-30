@@ -1,6 +1,6 @@
 {
   "study": "serial-vs-parallel game execution validation",
-  "registration": "PREREGISTRATION.md — Operational amendment 2026-11-29: parallel game execution",
+  "registration": "PREREGISTRATION.md \u2014 Operational amendment 2026-11-29: parallel game execution",
   "diagnostic_only": true,
   "tc": "40/2",
   "clock_games": 8,
@@ -14,5 +14,7 @@
     "G1_utilization": "parallel arm busy-cores >= 3.0",
     "G2_nps": "per-engine median-NPS ratio parallel/serial in [0.85, 1.15]",
     "G3_results": "per-(opening,pair) score deltas + exact discordance; color-correlated divergence = bias finding"
-  }
+  },
+  "revision": 2,
+  "rerun_note": "Run 46269740125 failed at 'Build and verify topple-0.2.1 anchor' with 'no anchor binary produced': the step's `find /tmp/anchor -maxdepth 1` never matched the binary that scripts/anchor_build.sh builds at $WORKDIR/<key>.src/<binary> (nested). Root-cause fixed in the workflow (path resolved from the build JSON exactly like rating-run.yml, plus a fail-closed binary-sha check against benches/anchor-pool.json). Identical study parameters; registered salvage mode (artifact_import_run_id) stays available if the controlled run cannot complete. Diagnostic only."
 }

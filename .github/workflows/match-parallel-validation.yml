@@ -162,10 +162,21 @@ jobs:
           set -euo pipefail
           bash scripts/anchor_build.sh topple-0.2.1 /tmp/anchor > /tmp/anchor.json 2> /tmp/anchor.err || {
             echo "::error::anchor_build.sh failed"; tail -20 /tmp/anchor.err; exit 1; }
-          BIN=$(find /tmp/anchor -maxdepth 1 -type f -executable | head -1)
-          [ -n "$BIN" ] || { echo "::error::no anchor binary produced"; exit 1; }
+          # anchor_build.sh builds into $WORKDIR/<key>.src/<binary> (nested, e.g.
+          # topple-0.2.1.src/topple); the old `find /tmp/anchor -maxdepth 1` never saw
+          # it and the study died with "no anchor binary produced" (run 46269740125).
+          # Resolve the path exactly like rating-run.yml does: from the build JSON.
+          BIN="/tmp/anchor/topple-0.2.1.src/$(python3 -c "import json; print(json.load(open('/tmp/anchor.json'))['binary'])")"
+          [ -x "$BIN" ] || { echo "::error::no anchor binary produced at $BIN"; exit 1; }
           echo "$BIN" > /tmp/anchor-bin.txt
           sha256sum "$BIN" | tee /tmp/anchor-binary-sha.txt
+          # Verify the built binary against the frozen pool entry (the step's "verify").
+          POOL_SHA=$(python3 -c "import json; pool=json.load(open('benches/anchor-pool.json')); print([e['sha256'] for e in pool['engines'] if e['key']=='topple-0.2.1'][0])")
+          BUILT_SHA=$(cut -d' ' -f1 /tmp/anchor-binary-sha.txt)
+          if [ "$BUILT_SHA" != "$POOL_SHA" ]; then
+            echo "::error::anchor binary sha $BUILT_SHA != frozen pool sha $POOL_SHA"; exit 1
+          fi
+          echo "anchor binary verified against frozen pool: $BUILT_SHA"
 
       - name: Record runner hardware and schedule identity
         run: |
