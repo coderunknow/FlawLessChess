@@ -1953,7 +1953,12 @@ mod queen_trap_tests {
                 println!("  {m} {s}{tag}");
             }
             if let Some((m, s)) = scored.iter().find(|(m, _)| m == trap_move) {
-                println!("  TRAP-RANK {} of {} (score {})", scored.iter().position(|(x, _)| x == m).unwrap() + 1, scored.len(), s);
+                println!(
+                    "  TRAP-RANK {} of {} (score {})",
+                    scored.iter().position(|(x, _)| x == m).unwrap() + 1,
+                    scored.len(),
+                    s
+                );
             }
         }
     }
