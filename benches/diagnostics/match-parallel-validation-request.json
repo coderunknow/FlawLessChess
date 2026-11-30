@@ -15,6 +15,7 @@
     "G2_nps": "per-engine median-NPS ratio parallel/serial in [0.85, 1.15]",
     "G3_results": "per-(opening,pair) score deltas + exact discordance; color-correlated divergence = bias finding"
   },
-  "revision": 6,
-  "rerun_note": "Rev 5 (run 46351589394): the python-chess fix worked \u2014 study arms COMPLETED for the first time (both clock + movetime, all 4 arms) and artifacts uploaded. The committed analyzer's pre-registered gates then judged the results and the analyze step exited non-zero, but its verdict was invisible (set -e aborted before the ::notice lines). This run surfaces the analyzer's summary tail + gate values as ::error/::notice annotations on failure. Identical study parameters. Diagnostic only."
+  "revision": 7,
+  "rerun_note": "Salvage mode: revs 5-6 COMPLETED the four study arms (the python-chess fix landed) but the analyze step exits non-zero and its verdict is not surfacing through annotations; this imports run 46367948837's study artifact and re-runs the committed analyzer with corrected analysis + committed evidence. Diagnostic only.",
+  "artifact_import_run_id": "46367948837"
 }
