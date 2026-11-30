@@ -167,6 +167,7 @@ mod tests {
     /// decomposition only ever names legal moves.
     #[test]
     fn htn_selects_king_safety_on_thin_shield() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
         let mut pos = Position::from_fen("rnbqkbnr/pppp1ppp/8/8/8/8/PPPP2PP/RNBQKBNR w KQkq - 0 1")
             .expect("fen");
         assert_eq!(select_task(&pos), Task::KingSafety);
@@ -185,6 +186,7 @@ mod tests {
     /// moves of the worst-placed piece; plans are ordering-only inputs.
     #[test]
     fn htn_tasks_and_cache() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
         let locked = Position::from_fen("4k3/3p4/8/3pP3/3P4/8/3P4/4K3 w - - 0 1").expect("fen");
         assert_eq!(select_task(&locked), Task::PawnBreak);
         let mut rim = Position::from_fen("4k3/8/8/8/8/8/8/N3K3 w - - 0 1").expect("fen");

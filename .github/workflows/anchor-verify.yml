@@ -222,11 +222,16 @@ jobs:
           # ENGINE-5 amendment): identity f888ca99ca4ddd00.
           # ENGINE-6 (PREREGISTRATION 2026-11-30, regression-attribution amendment) = ENGINE-5
           # tree + pawn-structure free-path refinement + fortress corridor clamp + positional
-          # progress ordering + bounded HTN root ordering (all feature-switched/ablatable).
-          # The check-extension budget stays 3 (budgets 1 and 2 break the registered F-64
-          # proof). Per the prereg identity rule, ENGINE-5-era hosted sets stay valid records of
-          # ENGINE-5 and become diagnostic-only for ENGINE-6 strength claims.
-          WANT_SIG="f3861daae6a2f867"
+          # progress ordering + bounded HTN root ordering (all feature-switched/ablatable),
+          # identity f3861daae6a2f867. The check-extension budget stays 3 (budgets 1 and 2
+          # break the registered F-64 proof).
+          # ENGINE-7 (2026-11-30, strength-gate candidate M) = ENGINE-6 tree with the
+          # post-98e5cd9 module terms (pawn_structure, fortress, progress, htn, king_safety)
+          # shipped OPT-IN (FLAWLESS_MODULES=all|list; unset = off — REGRESSION_INVESTIGATION
+          # 2026-11-30 §6 attribution evidence). Per the identity rule, ENGINE-5/ENGINE-6-era
+          # hosted sets stay valid records of their own engine and are diagnostic-only for
+          # ENGINE-7 strength claims.
+          WANT_SIG="4ba9e3cc338dcba7"
           [ "$SIG" = "$WANT_SIG" ] || { echo "::error::bench signature mismatch: got $SIG want $WANT_SIG"; exit 7; }
           SHA=$(sha256sum "./$BIN" | cut -d' ' -f1)
           echo "binary_sha256=$SHA"

@@ -393,7 +393,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
     // count unchanged, see docs/ABLATIONS.md).
     let mut struct_mg = 0i32;
     let mut struct_eg = 0i32;
-    if (ablate & crate::ablation::PAWN_STRUCTURE) == 0 {
+    if crate::ablation::module_active(crate::ablation::PAWN_STRUCTURE) {
         let mut p = pawns;
         while p != 0 {
             let sq = lsb(p);
@@ -436,7 +436,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         }
         // Free-path refinement: a passer with no enemy pawn on the adjacent
         // files ahead is much harder to stop (classic free-passed term).
-        if (ablate & crate::ablation::PAWN_STRUCTURE) == 0 {
+        if crate::ablation::module_active(crate::ablation::PAWN_STRUCTURE) {
             let ahead = ahead_ranks_mask(is_white, rank_of(sq));
             let mut adj = 0u64;
             if f > 0 {
@@ -717,8 +717,10 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         }
         kscore -= units * units / 14 + units * 2;
         out.king_safety = kscore;
-        out.mg += kscore;
-        out.eg += kscore / 4;
+        if crate::ablation::module_active(crate::ablation::KING_SAFETY) {
+            out.mg += kscore;
+            out.eg += kscore / 4;
+        }
     }
 
     out
@@ -802,7 +804,7 @@ fn is_fortress(pos: &Position) -> bool {
 /// is a recognized fortress and the feature is enabled. Returns the adjusted
 /// score and the applied delta for the breakdown.
 fn fortress_adjust(pos: &Position, total: i32) -> (i32, i32) {
-    if (crate::ablation::mask() & crate::ablation::FORTRESS) != 0 {
+    if !crate::ablation::module_active(crate::ablation::FORTRESS) {
         return (total, 0);
     }
     if !is_fortress(pos) {
@@ -864,6 +866,7 @@ mod tests {
     /// pieces is recognized (K+N v K+N here).
     #[test]
     fn fortress_recognizes_one_minor_each() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
         let pos =
             crate::position::Position::from_fen("kn6/8/8/8/8/8/8/K1N5 w - - 0 1").expect("fen");
         assert!(is_fortress(&pos), "K+N v K+N is class F1");
@@ -876,6 +879,7 @@ mod tests {
     /// side are not fortresses.
     #[test]
     fn fortress_rejects_non_fortress_material() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
         let rook =
             crate::position::Position::from_fen("kn6/8/8/8/8/8/8/K1NR4 w - - 0 1").expect("fen");
         assert!(!is_fortress(&rook), "rooks break F1");
@@ -896,6 +900,7 @@ mod tests {
     /// Fortress class F2: fully locked pawn chains with no heavy pieces.
     #[test]
     fn fortress_recognizes_locked_chains() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
         let locked =
             crate::position::Position::from_fen("k7/8/8/8/8/ppp5/PPP5/K7 w - - 0 1").expect("fen");
         assert!(is_fortress(&locked), "every pawn has a pawn directly ahead");
@@ -909,6 +914,7 @@ mod tests {
     /// through untouched.
     #[test]
     fn fortress_clamp_corridor() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
         let pos =
             crate::position::Position::from_fen("kn6/8/8/8/8/8/8/K1N5 w - - 0 1").expect("fen");
         assert_eq!(fortress_adjust(&pos, 150), (30, -120));
@@ -925,6 +931,7 @@ mod tests {
     /// pawn sits on rank 2 (r_idx 1), so the classic passed table adds 0.
     #[test]
     fn pawn_structure_isolated_and_free_path() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
         let pos =
             crate::position::Position::from_fen("k7/8/8/8/8/8/4P3/K7 w - - 0 1").expect("fen");
         let b = breakdown(&pos);
@@ -937,6 +944,7 @@ mod tests {
     /// classic rank bonus only for d3 (r_idx 2 => PASSED_MG[1] = 10).
     #[test]
     fn pawn_structure_doubled_penalty() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
         let pos =
             crate::position::Position::from_fen("k7/8/8/8/8/3P4/3P4/K7 w - - 0 1").expect("fen");
         let b = breakdown(&pos);
@@ -953,6 +961,7 @@ mod tests {
     /// r_idx 4 => PASSED_MG[3] = 38.
     #[test]
     fn pawn_structure_a_file_edge() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
         let pos = crate::position::Position::from_fen("k7/8/8/P7/8/8/8/K7 w - - 0 1").expect("fen");
         let b = breakdown(&pos);
         assert_eq!(b.pawn_structure, -4);
@@ -963,6 +972,7 @@ mod tests {
     /// Edge case: a pawnless position contributes exactly zero.
     #[test]
     fn pawn_structure_pawnless_is_zero() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
         let pos = crate::position::Position::from_fen("k7/8/8/8/8/8/8/K7 w - - 0 1").expect("fen");
         let b = breakdown(&pos);
         assert_eq!(b.pawn_structure, 0);

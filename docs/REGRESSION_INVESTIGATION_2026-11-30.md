@@ -182,6 +182,52 @@ loosely at < 10% under load; the deterministic node counts are the stable record
 | narrow qsearch trigger, mobility ≤ 8 (`69e1ecc`) | needles + F-64 green; depth-10 tree −40% nodes; screen vs baseline **31.2%** (9/7/24 — worst of the same-seed family, no recovery); screen vs `98e5cd9` **55.0%** (17/10/13) | **rejected** (reverted `6e8617c`): the two screens are mutually intransitive (31.2% vs baseline but 55% vs the engine that beats baseline 57.5%) — sub-noise cycling; and the mechanism mismatches trap geometry (a trapped queen can have ample raw mobility whose squares all die). Threshold 8 was registered pre-screen; **no post-hoc threshold shopping** |
 | combined v7-B/v7-C off (ablBC, diagnostic only) | 38.8% (11/9/20, seed 20261124) — ≈ HEAD | cannot ship (re-breaks queen-trap needles); the qsearch layer as a block shows NO large cost — the follow-up contrast would size a sub-noise effect |
 
+**Registered follow-up (2) candidate — trap-geometry threat-layer trigger (`34f5d75`,
+2026-11-30, candidate P):** the queen-trap qsearch THREAT layer (quiet moves attacking an
+enemy queen) now fires only under trap geometry — the enemy queen is already attacked by us,
+or all its quiet flights are covered (attack geometry; no raw-mobility counting). The FLIGHT
+layer stays broad: narrowing it is unsafe because flight squares need x-ray safety after the
+flight — naive coverage misclassifies the adjudicated lost-queen fixtures (needle failures
+`stand_pat_cannot_hide_a_lost_queen` ×2, `multiple_queens_scanned`,
+`one_attacked_queen_among_safe_ones` verified 2026-11-30 during the design). Gates: all
+Rust suites green (85+3+3+3+45+12+51 incl. F-64 + 15 queen-trap needles), fmt + clippy
+clean, bench depth-10 nodes 55,071,756 → 51,152,935 (−7.1%). Registered §5 acceptance
+(3 seeds × 40 vs `98e5cd9`, ≥ −30 Elo) result **2026-11-30: FAIL — candidate P REJECTED**.
+3 seeds × 40 vs `98e5cd9`: 37.5% / 42.5% / 33.75% → **37.9% of 120 (45.5/120, ≈ −71 Elo,
+point estimate < −30 required)**; same-seed screen vs the frozen baseline 38.75% (≈ HEAD).
+The threat-layer trigger's cost was sub-noise after all (consistent with the ablC/+5 screen
+being inside the 40-game noise band). The attempt is registered here in full; no threshold
+or seed changed after results. Follow-up (3) geometry variant measured and held in reserve:
+third check extensions only at plies < 6 (pure ply geometry — F-64 needs third extensions at
+plies 4–7, measured boundary; all 51 protocol tests + 15 needles green; F-64 tree −18%,
+deep-chain tree −8% on the measured chase position). Not dispatched to acceptance: the
+extension-budget axis is already bracketed by fixB2 (budget 2, 42.5%) ≈ P (budget 3, 37.9%)
+— sub-noise apart at 120 games, so the budget is not the strength driver at this resolution.
+
+**Blocker C resolved (`f7d7c78`, 2026-11-30): runner-calibration record contract.** The
+documented contract (anchor-pool.json calibration block: SF10 bench vs the CCRL reference
+machine i7-4770K, 3,939,338 nodes / 2054 ms; the pool's registered decision to document
+the runner's ~3% deviation "here and in batch manifests") is now implemented fail-closed
+across the pipeline: `scripts/calibration_contract.py` (record schema + self-consistency
+validation), `merge_batch_runs.py`/`aggregate_shards.py`/`try_merge_confirmatory.py`
+(`--calibration` required, validated record embedded in every canonical manifest),
+`verify_evidence.py` (manifests without a valid record cannot serve the gate), the
+registered record `benches/rating-calibration-record.json` (pool-freeze provenance
+anchor-verify run 43597866181 job sf10-calibration), the 9 canonical manifests re-derived
+with the block embedded (games.jsonl byte-identical, merged_sha256 unchanged — verified
+with cmp), and the 17-check regression suite `scripts/test_calibration_contract.py`
+(fail-closed modes + committed-manifests check) wired into ci.yml. Deviations are
+documented, never silently accepted or rejected; the registered null controls remain the
+experimental validation of score transferability (RATING_PROTOCOL §5).
+
+**Dispatch drift policy for confirmatory sets (`f7d7c78`):** the §8.3 recovery mechanism
+("recovery only for genuinely missing indices") was unexecutable from any head whose engine
+tree had moved on — the head-vs-target tree diff fail-closed every recovery dispatch
+(observed: runs 46251542933 and 46326327353, the latter with the exact drift message).
+Confirmatory dispatches are now anchored to the frozen-target build + suite/anchor hashes
++ committed-run identity recomputation (`read_committed_runs` refuses identity drift); the
+tree diff is advisory for confirmatory sets and mandatory (unchanged) for everything else.
+
 **Reading of the full screen set (all seed 20261124, 40 games, vs the frozen baseline):**
 HEAD 40.0 · ablA 42.5 · ablB 40.0 · ablC 45.0 · ablF 37.5 · ablBC 38.8 · fixB2 43.8/38.8/36.2
 (3 seeds) · narrow 31.2. Every spread except ablEXT's is inside the ±12.5 one-SE band and

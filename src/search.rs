@@ -399,7 +399,7 @@ impl<'a> Searcher<'a> {
         multi_pv: usize,
         cb: &mut dyn FnMut(&SearchProgress),
     ) -> SearchResult {
-        self.progress_piece = if (self.ablate & crate::ablation::PROGRESS) == 0 {
+        self.progress_piece = if crate::ablation::module_active(crate::ablation::PROGRESS) {
             crate::eval::worst_placed_piece(pos, pos.side)
         } else {
             None
@@ -409,7 +409,7 @@ impl<'a> Searcher<'a> {
             Ok(l) => l.max_depth,
             Err(e) => e.into_inner().max_depth,
         };
-        self.htn_moves = if (self.ablate & crate::ablation::HTN) == 0 && max_depth >= 6 {
+        self.htn_moves = if crate::ablation::module_active(crate::ablation::HTN) && max_depth >= 6 {
             let legal = crate::movegen::generate_legal(pos);
             let plan = crate::htn::analyze(pos, legal.as_slice());
             Some(plan.candidates)
@@ -2309,6 +2309,7 @@ mod progress_tests {
     /// lowest colour-normalized middlegame PST value.
     #[test]
     fn progress_tracks_worst_placed_piece() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
         let pos = Position::from_fen("4k3/8/8/4N3/8/8/8/N3K3 w - - 0 1").expect("fen");
         let (sq, ptype) =
             crate::eval::worst_placed_piece(&pos, crate::types::WHITE).expect("piece");
@@ -2323,6 +2324,7 @@ mod progress_tests {
     /// progress tracking the quiet moves are history-equal.
     #[test]
     fn progress_bonus_orders_improving_moves() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
         let pos = Position::from_fen("4k3/8/8/4N3/8/8/8/N3K3 w - - 0 1").expect("fen");
         let (_drop, mut s) = searcher();
         s.progress_piece = Some((0, crate::types::KNIGHT));

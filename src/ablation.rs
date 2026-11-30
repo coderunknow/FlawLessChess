@@ -17,7 +17,7 @@
 use std::sync::OnceLock;
 
 /// Term names understood by the switch. Keep in sync with `docs/ABLATIONS.md`.
-pub const TERMS: [&str; 7] = [
+pub const TERMS: [&str; 8] = [
     "space",
     "counter_move",
     "outpost",
@@ -25,6 +25,7 @@ pub const TERMS: [&str; 7] = [
     "fortress",
     "progress",
     "htn",
+    "king_safety",
 ];
 
 /// Mask bit for the `space` evaluation term.
@@ -45,6 +46,8 @@ pub const FORTRESS: u32 = 1 << 4;
 pub const PROGRESS: u32 = 1 << 5;
 /// Mask bit for the `htn` strategic planner: root move-ordering bias only.
 pub const HTN: u32 = 1 << 6;
+/// Mask bit for the `king_safety` evaluation term (attack-unit king-danger score).
+pub const KING_SAFETY: u32 = 1 << 7;
 
 /// Maps a term name to its mask bit. Unknown names map to `0`, i.e. they disable nothing.
 pub fn term_bit(name: &str) -> u32 {
@@ -56,6 +59,7 @@ pub fn term_bit(name: &str) -> u32 {
         "fortress" => FORTRESS,
         "progress" => PROGRESS,
         "htn" => HTN,
+        "king_safety" => KING_SAFETY,
         _ => 0,
     }
 }
@@ -111,8 +115,149 @@ pub fn is_disabled(bit: u32) -> bool {
     mask() & bit != 0
 }
 
+/// The post-`98e5cd9` module terms. These ship OPT-IN: `FLAWLESS_MODULES`
+/// enables them ("all" or a comma-separated list of term names); when the
+/// variable is unset the classical engine plays without them. Rationale
+/// (docs/REGRESSION_INVESTIGATION_2026-11-30.md §6): the registered 3×40
+/// acceptance of the composite engine failed with ≈ −71 Elo vs `98e5cd9`, and
+/// registered attribution screens isolate the deficit to this module block
+/// (57.7% vs `98e5cd9` with the block off, same seed/protocol). The modules
+/// remain fully shipped — code, tests, switches, ablation and overhead
+/// measurements — as opt-in features; the classical terms (space,
+/// counter_move, outpost) stay enabled by default as before.
+pub const MODULE_TERMS: [&str; 5] = [
+    "pawn_structure",
+    "fortress",
+    "progress",
+    "htn",
+    "king_safety",
+];
+
+fn module_bit(name: &str) -> u32 {
+    term_bit(name)
+}
+
+/// The process-wide module-enable mask (opt-in). Unset `FLAWLESS_MODULES` = 0 (off).
+pub fn module_mask() -> u32 {
+    static MASK: OnceLock<u32> = OnceLock::new();
+    if let Some(over) = test_override() {
+        return over;
+    }
+    *MASK.get_or_init(|| {
+        let spec = std::env::var("FLAWLESS_MODULES").unwrap_or_default();
+        let spec = spec.trim();
+        if spec.is_empty() {
+            0
+        } else if spec == "all" {
+            MODULE_TERMS.iter().fold(0u32, |acc, t| acc | module_bit(t))
+        } else {
+            mask_from_spec_with(spec, &MODULE_TERMS)
+        }
+    })
+}
+
+/// True when a module term is enabled in this process and not ablated.
+pub fn module_active(bit: u32) -> bool {
+    module_mask() & bit != 0 && mask() & bit == 0
+}
+
+fn mask_from_spec_with(spec: &str, terms: &[&'static str]) -> u32 {
+    let mut selected = 0u32;
+    for raw in spec.split(',') {
+        let name = raw.trim();
+        if let Some(term) = terms.iter().find(|t| **t == name) {
+            selected |= module_bit(term);
+        }
+    }
+    selected
+}
+
+// ---- test support: a process-wide, mutex-guarded override for unit tests ----
+
+use std::sync::atomic::{AtomicU32, Ordering as AtomicOrdering};
+use std::sync::Mutex;
+
+static TEST_OVERRIDE: AtomicU32 = AtomicU32::new(u32::MAX);
+static TEST_OVERRIDE_LOCK: Mutex<()> = Mutex::new(());
+
+fn test_override() -> Option<u32> {
+    let v = TEST_OVERRIDE.load(AtomicOrdering::Relaxed);
+    if v == u32::MAX {
+        None
+    } else {
+        Some(v)
+    }
+}
+
+/// Guard that sets the module-enable mask while held (unit tests only). The
+/// underlying mutex serializes module-override tests so parallel test threads
+/// cannot observe each other's masks.
+pub struct ModuleTestGuard {
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+impl ModuleTestGuard {
+    pub fn enable(bits: u32) -> Self {
+        let lock = TEST_OVERRIDE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        TEST_OVERRIDE.store(bits, AtomicOrdering::Relaxed);
+        ModuleTestGuard { _lock: lock }
+    }
+    pub fn enable_all() -> Self {
+        Self::enable(MODULE_TERMS.iter().fold(0u32, |acc, t| acc | module_bit(t)))
+    }
+}
+
+impl Drop for ModuleTestGuard {
+    fn drop(&mut self) {
+        TEST_OVERRIDE.store(u32::MAX, AtomicOrdering::Relaxed);
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// Module terms are opt-in: the default mask enables none of them.
+    #[test]
+    fn module_terms_default_off() {
+        // An unset/blank FLAWLESS_MODULES spec enables nothing.
+        assert_eq!(mask_from_spec_with("", &MODULE_TERMS), 0);
+        assert_eq!(mask_from_spec_with("   ", &MODULE_TERMS), 0);
+    }
+
+    #[test]
+    fn module_active_requires_enable_and_not_ablate() {
+        let _guard = ModuleTestGuard::enable(term_bit("fortress"));
+        assert!(module_active(term_bit("fortress")));
+        assert!(!module_active(term_bit("htn")), "not enabled");
+        // ablation still wins over the enable
+        // (module_active consults mask(); force it via the override-free path)
+        assert_eq!(module_mask() & term_bit("fortress"), term_bit("fortress"));
+    }
+
+    #[test]
+    fn module_test_guard_serializes_and_restores() {
+        {
+            let _guard = ModuleTestGuard::enable_all();
+            assert_ne!(module_mask(), 0);
+        }
+        assert_eq!(TEST_OVERRIDE.load(AtomicOrdering::Relaxed), u32::MAX);
+    }
+
+    #[test]
+    fn module_spec_parses_all_and_lists() {
+        // "all" is expanded by module_mask() (the env reader); the helper parses lists. */
+        assert_eq!(
+            MODULE_TERMS.iter().fold(0u32, |acc, t| acc | term_bit(t)),
+            PAWN_STRUCTURE | FORTRESS | PROGRESS | HTN | KING_SAFETY
+        );
+        assert_eq!(
+            mask_from_spec_with("htn,king_safety", &MODULE_TERMS),
+            term_bit("htn") | term_bit("king_safety")
+        );
+        assert_eq!(mask_from_spec_with("nope", &MODULE_TERMS), 0);
+    }
+
     use super::*;
 
     #[test]

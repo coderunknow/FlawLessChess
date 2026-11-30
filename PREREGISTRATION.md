@@ -1113,3 +1113,27 @@ evidence reuse.
 **Estimator.** The gate runs the conformance-fixed `rating_estimator.py` (`59850b2`, §8.2/§8.3/§9.4 exclusion semantics; 95-check regression suite).
 
 **Unchanged bindings:** thresholds, suites, schedules, seeds, sample sizes, adjudication rules, engine-failure policy; no aborted run counts as success; no synthetic records; probes diagnostic only.
+
+
+## ENGINE-7 amendment 2026-11-30 (strength-gate candidate M; registered before its acceptance runs)
+
+**Identity.** ENGINE-7 = ENGINE-6 tree with the post-`98e5cd9` module evaluation/ordering
+terms (`pawn_structure`, `fortress`, `progress`, `htn`, `king_safety`) shipped **opt-in**
+(`FLAWLESS_MODULES=all|<list>`; unset = off). Bench signature `4ba9e3cc338dcba7`
+(anchor-verify.yml pin updated in the same commit). The classical terms (`space`,
+`counter_move`, `outpost`) and the ENGINE-6 search behaviour (EXT_BUDGET=3, queen-trap
+qsearch layers, trap-geometry threat trigger) are unchanged. Every module remains fully
+shipped: code, unit tests (explicitly enabling their term), switches, ablation and overhead
+records.
+
+**Evidence basis (REGRESSION_INVESTIGATION_2026-11-30 §6).** The registered 3×40 acceptance
+of the composite engine (candidate P) failed: 37.9% of 120 vs `98e5cd9` (≈ −71 Elo; gate
+≥ −30 Elo). Registered attribution screens (seed 20261124, 40 games, quick protocol) isolate
+the deficit to the module block: 57.7% vs `98e5cd9` with the five terms off versus 37.5% with
+them on (same seed/protocol); `king_safety` alone is inside the noise band (33.75%). The
+screen is attribution-NARROW (§3 rule); only the registered 3×40 acceptance may decide.
+
+**Acceptance (unchanged rule).** 3 seeds (20261124/20261125/20261126) × 40 games vs
+`98e5cd9`, quick protocol: point estimate ≥ −30 Elo; all correctness suites (F-64, mate
+proofs, queen-trap needles, protocol, harness) green on the exact candidate. No threshold,
+seed, or protocol change after results.
