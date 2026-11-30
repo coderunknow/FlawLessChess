@@ -14,3 +14,8 @@
 - `queen-trap-fix-v7.patch` (744 ln) = v6 + the eval fix + test. 71/71 on a fresh cb7242c tree (git apply clean). Needle outcomes unaffected (no needle FEN has a king on a1; ≤2cp shifts).
 - Probe v14 dispatched (supersedes queued v13/`46282411243`, which remains valid diagnostic evidence for v6 — the landing tree must match the probed tree, hence the re-dispatch).
 - `check_workflow_queue.py` docstring nit fixed (output wording vs report).
+
+## Session 00:05-00:45Z — two run failures root-caused (one real workflow bug), re-dispatches
+- **Study run 46269740125 failed ("no anchor binary produced") — real workflow bug fixed (`363fb0a`):** the anchor step's `find /tmp/anchor -maxdepth 1` never matched `scripts/anchor_build.sh`'s nested `$WORKDIR/<key>.src/<binary>` output (rating-run.yml resolves the path from the build JSON correctly; the study step was a divergent wrong copy). Fixed + added the missing fail-closed binary-sha verification against `benches/anchor-pool.json` (field `sha256`). Study re-dispatched at marker revision 2 (run 46327386201), identical registered parameters.
+- **Recovery run 46251542933 (rev 65) failed at resolve — the fail-closed ordering check worked as designed:** "recovery dispatch has no prior committed run evidence" (the dispatch predated the bridge evidence commit `4148304`). Re-dispatched as rev 67 (run `46327411266`) now that the 232-game evidence is committed and hash-verified.
+- PR description checkpoint addendum posted (evidence inventory: B/topple-0.2.1 COMPLETE 240+canonical, A/topple 232+recovery, A/akimbo 228+recovery rev66, B/akimbo running; patch v7 + probe v14; open-eval-weakness root cause).
