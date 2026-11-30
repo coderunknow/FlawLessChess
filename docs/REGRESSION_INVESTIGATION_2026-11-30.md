@@ -1,0 +1,96 @@
+# Regression investigation — quick benchmark 25% signal (2026-11-30)
+
+## 1. Signal
+
+Twelve hosted quick-profile runs of the PR #6 candidate (ENGINE-5 tree,
+commits `7062b4c`/`8e9cc8f`) against the frozen baseline binary
+(`6ab5b3349264c6c0a740c433ce454f8e1fed698a`) ran between 07:18Z and 09:05Z on
+2026-11-30 (one per branch push; seed 20261124; 20 paired openings × AB/BA =
+40 games each):
+
+| run comment | W/D/L | score |
+|---|---|---|
+| 7271584297 | 7/6/26 of 39 | 25.0%* |
+| 7271765853 | 13/10/17 | 45.0% |
+| 7271939774 | 10/8/22 | 35.0% |
+| 7272128545 | 12/7/21 | 38.8% |
+| 7272312577 | 9/3/28 | 26.3% |
+| 7272497021 | 10/8/22 | 35.0% |
+| 7272702063 | 8/14/18 | 37.5% |
+| 7272898944 | 14/5/21 | 41.3% |
+| 7273082174 | 8/7/25 | 28.8% |
+| 7273289179 | 10/6/24 | 32.5% |
+| 7273534345 | 10/10/20 | 37.5% |
+| 7273721917 (the cited run) | 6/8/26 | 25.0% |
+
+*one game invalid (39 counted). Aggregate **117W/92D/270L = 163/479 =
+34.0%**; the cited run's own opening-clustered 95% CI for relative Elo was
+**−284.9 to −117.2**. Historical same-protocol runs of the earlier candidate
+binary (`98e5cd9` tree) ranged 38.8–67.5% over 27 runs (STATUS.md quick-run
+table). The 40-game quick profile is high-variance (single-run range spans
+20+ points on one binary), but the 479-game aggregate is decisive:
+**the ENGINE-5 tree is materially weaker than the earlier candidate against
+the same baseline.** This is a real regression, not noise.
+
+## 2. Local reproduction (same protocol, same seed, same opening suite)
+
+Built locally with the CI toolchain (rustc 1.99.0, release, `--locked`);
+`scripts/relative_benchmark.py run --profile quick --seed 20261124
+--opening-suite benches/openings-20.txt`:
+
+| candidate tree | W/D/L | score | rel-Elo 95% CI |
+|---|---|---|---|
+| `8e9cc8f` (ENGINE-5, HEAD) | 12/8/20 | **40.0%** | −157.7 to +17.4 |
+| `a33065e` (pre-v7: ext-path hardening) | 15/9/16 | **48.8%** | −107.5 to +79.5 |
+| `98e5cd9` (historical candidate binary) | 17/12/11 | **57.5%** | −43.7 to +157.7 |
+
+Local reproduction confirms the hosted signal and bisects the drop into two
+halves: `98e5cd9 → a33065e` (check-extension bounding, `7ba0576`) −8.7 pts,
+`a33065e → 8e9cc8f` (ENGINE-5 patch v7) −8.8 pts. Each step is ≈1.1 SE on 40
+games — attribution requires the ablation screens below.
+
+## 3. Component ablation screens (in progress)
+
+All vs the same baseline, same quick protocol, seed 20261124. Each ablation
+build = HEAD with exactly one play-affecting component disabled:
+
+| build | disabled component | score | vs HEAD |
+|---|---|---|---|
+| ablA | RFP queen-attack guard (V7-A) | 42.5% | +2.5 (noise) |
+| ablB | qsearch queen-flight extension (V7-B) | (running) | |
+| ablC | qsearch quiet-threat search (V7-C) | (running) | |
+| ablF | eval a1 king-sentinel fix (V7-F) | (running) | |
+| ablEXT | check-extension bound EXT_BUDGET=3 | (running) | |
+
+## 4. Game-level evidence
+
+20 candidate losses in the local HEAD run: 19 of 20 are long games (73–208
+plies) collapsing with large material deficits (−8 to −21 pawns), one 47-ply
+loss by checkmate while material-up. Pattern: middlegame decay / missed
+tactics in long forcing-adjacent lines — consistent with search-tree changes,
+not opening disasters or eval drift.
+
+## 5. Statistical power plan (registered before confirmation runs)
+
+* Screening (40 games): detects only large effects (≥15 pts at ~80% power);
+  used for attribution triage only.
+* Confirmation (planned): 3 seeds (20261124/20261125/20261126) × 40 games =
+  120 games per contrast, paired AB/BA within each seed's opening set;
+  ≥130 games detects a true 12-point gap at ~80% power (two-proportion normal
+  approx, α=0.05, opening-cluster inflation factor 1.15 from the registered
+  study's G2 design). Acceptance rule for the fix: the repaired engine's
+  point estimate vs `98e5cd9` must be ≥ −30 Elo (no severe regression) and
+  the needle regression suite must stay green.
+* No re-runs to select favourable outcomes: every run listed here is reported,
+  including the invalid 39-game run.
+
+## 6. Root cause and fix (filled after screens/confirmation)
+
+(see section 3 table + confirmation runs)
+
+## 7. ENGINE identity note
+
+All manifests/gates checked: the 12 hosted quick runs, the local runs, and the
+six §8.3 sets pin `engine_sha256` explicitly; no evidence crosses identities.
+ENGINE-4 gate data (sets `run-46216998860`, `run-46218811120`,
+`run-46218236268`, `run-46327393370`) never represents ENGINE-5.
