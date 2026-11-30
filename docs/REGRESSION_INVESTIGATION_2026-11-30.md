@@ -127,6 +127,45 @@ fallback the budget stays 3. Options considered:
 | **budget 3 (status quo)** | 1.34M | **green** — the deepest correct bound (F-64 needs three extensions above the reduction horizon) | −5 pts vs unbounded (screen) | **ships** |
 | unbounded | 3.2M explosion | green | strongest per move, worst per time | rejected (measured blow-up) |
 
+## 5.1 Confirmation results (3 seeds × 40, quick protocol, 2026-11-30)
+
+The registered fix candidate (EXT_BUDGET=2) died at the correctness gate (F-64), but the
+confirmation runs were retained as diagnostic evidence for the two registered hypotheses.
+
+**Contrast 1 — fixB2 vs the frozen baseline** (recovery hypothesis: does the budget change
+recover the deficit?):
+
+| seed | W/D/L | score |
+|---|---|---|
+| 20261124 | 12/11/17 | 43.8% |
+| 20261125 | 10/11/19 | 38.8% |
+| 20261126 | 11/7/22 | 36.2% |
+| **120 games** | **33/29/58** | **39.6%** |
+
+fixB2 ≈ HEAD (40.0%) — the budget-2 change recovers nothing detectable at 120 games.
+
+**Contrast 2 — fixB2 vs `98e5cd9`** (registered acceptance: point estimate ≥ −30 Elo):
+
+| seed | W/D/L | score |
+|---|---|---|
+| 20261124 | 11/7/22 | 36.2% |
+| 20261125 | 13/10/17 | 45.0% |
+| 20261126 | 14/9/17 | 46.2% |
+| **120 games** | **38/26/56** | **42.5%** |
+
+Point estimate ≈ **−52 Elo** (42.5% over 120 paired games) — the acceptance (≥ −30 Elo) FAILS,
+consistent with the correctness rejection. `98e5cd9` retains a real advantage over the v7-era
+tree; the budget is not what carries it. Contrast 3 (fixed-node 250k, fixB2 vs `98e5cd9`,
+deterministic-equal-budget complement) is in flight and lands in this section.
+
+**Attribution state after the confirmation:** (a) single v7 heuristics ruled out (§3);
+(b) the extension bound carries ~5 points in the screen but no correct smaller budget exists
+(F-64 at budgets 1 and 2), and lowering it does not even recover strength (Contrast 1);
+(c) `98e5cd9`'s advantage over the current tree is real (Contrast 2) and lives in the
+extension-era + v7-era changes as a block; the local bisect step sizes were inflated by
+single-run noise. A combined v7 qsearch-layer screen (flights + quiet-threats together) tests
+the interaction hypothesis; its result lands below.
+
 **Module overhead (registered requirement — measured 2026-11-30):** `flawless bench`
 (12 positions, depth 10) with all roadmap modules active = 55,071,756 nodes; with every
 ablation switch set = 48,604,486 nodes. The node delta (+13%) is tree-shape (eval terms and
