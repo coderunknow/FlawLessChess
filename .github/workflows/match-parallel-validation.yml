@@ -241,8 +241,8 @@ jobs:
             set -e
             echo "rc=$rc" > "/tmp/study-$arm/arm-rc.txt"
             if [ "$rc" -ne 0 ]; then
-              echo "::error::study arm $arm failed rc=$rc (match.err tail below)"
-              tail -25 "/tmp/study-$arm/match.err" || true
+              echo "::error::study arm $arm failed rc=$rc (match.err tail as annotations)"
+              tail -25 "/tmp/study-$arm/match.err" | sed 's/^/::error::match.err:/' || true
               exit "$rc"
             fi
             t1=$(date +%s.%N)
@@ -313,13 +313,22 @@ jobs:
             git add "$DEST"
             git commit -m "diagnostics: serial-vs-parallel study outputs (run ${GITHUB_RUN_ID})"
             COMMIT_SHA=$(git rev-parse HEAD)
-            git fetch origin "$GITHUB_REF_NAME"
-            git checkout -B study-commit "origin/$GITHUB_REF_NAME"
-            if git cherry-pick -x "$COMMIT_SHA" >/dev/null 2>&1; then
-              git push origin "HEAD:$GITHUB_REF_NAME"
-            else
-              echo "cherry-pick produced no new commit (identical output already on tip)"
-              git cherry-pick --abort 2>/dev/null || true
+            PUSHED=0
+            for attempt in 1 2 3; do
+              git fetch origin "$GITHUB_REF_NAME"
+              git checkout -B study-commit "origin/$GITHUB_REF_NAME"
+              if git cherry-pick -x "$COMMIT_SHA" >/dev/null 2>&1; then
+                if git push origin "HEAD:$GITHUB_REF_NAME"; then PUSHED=1; break; fi
+                echo "push attempt $attempt raced with another push; retrying"
+              else
+                echo "cherry-pick produced no new commit (identical output already on tip)"
+                git cherry-pick --abort 2>/dev/null || true
+                PUSHED=1
+                break
+              fi
+            done
+            if [ "$PUSHED" != 1 ]; then echo "::error::study output push failed after retries"; exit 1; fi
+            if false; then
             fi
           fi
 

@@ -15,6 +15,6 @@
     "G2_nps": "per-engine median-NPS ratio parallel/serial in [0.85, 1.15]",
     "G3_results": "per-(opening,pair) score deltas + exact discordance; color-correlated divergence = bias finding"
   },
-  "revision": 3,
-  "rerun_note": "Run 46327386201 (rev 2) failed at 'Run study arms' with a bare exit 128 and no committed trace (the log host is unreachable from the operator sandbox). Root cause not observable from outside, so the step is now failure-transparent: each arm's rc/stdout/stderr land in the collected run directory, and /usr/bin/time -v is optional context (the G1 CPU measurement is the portable cgroup read). Identical study parameters; the committed analyzer and gates are unchanged. Diagnostic only."
+  "revision": 4,
+  "rerun_note": "Rev 3 (run 46335546940) failed transparently: 'study arm serial-clock failed rc=1' \u2014 match.py itself exits 1 on the runner (the error tail is now surfaced as ::error annotations). The outputs-commit step also failed racing concurrent branch pushes; it now retries with fetch+cherry-pick up to 3 times. This run should either complete the registered study or leave the full match.err tail in the annotations for the root cause. Identical study parameters. Diagnostic only."
 }
