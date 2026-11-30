@@ -741,6 +741,9 @@ mod tests {
     fn space_counts_the_king_on_a1() {
         let pos = crate::position::Position::from_fen("k7/8/8/8/8/8/8/K7 w - - 0 1").expect("fen");
         let b = breakdown(&pos);
-        assert_eq!(b.space, 0, "white king on a1 must contribute its space squares");
+        assert_eq!(
+            b.space, 0,
+            "white king on a1 must contribute its space squares"
+        );
     }
 }
