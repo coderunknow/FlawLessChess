@@ -120,6 +120,11 @@ pub struct Searcher<'a> {
     /// is ordered above the killers.
     ablate: u32,
     history: [[i32; 64 * 64]; 2],
+    /// Positional progress (ROADMAP_DESIGN §2.3): the side-to-move's root
+    /// worst-placed piece, tracked at each iterative-deepening root. Moves of
+    /// this piece that improve its PST placement get a bounded ordering bonus.
+    /// Ordering-only: no pruning, no eval effect. Feature switch `progress`.
+    progress_piece: Option<(crate::types::Square, usize)>,
     lmr: [[i32; 256]; MAX_PLY as usize + 1],
     nodes: u64,
     /// `max_nodes` from the limits at construction. Enforced exactly, per node, by
@@ -160,6 +165,7 @@ impl<'a> Searcher<'a> {
             counters: [[None; 64 * 64]; 2],
             ablate: crate::ablation::mask(),
             history: [[0; 64 * 64]; 2],
+            progress_piece: None,
             lmr: build_lmr_table(),
             nodes: 0,
             node_cap,
@@ -321,7 +327,17 @@ impl<'a> Searcher<'a> {
                 return 80_000;
             }
         }
-        50_000 + self.history[us][(m.from as usize) * 64 + m.to as usize]
+        let mut quiet = 50_000 + self.history[us][(m.from as usize) * 64 + m.to as usize];
+        // Positional progress (§2.3): improving our worst-placed piece is a
+        // bounded ordering preference among quiet moves — below killers,
+        // never a pruning or eval effect.
+        if let Some((wsq, wptype)) = self.progress_piece {
+            if m.from == wsq && m.promo == PROMO_NONE {
+                let gain = crate::eval::pst_gain_mg(wptype, m.from, m.to);
+                quiet += (gain * 2).clamp(0, 1_500);
+            }
+        }
+        quiet
     }
 
     fn order_and_score(
@@ -366,6 +382,11 @@ impl<'a> Searcher<'a> {
         multi_pv: usize,
         cb: &mut dyn FnMut(&SearchProgress),
     ) -> SearchResult {
+        self.progress_piece = if (self.ablate & crate::ablation::PROGRESS) == 0 {
+            crate::eval::worst_placed_piece(pos, pos.side)
+        } else {
+            None
+        };
         self.tt.new_search();
         self.killers = [[None; 2]; MAX_PLY as usize];
         self.counters = [[None; 64 * 64]; 2];
@@ -2203,5 +2224,60 @@ mod queen_trap_tests {
         let illegal = Move::from_uci("e2e5").expect("parse");
         let r = s.search_root(&mut pos, Some(vec![illegal]), 1, &mut |_| {});
         assert_eq!(r.best_move, Move::NULL);
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    fn searcher() -> (TranspositionTable, Searcher<'static>) {
+        // Leaked stop flag + limits keep the Searcher simple in tests.
+        let tt = Box::leak(Box::new(TranspositionTable::new(4)));
+        let stop: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
+        let limits = Arc::new(Mutex::new(SearchLimits {
+            max_depth: 1,
+            ..SearchLimits::default()
+        }));
+        let s = Searcher::new(tt, stop, limits);
+        (TranspositionTable::new(0), s)
+    }
+
+    /// Positional progress (§2.3): the worst-placed piece is the one with the
+    /// lowest colour-normalized middlegame PST value.
+    #[test]
+    fn progress_tracks_worst_placed_piece() {
+        let pos = Position::from_fen("4k3/8/8/4N3/8/8/8/N3K3 w - - 0 1").expect("fen");
+        let (sq, ptype) =
+            crate::eval::worst_placed_piece(&pos, crate::types::WHITE).expect("piece");
+        assert_eq!(sq, 0, "the a1 knight is the worst-placed piece");
+        assert_eq!(ptype, crate::types::KNIGHT);
+        let gain = crate::eval::pst_gain_mg(crate::types::KNIGHT, 0, 18); // a1 -> c3
+        assert!(gain > 0, "relocating toward the centre improves the PST");
+    }
+
+    /// Progress ordering bonus: moving the worst-placed piece to a better
+    /// square outranks an equally quiet move of another piece; without
+    /// progress tracking the quiet moves are history-equal.
+    #[test]
+    fn progress_bonus_orders_improving_moves() {
+        let pos = Position::from_fen("4k3/8/8/4N3/8/8/8/N3K3 w - - 0 1").expect("fen");
+        let (_drop, mut s) = searcher();
+        s.progress_piece = Some((0, crate::types::KNIGHT));
+        let improve = Move::from_uci("a1c3").expect("parse");
+        let other = Move::from_uci("e5d7").expect("parse");
+        let s_imp = s.move_order_score(&pos, improve, None, 0, None);
+        let s_oth = s.move_order_score(&pos, other, None, 0, None);
+        assert!(
+            s_imp > s_oth,
+            "improving the worst piece orders first: {s_imp} vs {s_oth}"
+        );
+        s.progress_piece = None;
+        assert_eq!(
+            s.move_order_score(&pos, improve, None, 0, None),
+            s.move_order_score(&pos, other, None, 0, None),
+            "without tracking the quiet moves are history-equal"
+        );
     }
 }

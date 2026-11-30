@@ -724,6 +724,33 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
     out
 }
 
+/// Middlegame PST gain of moving `ptype` from `from` to `to` (colour-normalized
+/// by the caller). Exposed for the positional-progress ordering heuristic.
+pub fn pst_gain_mg(ptype: usize, from: Square, to: Square) -> i32 {
+    PST_MG[ptype][to as usize] - PST_MG[ptype][from as usize]
+}
+
+/// The side's worst-placed piece: the non-king piece with the lowest
+/// colour-normalized middlegame PST value. `None` when the side has no pieces
+/// besides the king. Used by the positional-progress ordering heuristic
+/// (ROADMAP_DESIGN §2.3).
+pub fn worst_placed_piece(pos: &Position, us: usize) -> Option<(Square, usize)> {
+    let mut worst: Option<(Square, usize, i32)> = None;
+    for (ptype, pst) in PST_MG.iter().enumerate().take(5) {
+        let mut bb = pos.pieces[us * 6 + ptype];
+        while bb != 0 {
+            let sq = lsb(bb);
+            bb &= bb - 1;
+            let norm = if us == WHITE { sq } else { sq ^ 56 };
+            let v = pst[norm as usize];
+            if worst.map_or(true, |(_, _, w)| v < w) {
+                worst = Some((sq, ptype, v));
+            }
+        }
+    }
+    worst.map(|(sq, ptype, _)| (sq, ptype))
+}
+
 /// Reduced-material fortress recognition (ROADMAP_DESIGN §2.2), bounded subset:
 ///
 /// * **Class F1 — one minor per side, no pawns, no rooks/queens**
