@@ -14,6 +14,7 @@ the committed workflow, so the rules are pinned:
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -175,6 +176,10 @@ def dispatch(profile: str, seed: str) -> tuple[int, str]:
     with tempfile.TemporaryDirectory() as td:
         out_file = Path(td) / "github_output"
         env = {
+            # Merge os.environ: a bare 4-key env has no PATH, which POSIX
+            # masks via the execvp default path but Windows cannot resolve
+            # bash/python3 in (run 46358997292's windows failure).
+            **os.environ,
             "EVENT_NAME": "workflow_dispatch",
             "INPUT_PROFILE": profile,
             "INPUT_SEED": seed,

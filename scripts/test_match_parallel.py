@@ -13,7 +13,6 @@ backward compatibility of the default serial mode.
 """
 import json
 import os
-import signal
 import subprocess
 import sys
 import tempfile

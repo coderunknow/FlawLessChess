@@ -76,9 +76,12 @@ def main() -> int:
         except Exception:
             pass
 
+    # preexec_fn is POSIX-only (Windows raises ValueError); the setup is the
+    # Linux PR_SET_PDEATHSIG guard, which has no Windows equivalent.
+    popen_kwargs = {} if os.name == "nt" else {"preexec_fn": _child_setup}
     child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=None,  # stderr inherited: harness harvests it
-                             preexec_fn=_child_setup)
+                             **popen_kwargs)
     t_in = threading.Thread(target=_pump_stdin, args=(child,), daemon=True)
     t_out = threading.Thread(target=_pump_stdout, args=(child, log_fd, child.pid), daemon=True)
     t_in.start()
