@@ -180,15 +180,18 @@ loosely at < 10% under load; the deterministic node counts are the stable record
 | EXT_BUDGET 3→2 (`ea55a6b`) | FAILS F-64 (correctness gate); fixB2 vs baseline 39.6% of 120 (no recovery); fixB2 vs `98e5cd9` 42.5% of 120 (≈ −52 Elo, acceptance ≥ −30 FAILS); fixed-node 250k: 40.0% vs `98e5cd9` (deficit is move-quality, not time) | **rejected** (reverted `29f8ea6`) |
 | EXT_BUDGET 3→1 | FAILS F-64 | **rejected** |
 | narrow qsearch trigger, mobility ≤ 8 (`69e1ecc`) | needles + F-64 green; depth-10 tree −40% nodes; screen vs baseline **31.2%** (9/7/24 — worst of the same-seed family, no recovery); screen vs `98e5cd9` **55.0%** (17/10/13) | **rejected** (reverted `6e8617c`): the two screens are mutually intransitive (31.2% vs baseline but 55% vs the engine that beats baseline 57.5%) — sub-noise cycling; and the mechanism mismatches trap geometry (a trapped queen can have ample raw mobility whose squares all die). Threshold 8 was registered pre-screen; **no post-hoc threshold shopping** |
-| combined v7-B/v7-C off (ablBC, diagnostic only) | screen below | cannot ship (re-breaks queen-trap needles) — registers the qsearch-layer ceiling for follow-up |
+| combined v7-B/v7-C off (ablBC, diagnostic only) | 38.8% (11/9/20, seed 20261124) — ≈ HEAD | cannot ship (re-breaks queen-trap needles); the qsearch layer as a block shows NO large cost — the follow-up contrast would size a sub-noise effect |
 
 **Reading of the full screen set (all seed 20261124, 40 games, vs the frozen baseline):**
-HEAD 40.0 · ablA 42.5 · ablB 40.0 · ablC 45.0 · ablF 37.5 · fixB2 43.8/38.8/36.2 (3 seeds) ·
-narrow 31.2 · ablBC (below). Every spread except ablEXT's is inside the ±12.5 one-SE band and
+HEAD 40.0 · ablA 42.5 · ablB 40.0 · ablC 45.0 · ablF 37.5 · ablBC 38.8 · fixB2 43.8/38.8/36.2
+(3 seeds) · narrow 31.2. Every spread except ablEXT's is inside the ±12.5 one-SE band and
 several orderings are mutually intransitive — the screens can only detect ≳ 15-point effects and
-must not be used to fine-tune. What they DID establish: no single v7 heuristic carries a large
-cost, the extension bound carries a real cost that is correctness-locked at 3, and `98e5cd9`'s
-~+50 Elo advantage (3-seed paired, plus the fixed-node complement) is real.
+must not be used to fine-tune. What they DID establish: no single v7 heuristic and not the
+qsearch layer as a block carries a large cost; the extension bound carries a real cost that is
+correctness-locked at 3; and `98e5cd9`'s ~+50 Elo advantage (3-seed paired, plus the fixed-node
+complement) is real. The residual gap therefore lives in the extension-era + v7-era trade-offs
+at sub-screen resolution — exactly the regime where only the §5 120-game contrasts may decide
+future candidates.
 
 **Registered follow-up studies (for the next session / PR):** (1) 120-game paired contrast of
 ablBC vs HEAD to size the qsearch layer's true cost before any redesign; (2) a redesigned
