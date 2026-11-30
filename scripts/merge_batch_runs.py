@@ -28,7 +28,14 @@ def main():
     ap.add_argument("--expected-games", type=int, default=100)
     ap.add_argument("--suite", required=True,
                     help="registered opening suite for exact opening and AB/BA checks")
+    ap.add_argument("--calibration", required=True,
+                    help="runner-calibration record JSON (calibration_contract.py schema); "
+                         "required — the registered contract documents the runner's "
+                         "i7-4770K equivalence in every batch manifest, and the pipeline "
+                         "fails closed without it")
     a = ap.parse_args()
+    from calibration_contract import load_calibration_record
+    calibration = load_calibration_record(a.calibration, "merge_batch_runs")
     # Registered confirmatory designs: games -> (opening clusters, schedule slots
     # per opening). The opening/AB-BA mapping must be validated for EVERY design,
     # not just the 100-game one: a 240-game set could otherwise cover every index
@@ -141,6 +148,7 @@ def main():
     sha = hashlib.sha256(open(gp, "rb").read()).hexdigest()
     man = dict(ident0)
     man.update({
+        "calibration": calibration,
         "merged_sha256": sha,
         "n_counted": len(all_games),
         "n_runs": len(runs),

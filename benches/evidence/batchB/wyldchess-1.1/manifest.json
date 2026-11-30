@@ -2,6 +2,20 @@
   "anchor": "wyldchess-1.1",
   "anchor_sha256": "d52285f96539d6a5c11c875dc611600a34a20acdc2684e02deaca4c19724fbcc",
   "batch": "B",
+  "calibration": {
+    "equivalent_tc_minutes_per_40_moves": 14.5764,
+    "factor_k": 1.0291,
+    "method": "Stockfish 10 (official sf_10 tag) bench vs CCRL reference machine",
+    "ref_ms": 2054.0,
+    "ref_nodes": 3939338,
+    "runner_median_ms": 1996.0,
+    "runner_runs_ms": [
+      1998,
+      1984,
+      1996
+    ],
+    "source": "benches/anchor-pool.json calibration block (frozen 2026-11-14): SF10 bench vs the CCRL reference machine i7-4770K (3,939,338 nodes in 2054 ms), evidence anchor-verify.yml run 43597866181 job sf10-calibration (artifact sf10-calibration-43597866181). Registered decision (anchor-pool.json calibration.decision): batches play the registered 40/15 wall-clock TC with this ~3% documented deviation from the i7-4770K equivalence; the registered null controls are the experimental validation of score transferability at this TC."
+  },
   "engine_sha256": "bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329",
   "merge_rule": "counted games only; schedule_index must cover 0..n-1 exactly once; 60 registered openings x 4 slots (AB/BA pairs)",
   "merged_sha256": "5a681134491d2d1f829ae7e5c2f856b65c1001858b6d589d6e35ad049ce75dcc",

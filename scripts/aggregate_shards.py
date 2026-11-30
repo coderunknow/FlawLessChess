@@ -53,6 +53,9 @@ def main() -> int:
     ap.add_argument("--tc-seconds", type=float, required=True)
     ap.add_argument("--expected-shards", type=int, required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--calibration", required=True,
+                    help="runner-calibration record JSON (required; embedded in the manifest "
+                         "per the registered calibration contract)")
     ap.add_argument("--manifest", required=True)
     args = ap.parse_args()
 
@@ -164,7 +167,10 @@ def main() -> int:
             f.write(json.dumps(g) + "\n")
 
     counted = sum(1 for g in merged_games if g.get("counted"))
+    from calibration_contract import load_calibration_record
+    calibration = load_calibration_record(args.calibration, "aggregate_shards")
     manifest = {
+        "calibration": calibration,
         "batch": args.batch,
         "anchor": args.anchor,
         "engine_sha256": args.engine_sha256,

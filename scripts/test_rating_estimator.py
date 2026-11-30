@@ -415,6 +415,13 @@ def test_verify_evidence_fail_closed():
                     f.write(json.dumps(r) + "\n")
             man = {"engine_sha256": eng, "anchor_sha256": anc,
                    "opening_suite_sha256": suite,
+                   "calibration": {
+                       "method": "Stockfish 10 (official sf_10 tag) bench vs CCRL reference machine",
+                       "ref_nodes": 3939338, "ref_ms": 2054.0,
+                       "runner_runs_ms": [1998.0, 1984.0, 1996.0],
+                       "runner_median_ms": 1996.0, "factor_k": 1.0291,
+                       "equivalent_tc_minutes_per_40_moves": 14.5764,
+                       "source": "test fixture"},
                    "n_counted": sum(1 for r in records if r.get("counted")),
                    "merged_sha256": hashlib.sha256(open(gp, "rb").read()).hexdigest()}
             with open(os.path.join(base, "manifest.json"), "w") as f:

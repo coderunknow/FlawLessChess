@@ -61,6 +61,20 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
         raise EvidenceError(f"{label}: missing {manifest_path}")
     man = load_json(manifest_path)
 
+    # Calibration record (registered contract: anchor-pool.json calibration block,
+    # RATING_PROTOCOL §9 records; implemented in scripts/calibration_contract.py).
+    # Fail closed: a manifest without a complete, self-consistent runner-calibration
+    # record cannot serve the gate.
+    from calibration_contract import CalibrationError, validate_calibration_record
+    if "calibration" not in man:
+        raise EvidenceError(
+            f"{label}: manifest carries no calibration block — the registered contract "
+            f"documents the runner's i7-4770K equivalence in every batch manifest")
+    try:
+        validate_calibration_record(man["calibration"], label)
+    except CalibrationError as exc:
+        raise EvidenceError(str(exc)) from exc
+
     # Identity vs plan: the manifest must carry the exact frozen hashes of the
     # two seated sides (white first, black second).
     if man.get("engine_sha256") != white_sha256:

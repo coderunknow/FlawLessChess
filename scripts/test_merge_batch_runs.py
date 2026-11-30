@@ -13,6 +13,18 @@ import json, os, shutil, subprocess, sys, tempfile, hashlib
 ROOT = tempfile.mkdtemp(prefix="mergetest-")
 SUITE50 = os.path.join(ROOT, "suite50.txt")
 SUITE60 = os.path.join(ROOT, "suite60.txt")
+CAL = os.path.join(ROOT, "calibration.json")
+with open(CAL, "w") as _f:
+    json.dump({
+        "method": "Stockfish 10 (official sf_10 tag) bench vs CCRL reference machine",
+        "ref_nodes": 3939338,
+        "ref_ms": 2054.0,
+        "runner_runs_ms": [1998.0, 1984.0, 1996.0],
+        "runner_median_ms": 1996.0,
+        "factor_k": 1.0291,
+        "equivalent_tc_minutes_per_40_moves": 14.5764,
+        "source": "test fixture",
+    }, _f)
 
 
 def game(i, clusters, slots, counted=True, replay_of=None, white=None, black=None,
@@ -63,7 +75,8 @@ def run_merge(expected_games, expect_fail=False, suite=None):
     r = subprocess.run([sys.executable, "scripts/merge_batch_runs.py",
                         "--runs-root", os.path.join(ROOT, "runs"),
                         "--out", out, "--expected-games", str(expected_games),
-                        "--suite", suite or (SUITE50 if expected_games == 100 else SUITE60)],
+                        "--suite", suite or (SUITE50 if expected_games == 100 else SUITE60),
+                        "--calibration", CAL],
                        capture_output=True, text=True)
     if expect_fail:
         assert r.returncode != 0, f"expected FAIL, got success: {r.stdout}"

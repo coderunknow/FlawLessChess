@@ -367,7 +367,24 @@ jobs:
                                          capture_output=True, text=True)
                   fail(f"target_commit {tc_target} is not an ancestor of head {head} "
                        f"(merge-base rc={rc}, head history length={depth.stdout.strip()})")
-              # engine/harness must be identical between frozen target and head
+              # Measurement-identity policy. The shard BUILDS AND RUNS at
+              # `target_commit` (checkout + binary/suite hash verification), so
+              # the measurement identity is the frozen target's engine, harness,
+              # pool and suites — not the head tree that merely carries the
+              # dispatch marker. For a marker-driving head whose trees have
+              # legitimately moved on (e.g. the registered ENGINE-4 confirmatory
+              # campaign recovering missing shards from an ENGINE-6 head), the
+              # identity is anchored fail-closed by: the frozen-target build and
+              # its binary SHA-256 check, the suite SHA-256 check, the frozen
+              # anchor pool at the target checkout, and — for recoveries — the
+              # committed-run identity recomputation above (`read_committed_runs`
+              # refuses any engine/anchor/suite drift from the registered set).
+              # A full head-vs-target tree diff would forbid exactly the
+              # registered recovery mechanism (PREREGISTRATION.md §8.3: "recovery
+              # only for genuinely missing indices"), so for confirmatory
+              # dispatches the tree diff is advisory (reported) and the identity
+              # anchors above are mandatory. Non-confirmatory dispatches keep the
+              # strict head-vs-target tree equality.
               rc = subprocess.run(
                   ["git", "diff", "--quiet", tc_target, head, "--",
                    "src", "Cargo.toml", "Cargo.lock", "scripts", "benches/anchor-pool.json",
@@ -375,7 +392,19 @@ jobs:
                    "benches/rating-openings-100-batchA.txt", "benches/rating-openings-100-batchB.txt",
                    "benches/rating-100-power-assessment.json"]).returncode
               if rc != 0:
-                  fail("engine/harness/suite/pool drift between target_commit and head")
+                  if purpose == "confirmatory":
+                      names = subprocess.run(
+                          ["git", "diff", "--name-only", tc_target, head, "--",
+                           "src", "Cargo.toml", "Cargo.lock", "scripts", "benches/anchor-pool.json",
+                           "benches/rating-openings-batchA.txt", "benches/rating-openings-batchB.txt",
+                           "benches/rating-openings-100-batchA.txt", "benches/rating-openings-100-batchB.txt",
+                           "benches/rating-100-power-assessment.json"],
+                          capture_output=True, text=True).stdout.split()
+                      print("::notice::confirmatory dispatch: head trees differ from the frozen "
+                            f"target ({', '.join(names[:8])}) — measurement identity is anchored to "
+                            "the frozen-target build, suite/anchor hashes and committed run evidence")
+                  else:
+                      fail("engine/harness/suite/pool drift between target_commit and head")
               target = tc_target
 
           cfg["resolved_target_commit"] = target
@@ -717,6 +746,7 @@ jobs:
               "--expected-shards", os.environ["COMPLETED_SHARDS"],
               "--out", f"{out}/games.jsonl",
               "--manifest", f"{out}/manifest.json",
+              "--calibration", "benches/rating-calibration-record.json",
           ]
           print("invoking:", " ".join(cmd), flush=True)
           rc = subprocess.call(cmd)
@@ -738,7 +768,8 @@ jobs:
           expected_games = str(c["shard_count"] * 2 * c["repetitions"])
           cmd = [sys.executable, "scripts/try_merge_confirmatory.py",
                  "--runs-root", runs, "--out", canonical, "--expected-games", expected_games,
-                 "--suite", c["opening_suite"]]
+                 "--suite", c["opening_suite"],
+                 "--calibration", "benches/rating-calibration-record.json"]
           sys.exit(subprocess.call(cmd))
 
       - name: Commit raw evidence to the branch

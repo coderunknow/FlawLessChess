@@ -20,6 +20,8 @@ def main() -> int:
     ap.add_argument("--expected-games", type=int, default=100)
     ap.add_argument("--suite", required=True,
                     help="registered opening suite for exact opening and AB/BA checks")
+    ap.add_argument("--calibration", required=True,
+                    help="runner-calibration record JSON (required; merged into the manifest)")
     args = ap.parse_args()
     if os.path.exists(args.out):
         raise SystemExit(f"refusing to overwrite existing canonical evidence: {args.out}")
@@ -33,6 +35,7 @@ def main() -> int:
         sys.executable, "scripts/merge_batch_runs.py",
         "--runs-root", args.runs_root, "--out", args.out,
         "--expected-games", str(args.expected_games), "--suite", args.suite,
+        "--calibration", args.calibration,
     ]
     proc = subprocess.run(command, text=True, capture_output=True)
     if proc.returncode == 0:

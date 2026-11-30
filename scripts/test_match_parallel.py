@@ -320,7 +320,8 @@ def test_aggregate_canonical_and_strict():
                "--shards-root", root_td, "--expected-shards", "2", "--batch", "A",
                "--anchor", "anchor", "--engine-sha256", white_sha, "--anchor-sha256", black_sha,
                "--opening-suite-sha256", opening_sha, "--tc-moves", "40", "--tc-seconds", "900.0",
-               "--out", out, "--manifest", man]
+               "--out", out, "--manifest", man,
+               "--calibration", os.path.join(HERE, "..", "benches", "rating-calibration-record.json")]
         proc = subprocess.run(cmd, capture_output=True, text=True)
         return proc, out, man
 
@@ -347,7 +348,8 @@ def test_aggregate_canonical_and_strict():
                "--shards-root", td, "--expected-shards", "1", "--batch", "A",
                "--anchor", "anchor", "--engine-sha256", white_sha, "--anchor-sha256", black_sha,
                "--opening-suite-sha256", opening_sha, "--tc-moves", "40", "--tc-seconds", "900.0",
-               "--out", out, "--manifest", man]
+               "--out", out, "--manifest", man,
+               "--calibration", os.path.join(HERE, "..", "benches", "rating-calibration-record.json")]
         proc = subprocess.run(cmd, capture_output=True, text=True)
         check(proc.returncode != 0, "duplicate game record rejected by aggregator")
 
@@ -380,7 +382,8 @@ def test_pipeline_determinism_estimator():
                "--shards-root", root_td, "--expected-shards", "2", "--batch", "A",
                "--anchor", "anchor", "--engine-sha256", white_sha, "--anchor-sha256", black_sha,
                "--opening-suite-sha256", opening_sha, "--tc-moves", "40", "--tc-seconds", "900.0",
-               "--out", out, "--manifest", man]
+               "--out", out, "--manifest", man,
+               "--calibration", os.path.join(HERE, "..", "benches", "rating-calibration-record.json")]
         proc = subprocess.run(cmd, capture_output=True, text=True)
         return proc, out
 
