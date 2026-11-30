@@ -170,8 +170,8 @@ def test_an_unknown_profile_is_rejected() -> None:
     check("unknown benchmark profile" in err, "the rejection names the unknown profile")
 
 
-def dispatch(profile: str, seed: str) -> tuple[int, str]:
-    """Run the manual-dispatch branch; return (rc, the resolved outputs)."""
+def dispatch(profile: str, seed: str) -> tuple[int, str, str]:
+    """Run the manual-dispatch branch; return (rc, the resolved outputs, a diagnostic tail)."""
     script = dispatch_source()
     with tempfile.TemporaryDirectory() as td:
         out_file = Path(td) / "github_output"
@@ -189,12 +189,16 @@ def dispatch(profile: str, seed: str) -> tuple[int, str]:
             ["bash", "-c", script], capture_output=True, text=True, env=env, timeout=60
         )
         resolved = out_file.read_text(encoding="utf-8") if out_file.is_file() else ""
-    return proc.returncode, resolved
+        diag = (
+            f"rc={proc.returncode} out_exists={out_file.is_file()}"
+            f" stdout={proc.stdout[-200:]!r} stderr={proc.stderr[-300:]!r}"
+        )
+    return proc.returncode, resolved, diag
 
 
 def test_the_manual_dispatch_branch_resolves_the_right_suites() -> None:
-    rc, resolved = dispatch("quick", "20261124")
-    check(rc == 0, "a manual quick dispatch resolves")
+    rc, resolved, diag = dispatch("quick", "20261124")
+    check(rc == 0, f"a manual quick dispatch resolves ({diag})")
     check("profile=quick" in resolved, "the quick profile is exported")
     check("seed=20261124" in resolved, "the seed is exported")
     check("suites=benches/openings-20.txt" in resolved, "the quick profile uses the 20-opening suite")
@@ -205,8 +209,8 @@ def test_the_manual_dispatch_branch_resolves_the_right_suites() -> None:
     )
 
     for profile in ("screen", "extended"):
-        rc, resolved = dispatch(profile, "20261201")
-        check(rc == 0, f"a manual {profile} dispatch resolves")
+        rc, resolved, diag = dispatch(profile, "20261201")
+        check(rc == 0, f"a manual {profile} dispatch resolves ({diag})")
         check(f"profile={profile}" in resolved, f"the {profile} profile is exported")
         check(
             "suites=benches/rating-openings-100-batchA.txt,benches/rating-openings-100-batchB.txt"
@@ -218,11 +222,11 @@ def test_the_manual_dispatch_branch_resolves_the_right_suites() -> None:
             f"the {profile} profile does not use the 20-opening quick suite",
         )
 
-    rc, _resolved = dispatch("nonsense", "20261201")
+    rc, _resolved, _diag = dispatch("nonsense", "20261201")
     check(rc != 0, "a manual dispatch with an unknown profile is rejected")
-    rc, _resolved = dispatch("quick", "not-a-number")
+    rc, _resolved, _diag = dispatch("quick", "not-a-number")
     check(rc != 0, "a manual dispatch with a non-numeric seed is rejected")
-    rc, _resolved = dispatch("quick", "")
+    rc, _resolved, _diag = dispatch("quick", "")
     check(rc != 0, "a manual dispatch with an empty seed is rejected")
 
 
