@@ -1136,7 +1136,19 @@ impl<'a> Searcher<'a> {
             n_enemy_queens += 1;
             eq &= eq - 1;
         }
-        let threat_mode = n_enemy_queens > 0 && flights_left > 0;
+        // Narrow trigger (regression follow-up 2026-11-30, docs/REGRESSION_INVESTIGATION §6):
+        // the quiet-threat layer fires only when an enemy queen sits on LOW mobility
+        // (<= 8 reachable squares) — the queen-trap shape — instead of whenever any queen
+        // exists. The trap needles lock trap-finding; the ablation screen measures the cost.
+        let mut enemy_queen_cramped = false;
+        for eq_sq in &enemy_queen_squares[..n_enemy_queens] {
+            let mob = crate::attack::queen_attacks(*eq_sq, pos.occ_all).count_ones();
+            if mob <= 8 {
+                enemy_queen_cramped = true;
+                break;
+            }
+        }
+        let threat_mode = n_enemy_queens > 0 && flights_left > 0 && enemy_queen_cramped;
         let stand_pat = if !in_chk && !queen_flight_mode {
             let sp = self.static_eval(pos);
             if sp >= beta {
