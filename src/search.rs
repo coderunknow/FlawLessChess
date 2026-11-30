@@ -953,6 +953,8 @@ impl<'a> Searcher<'a> {
         best_score
     }
 
+    /// Test-only convenience wrapper (the search itself calls `quiesce_with_moves`).
+    #[cfg(test)]
     fn quiesce(&mut self, pos: &mut Position, alpha: i32, beta: i32, ply: i32) -> i32 {
         self.quiesce_with_moves(pos, alpha, beta, ply, None, QUEEN_FLIGHT_BUDGET)
     }
@@ -1193,8 +1195,8 @@ fn quiet_move_attacks_queen(pos: &Position, us: usize, m: Move, targets: &[u8]) 
     let to = m.to as i16;
     for &tgt in targets {
         let q = tgt as i16;
-        let (tf, tr) = ((q & 7) as i16, (q >> 3) as i16);
-        let (mf, mr) = ((to & 7) as i16, (to >> 3) as i16);
+        let (tf, tr) = (q & 7, q >> 3);
+        let (mf, mr) = (to & 7, to >> 3);
         let df = (tf - mf).abs();
         let dr = (tr - mr).abs();
         let hit = match ptype {
@@ -1805,7 +1807,7 @@ mod queen_trap_tests {
             ..SearchLimits::default()
         }));
         let mut s = Searcher::new(&mut tt, &stop, limits);
-        let sp = s.static_eval(&mut pos);
+        let sp = s.static_eval(&pos);
         let q = s.quiesce(&mut pos, -MATE_BOUND, MATE_BOUND, 0);
         (sp, q)
     }
@@ -2020,7 +2022,7 @@ mod queen_trap_tests {
             ..SearchLimits::default()
         }));
         let mut s = Searcher::new(&mut tt, &stop, limits);
-        let sp = s.static_eval(&mut pos);
+        let sp = s.static_eval(&pos);
         let beta = sp - 200;
         let score = s.search(&mut pos, 1, beta - 1, beta, 0, None);
         assert!(
@@ -2042,7 +2044,7 @@ mod queen_trap_tests {
             ..SearchLimits::default()
         }));
         let mut s = Searcher::new(&mut tt, &stop, limits);
-        let sp = s.static_eval(&mut pos);
+        let sp = s.static_eval(&pos);
         let beta = sp - 500;
         let score = s.search(&mut pos, 3, beta - 1, beta, 0, None);
         assert_eq!(
