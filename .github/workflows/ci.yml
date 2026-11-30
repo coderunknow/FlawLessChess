@@ -86,7 +86,10 @@ jobs:
               echo "::error::$suite FAILED"
               # Surface the REAL diagnostic through annotations (logs are unreadable
               # from the dev sandbox; annotations API is the only reliable channel).
-              tail -c 3500 suite-out.txt | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | sed 's/^/::error::out: /'
+              # FAIL/Traceback/Error lines FIRST — the annotation budget is capped,
+              # and the raw tail can bury the one line that matters.
+              grep -E "FAIL|Traceback|Error|error:|assert" suite-out.txt | tail -12 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | sed 's/^/::error::diag: /'
+              tail -c 2500 suite-out.txt | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | sed 's/^/::error::out: /'
               exit 1
             fi
             tail -1 suite-out.txt | sed 's/^/::notice::ok: /'
