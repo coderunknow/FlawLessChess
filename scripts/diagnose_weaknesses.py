@@ -126,9 +126,21 @@ def opponent_best_move(board: chess.Board) -> chess.Move | None:
     return best_move
 
 
+def engine_cmd(binary: str) -> list[str]:
+    """The command that runs the engine.
+
+    Windows CreateProcess cannot execute a script directly (no shebang
+    support), so a `.py` engine/stub runs through the interpreter there.
+    Real engines are .exe and are unaffected.
+    """
+    if os.name == "nt" and binary.lower().endswith(".py"):
+        return [sys.executable, binary]
+    return [binary]
+
+
 def engine_bestmove(fen: str, movetime_ms: int, binary: str) -> str | None:
     proc = subprocess.Popen(
-        [binary, "uci"],
+        [*engine_cmd(binary), "uci"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
