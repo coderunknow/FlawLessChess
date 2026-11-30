@@ -30,6 +30,7 @@ macro_rules! err_line {
 
 pub mod ablation;
 pub mod attack;
+pub mod endgame;
 pub mod eval;
 pub mod movegen;
 pub mod position;
