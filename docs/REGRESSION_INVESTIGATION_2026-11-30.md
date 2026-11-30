@@ -110,14 +110,21 @@ not opening disasters or eval drift.
    reference check endgame from 146k to 3.2M nodes at depth 8 (documented at `src/search.rs`
    EXT_BUDGET), so it cannot simply be removed.
 
-**Fix candidate (this commit): `EXT_BUDGET` 3 → 2.** Rationale and rejected options:
+**Fix candidate outcome (2026-11-30): `EXT_BUDGET` 3 → 2 REJECTED at the correctness gate.**
+Budget 2 fails the registered F-64 proof `root_quiet_mate_threat_with_eleven_replies_is_not_reduced`
+(`tests/protocol_regressions.rs`), exactly like budget 1 — a quiet mate-in-two over eleven replies
+needs all three extensions to survive the reduction horizon at depth 6. Process correction: the
+first budget-2 verification reported "all suites green" from a truncated test summary that hid
+the later test binary; the failure was reproduced with an untruncated run and bisected to
+`ea55a6b` (8e9cc8f/d4a118d/114ba0b/4113e31 all pass F-64; ea55a6b fails). Per the registered
+fallback the budget stays 3. Options considered:
 
 | option | nodes @ depth 8 (reference) | correctness | expected strength | verdict |
 |---|---|---|---|---|
 | budget 0 (extensions off) | 146k | breaks mate-in-3 + F-44/F-59/F-61 needles | worst | rejected |
-| budget 1 | 330k | **FAILS** `root_quiet_mate_threat_with_eleven_replies_is_not_reduced` | — | rejected |
-| **budget 2** | 993k | **all suites green** (81 unit + 45 integration, incl. queen-trap 15/15) | recovers part of the bound's cost | **candidate** |
-| budget 3 (status quo) | 1.34M | green | −5 pts vs unbounded (screen) | fallback |
+| budget 1 | 330k | **FAILS** `root_quiet_mate_threat_with_eleven_replies_is_not_reduced` (F-64) | — | rejected |
+| budget 2 | 993k | **FAILS F-64 as well** (verified 2026-11-30; an earlier truncated test summary had hidden this — corrected here) | — | rejected |
+| **budget 3 (status quo)** | 1.34M | **green** — the deepest correct bound (F-64 needs three extensions above the reduction horizon) | −5 pts vs unbounded (screen) | **ships** |
 | unbounded | 3.2M explosion | green | strongest per move, worst per time | rejected (measured blow-up) |
 
 **Module overhead (registered requirement — measured 2026-11-30):** `flawless bench`
@@ -127,11 +134,13 @@ ordering change pruning/LMR decisions — expected). Wall-clock nps (343k full v
 was measured while the confirmation games shared the CPU, so it bounds per-node overhead
 loosely at < 10% under load; the deterministic node counts are the stable record.
 
-**Registered acceptance (pre-declared, §5 plan):** the budget-2 candidate SHIPS only if the
-3-seed confirmation shows (a) candidate vs `98e5cd9` relative point estimate ≥ −30 Elo with
-green needle suites, and (b) no fixed-time regression vs budget-3 HEAD beyond the registered
-noise band. If acceptance fails: budget stays 3, this section records the failure, and the
-remaining attribution moves to interaction studies per §5. No criteria change after results.
+**Status:** the strength half of the question stays OPEN and tracked: the ~5-point screen cost
+of the bound is measured but not fixable by lowering the budget (correctness owns the value 3).
+The in-flight 3-seed `fixB2 vs 98e5cd9` contrast is retained as DIAGNOSTIC evidence for the
+hypothesis "the extension bound is the drop driver" (its binary is dead as a ship candidate; the
+comparison itself is sound). Candidate directions for a future fix: a smarter extension policy
+that preserves the F-64 depth-6 proof (e.g. per-line extension accounting that protects quiet
+root mate threats) or a v7-interaction study per §5. No criteria change after results.
 
 ## 7. ENGINE identity note
 
