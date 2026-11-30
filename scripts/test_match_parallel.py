@@ -241,7 +241,7 @@ def test_interruption_atomic_records():
                "--parallel-games", "4", "--threads", "1", "--cpu-budget", "4"]
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(3.0)  # mid-batch: slow stubs keep games in flight
-        proc.send_signal(signal.SIGKILL)
+        proc.kill()  # SIGKILL on POSIX, TerminateProcess on Windows
         proc.wait()
         meta = json.load(open(os.path.join(out, "meta.json")))
         check(meta["completion_status"] == "in_progress", "interrupted manifest stays in_progress")

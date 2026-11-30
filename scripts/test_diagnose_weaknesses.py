@@ -336,20 +336,38 @@ def test_engine_failure_reaps_the_child_process() -> None:
         check(pid_file.is_file(), "the stub recorded its pid")
         if pid_file.is_file():
             pid = int(pid_file.read_text().strip())
-            alive = True
-            try:
-                os.kill(pid, 0)
-            except (ProcessLookupError, PermissionError):
-                alive = False
+
+            def pid_alive(p: int) -> bool:
+                # os.kill(pid, 0) is a POSIX existence probe; on Windows it
+                # unconditionally calls TerminateProcess, so use a query handle.
+                if os.name == "nt":
+                    import ctypes
+
+                    handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, p)
+                    if not handle:
+                        return False
+                    try:
+                        code = ctypes.c_ulong()
+                        if not ctypes.windll.kernel32.GetExitCodeProcess(
+                            handle, ctypes.byref(code)
+                        ):
+                            return False
+                        return code.value == 259  # STILL_ACTIVE
+                    finally:
+                        ctypes.windll.kernel32.CloseHandle(handle)
+                try:
+                    os.kill(p, 0)
+                    return True
+                except (ProcessLookupError, PermissionError):
+                    return False
+
             import time as _time
+            alive = pid_alive(pid)
             for _ in range(20):
                 if not alive:
                     break
                 _time.sleep(0.5)
-                try:
-                    os.kill(pid, 0)
-                except (ProcessLookupError, PermissionError):
-                    alive = False
+                alive = pid_alive(pid)
             check(not alive, "the engine child process is reaped before the abort returns")
 
 
