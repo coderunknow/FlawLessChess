@@ -210,14 +210,41 @@ jobs:
             fi
             c0=$(awk '/usage_usec/ {print $2}' /sys/fs/cgroup/cpu.stat)
             t0=$(date +%s.%N)
-            /usr/bin/time -v -o "/tmp/study-$arm/time-v.txt" -- \
+            # Failure-transparent: capture the arm's rc and logs into the
+            # collected directory (a bare \`set -e\` abort hid the real error —
+            # run 46327386201 died with a bare exit 128 and no committed trace).
+            # /usr/bin/time is optional context only (max-RSS); the G1 CPU
+            # measurement is the cgroup read below, which is portable.
+            set +e
+            if [ -x /usr/bin/time ]; then
+              /usr/bin/time -v -o "/tmp/study-$arm/time-v.txt" -- \
+                python3 scripts/match.py \
+                  --white-cmd "python3 scripts/uci_tee.py --log /tmp/study-$arm/nps-white.log -- $ENG uci" \
+                  --black-cmd "python3 scripts/uci_tee.py --log /tmp/study-$arm/nps-black.log -- $ANC" \
+                  --white-name flawless --black-name topple-0.2.1 \
+                  "${tcopts[@]}" --repetitions 1 \
+                  --openings /tmp/study-openings.txt \
+                  --out "/tmp/study-$arm/out" "$@" \
+                  > "/tmp/study-$arm/match.out" 2> "/tmp/study-$arm/match.err"
+            else
+              echo "note: /usr/bin/time absent; RSS context skipped" > "/tmp/study-$arm/time-v.txt"
               python3 scripts/match.py \
-                --white-cmd "python3 scripts/uci_tee.py --log /tmp/study-$arm/nps-white.log -- $ENG uci" \
-                --black-cmd "python3 scripts/uci_tee.py --log /tmp/study-$arm/nps-black.log -- $ANC" \
-                --white-name flawless --black-name topple-0.2.1 \
-                "${tcopts[@]}" --repetitions 1 \
-                --openings /tmp/study-openings.txt \
-                --out "/tmp/study-$arm/out" "$@"
+                  --white-cmd "python3 scripts/uci_tee.py --log /tmp/study-$arm/nps-white.log -- $ENG uci" \
+                  --black-cmd "python3 scripts/uci_tee.py --log /tmp/study-$arm/nps-black.log -- $ANC" \
+                  --white-name flawless --black-name topple-0.2.1 \
+                  "${tcopts[@]}" --repetitions 1 \
+                  --openings /tmp/study-openings.txt \
+                  --out "/tmp/study-$arm/out" "$@" \
+                  > "/tmp/study-$arm/match.out" 2> "/tmp/study-$arm/match.err"
+            fi
+            rc=$?
+            set -e
+            echo "rc=$rc" > "/tmp/study-$arm/arm-rc.txt"
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::study arm $arm failed rc=$rc (match.err tail below)"
+              tail -25 "/tmp/study-$arm/match.err" || true
+              exit "$rc"
+            fi
             t1=$(date +%s.%N)
             c1=$(awk '/usage_usec/ {print $2}' /sys/fs/cgroup/cpu.stat)
             python3 - "$arm" "$mode" "$c0" "$c1" "$t0" "$t1" <<'PY'
