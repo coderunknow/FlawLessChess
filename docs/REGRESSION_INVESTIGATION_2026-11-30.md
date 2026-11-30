@@ -120,6 +120,13 @@ not opening disasters or eval drift.
 | budget 3 (status quo) | 1.34M | green | −5 pts vs unbounded (screen) | fallback |
 | unbounded | 3.2M explosion | green | strongest per move, worst per time | rejected (measured blow-up) |
 
+**Module overhead (registered requirement — measured 2026-11-30):** `flawless bench`
+(12 positions, depth 10) with all roadmap modules active = 55,071,756 nodes; with every
+ablation switch set = 48,604,486 nodes. The node delta (+13%) is tree-shape (eval terms and
+ordering change pruning/LMR decisions — expected). Wall-clock nps (343k full vs 377k ablated)
+was measured while the confirmation games shared the CPU, so it bounds per-node overhead
+loosely at < 10% under load; the deterministic node counts are the stable record.
+
 **Registered acceptance (pre-declared, §5 plan):** the budget-2 candidate SHIPS only if the
 3-seed confirmation shows (a) candidate vs `98e5cd9` relative point estimate ≥ −30 Elo with
 green needle suites, and (b) no fixed-time regression vs budget-3 HEAD beyond the registered
