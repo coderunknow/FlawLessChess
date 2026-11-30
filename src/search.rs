@@ -765,13 +765,13 @@ impl<'a> Searcher<'a> {
             let s = self.static_eval(pos);
             if s + 150 * depth <= alpha {
                 return self.quiesce_with_moves(
-                pos,
-                alpha,
-                beta,
-                ply,
-                Some(moves),
-                QUEEN_FLIGHT_BUDGET,
-            );
+                    pos,
+                    alpha,
+                    beta,
+                    ply,
+                    Some(moves),
+                    QUEEN_FLIGHT_BUDGET,
+                );
             }
         }
 
