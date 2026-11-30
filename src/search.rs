@@ -1910,13 +1910,31 @@ mod queen_trap_tests {
     #[test]
     fn needle_score_landscape_diagnostic() {
         let cases: [(&str, &str); 7] = [
-            ("3rr3/pb1Q1pk1/1p5p/2pPq1p1/1n6/2N1P2P/PP3PP1/1B1RR1K1 w - - 1 21", "d7b7"),
-            ("r3r1k1/pp3ppp/1qbb4/2nQP3/8/3P1N1P/PPPB2P1/1R1K1B1R w - - 1 18", "d5d6"),
+            (
+                "3rr3/pb1Q1pk1/1p5p/2pPq1p1/1n6/2N1P2P/PP3PP1/1B1RR1K1 w - - 1 21",
+                "d7b7",
+            ),
+            (
+                "r3r1k1/pp3ppp/1qbb4/2nQP3/8/3P1N1P/PPPB2P1/1R1K1B1R w - - 1 18",
+                "d5d6",
+            ),
             ("k1r5/1p3Q2/8/2qpB3/2b2P2/1P5P/6P1/2R4K b - - 0 41", "c5a3"),
-            ("r4rk1/1b3ppp/2nq1n2/p7/2p5/1QB1PN2/PP3PPP/R4RK1 w - - 0 16", "b3b7"),
-            ("6r1/1k5p/1pp4r/p2bp3/Q3p1p1/P2P3q/1P1RNP1P/6KR w - - 3 39", "d3e4"),
-            ("6rk/pp2rpp1/2n2n1p/1R1p2Bq/3Pp3/P1P2PR1/P3BPKP/2Q5 b - - 3 25", "h6g5"),
-            ("r3r1k1/1pbb1ppp/p2p1n2/1NpP4/P2qP3/1P1B3P/2QB1PP1/3RR1K1 b - - 10 22", "a6b5"),
+            (
+                "r4rk1/1b3ppp/2nq1n2/p7/2p5/1QB1PN2/PP3PPP/R4RK1 w - - 0 16",
+                "b3b7",
+            ),
+            (
+                "6r1/1k5p/1pp4r/p2bp3/Q3p1p1/P2P3q/1P1RNP1P/6KR w - - 3 39",
+                "d3e4",
+            ),
+            (
+                "6rk/pp2rpp1/2n2n1p/1R1p2Bq/3Pp3/P1P2PR1/P3BPKP/2Q5 b - - 3 25",
+                "h6g5",
+            ),
+            (
+                "r3r1k1/1pbb1ppp/p2p1n2/1NpP4/P2qP3/1P1B3P/2QB1PP1/3RR1K1 b - - 10 22",
+                "a6b5",
+            ),
         ];
         for (fen, trap_move) in cases {
             eprintln!("LANDSCAPE-START {fen}");
