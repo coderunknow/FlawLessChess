@@ -17,7 +17,7 @@
 use std::sync::OnceLock;
 
 /// Term names understood by the switch. Keep in sync with `docs/ABLATIONS.md`.
-pub const TERMS: [&str; 3] = ["space", "counter_move", "outpost"];
+pub const TERMS: [&str; 4] = ["space", "counter_move", "outpost", "pawn_structure"];
 
 /// Mask bit for the `space` evaluation term.
 pub const SPACE: u32 = 1 << 0;
@@ -25,6 +25,10 @@ pub const SPACE: u32 = 1 << 0;
 pub const COUNTER_MOVE: u32 = 1 << 1;
 /// Mask bit for the `outpost` evaluation term.
 pub const OUTPOST: u32 = 1 << 2;
+/// Mask bit for the `pawn_structure` analysis: isolated-pawn and doubled-pawn
+/// penalties plus the free-path refinement for passed pawns. The classic
+/// passed-pawn rank table is always on and is NOT covered by this bit.
+pub const PAWN_STRUCTURE: u32 = 1 << 3;
 
 /// Maps a term name to its mask bit. Unknown names map to `0`, i.e. they disable nothing.
 pub fn term_bit(name: &str) -> u32 {
@@ -32,6 +36,7 @@ pub fn term_bit(name: &str) -> u32 {
         "space" => SPACE,
         "counter_move" => COUNTER_MOVE,
         "outpost" => OUTPOST,
+        "pawn_structure" => PAWN_STRUCTURE,
         _ => 0,
     }
 }

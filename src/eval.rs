@@ -236,7 +236,11 @@ pub struct EvalBreakdown {
     pub material: i32,
     pub pst: i32,
     pub mobility: i32,
+    /// Passed-pawn rank bonuses (classic term, always on).
     pub pawns: i32,
+    /// Pawn-structure analysis: isolated + doubled penalties and the free-path
+    /// refinement for passers (feature-gated by the `pawn_structure` ablation bit).
+    pub pawn_structure: i32,
     pub king_safety: i32,
     pub bishop_pair: i32,
     pub rook_file: i32,
@@ -287,6 +291,7 @@ struct ColorEval {
     pst: i32,
     mobility: i32,
     pawns: i32,
+    pawn_structure: i32,
     king_safety: i32,
     bishop_pair: i32,
     rook_file: i32,
@@ -306,6 +311,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         pst: 0,
         mobility: 0,
         pawns: 0,
+        pawn_structure: 0,
         king_safety: 0,
         bishop_pair: 0,
         rook_file: 0,
@@ -377,35 +383,46 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
     // pawn structure
     let pawns = pos.pieces[base + PAWN];
     let enemy_pawns = pos.pieces[them * 6 + PAWN];
-    let mut pscore_mg = 0i32;
-    let mut pscore_eg = 0i32;
-    let mut p = pawns;
-    while p != 0 {
-        let sq = lsb(p);
-        p &= p - 1;
-        let f = file_of(sq) as i32;
-        let mut neighbors = 0u64;
-        if f > 0 {
-            neighbors |= file_mask(f - 1);
-        }
-        if f < 7 {
-            neighbors |= file_mask(f + 1);
-        }
-        if pawns & neighbors == 0 {
-            pscore_mg -= 12;
-            pscore_eg -= 16;
-        }
-        let ahead = ahead_ranks_mask(is_white, rank_of(sq));
-        if pawns & file_mask(f) & ahead != 0 {
-            pscore_mg -= 10;
-            pscore_eg -= 14;
+    // Pawn-structure analysis (module: docs/ROADMAP_DESIGN_2026-11-30.md §2.1),
+    // feature-gated by the `pawn_structure` ablation bit: isolated-pawn and
+    // doubled-pawn penalties and the free-path refinement for passers. The
+    // classic passed-pawn rank table below stays always on. The scan is
+    // O(pawns) on bitboards — no hash table needed (measured: bench node
+    // count unchanged, see docs/ABLATIONS.md).
+    let mut struct_mg = 0i32;
+    let mut struct_eg = 0i32;
+    if (ablate & crate::ablation::PAWN_STRUCTURE) == 0 {
+        let mut p = pawns;
+        while p != 0 {
+            let sq = lsb(p);
+            p &= p - 1;
+            let f = file_of(sq) as i32;
+            let mut neighbors = 0u64;
+            if f > 0 {
+                neighbors |= file_mask(f - 1);
+            }
+            if f < 7 {
+                neighbors |= file_mask(f + 1);
+            }
+            if pawns & neighbors == 0 {
+                struct_mg -= 12;
+                struct_eg -= 16;
+            }
+            let ahead = ahead_ranks_mask(is_white, rank_of(sq));
+            if pawns & file_mask(f) & ahead != 0 {
+                struct_mg -= 10;
+                struct_eg -= 14;
+            }
         }
     }
+    let mut pscore_mg = 0i32;
+    let mut pscore_eg = 0i32;
     let passers = passed_pawn_bits(pawns, enemy_pawns, is_white);
     let mut pp = passers;
     while pp != 0 {
         let sq = lsb(pp);
         pp &= pp - 1;
+        let f = file_of(sq) as i32;
         let r_idx = (if is_white {
             rank_of(sq)
         } else {
@@ -415,10 +432,27 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
             pscore_mg += PASSED_MG[r_idx - 1];
             pscore_eg += PASSED_EG[r_idx - 1];
         }
+        // Free-path refinement: a passer with no enemy pawn on the adjacent
+        // files ahead is much harder to stop (classic free-passed term).
+        if (ablate & crate::ablation::PAWN_STRUCTURE) == 0 {
+            let ahead = ahead_ranks_mask(is_white, rank_of(sq));
+            let mut adj = 0u64;
+            if f > 0 {
+                adj |= file_mask(f - 1);
+            }
+            if f < 7 {
+                adj |= file_mask(f + 1);
+            }
+            if enemy_pawns & adj & ahead == 0 {
+                struct_mg += 8;
+                struct_eg += 14;
+            }
+        }
     }
     out.pawns = pscore_mg;
-    out.mg += pscore_mg;
-    out.eg += pscore_eg;
+    out.pawn_structure = struct_mg;
+    out.mg += pscore_mg + struct_mg;
+    out.eg += pscore_eg + struct_eg;
 
     // rooks: open/semi-open files, 7th rank
     let mut rfile_mg = 0i32;
@@ -714,6 +748,7 @@ pub fn breakdown(pos: &Position) -> EvalBreakdown {
         pst: w.pst - b.pst,
         mobility: w.mobility - b.mobility,
         pawns: w.pawns - b.pawns,
+        pawn_structure: w.pawn_structure - b.pawn_structure,
         king_safety: w.king_safety - b.king_safety,
         bishop_pair: w.bishop_pair - b.bishop_pair,
         rook_file: w.rook_file - b.rook_file,
@@ -730,6 +765,56 @@ pub fn breakdown(pos: &Position) -> EvalBreakdown {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Pawn-structure module (ROADMAP_DESIGN §2.1): an isolated passer is
+    /// penalised and a free-path passer is rewarded. White e2 with no other
+    /// pawns: isolated -12 mg, doubled 0, free-path +8 mg => struct -4. The
+    /// pawn sits on rank 2 (r_idx 1), so the classic passed table adds 0.
+    #[test]
+    fn pawn_structure_isolated_and_free_path() {
+        let pos =
+            crate::position::Position::from_fen("k7/8/8/8/8/8/4P3/K7 w - - 0 1").expect("fen");
+        let b = breakdown(&pos);
+        assert_eq!(b.pawn_structure, -4, "isolated -12 + free-path +8");
+        assert_eq!(b.pawns, 0, "rank-2 passer earns no classic rank bonus");
+    }
+
+    /// Doubled pawns: d3+d2 both isolated (-12 each) and the d2 pawn is
+    /// doubled behind d3 (-10), both free passers (+8 each) => struct -18;
+    /// classic rank bonus only for d3 (r_idx 2 => PASSED_MG[1] = 10).
+    #[test]
+    fn pawn_structure_doubled_penalty() {
+        let pos =
+            crate::position::Position::from_fen("k7/8/8/8/8/3P4/3P4/K7 w - - 0 1").expect("fen");
+        let b = breakdown(&pos);
+        assert_eq!(
+            b.pawn_structure, -18,
+            "-12 -12 isolated, -10 doubled, +8 +8 free"
+        );
+        // r_idx (0-based rank) 2 => PASSED_MG[1] = 10 for d3; d2 (r_idx 1) gets none.
+        assert_eq!(b.pawns, 10, "classic rank bonus for the d3 pawn only");
+    }
+
+    /// Edge case: an a-file pawn has no left-adjacent file; the isolation test
+    /// must only look at the b-file. a5: isolated -12, free +8 => struct -4,
+    /// r_idx 4 => PASSED_MG[3] = 38.
+    #[test]
+    fn pawn_structure_a_file_edge() {
+        let pos = crate::position::Position::from_fen("k7/8/8/P7/8/8/8/K7 w - - 0 1").expect("fen");
+        let b = breakdown(&pos);
+        assert_eq!(b.pawn_structure, -4);
+        // r_idx 4 => PASSED_MG[3] = 38.
+        assert_eq!(b.pawns, 38);
+    }
+
+    /// Edge case: a pawnless position contributes exactly zero.
+    #[test]
+    fn pawn_structure_pawnless_is_zero() {
+        let pos = crate::position::Position::from_fen("k7/8/8/8/8/8/8/K7 w - - 0 1").expect("fen");
+        let b = breakdown(&pos);
+        assert_eq!(b.pawn_structure, 0);
+        assert_eq!(b.pawns, 0);
+    }
 
     /// Regression: the space term gates the king's attack squares on a found-flag.
     /// A king on a1 has square index 0; the previous `king_sq != 0` sentinel skipped it.
