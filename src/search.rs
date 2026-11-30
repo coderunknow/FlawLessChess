@@ -1106,7 +1106,8 @@ impl<'a> Searcher<'a> {
                     && !is_capture(pos, m)
                     && m.promo == PROMO_NONE
                     && quiet_move_attacks_queen(pos, us, m, &enemy_queen_squares[..n_enemy_queens]);
-                if is_capture(pos, m) || m.promo != PROMO_NONE || is_queen_flight || is_quiet_threat {
+                if is_capture(pos, m) || m.promo != PROMO_NONE || is_queen_flight || is_quiet_threat
+                {
                     moves.moves[j] = moves.moves[i];
                     moves.scores[j] = moves.scores[i];
                     j += 1;
