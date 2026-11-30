@@ -220,7 +220,13 @@ jobs:
           # (bounded quiet-queen-threat qsearch + flag-misalignment fix + pawn-geometry fix +
           # SF-grounded needle contract + eval a1-sentinel fix; PREREGISTRATION 2026-11-29
           # ENGINE-5 amendment): identity f888ca99ca4ddd00.
-          WANT_SIG="f888ca99ca4ddd00"
+          # ENGINE-6 (PREREGISTRATION 2026-11-30, regression-attribution amendment) = ENGINE-5
+          # tree + pawn-structure free-path refinement + fortress corridor clamp + positional
+          # progress ordering + bounded HTN root ordering (all feature-switched/ablatable).
+          # The check-extension budget stays 3 (budgets 1 and 2 break the registered F-64
+          # proof). Per the prereg identity rule, ENGINE-5-era hosted sets stay valid records of
+          # ENGINE-5 and become diagnostic-only for ENGINE-6 strength claims.
+          WANT_SIG="f3861daae6a2f867"
           [ "$SIG" = "$WANT_SIG" ] || { echo "::error::bench signature mismatch: got $SIG want $WANT_SIG"; exit 7; }
           SHA=$(sha256sum "./$BIN" | cut -d' ' -f1)
           echo "binary_sha256=$SHA"
