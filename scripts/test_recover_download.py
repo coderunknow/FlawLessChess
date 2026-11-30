@@ -40,14 +40,17 @@ def run_case(name, curl_impl, expect_ok):
     rec._curl_api = lambda path, out_path=None: (calls.append(out_path), curl_impl(path, out_path))[1]
     try:
         rec.download_run("12345", root)
-        got = sorted(os.path.relpath(os.path.join(dp, f), root)
+        # Compare with forward slashes: os.path.relpath yields backslash
+        # paths on Windows (run 46365201104's MISMATCH) while the expected
+        # artifact layout is separator-agnostic.
+        got = sorted(os.path.relpath(os.path.join(dp, f), root).replace(os.sep, "/")
                      for dp, _, fs in os.walk(root) for f in fs)
         ok = expect_ok and got == ["shardA/benches/rating-A/anchor/games.jsonl",
                                    "shardA/benches/rating-A/anchor/meta.json",
                                    "shardB/benches/rating-A/anchor/games.jsonl",
                                    "shardB/benches/rating-A/anchor/meta.json"] \
             and calls == [os.path.join(root, "111.zip"), os.path.join(root, "222.zip")]
-        print(f"  {name}: extracted={got if ok else 'MISMATCH'} out_path_calls={calls} -> {'PASS' if ok else 'FAIL'}")
+        print(f"  {name}: extracted={got} out_path_calls={calls} -> {'PASS' if ok else 'FAIL'}")
         return ok
     finally:
         rec.api, rec.subprocess.run, rec._curl_api = saved_api, saved_which, saved_curl
