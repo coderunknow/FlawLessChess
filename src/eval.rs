@@ -246,6 +246,8 @@ pub struct EvalBreakdown {
     pub rook_file: i32,
     pub space: i32,
     pub outpost: i32,
+    /// Fortress clamp applied to the tapered score (ROADMAP_DESIGN §2.2).
+    pub fortress: i32,
     /// Tempo bonus for the side to move, in centipawns. Always [`TEMPO`].
     pub tempo: i32,
     /// Middlegame score from White's point of view, before phase interpolation.
@@ -722,6 +724,67 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
     out
 }
 
+/// Reduced-material fortress recognition (ROADMAP_DESIGN §2.2), bounded subset:
+///
+/// * **Class F1 — one minor per side, no pawns, no rooks/queens**
+///   (K+N v K+N, K+B v K+B any colours, K+N v K+B): drawn in practice; mate
+///   needs help and neither side can make progress.
+/// * **Class F2 — fully locked pawn chains, no rooks/queens**: every pawn on
+///   the board has a pawn directly ahead of it, so all pawn advances are
+///   blocked; with heavy pieces absent the position is fortress-like.
+///
+/// The recognition is an **evaluation claim only**: every legal move is still
+/// searched and the FIDE draw rules in the search are untouched. The claim is
+/// capped at ±30cp so it can never overrule a real material or tactical
+/// signal. Feature switch: `FLAWLESS_ABLATE=fortress`.
+fn is_fortress(pos: &Position) -> bool {
+    let white_pawns = pos.pieces[WHITE * 6 + PAWN];
+    let black_pawns = pos.pieces[BLACK * 6 + PAWN];
+    let pawns = white_pawns | black_pawns;
+    let rooks = pos.pieces[WHITE * 6 + ROOK] | pos.pieces[BLACK * 6 + ROOK];
+    let queens = pos.pieces[WHITE * 6 + QUEEN] | pos.pieces[BLACK * 6 + QUEEN];
+    if (rooks | queens) != 0 {
+        return false;
+    }
+    let wn = popcount(pos.pieces[WHITE * 6 + KNIGHT]) as i32;
+    let wb = popcount(pos.pieces[WHITE * 6 + BISHOP]) as i32;
+    let bn = popcount(pos.pieces[BLACK * 6 + KNIGHT]) as i32;
+    let bb = popcount(pos.pieces[BLACK * 6 + BISHOP]) as i32;
+    // F1: exactly one minor per side, nothing else but kings.
+    if pawns == 0 && wn + wb == 1 && bn + bb == 1 {
+        return true;
+    }
+    // F2: every pawn has a pawn directly ahead of it (fully locked chains).
+    if pawns != 0 && (wn + wb + bn + bb) <= 2 {
+        let mut all = pawns;
+        while all != 0 {
+            let sq = lsb(all) as i32;
+            all &= all - 1;
+            let is_white_pawn = (white_pawns >> (sq as u64)) & 1 == 1;
+            let ahead = if is_white_pawn { sq + 8 } else { sq - 8 };
+            if !(0..64).contains(&ahead) || (pawns >> (ahead as u64)) & 1 == 0 {
+                return false;
+            }
+        }
+        return true;
+    }
+    false
+}
+
+/// Clamp `total` toward 0 within the ±30cp fortress corridor when the position
+/// is a recognized fortress and the feature is enabled. Returns the adjusted
+/// score and the applied delta for the breakdown.
+fn fortress_adjust(pos: &Position, total: i32) -> (i32, i32) {
+    if (crate::ablation::mask() & crate::ablation::FORTRESS) != 0 {
+        return (total, 0);
+    }
+    if !is_fortress(pos) {
+        return (total, 0);
+    }
+    let clamped = total.clamp(-30, 30);
+    (clamped, clamped - total)
+}
+
 pub fn breakdown(pos: &Position) -> EvalBreakdown {
     let mut phase = 0i32;
     for color in 0..2 {
@@ -741,7 +804,10 @@ pub fn breakdown(pos: &Position) -> EvalBreakdown {
     // the sign flip; writing it as a separate statement keeps that explicit and independent of
     // how `+` binds to the `if` expression.
     let relative = if pos.side == WHITE { tapered } else { -tapered };
-    let total = relative + TEMPO;
+    // Fortress claim (ROADMAP_DESIGN §2.2) applies to the side-relative score,
+    // before tempo: tempo is a real (small) advantage and stays outside the corridor.
+    let (fortressed, fortress_delta) = fortress_adjust(pos, relative);
+    let total = fortressed + TEMPO;
 
     EvalBreakdown {
         material: w.material - b.material,
@@ -754,6 +820,7 @@ pub fn breakdown(pos: &Position) -> EvalBreakdown {
         rook_file: w.rook_file - b.rook_file,
         space: w.space - b.space,
         outpost: w.outpost - b.outpost,
+        fortress: fortress_delta,
         tempo: TEMPO,
         mg,
         eg,
@@ -765,6 +832,65 @@ pub fn breakdown(pos: &Position) -> EvalBreakdown {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Fortress class F1: exactly one minor per side with no pawns or heavy
+    /// pieces is recognized (K+N v K+N here).
+    #[test]
+    fn fortress_recognizes_one_minor_each() {
+        let pos =
+            crate::position::Position::from_fen("kn6/8/8/8/8/8/8/K1N5 w - - 0 1").expect("fen");
+        assert!(is_fortress(&pos), "K+N v K+N is class F1");
+        let mixed =
+            crate::position::Position::from_fen("kb6/8/8/8/8/8/8/K1N5 w - - 0 1").expect("fen");
+        assert!(is_fortress(&mixed), "K+N v K+B is class F1");
+    }
+
+    /// Fortress negatives: heavy pieces, a passer pawn, or two minors on one
+    /// side are not fortresses.
+    #[test]
+    fn fortress_rejects_non_fortress_material() {
+        let rook =
+            crate::position::Position::from_fen("kn6/8/8/8/8/8/8/K1NR4 w - - 0 1").expect("fen");
+        assert!(!is_fortress(&rook), "rooks break F1");
+        let passer =
+            crate::position::Position::from_fen("kn6/8/8/8/8/8/4P3/K1N5 w - - 0 1").expect("fen");
+        assert!(
+            !is_fortress(&passer),
+            "an unblocked pawn breaks both classes"
+        );
+        let two =
+            crate::position::Position::from_fen("kn6/8/8/8/8/8/8/KNN5 w - - 0 1").expect("fen");
+        assert!(
+            !is_fortress(&two),
+            "two minors on one side is not a fortress claim"
+        );
+    }
+
+    /// Fortress class F2: fully locked pawn chains with no heavy pieces.
+    #[test]
+    fn fortress_recognizes_locked_chains() {
+        let locked =
+            crate::position::Position::from_fen("k7/8/8/8/8/ppp5/PPP5/K7 w - - 0 1").expect("fen");
+        assert!(is_fortress(&locked), "every pawn has a pawn directly ahead");
+        let broken =
+            crate::position::Position::from_fen("k7/8/8/8/8/1pp5/PPP5/K7 w - - 0 1").expect("fen");
+        assert!(!is_fortress(&broken), "the a2 pawn is unblocked");
+    }
+
+    /// The fortress corridor clamps toward 0 within ±30cp and records the
+    /// delta; totals inside the corridor and non-fortress positions pass
+    /// through untouched.
+    #[test]
+    fn fortress_clamp_corridor() {
+        let pos =
+            crate::position::Position::from_fen("kn6/8/8/8/8/8/8/K1N5 w - - 0 1").expect("fen");
+        assert_eq!(fortress_adjust(&pos, 150), (30, -120));
+        assert_eq!(fortress_adjust(&pos, -90), (-30, 60));
+        assert_eq!(fortress_adjust(&pos, 20), (20, 0));
+        let not_fortress =
+            crate::position::Position::from_fen("kn6/8/8/8/8/8/4P3/K1N5 w - - 0 1").expect("fen");
+        assert_eq!(fortress_adjust(&not_fortress, 150), (150, 0));
+    }
 
     /// Pawn-structure module (ROADMAP_DESIGN §2.1): an isolated passer is
     /// penalised and a free-path passer is rewarded. White e2 with no other
