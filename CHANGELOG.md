@@ -2,6 +2,39 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — selective symbolic reasoning, regression attribution, ENGINE-6 (2026-11-30)
+
+- **Added (eval): pawn-structure module** — free-path passer refinement (+8 mg / +14 eg for a
+  passer with no enemy pawn on its own/adjacent files ahead), classic isolated/doubled terms now
+  feature-gated behind the `pawn_structure` ablation switch; passed-rank table stays always on.
+- **Added (eval): bounded fortress recognition** — F1 (one minor per side, no pawns/heavies) and
+  F2 (fully locked pawn chains, no heavies) clamp the tapered score toward 0 within a ±30 cp
+  corridor. Evaluation claim only: search draw rules and the legal move set are untouched.
+- **Added (search): positional progress tracking** — the root worst-placed piece gets a bounded
+  quiet-move ordering bonus (`progress` switch). Ordering-only.
+- **Added (search): bounded HTN strategic planner** — a small task hierarchy (KingSafety /
+  PawnBreak / PieceImprovement / QuietDevelopment) biases ROOT move ordering at depth ≥ 6 only,
+  Zobrist-cached, `htn` switch. No pruning, no eval effect, no move filtering.
+- **Added (endgame): tablebase probe seam** — `FLAWLESS_TABLEBASE_PATH`, fail-closed, root-only,
+  no bundled data; format reader registered follow-up (`docs/ENDGAME_SURVEY_2026-11-30.md`).
+- **Added (tuning): Texel pipeline** (`scripts/texel_tune.py`) — datasets refused without
+  provenance + license headers; train/validation/held-out split by game (no same-game leakage);
+  loss curves logged; `ship-verdict.json` ships only on held-out improvement with validation
+  agreement; SPSA gated behind a prior reliable Texel verdict.
+- **Added (bench): `match.py --nodes` fixed-node time control** — the deterministic-equal-budget
+  complement to fixed-movetime A/B.
+- **Fixed (search, registered attempt + revert): `EXT_BUDGET` 3 → 2 tried and REJECTED** —
+  budgets 1 and 2 both break the registered F-64 proof `root_quiet_mate_threat_with_eleven_replies_is_not_reduced`;
+  the constant stays 3 (full evidence + candidate ledger in `docs/REGRESSION_INVESTIGATION_2026-11-30.md` §6).
+- **Added (docs): regression investigation report** — hosted 479-game aggregate (34.0%), local
+  bisect, same-seed ablation screens, 3-seed registered confirmation, fixed-node complement,
+  module overhead measurement, and the registered follow-up studies.
+- **Changed (identity): ENGINE-6 preregistered** — bench signature `f3861daae6a2f867` (anchor-verify
+  updated in-protocol). ENGINE-5-era hosted evidence stays valid for ENGINE-5 and is
+  diagnostic-only for ENGINE-6 strength claims.
+- **Changed (docs): `FLAWLESS_ABLATE` terms now seven** — `space`, `counter_move`, `outpost`,
+  `pawn_structure`, `fortress`, `progress`, `htn`.
+
 ## [Unreleased] — review disposition and evidence provenance (2026-11-25)
 
 - **Fixed (CI): the benchmark workflow no longer interpolates dispatch inputs into shell source.** The
