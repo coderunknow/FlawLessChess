@@ -1,5 +1,13 @@
 # Roadmap design — selective symbolic reasoning (2026-11-30)
 
+> **Status (implemented in PR #6, 2026-11-30):** §1 Texel pipeline (`scripts/texel_tune.py`,
+> provenance gate + game-level splits + ship verdict) — DONE; §2.1 pawn-structure free-path +
+> ablation (`d4a118d`) — DONE; §2.2 fortress corridor clamp (`114ba0b`) — DONE; §2.3 progress
+> ordering (`4113e31`) — DONE; §3 bounded HTN root ordering (`3565d50`) — DONE; §4 endgame
+> seam + survey (`6659ee5`, `docs/ENDGAME_SURVEY_2026-11-30.md`) — DONE (Syzygy reader + KPK
+> solver registered follow-ups). All modules carry tests, overhead measurement
+> (docs/REGRESSION_INVESTIGATION_2026-11-30.md §6), feature switches, and ablation bits.
+
 Scope of this document: the architecture decisions and trade-offs for the PR #6
 roadmap items (HCE optimization, selective evaluation, HTN strategic planning,
 endgame support). Every decision below follows the binding constraints: keep
