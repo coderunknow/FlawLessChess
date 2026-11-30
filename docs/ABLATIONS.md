@@ -34,6 +34,9 @@ FLAWLESS_ABLATE=space,outpost,typo ./target/release/flawless uci
 | `space`       | The `space` evaluation term contributes nothing to the score.            | `src/eval.rs`       |
 | `counter_move`| The counter-move heuristic is neither recorded nor used for move order.  | `src/search.rs`     |
 | `outpost`     | The `outpost` evaluation term contributes nothing to the score.          | `src/eval.rs`       |
+| `pawn_structure` | The free-path passer refinement contributes nothing (classic isolated/doubled/passed terms stay on). | `src/eval.rs` |
+| `fortress`    | The fortress corridor clamp is not applied (F1/F2 recognition is inert). | `src/eval.rs`       |
+| `progress`    | The positional-progress ordering bonus is never computed or applied.     | `src/search.rs`     |
 
 Unknown or empty names are ignored: a typo can never silently disable a different term. The
 shipped default (variable unset) disables nothing.
