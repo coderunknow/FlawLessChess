@@ -170,6 +170,25 @@ def test_an_unknown_profile_is_rejected() -> None:
     check("unknown benchmark profile" in err, "the rejection names the unknown profile")
 
 
+def bash_exe() -> str:
+    """Resolve a real bash: on Windows, bare `bash` is System32\bash.exe (the
+    WSL launcher, which fails with 'install a distribution' when WSL has no
+    distro — run 46361986364's UTF-16 stdout); Git Bash must be named
+    explicitly (it is what `shell: bash` means in Actions)."""
+    if os.name == "nt":
+        for root in (
+            os.environ.get("ProgramFiles", r"C:\Program Files"),
+            os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+            os.environ.get("LOCALAPPDATA", ""),
+        ):
+            if not root:
+                continue
+            candidate = Path(root) / "Git" / "bin" / "bash.exe"
+            if candidate.is_file():
+                return str(candidate)
+    return "bash"
+
+
 def dispatch(profile: str, seed: str) -> tuple[int, str, str]:
     """Run the manual-dispatch branch; return (rc, the resolved outputs, a diagnostic tail)."""
     script = dispatch_source()
@@ -186,7 +205,7 @@ def dispatch(profile: str, seed: str) -> tuple[int, str, str]:
             "GITHUB_OUTPUT": str(out_file),
         }
         proc = subprocess.run(
-            ["bash", "-c", script], capture_output=True, text=True, env=env, timeout=60
+            [bash_exe(), "-c", script], capture_output=True, text=True, env=env, timeout=60
         )
         resolved = out_file.read_text(encoding="utf-8") if out_file.is_file() else ""
         diag = (
