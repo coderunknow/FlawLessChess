@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "revision": 66,
+ "revision": 67,
  "purpose": "confirmatory",
  "sample_design": "rating-240-v1",
  "description": "RECOVERY: schedule indices 20-23 (shard 5), 44-47 (shard 11) and 140-143 (shard 35) for batch A, anchor akimbo-0.1.1, replacing the cancelled shards of run 46218811120 (shards 5/11/35 cancelled at completion 2026-11-29; 57/60 shards completed successfully and are collected by evidence-bridge revision 10, commit 5e7849c); 240 counted games = 60 disjoint opening clusters x 2 paired repetition(s) x AB/BA; 3 of 60 shards for batch A. \u00a78.3 replacement anchor (wowl-1.3.7 boundary/saturated exclusion recovery, PREREGISTRATION 2026-11-28 evening amendment): akimbo-0.1.1. 40/15 wall-clock; engine SHA-256 bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329; source commit cb7242cbb9a88a17e9c1a2b11437a507733e46eb. Recovery runs obey the same concurrency policy (docs/WORKFLOW_CONCURRENCY.md) and land as a separate run-* evidence directory; never re-runs counted slots.",
@@ -8,14 +8,13 @@
  "target_commit": "356a3ef70d495204d7cb41bb0234870af0b42894",
  "engine_sha256": "bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329",
  "batch": "A",
- "anchor_id": "akimbo-0.1.1",
+ "anchor_id": "topple-0.2.1",
  "white_engine": "flawless",
- "black_engine": "akimbo-0.1.1",
+ "black_engine": "topple-0.2.1",
  "shard_count": 60,
  "shard_indices": [
   5,
-  11,
-  35
+  9
  ],
  "schedule_indices_by_shard": {
   "5": [
@@ -24,17 +23,11 @@
    22,
    23
   ],
-  "11": [
-   44,
-   45,
-   46,
-   47
-  ],
-  "35": [
-   140,
-   141,
-   142,
-   143
+  "9": [
+   36,
+   37,
+   38,
+   39
   ]
  },
  "opening_suite": "benches/rating-openings-batchA.txt",
