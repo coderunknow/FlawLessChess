@@ -93,9 +93,38 @@ not opening disasters or eval drift.
 * No re-runs to select favourable outcomes: every run listed here is reported,
   including the invalid 39-game run.
 
-## 6. Root cause and fix (filled after screens/confirmation)
+## 6. Root-cause synthesis and fix (registered)
 
-(see section 3 table + confirmation runs)
+**What the evidence says (2026-11-30):**
+
+1. The hosted deficit is real: 34.0% over 479 games (12 runs, 25–45%), cluster CI ≈ −285…−117 Elo
+   vs the frozen baseline.
+2. The local bisect gradient `98e5cd9` 57.5% → `a33065e` 48.8% → HEAD 40.0% carries the drop in
+   two halves: the extension half (`7ba0576` EXT_BUDGET=3 + `a33065e` ext_path fix) and the v7
+   land (`82db83f`).
+3. Component screens rule out any single v7 heuristic as a large offender (ablA 42.5 / ablB 40.0
+   / ablF 37.5 ≈ HEAD 40.0; ablC 45.0 = mild +5 signal within noise).
+4. The extension screen isolates the bound: unbounded check extensions (ablEXT) score **53.8%**
+   vs bounded-3 (`a33065e`) 48.8% — the EXT_BUDGET=3 bound costs ~5 points at 40-game resolution.
+   The bound itself is a registered correctness/measured-cost fix: unbounded extensions exploded a
+   reference check endgame from 146k to 3.2M nodes at depth 8 (documented at `src/search.rs`
+   EXT_BUDGET), so it cannot simply be removed.
+
+**Fix candidate (this commit): `EXT_BUDGET` 3 → 2.** Rationale and rejected options:
+
+| option | nodes @ depth 8 (reference) | correctness | expected strength | verdict |
+|---|---|---|---|---|
+| budget 0 (extensions off) | 146k | breaks mate-in-3 + F-44/F-59/F-61 needles | worst | rejected |
+| budget 1 | 330k | **FAILS** `root_quiet_mate_threat_with_eleven_replies_is_not_reduced` | — | rejected |
+| **budget 2** | 993k | **all suites green** (81 unit + 45 integration, incl. queen-trap 15/15) | recovers part of the bound's cost | **candidate** |
+| budget 3 (status quo) | 1.34M | green | −5 pts vs unbounded (screen) | fallback |
+| unbounded | 3.2M explosion | green | strongest per move, worst per time | rejected (measured blow-up) |
+
+**Registered acceptance (pre-declared, §5 plan):** the budget-2 candidate SHIPS only if the
+3-seed confirmation shows (a) candidate vs `98e5cd9` relative point estimate ≥ −30 Elo with
+green needle suites, and (b) no fixed-time regression vs budget-3 HEAD beyond the registered
+noise band. If acceptance fails: budget stays 3, this section records the failure, and the
+remaining attribution moves to interaction studies per §5. No criteria change after results.
 
 ## 7. ENGINE identity note
 

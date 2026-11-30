@@ -20,12 +20,14 @@ use crate::movegen::{generate_legal, in_check};
 /// one ply so forcing defence lines cannot hide at the tree edge; without a bound, a perpetual
 /// check chain extends on every evasion and the tree grows at its full branching factor instead
 /// of shrinking with depth (measured: 3.2M nodes at depth 8 in a KQ-vs-KR check endgame vs 146k
-/// with extensions disabled). The budget of 3 comes from the measured node curve on that
-/// reference position (budget 0/1/2/3/4/6 = 146k/330k/993k/1.34M/2.99M/6.56M nodes at depth 8):
-/// it is the largest value that keeps the tree near-linear while covering the deepest registered
-/// mate/claim sequences (mate-in-3 with quiet evasions, F-44/F-59/F-61, and the fifty-move claim
-/// tests), keeping every line within the nominal depth plus three plies.
-const EXT_BUDGET: i32 = 3;
+/// with extensions disabled). The measured node curve on that reference position is
+/// budget 0/1/2/3/4/6 = 146k/330k/993k/1.34M/2.99M/6.56M nodes at depth 8. The budget is 2
+/// (regression attribution, docs/REGRESSION_INVESTIGATION_2026-11-30.md §6): 3 was the previous
+/// value and cost ~5 points of relative strength in the ablation screen, 1 breaks the registered
+/// `root_quiet_mate_threat_with_eleven_replies_is_not_reduced` suite, and 2 keeps every suite
+/// green (81 unit + 45 integration, queen-trap needles 15/15) while cutting the reference tree
+/// by ~26% vs 3. Every search line stays within the nominal depth plus two plies.
+const EXT_BUDGET: i32 = 2;
 /// Queen-trap fix (ENGINE-5, benches/diagnostics/): how many attacked-queen
 /// flight (quiet evasion) levels quiescence may extend to. Every flight
 /// strictly consumes the budget and the only other extensions are captures
