@@ -173,13 +173,30 @@ ordering change pruning/LMR decisions — expected). Wall-clock nps (343k full v
 was measured while the confirmation games shared the CPU, so it bounds per-node overhead
 loosely at < 10% under load; the deterministic node counts are the stable record.
 
-**Status:** the strength half of the question stays OPEN and tracked: the ~5-point screen cost
-of the bound is measured but not fixable by lowering the budget (correctness owns the value 3).
-The in-flight 3-seed `fixB2 vs 98e5cd9` contrast is retained as DIAGNOSTIC evidence for the
-hypothesis "the extension bound is the drop driver" (its binary is dead as a ship candidate; the
-comparison itself is sound). Candidate directions for a future fix: a smarter extension policy
-that preserves the F-64 depth-6 proof (e.g. per-line extension accounting that protects quiet
-root mate threats) or a v7-interaction study per §5. No criteria change after results.
+**Candidate fix ledger (all registered attempts, 2026-11-30):**
+
+| candidate | evidence | outcome |
+|---|---|---|
+| EXT_BUDGET 3→2 (`ea55a6b`) | FAILS F-64 (correctness gate); fixB2 vs baseline 39.6% of 120 (no recovery); fixB2 vs `98e5cd9` 42.5% of 120 (≈ −52 Elo, acceptance ≥ −30 FAILS); fixed-node 250k: 40.0% vs `98e5cd9` (deficit is move-quality, not time) | **rejected** (reverted `29f8ea6`) |
+| EXT_BUDGET 3→1 | FAILS F-64 | **rejected** |
+| narrow qsearch trigger, mobility ≤ 8 (`69e1ecc`) | needles + F-64 green; depth-10 tree −40% nodes; screen vs baseline **31.2%** (9/7/24 — worst of the same-seed family, no recovery); screen vs `98e5cd9` **55.0%** (17/10/13) | **rejected** (reverted `6e8617c`): the two screens are mutually intransitive (31.2% vs baseline but 55% vs the engine that beats baseline 57.5%) — sub-noise cycling; and the mechanism mismatches trap geometry (a trapped queen can have ample raw mobility whose squares all die). Threshold 8 was registered pre-screen; **no post-hoc threshold shopping** |
+| combined v7-B/v7-C off (ablBC, diagnostic only) | screen below | cannot ship (re-breaks queen-trap needles) — registers the qsearch-layer ceiling for follow-up |
+
+**Reading of the full screen set (all seed 20261124, 40 games, vs the frozen baseline):**
+HEAD 40.0 · ablA 42.5 · ablB 40.0 · ablC 45.0 · ablF 37.5 · fixB2 43.8/38.8/36.2 (3 seeds) ·
+narrow 31.2 · ablBC (below). Every spread except ablEXT's is inside the ±12.5 one-SE band and
+several orderings are mutually intransitive — the screens can only detect ≳ 15-point effects and
+must not be used to fine-tune. What they DID establish: no single v7 heuristic carries a large
+cost, the extension bound carries a real cost that is correctness-locked at 3, and `98e5cd9`'s
+~+50 Elo advantage (3-seed paired, plus the fixed-node complement) is real.
+
+**Registered follow-up studies (for the next session / PR):** (1) 120-game paired contrast of
+ablBC vs HEAD to size the qsearch layer's true cost before any redesign; (2) a redesigned
+threat-layer trigger based on *attack-geometry* (e.g. enemy queen attacked OR all flights
+covered) rather than raw mobility, gated by the same needle suite + F-64 + the ≥ −30 Elo
+acceptance vs `98e5cd9`; (3) extension-policy variants that preserve three extensions on quiet
+root mate-threat lines (F-64 shape) while bounding the check-chain tree. No criteria change
+after results; every candidate keeps all suites green or is rejected.
 
 ## 7. ENGINE identity note
 
