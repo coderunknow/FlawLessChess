@@ -16,7 +16,7 @@ Usage examples:
       --openings benches/rating-openings-batchA.txt --out benches/rating-A/anchor1 \
       --batch-id A --shard-id A-anchor1-00 --anchor-json anchors.json
 
-Time control modes (exactly one of): --tc (UCI clock), --movetime, --depth.
+Time control modes (exactly one of): --tc (UCI clock), --movetime, --depth, --nodes.
 --tc 40/15 = repeating 40-moves-in-15-minutes: movestogo is sent so the engine
 sees the next time-control period; at each period boundary the policy (default
 'add') adds a fresh period to the mover's remaining clock ('reset' sets it
@@ -171,6 +171,7 @@ class UciEngine:
         self,
         movetime_ms: int | None = None,
         depth: int | None = None,
+        nodes: int | None = None,
         clock: tuple[int, int, int, int, int] | None = None,
         timeout: float = 300.0,
     ) -> str:
@@ -191,6 +192,8 @@ class UciEngine:
             args += ["movetime", str(movetime_ms)]
         elif depth is not None:
             args += ["depth", str(depth)]
+        elif nodes is not None:
+            args += ["nodes", str(nodes)]
         self._send(" ".join(args))
         while True:
             line = self._readline(timeout).decode(errors="replace").strip()
@@ -488,6 +491,7 @@ def play_game(
     opening: tuple[str, list[str]],
     movetime_ms: int | None,
     depth: int | None,
+    nodes: int | None,
     white_name: str,
     black_name: str,
     max_moves: int = 300,
@@ -553,7 +557,7 @@ def play_game(
                 move_uci = mover.go(clock=clock.go_args(board.turn),
                                     timeout=clock.response_timeout(board.turn))
             else:
-                move_uci = mover.go(movetime_ms=movetime_ms, depth=depth)
+                move_uci = mover.go(movetime_ms=movetime_ms, depth=depth, nodes=nodes)
         except EngineExited:
             harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns)
             return err_result("engine_exited", error_side, mover_name)
@@ -749,6 +753,9 @@ def main() -> int:
     ap.add_argument("--out", required=True, help="output directory (created)")
     ap.add_argument("--movetime", type=int, default=None, help="ms per move (fixed; screening only)")
     ap.add_argument("--depth", type=int, default=None, help="fixed search depth (overrides movetime)")
+    ap.add_argument("--nodes", type=int, default=None,
+                    help="fixed node budget per move (deterministic-evidence complement to "
+                         "fixed movetime; overrides movetime)")
     ap.add_argument("--tc", default=None,
                     help="clock time control 'moves/minutes' (e.g. '40/15') or 'moves/seconds' "
                          "(e.g. '40/900s'); repeating schedule with movestogo")
@@ -833,7 +840,7 @@ def main() -> int:
             f"extra vCPUs, or lower --parallel-games)"
         )
 
-    tc_modes = [m for m in (args.movetime, args.depth, args.tc) if m is not None]
+    tc_modes = [m for m in (args.movetime, args.depth, args.nodes, args.tc) if m is not None]
     if len(tc_modes) != 1:
         ap.error("exactly one time-control mode required: --tc (rating) | --movetime | --depth (screening)")
 
@@ -914,8 +921,8 @@ def main() -> int:
     meta_path = os.path.join(args.out, "meta.json")
 
     tc_desc = clock_tc.describe() if clock_tc else {
-        "mode": "depth" if args.depth else "movetime",
-        "depth": args.depth, "movetime_ms": args.movetime,
+        "mode": "depth" if args.depth else ("nodes" if args.nodes else "movetime"),
+        "depth": args.depth, "movetime_ms": args.movetime, "nodes": args.nodes,
         "note": "screening only — never gate evidence",
     }
 
@@ -1033,7 +1040,7 @@ def main() -> int:
             try:
                 result = play_game(
                     w, b, opening,
-                    args.movetime, args.depth, w_name, b_name, args.max_moves,
+                    args.movetime, args.depth, args.nodes, w_name, b_name, args.max_moves,
                     clock_tc=clock_tc, move_cap_policy=args.move_cap_policy,
                 )
             finally:
