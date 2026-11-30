@@ -1095,3 +1095,21 @@ proceeds unchanged: probe confirmation of patch v6 on hosted infrastructure,
 the full CI battery, own-hash anchor verification, own screening/power/approval,
 own `rating-240-v1` sets with own controls, and the strict gate — no ENGINE-4
 evidence reuse.
+
+## ENGINE-5 amendment 2026-11-29 (registered 2026-11-30 after probe-patched-queen-trap-v14 validated; before any ENGINE-5 screening or confirmatory dispatch)
+
+**Identity.** ENGINE-5 = ENGINE-4 target `cb7242c` source + `benches/diagnostics/queen-trap-fix-v7.patch` landed on `src/` in one commit together with the `anchor-verify.yml` bench-sig pin change. The new binary SHA-256 and bench signature are recorded in that commit and in the anchor-verify pin as ENGINE-5's identity. ENGINE-4's identity (`bbf9582db58b…` @ `cb7242c`) and all its evidence remain valid for ENGINE-4 ONLY; no evidence transfers in either direction (registered: benches/diagnostics/dispatch-analysis-2026-11-27.md §3). Patch chain history: v5 (bounded queen-flight qsearch QUEEN_FLIGHT_BUDGET=2 + RFP guard) → v6 (bounded quiet-queen-threat qsearch + order_and_score flag-misalignment fix + pawn-geometry fix + objectively adjudicated two-sided needle contract, benches/diagnostics/needle-adjudication-2026-11-29.md) → v7 (eval a1-sentinel fix + `space_counts_the_king_on_a1`).
+
+**Registered chain (all steps, each with committed evidence):**
+1. Probe read-back: `probe-patched-queen-trap-v14` (run 46326259753, commit `c8c4d42`) — cargo test rc=0, full suite 71/71 incl. all 15 `search::queen_trap_tests` and `eval::tests::space_counts_the_king_on_a1`; trap grid at depths 8/10/12/14 committed; `-build.txt` binary sha. (History: v10 = 46233863226 10/14; v11 = 46235811392 13/14 — the 14th's fixture expectations were objectively wrong, adjudicated with Stockfish 19 depth 18 + exact game replays; v12 = 46276712948 landscape diagnostic; v13 = 46282411243 v6 diagnostic.)
+2. Land the patch + bench-sig pin (single commit on this branch).
+3. Hosted CI at that commit: `cargo fmt --check`, `clippy`, `cargo test --release --locked`, perft, differential-vs-reference, UCI protocol suite, clock tests, perf. Outputs committed.
+4. Anchor verification run pinning ENGINE-5's own bench sig + binary hash (E4 pins replaced, both named in the workflow comment).
+5. Screening: ENGINE-5's own screening runs (reduced_sample protocol as registered; output directories `benches/evidence/screening/*-e5`), incl. the registered validity check: flag-end rate reported per set (screening expectation ≤ 10 flag ends per 120 games, ENGINE-1 SCREEN-2 line) — reported, never an outcome filter.
+6. Power assessment: ENGINE-5's own `power_analysis.py` report (250,000-replicate runs only; PASS = power_all_three_gates ≥ 0.80 at assumed_true_rating 2100 under cluster_sd_inflation 1.5; smallest meeting design selected; selection binds the opening suites). Approval block records reviewer/reviewed_at/evidence_ref/decision_rule — reviewer = the human principal's Arena mandate 2026-11-28 (expanded mission), reviewed_at = 2026-11-30, evidence_ref = the committed screening + control run IDs.
+7. Confirmatory campaign under `rating-240-v1`: SAME TC 40/15, SAME registered suites A/B (digests `2c4a54d8…`/`744a3981…`), seeds A 20261129 / B 20261130, SAME adjudication, SAME thresholds, SAME sample (60 clusters × 2 reps × AB/BA = 240 counted games per anchor per batch). Anchor set: the post-§8.3 gate set {topple-0.1.1, wyldchess-1.1, topple-0.2.1, akimbo-0.1.1} with wowl-1.3.7 carried as reported/excluded if the §8.3 replacement evidence sustains the exclusion. ENGINE-5's own null controls (self-match 240 + anchor-vs-anchor 240, fresh runs). Recovery contract identical (one attempt per slot, read_committed_runs reconciliation, never rerun counted slots).
+8. Strict gate on ENGINE-5's own raw records: unrounded `ci95_calibrated[0] > 2000` for batch A, batch B, combined + both ENGINE-5 null controls + all eligibility checks (≥3 jointly gate-eligible anchors).
+
+**Estimator.** The gate runs the conformance-fixed `rating_estimator.py` (`59850b2`, §8.2/§8.3/§9.4 exclusion semantics; 95-check regression suite).
+
+**Unchanged bindings:** thresholds, suites, schedules, seeds, sample sizes, adjudication rules, engine-failure policy; no aborted run counts as success; no synthetic records; probes diagnostic only.
