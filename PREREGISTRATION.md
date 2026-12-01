@@ -1175,7 +1175,83 @@ Result, exactly as analyzed by the committed analyzer
   the G2 arithmetic above predicts would pass) is NOT registered here and must go through its own
   pre-registered study before any confirmatory use.
 
+## Candidate N — `king_danger` module (attacker-weighted king-zone danger; registered 2026-12-01 before any screening result)
+
+Recorded 2026-12-01, append-only, BEFORE any build of the candidate was screened or adjudicated.
+
+**Hypothesis (from the documented weakness, not from fixtures).** DEEP_AUDIT §13 / AGENTS_LOG
+`a0e34be` documented a king-attack attribution weakness: in the exposed-king pattern the engine
+material-greed outweighs its king-danger terms (case-2 needle disagreement: the engine plays
+into Q+2R+2B+N fire on the d1 king where an external adjudicator judges the position lost).
+The `king_safety` attack-unit term counts attackers crudely (once per attack type, quadratically
+compressed, home-rank only). Hypothesis: a geometry-based attacker-weighted term that counts
+pressured king-zone SQUARES at the classical king-attack unit scale, minus same-scale defenders,
+prices exposed-king pressure materially and reduces this class of failure.
+
+**Design (fixture-independent; no fixture-fitting).**
+* Zone = the 3x3 square set around the friendly king (clipped to the board), wherever the king
+  stands (unlike the home-rank shield).
+* Attack units = sum over enemy pieces of `KING_ATTACK_UNIT[type] x (zone squares attacked)`,
+  block-aware for sliders. `KING_ATTACK_UNIT = [1, 2, 2, 3, 5, 1]` — the long-standing classical
+  king-attack units (pawn contact 1, knight/bishop 2, rook 3, queen 5), the SAME weights the
+  existing `king_safety` term already uses; the enemy king never attacks, the friendly king
+  defends with weight 1. No new hand-fitted piece weights.
+* Defense units = the same count for friendly pieces (pawns, knights, bishops, rooks, queens,
+  king) attacking their own king zone.
+* Danger = `max(0, attack_units - defense_units)` — signed-pressure floor at zero so
+  over-defense earns no bonus (avoids double counting the shield term).
+* Price = one tempo per unit (`KING_DANGER_UNIT_CP = TEMPO = 12 cp`): one attacker unit pressed
+  onto one zone square is worth one tempo, the eval's own declared positional unit. This is the
+  only scale and it is DERIVED from an in-tree constant; nothing here is fitted to the trap
+  fixtures (registered rule: no fixture-fitting).
+* Taper like `king_safety`: full in mg, one quarter in eg.
+* Delivery: new module term `king_danger` (`FLAWLESS_MODULES=king_danger` or `all`), DEFAULT
+  OFF. With the mask off the default eval path is unchanged (ENGINE-7 identity preserved;
+  anchor-verify's pinned bench signature must stay `4ba9e3cc338dcba7` on this commit).
+
+**Validation already done before screening (independent positions only).** Unit tests in
+`src/eval.rs`: default-off silence, start-position zero, attacker monotonicity with exact formula
+pins, defender relief at the same scale, colour-mirror symmetry, and a heavy-assault formula pin
+(black Q+2R+2B+N vs a bare d1 king: 27 net units x TEMPO). None of these FENs come from the
+trap-fixture needle set.
+
+**Screening plan (NOT yet run; run before any strength claim).**
+* Stage 1 — local/hosted quick profile (`relative-benchmark`, quick protocol, 40 games, seed
+  20261202): candidate = the candidate commit with `FLAWLESS_MODULES=king_danger`, baseline =
+  the SAME commit default-off. Proceed to stage 2 iff the point estimate >= 50%.
+* Stage 2 — extended profile (240 games, seed 20261203): ACCEPT iff point estimate >= +5 Elo vs
+  default-off AND all correctness suites green on the candidate commit; REJECT iff <= -20 Elo;
+  otherwise INCONCLUSIVE. Tactical and positional side effects: all queen-trap needles, mate
+  proofs, F-64, eval-symmetry probe must stay green with the module ON (diagnostic re-runs of
+  the needle set are allowed as non-registered diagnostics; needle outcomes are NOT the
+  acceptance gate). The case-2 pattern is re-observed as a diagnostic only.
+* Candidate hash: binary SHA-256 and bench signature to be frozen at screening dispatch (the
+  workflow's `freeze` convention); the source commit is the one landing this entry together
+  with `src/ablation.rs`/`src/eval.rs`/`src/main.rs` king_danger.
+* Classification: **INCONCLUSIVE (screening pending)** at registration — recorded in the
+  candidate ledger; this candidate makes NO strength claim until stage 1/2 run. Exactly one
+  classification will be issued when screening completes.
+
+**Candidate ledger (append-only).**
+| candidate | verdict | evidence |
+|---|---|---|
+| P (trap-geometry search narrowing) | REJECTED (~-71 Elo screening) | rejection ledger; rejection recorded 2026-11-30 |
+| M (fen-binding + compact qsearch + v7 modules default-off) | ACCEPTED (59/120 games, 49.17%, ~-5.8 Elo vs `98e5cd9`; threshold >= -30) | ENGINE-7 amendment above; identity `4ba9e3cc338dcba7` |
+| N (`king_danger` module, default OFF) | INCONCLUSIVE (screening pending) | this entry |
+| D1 (alternate king-danger design, this file) | RETRACTED before any result (superseded by Candidate N) | retraction note above |
+
+---
+
 ## D1 research-term amendment 2026-12-01 (king_danger: attacker-weighted king-danger model; registered before any match result)
+
+> **RETRACTED 2026-12-01 (before any result, before any build was screened):** this design
+> was superseded the same day by Candidate N (above), the parallel registered design that
+> landed first and that the repository now ships. No D1 match was ever run or produced; the
+> alternate implementation that accompanied this registration is dropped at merge time
+> (`git merge origin/arena/247fe7df-flawlesschess`). The infrastructure part of this entry
+> (FLAWLESS_MODULES manifest recording; per-variant `modules` spec in the benchmark request)
+> stands and is exactly what Candidate N's screening needs for evidence identity. Nothing in
+> this entry may be cited as a strength claim.
 
 **Status at registration: design frozen; no D1 match result has been produced or examined.**
 

@@ -69,6 +69,7 @@ def main() -> int:
         fail(f"missing shards: found {len(shard_dirs)} of {args.expected_shards} under {args.shards_root}")
 
     seen_shard_ids: set[str] = set()
+    shard_hardware: dict[str, dict] = {}
     merged_games: list[dict] = []
     seen_game_keys: set[tuple] = set()
     suite_hashes: set[str] = set()
@@ -109,6 +110,7 @@ def main() -> int:
 
         hw = meta.get("hardware", {}) or {}
         hw_models.add(str(hw.get("cpu_model")))
+        shard_hardware[sid] = {"cpu_model": str(hw.get("cpu_model"))}
 
         games_path = os.path.join(sd, "games.jsonl")
         if not os.path.exists(games_path):
@@ -188,6 +190,11 @@ def main() -> int:
         "n_engine_errors": total_engine_errors,
         "n_unadjudicated": total_unadj,
         "hardware_cpu_model": sorted(hw_models),
+        # Per-shard measurement record: which CPU model played which shard, and
+        # which schedule indices each shard produced. A downstream merge audit
+        # needs this to prove a canonical set was measured on the documented
+        # machine family instead of trusting one frozen calibration record.
+        "shard_hardware": shard_hardware,
         "merged_sha256": sha256_file(args.out),
     }
     with open(args.manifest, "w") as f:

@@ -69,6 +69,7 @@ jobs:
         name: Deliberate-screen gate (top commit must touch code or the request marker)
         env:
           EVENT_NAME: ${{ github.event_name }}
+          INPUT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           # The pull_request paths filter matches the WHOLE PR diff, so on a long-lived
           # PR every docs/marker push re-fires the quick screen even though nothing the
@@ -76,23 +77,39 @@ jobs:
           # the TOP commit counts. A pull_request push whose top commit touches only
           # non-code paths skips the screen (run=false); marker pushes of
           # benches/benchmark-request.json always run. Everything else always runs.
+          #
+          # The top commit is the commit actions/checkout checked out above
+          # (`github.event.pull_request.head.sha`), never whatever `HEAD` happens
+          # to be. The skip list below is exact: `benches/evidence/**` is the
+          # evidence bot's committed per-game record and `benches/cancel-stale-runs.json`
+          # is a scheduling marker — neither changes the engine the screen measures.
+          # They were previously caught by the broad `benches/*` patterns only by
+          # accident (through `.github/*` style globs), so each evidence commit and
+          # each cancel pass re-armed the screen and sat ahead of the campaign in the
+          # retained heavy queue (10 such runs were pending on 2026-12-01).
           run=true
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            touched=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo unknown)
-            if [ "$touched" = "unknown" ]; then
-              run=true
-            else
+            top="${INPUT_HEAD_SHA:-$GITHUB_SHA}"
+            if touched=$(git diff --name-only "$top~1" "$top" 2>/dev/null); then
               run=false
               while IFS= read -r f; do
                 [ -z "$f" ] && continue
                 case "$f" in
                   benches/benchmark-request.json) run=true ;;
-                  docs/*|*.md|PREREGISTRATION.md|AGENTS_LOG.md|MERGE_REPORT*|.arena-drafts/*|benches/evidence/*|benches/evidence-request.json|benches/dispatch.json|benches/diagnostics/*|.github/*) ;;
+                  docs/*|*.md|PREREGISTRATION.md|AGENTS_LOG.md|MERGE_REPORT*|.arena-drafts/*) ;;
+                  benches/evidence/*|benches/evidence-request.json|benches/dispatch.json) ;;
+                  benches/cancel-stale-runs.json|benches/gate-plan.json) ;;
+                  benches/diagnostics/*|.github/*) ;;
                   *) run=true ;;
                 esac
               done <<EOF
           $touched
           EOF
+            else
+              # The dispatch record cannot be read, so the screen cannot be
+              # proven redundant. Skip it and say so (a screen is never evidence).
+              run=false
+              echo "::notice::cannot resolve $top~1 — skipping the screen"
             fi
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"

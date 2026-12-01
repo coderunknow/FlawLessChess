@@ -75,9 +75,18 @@ tampered-result case in `scripts/test_rating_estimator.py`
 (`test_verify_evidence_fail_closed`) that proves a recomputed-digest tampered
 result fails closed under replay while identity-only mode accepts it.
 
-Audit result on the committed evidence at this head: **2880/2880 counted
-records replay legally, 0 problems** (7 canonical (batch, anchor) sets and both
-controls; termination census and 60-cluster counts sane).
+Audit result on the committed evidence: **7,319 counted records over 47
+evidence files replay legally, 0 mismatches** — including all 2,076 reviewed as
+registered clock forfeits, which are now verified against the harness's own
+flag semantics (flagged side remainder `<= 0`, winner `> 0`, flagged side
+derived from the replay, position not already rules-decided). The 8 canonical
+(batch, anchor) sets each verify at exactly 240 counted games with end-to-end
+provenance, and both null controls verify.
+
+One intermediate version of this check used a 100 ms tolerance for a flagged
+side's remainder. That was unjustified — `match.py` flags only at or below
+zero — and the committed evidence confirmed it (0 positive remainders in 2,076
+flag games). The tolerance was removed rather than kept "just in case".
 
 ## Confirmed items, not closable in this repository
 

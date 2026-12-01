@@ -37,23 +37,30 @@ FLAWLESS_ABLATE=space,outpost,typo ./target/release/flawless uci
 | `pawn_structure` | The free-path passer refinement contributes nothing (classic isolated/doubled/passed terms stay on). | `src/eval.rs` |
 | `fortress`    | The fortress corridor clamp is not applied (F1/F2 recognition is inert). | `src/eval.rs`       |
 | `progress`    | The positional-progress ordering bonus is never computed or applied.     | `src/search.rs`     |
-| `htn`         | The HTN root-ordering bias is never computed or applied.                 | `src/htn.rs`        |
-| `king_safety` | The pawn-shelter and attack-unit danger scores are not added to the totals. | `src/eval.rs`    |
-| `king_danger` | The research attacker-weighted danger term is not added to the totals.   | `src/eval.rs`       |
+| `htn`         | The fault-based heuristic threat-net nudges are never applied.           | `src/search.rs`     |
+| `king_safety` | The attack-unit king-safety score contributes nothing to the score.      | `src/eval.rs`       |
+| `king_danger` | The attacker-weighted king-zone danger term contributes nothing.         | `src/eval.rs`       |
 
 Unknown or empty names are ignored: a typo can never silently disable a different term. The
 shipped default (variable unset) disables nothing.
 
-## Opt-in terms (`FLAWLESS_MODULES`) and research terms
+## Modules (`FLAWLESS_MODULES`)
 
-`pawn_structure`, `fortress`, `progress`, `htn` and `king_safety` are **modules**: they ship
-OFF by default and are enabled with `FLAWLESS_MODULES=all|<csv>` (the ablation switch still
-disables anything, and wins over the enable). `all` is exactly that registered five-term block
-(candidate M / ENGINE-7). `king_danger` is a **research term** (PREREGISTRATION.md "D1"):
-opt-in by explicit name only (`FLAWLESS_MODULES=all,king_danger` or `FLAWLESS_MODULES=king_danger`),
-never swept into `all`, so the accepted module build stays reproducible from flags. When
-`king_danger` is active it supersedes the `king_safety` term's danger component (the two danger
-models never add up); the pawn-shelter component belongs to `king_safety` alone.
+Five evaluation/search refinements ship **opt-in** behind `FLAWLESS_MODULES` (accepted values:
+comma-separated term names or `all`; see `src/ablation.rs` `MODULE_TERMS`):
+
+| Module term   | Effect when enabled                                                      | Location            |
+|---------------|--------------------------------------------------------------------------|---------------------|
+| `pawn_structure` | Isolated/doubled penalties and the free-path passer refinement are applied. | `src/eval.rs`   |
+| `fortress`    | The fortress corridor clamp is applied to the tapered score.             | `src/eval.rs`       |
+| `progress`    | The positional-progress ordering bonus is computed and used.             | `src/search.rs`     |
+| `htn`         | The heuristic threat-net move nudges are applied (depth ≥ 6).            | `src/search.rs`     |
+| `king_safety` | The attack-unit king-safety score is applied (mg full, eg quarter).      | `src/eval.rs`       |
+| `king_danger` | The attacker-weighted, geometry-based king-zone danger term is applied (mg full, eg quarter; one tempo per attack unit). | `src/eval.rs` |
+
+Default OFF: with `FLAWLESS_MODULES` unset no module term contributes, and the default
+evaluation/search behaviour (the ENGINE-7 identity) is preserved bit-for-bit. `FLAWLESS_ABLATE`
+always wins over `FLAWLESS_MODULES`: a term listed in both is disabled.
 
 ## Design guarantees
 
@@ -127,3 +134,10 @@ mean the same thing: no term is switched off.
 * `src/ablation.rs` — the switch, the mask, and its unit tests.
 * `src/eval.rs` — the `space` and `outpost` terms consult the mask.
 * `src/search.rs` — the counter-move heuristic consults the mask.
+
+**Historical note (2026-12-01, candidate-M identity).** `king_danger` joined `MODULE_TERMS`
+(Candidate N, PREREGISTRATION.md), so `all` now names six terms. The accepted candidate-M build
+(59/120 games, 49.17%, ~-5.8 Elo vs `98e5cd9`) was measured with the FIVE-term block; its exact
+reproduction recipe is the explicit list `FLAWLESS_MODULES=pawn_structure,fortress,progress,htn,king_safety`.
+Every run manifest records the effective module spec (`flawless_modules`, including the unset
+case), so runs stay identity-safe regardless of what `all` means.

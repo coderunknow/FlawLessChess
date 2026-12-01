@@ -21,7 +21,7 @@ Batch B seed `20261122`.
 
 | (batch, anchor) | counted | committed runs | canonical dir | missing schedule_indices | missing shards |
 |---|---|---|---|---|---|
-| A/akimbo-0.1.1 | 236 | `run-46218811120` (228), `run-46573997411` (8) | **NO** | 140,141,142,143 | 35 |
+| A/akimbo-0.1.1 | **240** | `run-46218811120` (228), `run-46573997411` (8), `run-46635890642` (4) | **yes** (completed during the session) | — | — |
 | A/topple-0.2.1 | 232 | `run-46216998860` (232) | **NO** | 20-23, 36-39 | 5, 9 |
 | A/topple-0.1.1 | 240 | `run-45999016751` (232), `run-46158086975` (8) | yes | — | — |
 | A/wyldchess-1.1 | 240 | `run-45999052791` (236), `run-46158294582` (4) | yes | — | — |
@@ -32,17 +32,18 @@ Batch B seed `20261122`.
 | B/wyldchess-1.1 | 240 | `run-45999195004` (240) | yes | — | — |
 | B/wowl-1.3.7 | 240 | `run-45999096409` (240) | yes | — | — |
 
-So: **7 canonical (batch, anchor) sets**, three genuinely incomplete:
+So: **8 canonical (batch, anchor) sets**, two genuinely incomplete:
 
-* A/akimbo-0.1.1 — needs **4 games** (shard 35, slots 140-143). Dispatch rev 71
-  → run `46635890642` (shard job `confirmatory-A-akimbo-0.1.1-shard35`,
-  started 2026-12-01T11:42:47Z, serial 4-game shard, ~348 min expected).
+* A/akimbo-0.1.1 — **completed during this session.** Recovery run `46635890642`
+  (shard 35, slots 140-143) finished and its evidence-bot commit promoted the set
+  to canonical: `benches/evidence/batchA/akimbo-0.1.1/` now verifies at exactly
+  240 counted games with provenance `run-46218811120 + run-46573997411 +
+  run-46635890642`, and all 240 records replay legally.
 * A/topple-0.2.1 — needs **8 games** (shards 5 and 9, slots 20-23 / 36-39).
-  Dispatch rev 72 → run `46636999827` (`pending`, engine started after the rev-71
-  shard for the heavy queue).
+  Dispatch rev 72 → run `46636999827` (`pending` behind the heavy queue).
 * B/akimbo-0.1.1 — needs **240 games**. Dispatch rev 73 → run `46636069617`
   (`pending`, 60 serial shards, ~5.8 h of engine time at the registered
-  40/15 control, then the last in the queue).
+  40/15 control, last in the queue).
 
 ## What the gate says with exactly the committed evidence
 
@@ -50,8 +51,10 @@ Reproducing the hosted check locally at this head:
 
 ```
 $ python3 scripts/verify_evidence.py --plan benches/gate-plan.json --pool benches/anchor-pool.json
-verify_evidence: FAIL — batch-A/akimbo-0.1.1: missing benches/evidence/batchA/akimbo-0.1.1/games.jsonl
+verify_evidence: FAIL — batch-A/topple-0.2.1: missing benches/evidence/batchA/topple-0.2.1/games.jsonl
 ```
+
+(Before `A/akimbo-0.1.1` completed the same command failed on that anchor first.)
 
 This is byte-identical to the hosted `rating-gate` failure at this head (job
 step "Verify committed evidence against the preregistered plan (fail closed)"
@@ -73,6 +76,9 @@ PASS null control anchor-vs-anchor within +/-75 (err=-10.32)
 PASS null control self-match consistent with 0.5 (CI=[0.4396, 0.5167])
 FAIL >= 3 gate-eligible anchors: jointly eligible ['topple-0.1.1', 'wyldchess-1.1']
 ```
+
+Measured again after `A/akimbo-0.1.1` became canonical, so the eligible set at this
+head is 3 if `A/topple-0.2.1` completes, and 4 once `B/akimbo-0.1.1` completes.
 
 `wowl-1.3.7` is correctly excluded by the frozen rule (Batch A boundary
 `s=1.000`, Batch B saturated `|d|=880.6`), which is why the §8.3 replacement

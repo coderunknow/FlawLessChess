@@ -49,10 +49,9 @@ pub const PROGRESS: u32 = 1 << 5;
 pub const HTN: u32 = 1 << 6;
 /// Mask bit for the `king_safety` evaluation term (attack-unit king-danger score).
 pub const KING_SAFETY: u32 = 1 << 7;
-/// Mask bit for the `king_danger` research term (attacker-weighted king-danger
-/// score, PREREGISTRATION.md "D1"). Research terms are opt-in by EXPLICIT name
-/// only — `FLAWLESS_MODULES=all` never enables them, so the registered module
-/// block (candidate M / ENGINE-7) stays exactly reproducible.
+/// Mask bit for the `king_danger` evaluation term (attacker-weighted,
+/// geometry-based king-zone danger; ROADMAP follow-up to the known king-attack
+/// attribution weakness, see PREREGISTRATION.md).
 pub const KING_DANGER: u32 = 1 << 8;
 
 /// Maps a term name to its mask bit. Unknown names map to `0`, i.e. they disable nothing.
@@ -132,29 +131,7 @@ pub fn is_disabled(bit: u32) -> bool {
 /// remain fully shipped — code, tests, switches, ablation and overhead
 /// measurements — as opt-in features; the classical terms (space,
 /// counter_move, outpost) stay enabled by default as before.
-pub const MODULE_TERMS: [&str; 5] = [
-    "pawn_structure",
-    "fortress",
-    "progress",
-    "htn",
-    "king_safety",
-];
-
-/// Research terms: shipped code that is opt-in by EXPLICIT name only.
-/// `FLAWLESS_MODULES=all` never enables these (`all` is exactly the registered
-/// candidate-M module block above), so the accepted ENGINE-7 module build stays
-/// reproducible from flags alone while research terms are measured under their
-/// own preregistered chains (PREREGISTRATION.md "D1").
-pub const RESEARCH_TERMS: [&str; 1] = ["king_danger"];
-
-fn module_bit(name: &str) -> u32 {
-    term_bit(name)
-}
-
-/// Everything `FLAWLESS_MODULES=<csv>` may enable by explicit name: the
-/// registered module block plus the opt-in research terms. `all` covers
-/// [`MODULE_TERMS`] only.
-const ENABLEABLE_TERMS: [&str; 6] = [
+pub const MODULE_TERMS: [&str; 6] = [
     "pawn_structure",
     "fortress",
     "progress",
@@ -162,6 +139,10 @@ const ENABLEABLE_TERMS: [&str; 6] = [
     "king_safety",
     "king_danger",
 ];
+
+fn module_bit(name: &str) -> u32 {
+    term_bit(name)
+}
 
 /// The process-wide module-enable mask (opt-in). Unset `FLAWLESS_MODULES` = 0 (off).
 pub fn module_mask() -> u32 {
@@ -174,8 +155,10 @@ pub fn module_mask() -> u32 {
         let spec = spec.trim();
         if spec.is_empty() {
             0
+        } else if spec == "all" {
+            MODULE_TERMS.iter().fold(0u32, |acc, t| acc | module_bit(t))
         } else {
-            mask_from_spec_with(spec, &ENABLEABLE_TERMS)
+            mask_from_spec_with(spec, &MODULE_TERMS)
         }
     })
 }
@@ -189,13 +172,6 @@ fn mask_from_spec_with(spec: &str, terms: &[&'static str]) -> u32 {
     let mut selected = 0u32;
     for raw in spec.split(',') {
         let name = raw.trim();
-        if name == "all" {
-            // `all` is exactly the registered module block (MODULE_TERMS) —
-            // research terms require their explicit name and are never swept
-            // in, so the accepted candidate-M build stays reproducible.
-            selected |= MODULE_TERMS.iter().fold(0u32, |acc, t| acc | module_bit(t));
-            continue;
-        }
         if let Some(term) = terms.iter().find(|t| **t == name) {
             selected |= module_bit(term);
         }
@@ -280,46 +256,13 @@ mod tests {
         // "all" is expanded by module_mask() (the env reader); the helper parses lists. */
         assert_eq!(
             MODULE_TERMS.iter().fold(0u32, |acc, t| acc | term_bit(t)),
-            PAWN_STRUCTURE | FORTRESS | PROGRESS | HTN | KING_SAFETY
+            PAWN_STRUCTURE | FORTRESS | PROGRESS | HTN | KING_SAFETY | KING_DANGER
         );
         assert_eq!(
             mask_from_spec_with("htn,king_safety", &MODULE_TERMS),
             term_bit("htn") | term_bit("king_safety")
         );
         assert_eq!(mask_from_spec_with("nope", &MODULE_TERMS), 0);
-    }
-
-    /// Research terms are opt-in by explicit name only: `all` is exactly the
-    /// registered module block, so the accepted candidate-M build (ENGINE-7)
-    /// stays reproducible from flags while `king_danger` (PREREGISTRATION "D1")
-    /// is measured under its own chain. (Guards are scoped: the test lock is
-    /// not reentrant.)
-    #[test]
-    fn research_terms_require_their_explicit_name() {
-        {
-            let _all = ModuleTestGuard::enable(mask_from_spec_with("all", &ENABLEABLE_TERMS));
-            assert_eq!(
-                module_mask(),
-                PAWN_STRUCTURE | FORTRESS | PROGRESS | HTN | KING_SAFETY,
-                "`all` never sweeps in a research term"
-            );
-            assert!(!module_active(KING_DANGER), "king_danger is not part of `all`");
-        }
-        {
-            let _explicit =
-                ModuleTestGuard::enable(mask_from_spec_with("king_danger", &ENABLEABLE_TERMS));
-            assert_eq!(module_mask(), KING_DANGER, "the explicit name enables it");
-            assert!(module_active(KING_DANGER));
-        }
-        {
-            let _both =
-                ModuleTestGuard::enable(mask_from_spec_with("all,king_danger", &ENABLEABLE_TERMS));
-            assert_eq!(
-                module_mask(),
-                PAWN_STRUCTURE | FORTRESS | PROGRESS | HTN | KING_SAFETY | KING_DANGER,
-                "the registered block plus the named research term"
-            );
-        }
     }
 
     #[test]
