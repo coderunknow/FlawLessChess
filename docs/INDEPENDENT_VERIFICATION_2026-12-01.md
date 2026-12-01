@@ -109,6 +109,37 @@ mechanisms are intact and found **no new defect** to report:
   under the documented scheduling-only amendment (HEAVY_BUDGET 16 → 64,
   `docs/WORKFLOW_CONCURRENCY.md`). Games, seeds, thresholds, suites and evidence
   shape are unchanged; no counted slot was re-run.
+* Rev 74 execution: shard 9 completed (4 games, 3 h 48 m); shard 5 was killed by
+  the shard job's 350-minute job timeout at 22:29:36Z with its four games NOT
+  counted (run 46686639799, conclusion `cancelled`, evidence job skipped). The
+  concurrent session recovered exactly per the runbook: completed shard 9 was
+  bridge-collected (evidence-request rev 18, commit `e8d2b73`, no counted slot
+  re-run), shard 5 was re-dispatched (rev 77, commit `77991dd`, superseding the
+  same-content rev 76), and the shard job timeout was widened 350 → 600 minutes
+  (commit `885078d`) — a scheduling-mechanics change only (jobs, games, seeds,
+  suites, frozen target and evidence shape unchanged; the never-counted slots
+  are re-queued, nothing else re-runs).
+* Rev 75 (B/akimbo-0.1.1, 60 shards) began executing at 22:29:54Z with 40
+  concurrent shard jobs and 20 queued behind them (the repository's observed
+  hosted-runner ceiling of 40).
 * This session's own lane stayed strictly complementary: independent verification
   (this file), read-only source audit, and campaign supervision. No dispatch
   marker, cancel marker, or evidence path was touched by this session.
+
+## 5. Expected completion mechanics (registered, automatic)
+
+1. Rev 75 completes (~4 h/shard wave; 40-way → two waves), its evidence job
+   aggregates the 60 shard artifacts, `try_merge_confirmatory.py` merges the
+   canonical B/akimbo-0.1.1 set at exact 240/60×4 coverage, and the evidence-bot
+   commit lands on this branch.
+2. Rev 77 (shard 5) completes afterwards, bridge/run evidence adds its 4 games,
+   and `try_merge_confirmatory.py` promotes A/topple-0.2.1 to canonical (240).
+3. Every evidence push re-runs `rating-gate.yml` automatically: `verify_evidence.py`
+   (fail-closed, incl. provenance/replay/seating/schedule-identity) then the
+   registered estimator (threshold 2000, both null controls, ≥ 3 eligible
+   anchors). With both sets canonical the jointly eligible anchors become
+   topple-0.1.1, wyldchess-1.1, topple-0.2.1, akimbo-0.1.1 (4 ≥ 3) under the
+   unchanged rule.
+4. Hosted CI (ubuntu/windows/msrv/windows-artifact, anchor-verify, evidence-bridge,
+   concurrency-smoke) re-runs on each push; the final head's runs decide the last
+   merge-readiness condition.
