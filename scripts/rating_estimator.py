@@ -96,8 +96,20 @@ def load_games(path: str, focus: str | None) -> list[dict]:
             if not line:
                 continue
             g = json.loads(line)
-            # Only counted, adjudicated games ever enter statistics.
-            if g.get("engine_error") or g.get("counted") is False:
+            # Only counted, adjudicated games ever enter statistics. The
+            # counted flag must be EXPLICIT: a record that declares nothing is
+            # provenance-unknown and must not silently move the rating. A
+            # record that CLAIMS counted while being unfinished or erroneous is
+            # a contradiction and fails closed.
+            if "counted" not in g:
+                raise EvidenceError(
+                    f"{path}:{ln}: game record carries no explicit counted flag — "
+                    f"refusing to guess whether it entered the statistics")
+            if g.get("counted") and (g.get("engine_error") or g.get("result") == "*"):
+                raise EvidenceError(
+                    f"{path}:{ln}: record claims counted but is "
+                    f"{'unfinished' if g.get('result') == '*' else 'an engine error'}")
+            if g.get("engine_error") or g.get("counted") is not True:
                 continue
             if g.get("result") not in ("1-0", "0-1", "1/2-1/2"):
                 continue

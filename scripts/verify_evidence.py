@@ -145,12 +145,29 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
                            games_per_opening: int | None = None,
                            expected_openings: list[str] | None = None,
                            replay: bool = True,
-                           runs_root: str | None = None) -> dict:
+                           runs_root: str | None = None,
+                           expected_anchor: str | None = None,
+                           expected_batch: str | None = None) -> dict:
     if not os.path.exists(games_path):
         raise EvidenceError(f"{label}: missing {games_path}")
     if not os.path.exists(manifest_path):
         raise EvidenceError(f"{label}: missing {manifest_path}")
     man = load_json(manifest_path)
+
+    # Manifest identity vs the label it stands in for. A manifest filed under
+    # the wrong directory (a merge or copy mistake) can be internally
+    # self-consistent and still not be THIS anchor's evidence; the recorded
+    # identity must match the expected (anchor, batch) exactly. Fail closed on
+    # a missing field too — silence is not identity.
+    if expected_anchor is not None:
+        if man.get("anchor") != expected_anchor:
+            raise EvidenceError(
+                f"{label}: manifest anchor {man.get('anchor')!r} != expected "
+                f"{expected_anchor!r} — the manifest was filed under the wrong label")
+        if expected_batch is not None and man.get("batch") != expected_batch:
+            raise EvidenceError(
+                f"{label}: manifest batch {man.get('batch')!r} != expected "
+                f"{expected_batch!r} — the manifest was filed under the wrong batch")
 
     # Calibration record (registered contract: anchor-pool.json calibration block,
     # RATING_PROTOCOL §9 records; implemented in scripts/calibration_contract.py).
@@ -210,6 +227,19 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
         if g.get("engine_error"):
             n_engine_errors += 1
         if g.get("counted"):
+            # A counted game is one that entered the statistics: it must be
+            # decisive or a draw and it must be clean. An unfinished result
+            # ("*") or an engine-error record standing in as counted is a
+            # provenance contradiction — fail closed rather than let it move
+            # the rating.
+            if g.get("result") == "*":
+                raise EvidenceError(
+                    f"{label}:{ln}: counted record carries result '*' — an unfinished "
+                    f"game can never enter the statistics")
+            if g.get("engine_error"):
+                raise EvidenceError(
+                    f"{label}:{ln}: counted record carries engine_error — a failed "
+                    f"game can never enter the statistics")
             n_counted += 1
     if man.get("n_counted") != n_counted:
         raise EvidenceError(f"{label}: manifest n_counted {man.get('n_counted')} != recomputed {n_counted}")
@@ -300,7 +330,8 @@ def verify_all(plan_path: str, pool_path: str, replay: bool = True) -> dict:
                 required_openings=int(required_openings) if required_openings is not None else None,
                 games_per_opening=int(games_per_opening) if games_per_opening is not None else None,
                 expected_openings=expected_openings, replay=replay,
-                runs_root=provenance_runs_root(f"{base}/games.jsonl")))
+                runs_root=provenance_runs_root(f"{base}/games.jsonl"),
+                expected_anchor=anchor_key, expected_batch=batch))
         report["batches"][batch] = {"anchors": per_anchor}
 
     for name, cp in plan["controls"].items():
@@ -311,7 +342,10 @@ def verify_all(plan_path: str, pool_path: str, replay: bool = True) -> dict:
         plan_entry = {"suite_sha256": cp.get("suite_sha256")}
         info = verify_merged_evidence(f"control/{name}", games_path, manifest_path,
                                       plan_entry, cp["white_sha256"], cp["black_sha256"],
-                                      int(cp.get("min_counted", 1)), replay=replay)
+                                      int(cp.get("min_counted", 1)), replay=replay,
+                                      expected_anchor=os.path.basename(
+                                          os.path.dirname(os.path.abspath(games_path))),
+                                      expected_batch="CTRL")
         report["controls"][name] = info
     return report
 

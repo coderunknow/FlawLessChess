@@ -441,6 +441,8 @@ def test_verify_evidence_fail_closed():
                 for r in records:
                     f.write(json.dumps(r) + "\n")
             man = {"engine_sha256": eng, "anchor_sha256": anc,
+                   "anchor": anchor, "batch": (
+                       {"batchA": "A", "batchB": "B"}.get(batch) or "CTRL"),
                    "opening_suite_sha256": suite,
                    "calibration": {
                        "method": "Stockfish 10 (official sf_10 tag) bench vs CCRL reference machine",
@@ -577,6 +579,119 @@ def test_verify_evidence_fail_closed():
             os.chdir(cwd)
     finally:
         shutil.rmtree(td, ignore_errors=True)
+
+
+def test_manifest_identity_and_counted_integrity():
+    # Hardening (2026-12-01 audit): (1) a manifest filed under the wrong
+    # anchor/batch label must fail closed even when every hash is internally
+    # consistent; (2) a record that CLAIMS counted while unfinished ("*") or
+    # erroneous must fail closed; (3) load_games must refuse records that carry
+    # no explicit counted flag instead of silently counting them.
+    import tempfile, os, json as _json, hashlib as _hashlib
+    import chess as _chess
+    sys.path.insert(0, HERE)
+    import verify_evidence as ve
+    import rating_estimator as re
+
+    board = _chess.Board()
+    for _uci in ("f2f3", "e7e5", "g2g4", "d8h4"):
+        board.push_uci(_uci)
+    moves = [m.uci() for m in board.move_stack]
+    fen = board.fen()
+    good = {"moves": moves, "move_count": len(moves), "fen": fen,
+            "result": "0-1", "reason": "checkmate", "counted": True,
+            "adjudicated": True, "engine_error": False,
+            "_shard_id": "s0", "schedule_index": 0, "replay_depth": 0,
+            "opening": "fixture"}
+    eng = "e" * 64
+    anc = "a" * 64
+    suite = "s" * 64
+
+    def write_set(td, records, anchor, batch):
+        base = os.path.join(td, "set")
+        os.makedirs(base, exist_ok=True)
+        gp = os.path.join(base, "games.jsonl")
+        with open(gp, "w") as f:
+            for r in records:
+                f.write(_json.dumps(r) + "\n")
+        man = {"engine_sha256": eng, "anchor_sha256": anc, "anchor": anchor,
+               "batch": batch, "opening_suite_sha256": suite,
+               "calibration": {
+                   "method": "Stockfish 10 (official sf_10 tag) bench vs CCRL reference machine",
+                   "ref_nodes": 3939338, "ref_ms": 2054.0,
+                   "runner_runs_ms": [1998.0, 1984.0, 1996.0],
+                   "runner_median_ms": 1996.0, "factor_k": 1.0291,
+                   "equivalent_tc_minutes_per_40_moves": 14.5764,
+                   "source": "test fixture"},
+               "n_counted": sum(1 for r in records if r.get("counted")),
+               "merged_sha256": _hashlib.sha256(open(gp, "rb").read()).hexdigest()}
+        json.dump(man, open(os.path.join(base, "manifest.json"), "w"))
+        return gp, os.path.join(base, "manifest.json")
+
+    def expect_fail(fn, needle, what):
+        try:
+            fn()
+        except (ve.EvidenceError, re.EvidenceError) as exc:
+            check(needle in str(exc), f"{what} (got: {exc})")
+        else:
+            check(False, what)
+
+    with tempfile.TemporaryDirectory() as td:
+        gp, mp = write_set(td, [good], "pair", "CTRL")
+        plan_entry = {"suite_sha256": suite}
+        rep = ve.verify_merged_evidence("t", gp, mp, plan_entry, eng, anc, 1,
+                                        expected_anchor="pair", expected_batch="CTRL")
+        check(rep["n_counted"] == 1, "identity-matching manifest accepted")
+
+        # (1a) wrong anchor label -> fail closed.
+        _, mp2 = write_set(td, [good], "other-name", "CTRL")
+        expect_fail(lambda: ve.verify_merged_evidence(
+            "t", gp, mp2, plan_entry, eng, anc, 1,
+            expected_anchor="pair", expected_batch="CTRL"),
+            "wrong label", "manifest anchor mismatch must fail closed")
+        # (1b) wrong batch -> fail closed.
+        _, mp3 = write_set(td, [good], "pair", "A")
+        expect_fail(lambda: ve.verify_merged_evidence(
+            "t", gp, mp3, plan_entry, eng, anc, 1,
+            expected_anchor="pair", expected_batch="CTRL"),
+            "wrong batch", "manifest batch mismatch must fail closed")
+        # (1c) expectations supplied but manifest identity missing -> fail closed.
+        man = _json.load(open(mp))
+        del man["anchor"]
+        json.dump(man, open(mp, "w"))
+        expect_fail(lambda: ve.verify_merged_evidence(
+            "t", gp, mp, plan_entry, eng, anc, 1,
+            expected_anchor="pair", expected_batch="CTRL"),
+            "wrong label", "missing manifest anchor must fail closed")
+
+        # (2a) counted + result "*" -> fail closed.
+        star = dict(good, result="*", reason="adjudication_unadjudicated")
+        gp4, mp4 = write_set(td, [star], "pair", "CTRL")
+        expect_fail(lambda: ve.verify_merged_evidence(
+            "t", gp4, mp4, plan_entry, eng, anc, 1,
+            expected_anchor="pair", expected_batch="CTRL"),
+            "unfinished", "counted record with result '*' must fail closed")
+        # (2b) counted + engine_error -> fail closed.
+        bad = dict(good, engine_error=True)
+        gp5, mp5 = write_set(td, [bad], "pair", "CTRL")
+        expect_fail(lambda: ve.verify_merged_evidence(
+            "t", gp5, mp5, plan_entry, eng, anc, 1,
+            expected_anchor="pair", expected_batch="CTRL"),
+            "engine_error", "counted record with engine_error must fail closed")
+
+        # (3) load_games: missing counted flag / contradictory counted claims.
+        lg = os.path.join(td, "lg.jsonl")
+        with open(lg, "w") as f:
+            f.write(_json.dumps({k: v for k, v in good.items() if k != "counted"}) + "\n")
+        expect_fail(lambda: re.load_games(lg, None),
+                    "no explicit counted flag", "record without counted must be refused")
+        with open(lg, "w") as f:
+            f.write(_json.dumps(dict(good, result="*")) + "\n")
+        expect_fail(lambda: re.load_games(lg, None),
+                    "unfinished", "load_games must reject counted+'*' records")
+        with open(lg, "w") as f:
+            f.write(_json.dumps(good) + "\n")
+        check(len(re.load_games(lg, None)) == 1, "load_games accepts explicit counted records")
 
 
 def test_gate_uses_eligible_subset_of_pool():
@@ -908,6 +1023,7 @@ def main():
     test_focus_label_case_insensitive()
     test_self_match_seat_perspective()
     test_verify_evidence_fail_closed()
+    test_manifest_identity_and_counted_integrity()
     test_gate_uses_eligible_subset_of_pool()
     test_gate_full()
     test_gate_boundary_anchor_reported_not_fatal()
