@@ -441,6 +441,29 @@ def test_cancel_stale_marker_is_valid() -> None:
           "cancel-stale-runs.yml refuses to touch an in_progress run")
 
 
+# ---------------------------------------------------------------------------
+# 12. Every committed python suite is actually run by CI.
+# ---------------------------------------------------------------------------
+def test_every_python_suite_runs_in_ci() -> None:
+    """A regression suite that CI never executes is dead weight.
+
+    Regression: scripts/test_cancel_stale_runs.py was added while the CI suite
+    list was a fixed enumeration — an unlisted suite silently never runs and its
+    green local result is not enforced anywhere. Every scripts/test_*.py must
+    appear in the CI suite loop; an intentional exclusion has to be listed here
+    explicitly.
+    """
+    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    excluded = set()  # suites deliberately not run in CI (none today)
+    suites = sorted(p.name for p in (ROOT / "scripts").glob("test_*.py"))
+    check(bool(suites), "scripts/test_*.py suites exist to check")
+    for name in suites:
+        if name in excluded:
+            continue
+        check(f"scripts/{name}" in ci,
+              f"ci.yml runs scripts/{name}")
+
+
 def main() -> int:
     test_every_workflow_has_exactly_one_policy_class()
     test_heavy_workflows_share_the_retained_benchmark_queue()
@@ -453,6 +476,7 @@ def main() -> int:
     test_benchmark_shaped_workflows_cannot_claim_light()
     test_smoke_workflow_cannot_dispatch_benchmarks()
     test_cancel_stale_marker_is_valid()
+    test_every_python_suite_runs_in_ci()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
 

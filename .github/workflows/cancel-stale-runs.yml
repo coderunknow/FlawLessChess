@@ -16,12 +16,24 @@
 #   2. A run that is `in_progress` is NEVER touched: encountering one is a hard
 #     error (the running campaign must not be cancelled).
 #   3. A run whose head_sha drifted from the recorded value is a hard error.
-#   4. Already cancelled/completed runs are skipped (idempotent re-runs).
+#   4. Already cancelled/completed runs are skipped (idempotent re-runs) only
+#     when the marker's premise holds (cancelled, or a resolve-only no-op that
+#     never played games); completed real work is a hard error.
 #   5. Deliberate top-commit gate (same pattern as the rating-run resolve gate):
 #     the tool runs only when the TOP commit of the push touches
 #     benches/cancel-stale-runs.json, so ordinary pushes are no-ops.
 #   6. No benchmark machinery here: this workflow never builds engines, plays
 #     games or aggregates evidence (the concurrency policy test enforces this).
+#   7. Both unstarted states are cancelled (`pending` and `queued` — the Actions
+#     API reports `pending` for runs waiting on a concurrency-group slot); an
+#     ambiguous pre-start state (`requested`, `waiting`) is a hard error.
+#   8. After every cancellation the tool re-reads the run's jobs and fails
+#     loudly (INCIDENT) if any job had already started — the cancel/start race
+#     must never be silent.
+#
+# The state policy and marker validation live in scripts/cancel_stale_runs.py
+# (adversarial tests: scripts/test_cancel_stale_runs.py); this workflow only
+# supplies the top-commit gate and the credential.
 #
 # Every cancellation is recorded in the run's log and in
 # docs/GATE_COMPLETION_RUNBOOK.md; the cancelled runs remain visible in the
@@ -64,70 +76,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 - <<'PY'
-          import json, os, subprocess, sys
-
-          repo = os.environ["GITHUB_REPOSITORY"]
-
-          # (5) deliberate top-commit gate
-          diff = subprocess.run(
-              ["git", "diff", "--name-only", "HEAD~1", "HEAD", "--",
-               "benches/cancel-stale-runs.json"],
-              capture_output=True, text=True)
-          if not diff.stdout.strip():
-              print("top commit does not touch benches/cancel-stale-runs.json — no-op")
-              sys.exit(0)
-
-          def fail(msg):
-              print(f"::error::cancel-stale-runs: {msg}")
-              sys.exit(1)
-
-          try:
-              marker = json.load(open("benches/cancel-stale-runs.json"))
-          except (OSError, ValueError) as exc:
-              fail(f"marker unreadable: {exc}")
-          if marker.get("schema") != 1:
-              fail("marker schema must be 1")
-          runs = marker.get("runs")
-          if not isinstance(runs, list) or not runs:
-              fail("marker runs list is empty")
-          for entry in runs:
-              if not isinstance(entry, dict) or not isinstance(entry.get("run_id"), int) \
-                      or not isinstance(entry.get("head_sha"), str):
-                  fail(f"invalid entry: {entry!r}")
-              # A git commit SHA is 40 (or 64 for SHA-256 repos) hex characters.
-              # A truncated value can never equal the API's head_sha, so it would
-              # surface as a misleading "head_sha drifted" at cancel time (the
-              # 2026-12-01 run 46684482445 failure). Refuse the marker up front.
-              sha = entry["head_sha"]
-              if len(sha) not in (40, 64) or any(c not in "0123456789abcdef" for c in sha):
-                  fail(f"entry {entry.get('run_id')}: head_sha {sha!r} is not a full "
-                       f"40-character commit sha (length {len(sha)})")
-
-          for entry in runs:
-              rid, want = entry["run_id"], entry["head_sha"]
-              label = entry.get("label", "")
-              out = subprocess.run(
-                  ["gh", "api", f"/repos/{repo}/actions/runs/{rid}"],
-                  capture_output=True, text=True)
-              if out.returncode != 0:
-                  fail(f"run {rid}: API read failed: {out.stderr[:300]}")
-              run = json.loads(out.stdout)
-              got = run.get("head_sha")
-              if got != want:
-                  fail(f"run {rid}: head_sha drifted: {got} != {want}")
-              status = run.get("status")
-              if status == "in_progress":
-                  fail(f"run {rid} is in_progress — refusing to touch a running campaign")
-              if status == "queued":
-                  cancel = subprocess.run(
-                      ["gh", "api", "-X", "POST",
-                       f"/repos/{repo}/actions/runs/{rid}/cancel"],
-                      capture_output=True, text=True)
-                  if cancel.returncode != 0:
-                      fail(f"run {rid}: cancel failed: {cancel.stderr[:300]}")
-                  print(f"cancelled stale queued run {rid} ({label})")
-              else:
-                  print(f"run {rid}: status={status} conclusion={run.get('conclusion')} — skip")
-          print("done")
-          PY
+          set -euo pipefail
+          # (5) deliberate top-commit gate (same pattern as the rating-run
+          # resolve gate): the tool runs only when the TOP commit of the push
+          # touches benches/cancel-stale-runs.json, so ordinary pushes are
+          # no-ops.
+          if git diff --name-only HEAD~1 HEAD -- benches/cancel-stale-runs.json | grep -q .; then
+            python3 scripts/cancel_stale_runs.py \
+              --marker benches/cancel-stale-runs.json \
+              --repo "$GITHUB_REPOSITORY"
+          else
+            echo "top commit does not touch benches/cancel-stale-runs.json — no-op"
+          fi
