@@ -44,6 +44,12 @@ def _resolve_branch_ref() -> str:
     only remote-tracking refs or just the merge commit, so fall back through
     the usual spellings before failing. The table must be reproducible on CI,
     not only on a developer clone with the branch checked out.
+
+    Fallbacks also cover every other checkout of the same history: a session or
+    feature branch (and `main` after the PR merges) has none of the registered
+    branch spellings, but its `HEAD` first-parent chain is the same chain the
+    table was generated from. The registered name is still preferred whenever
+    it resolves, so the registered environments are byte-unchanged.
     """
 
     def ok(rev: str) -> bool:
@@ -61,6 +67,8 @@ def _resolve_branch_ref() -> str:
             return cand
     if ok("HEAD^2"):  # pull_request merge commit: second parent = branch tip
         return "HEAD^2"
+    if ok("HEAD"):  # any other checkout of the same history (session branch, main)
+        return "HEAD"
     return BRANCH  # let git() fail with its usual diagnostic
 
 

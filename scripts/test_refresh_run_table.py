@@ -131,12 +131,54 @@ def test_fetch_writes_only_the_selected_fixture() -> None:
     )
 
 
+def test_branch_ref_resolves_on_any_checkout_of_the_history() -> None:
+    """The resolver must find the campaign history on every checkout, not only
+    one named exactly like the registered PR branch.
+
+    Regression: `_resolve_branch_ref` fell through to the raw registered name on
+    a session/feature branch (and would on `main` after the PR merges), where
+    neither `arena/247fe7df-flawlesschess` nor `origin/...` exists — `--check`
+    then died with `unknown revision` before it could validate anything. The
+    resolver must fall back to `HEAD` (same first-parent chain) so the table is
+    reproducible on any checkout of the same history; the registered name still
+    wins whenever it resolves.
+    """
+    import subprocess
+
+    mod = load_tool()
+
+    def verifiable(rev: str) -> bool:
+        proc = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        return proc.returncode == 0
+
+    resolved = mod._resolve_branch_ref()
+    check(verifiable(resolved), f"the default resolution is a real commit ({resolved!r})")
+
+    mod.BRANCH = "arena/this-branch-does-not-exist-anywhere"
+    try:
+        fallback = mod._resolve_branch_ref()
+    finally:
+        mod.BRANCH = "arena/247fe7df-flawlesschess"
+    check(
+        fallback != "arena/this-branch-does-not-exist-anywhere",
+        "an unresolvable registered name falls back instead of being returned raw",
+    )
+    check(verifiable(fallback), f"the fallback is a real commit ({fallback!r})")
+
+
 def main() -> int:
     test_two_pages_flatten()
     test_empty_response()
     test_malformed_response_refused()
     test_deterministic_fixture_generation()
     test_fetch_writes_only_the_selected_fixture()
+    test_branch_ref_resolves_on_any_checkout_of_the_history()
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
 
