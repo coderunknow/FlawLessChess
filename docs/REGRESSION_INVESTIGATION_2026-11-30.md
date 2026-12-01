@@ -220,6 +220,22 @@ with cmp), and the 17-check regression suite `scripts/test_calibration_contract.
 documented, never silently accepted or rejected; the registered null controls remain the
 experimental validation of score transferability (RATING_PROTOCOL §5).
 
+**Campaign state correction (2026-11-30, verified against the Actions jobs API; request rev 14).**
+The recovery run `46327393370` — previously recorded as "SUCCESS, 12 games" for the
+A/akimbo-0.1.1 slots 20-23/44-47/140-143 — is a **no-op execution**: its resolve reported
+run=false (the triggering push `363fb0ac` did not move `benches/dispatch.json`), every shard
+job is `skipped`, and the 12 games were never played. No artifacts exist and no evidence was
+ever committed from it (the bridge attempts failed closed, correctly). The genuinely missing
+§8.3 campaign work is therefore three dispatches: A/akimbo-0.1.1 recovery (shards 5/11/35,
+12 games), A/topple-0.2.1 recovery (shards 5/9, 8 games — slots 20-23/36-39), and the full
+B/akimbo-0.1.1 set (60 shards, 240 games — its original run `46218822230` was cancelled with
+zero committed evidence). Dispatch markers are pre-generated (`make_batch_dispatch.py`,
+revs 68/69/70, design rating-240-v1, seeds A 20261121 / B 20261122, engine `bbf9582…`, source
+`cb7242c`) and will be pushed as top commits once the strength gate clears, per the registered
+sequencing. The evidence-bridge's aggregate call is also fixed (`--calibration` argument,
+the registered calibration contract — `f7d7c78` introduced the requirement without updating
+the bridge's inline call).
+
 **Dispatch drift policy for confirmatory sets (`f7d7c78`):** the §8.3 recovery mechanism
 ("recovery only for genuinely missing indices") was unexecutable from any head whose engine
 tree had moved on — the head-vs-target tree diff fail-closed every recovery dispatch

@@ -1031,7 +1031,6 @@ impl<'a> Searcher<'a> {
 
     /// Test-only convenience wrapper (the search itself calls `quiesce_with_moves`).
     #[cfg(test)]
-
     fn quiesce(&mut self, pos: &mut Position, alpha: i32, beta: i32, ply: i32) -> i32 {
         self.quiesce_with_moves(pos, alpha, beta, ply, None, QUEEN_FLIGHT_BUDGET)
     }

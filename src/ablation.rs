@@ -258,8 +258,6 @@ mod tests {
         assert_eq!(mask_from_spec_with("nope", &MODULE_TERMS), 0);
     }
 
-    use super::*;
-
     #[test]
     fn empty_specification_disables_nothing() {
         assert!(parse_spec("").is_empty());
