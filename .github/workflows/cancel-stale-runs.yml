@@ -63,7 +63,6 @@ jobs:
           # depth-1 clone does not contain: without history every run is
           # "not available locally" and the cleanup silently does nothing.
           fetch-depth: 0
-          fetch-depth: 2
 
       - name: Cancel only the listed stale queued runs (fail closed)
         env:

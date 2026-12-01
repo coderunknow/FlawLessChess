@@ -499,6 +499,46 @@ def test_top_commit_gates_key_on_the_checked_out_commit() -> None:
               f"relative-benchmark gate names {path} as a non-code skip")
 
 
+# ---------------------------------------------------------------------------
+# 13. Workflow YAML must not carry duplicate mapping keys.
+# ---------------------------------------------------------------------------
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that rejects duplicate mapping keys.
+
+    Plain yaml.safe_load silently keeps the LAST duplicate, but GitHub Actions
+    rejects the workflow outright ("This run likely failed because of a workflow
+    file issue", zero jobs created). A duplicated `fetch-depth` introduced on
+    2026-12-01 (commit d24fbe9) failed every cancel-stale-runs run that way
+    until it was caught by hand; this loader makes the class of defect a test
+    failure instead.
+    """
+
+    def construct_mapping(self, node, deep=False):  # type: ignore[override]
+        keys: set = set()
+        for key_node, _value_node in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if key in keys:
+                raise yaml.constructor.ConstructorError(
+                    None, None,
+                    f"duplicate key {key!r} at line {key_node.start_mark.line + 1}",
+                    key_node.start_mark,
+                )
+            keys.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
+def test_workflows_have_no_duplicate_yaml_keys() -> None:
+    """Every workflow must parse under a duplicate-key-rejecting YAML loader."""
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        text = path.read_text(encoding="utf-8")
+        try:
+            yaml.load(text, Loader=_UniqueKeyLoader)
+        except yaml.YAMLError as exc:
+            check(False, f"{path.name} has duplicate/invalid YAML keys: {exc}")
+        else:
+            check(True, f"{path.name} unique keys")
+
+
 def main() -> int:
     test_every_workflow_has_exactly_one_policy_class()
     test_heavy_workflows_share_the_retained_benchmark_queue()
@@ -512,6 +552,7 @@ def main() -> int:
     test_smoke_workflow_cannot_dispatch_benchmarks()
     test_cancel_stale_marker_is_valid()
     test_top_commit_gates_key_on_the_checked_out_commit()
+    test_workflows_have_no_duplicate_yaml_keys()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
 
