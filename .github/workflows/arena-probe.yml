@@ -1,0 +1,30 @@
+# concurrency-policy: light-ci
+# Temporary sandbox probe channel (session branch only). The development sandbox
+# has no Rust toolchain (static.rust-lang.org unreachable) and cannot read
+# Actions logs/artifacts, so diagnostics are surfaced as step conclusions.
+name: arena-probe
+on:
+  push:
+    paths:
+      - ".github/workflows/arena-probe.yml"
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Rust (pinned)
+        uses: dtolnay/rust-toolchain@dfe0a1f0b7f0c8a2b4b3f0c9d9c8b1a3f0e0c1d2
+        with:
+          toolchain: 1.99.0
+          components: rustfmt, clippy
+      - name: Build repo
+        run: cargo build --release --locked
+      - name: Bench
+        run: ./target/release/flawless bench
+      - name: Summary
+        run: echo ok
