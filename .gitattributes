@@ -1,5 +1,13 @@
 /benches/rating-openings-100-batchA.txt text eol=lf
 /benches/rating-openings-100-batchB.txt text eol=lf
+# The evidence chain hashes file BYTES (verify_provenance() checks merged_sha256
+# against the committed games.jsonl). Without an explicit eol pin, a Windows
+# checkout converts LF->CRLF, the bytes change under the manifest, and the
+# evidence verifier reports a false "merged_sha256 mismatch" — which is exactly
+# what the windows-latest CI job started doing on 2026-12-01. Pin the whole
+# evidence tree to LF so every platform checks out the same bytes the manifests
+# recorded.
+/benches/evidence/** text eol=lf
 /benches/evidence/screening-2/topple-0.1.1/games.jsonl text eol=lf
 /benches/evidence/screening-2/topple-0.2.1/games.jsonl text eol=lf
 *.py linguist-detectable=false
