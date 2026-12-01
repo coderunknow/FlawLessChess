@@ -1137,3 +1137,40 @@ screen is attribution-NARROW (§3 rule); only the registered 3×40 acceptance ma
 `98e5cd9`, quick protocol: point estimate ≥ −30 Elo; all correctness suites (F-64, mate
 proofs, queen-trap needles, protocol, harness) green on the exact candidate. No threshold,
 seed, or protocol change after results.
+
+## Operational amendment 2026-11-29 (parallel game execution): registered study outcome — G2 FAIL, confirmatory stays serial
+
+Recorded 2026-12-01, append-only. The pre-registered serial-vs-parallel validation study
+completed as the salvage of run 46367948837's committed arm data (workflow plumbing fixed in the
+same window: the study/salvage jobs had `persist-credentials: false`, so revs 1-7 could never push
+their outputs — every prior attempt died with git exit 128 after doing the work). Committed
+evidence: `benches/diagnostics/match-parallel-validation/run-46367948837/` (analysis.json,
+summary.md, per-arm cpu-stats/nps logs/games).
+
+Result, exactly as analyzed by the committed analyzer
+(`scripts/analyze_match_parallel_study.py`, unchanged):
+
+| arm | games | busy cores | wall s | flawless NPS median | topple NPS median |
+|---|---|---|---|---|---|
+| serial-clock | 8 | 1.005 | 3465.2 | 851,500 | 3,006,000 |
+| parallel-clock | 8 | 3.578 | 841.3 | 459,000 | 1,956,000 |
+| serial-movetime | 12 | 0.967 | 575.4 | 892,550 | 2,706,000 |
+| parallel-movetime | 12 | 3.123 | 119.6 | 430,500 | 1,746,000 |
+
+- **G1 (utilization) PASS in both modes** (3.578 / 3.123 busy cores ≥ 3.0).
+- **G2 (no performance bias) FAIL in both modes**: per-engine median-NPS ratios parallel/serial
+  clock {flawless 0.539, topple 0.651}, movetime {flawless 0.482, topple 0.645} — all far below the
+  registered [0.85, 1.15] band. Root cause (mechanical, from the registered budget model): four
+  concurrent games spawn EIGHT single-threaded engine processes on a 4-vCPU runner, so every engine
+  runs at roughly half strength — `--parallel-games min(4, vCPUs)` with `--assume-engine-threads 1`
+  budgets games, not engine processes (2 per game).
+- **G3 (results, descriptive only)**: clock-mode deltas +0.5/+1.0 on two pairs, −1.0/−0.5 on two
+  others; movetime mostly 0.0; small n, recorded not interpreted.
+- **Registered verdict: `verdict_accept_parallel=false`.** Per this amendment's activation rule the
+  confirmatory workflow stays at serial execution. No RATING-240 dispatch, evidence set, threshold,
+  seed, or TC is affected: every §8.3 set so far was serial and remains serial; the recovery
+  dispatches (rev 71 A/akimbo-0.1.1 shard 35, rev 72 A/topple-0.2.1 shards 5+9) pin their parent
+  runs' serial trees, and the B/akimbo-0.1.1 full set (rev 73) is dispatched explicitly serial.
+  A future parallel hypothesis (e.g. `--parallel-games 2` = 4 engine processes on 4 vCPUs, which
+  the G2 arithmetic above predicts would pass) is NOT registered here and must go through its own
+  pre-registered study before any confirmatory use.
