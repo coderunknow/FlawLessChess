@@ -66,54 +66,31 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - id: gate
-        name: Deliberate-screen gate (top commit must touch code or the request marker)
+        name: Deliberate-screen gate (does this commit change what the screen measures?)
         env:
+          TOP_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT_NAME: ${{ github.event_name }}
-          INPUT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # The pull_request paths filter matches the WHOLE PR diff, so on a long-lived
-          # PR every docs/marker push re-fires the quick screen even though nothing the
-          # screen measures changed. Follow rating-run's deliberate-dispatch pattern: only
-          # the TOP commit counts. A pull_request push whose top commit touches only
-          # non-code paths skips the screen (run=false); marker pushes of
-          # benches/benchmark-request.json always run. Everything else always runs.
+          # Only a commit that can change the built engine, or a push of the
+          # request marker, can change what this screen measures. Everything
+          # else (docs, committed evidence, the campaign's dispatch record, the
+          # scheduling markers, other workflows, python tooling) would screen
+          # the same binary as the previous run -- and this workflow shares a
+          # repository-wide serialized concurrency group with the confirmatory
+          # rating campaign, so each such run delays evidence by about an hour.
+          # Measured on 2026-12-01: 18 queued screens, none armed by a commit
+          # that could change the engine.
           #
-          # The top commit is the commit actions/checkout checked out above
-          # (`github.event.pull_request.head.sha`), never whatever `HEAD` happens
-          # to be. The skip list below is exact: `benches/evidence/**` is the
-          # evidence bot's committed per-game record and `benches/cancel-stale-runs.json`
-          # is a scheduling marker — neither changes the engine the screen measures.
-          # They were previously caught by the broad `benches/*` patterns only by
-          # accident (through `.github/*` style globs), so each evidence commit and
-          # each cancel pass re-armed the screen and sat ahead of the campaign in the
-          # retained heavy queue (10 such runs were pending on 2026-12-01).
-          run=true
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            top="${INPUT_HEAD_SHA:-$GITHUB_SHA}"
-            if touched=$(git diff --name-only "$top~1" "$top" 2>/dev/null); then
-              run=false
-              while IFS= read -r f; do
-                [ -z "$f" ] && continue
-                case "$f" in
-                  benches/benchmark-request.json) run=true ;;
-                  docs/*|*.md|PREREGISTRATION.md|AGENTS_LOG.md|MERGE_REPORT*|.arena-drafts/*) ;;
-                  benches/evidence/*|benches/evidence-request.json|benches/dispatch.json) ;;
-                  benches/cancel-stale-runs.json|benches/gate-plan.json) ;;
-                  benches/diagnostics/*|.github/*) ;;
-                  *) run=true ;;
-                esac
-              done <<EOF
-          $touched
-          EOF
-            else
-              # The dispatch record cannot be read, so the screen cannot be
-              # proven redundant. Skip it and say so (a screen is never evidence).
-              run=false
-              echo "::notice::cannot resolve $top~1 — skipping the screen"
-            fi
+          # The classification lives in scripts/screen_gate.py so the gate that
+          # SKIPS a screen and the cleanup that CANCELS a superseded one cannot
+          # drift apart. Non-pull-request events are explicit requests: run.
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            printf 'run=true\n' >> "$GITHUB_OUTPUT"
+            echo "deliberate-screen gate: run=true ($EVENT_NAME is an explicit request)"
+            exit 0
           fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-          echo "deliberate-screen gate: run=$run (top-commit touch set decides)"
+          python3 scripts/screen_gate.py "$TOP_SHA" --github-output "$GITHUB_OUTPUT"
+          echo "deliberate-screen gate decided for $TOP_SHA"
       - id: resolve
         name: Resolve profile, seed and ablation variants
         env:
