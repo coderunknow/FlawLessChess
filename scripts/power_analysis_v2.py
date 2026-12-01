@@ -402,10 +402,9 @@ def verify_suite_digest(path: str, expected: str) -> None:
     """Verify a suite file's content against its registered SHA-256 before any
     registered hash is reported alongside its opening names.
 
-    The digest is platform-independent (LF-normalized, like
-    ``verify_evidence.sha256_file``): a Windows checkout may CRLF-ify the
-    committed LF suite bytes (``core.autocrlf``) and the registered digest was
-    computed over the git-normalized content.
+    Reads in binary mode and normalizes Windows CRLF line endings to LF so the
+    digest matches the git-normalized content recorded in provenance, regardless
+    of the checkout's ``core.autocrlf`` setting.
     """
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
