@@ -36,7 +36,7 @@ artifact (commit, run id, script output). Final report is issued at/after the de
 | verify_evidence fail-closed | DONE | FAIL text names exactly batch-A/topple-0.2.1 (missing merged set) and nothing else at 19:00Z; the two recovered sets (rev 74/75) are in flight |
 | Raw-record immutability | DONE (PR branch) | test_evidence_bytes.py (104 checks) pins raw bytes; manifests extended with derived audit fields only (hardware family, schedule) |
 | Seating/merge identity audits | DONE (PR branch) | test_verify_seating.py, test_merge_identity.py, derive_canonical_environment.py — all green |
-| Historical evidence untouched by this session | DONE | `git diff 6ab5b334..HEAD --name-only -- benches/evidence` shows only the PR-branch's derived-manifest extensions (merged through e6a010a); no games/records modified by this session |
+| Historical evidence untouched by this session | DONE | this session's own commits (644771a..e045363) touch zero files under `benches/evidence/` (verified per-commit); the evidence tree on this branch is the campaign's own appended records plus the PR branch's derived-manifest audit extensions (merged through e6a010a; raw games bytes pinned by test_evidence_bytes.py) |
 
 ## E. Regression prevention (priority 4)
 
