@@ -429,7 +429,7 @@ def test_verify_evidence_fail_closed():
             with open(raw_gp, "w") as f:
                 for r in records:
                     f.write(json.dumps(r) + "\n")
-            raw_digest = hashlib.sha256(open(raw_gp, "rb").read()).hexdigest()
+            raw_digest = ve.sha256_file(raw_gp)
             # The run manifest a canonical merge requires: shard ids, measured
             # hardware, and the identity fields (schedule ownership is proven
             # from the shard ids + the records).
@@ -456,7 +456,7 @@ def test_verify_evidence_fail_closed():
                        "equivalent_tc_minutes_per_40_moves": 14.5764,
                        "source": "test fixture"},
                    "n_counted": sum(1 for r in records if r.get("counted")),
-                   "merged_sha256": hashlib.sha256(open(gp, "rb").read()).hexdigest()}
+                   "merged_sha256": ve.sha256_file(gp)}
             if provenance:
                 man["provenance"] = [{
                     "run": run_name,
