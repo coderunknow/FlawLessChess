@@ -27,33 +27,10 @@ jobs:
         with:
           toolchain: 1.99.0
           components: rustfmt, clippy
-      - name: Format check
-        run: |
-          mkdir -p probe-out
-          echo "commit: $(git rev-parse HEAD)" > probe-out/summary.txt
-          echo "request: $(cat probe-request.txt 2>/dev/null)" >> probe-out/summary.txt
-          if cargo fmt --all -- --check > probe-out/fmt.txt 2>&1; then
-            echo "PASS" >> probe-out/fmt.txt
-          else
-            echo "FAIL" >> probe-out/fmt.txt
-          fi
-      - name: Clippy
-        run: |
-          if cargo clippy --release --all-targets -- -D warnings > probe-out/clippy.txt 2>&1; then
-            echo "PASS" >> probe-out/clippy.txt
-          else
-            echo "FAIL" >> probe-out/clippy.txt
-            exit 1
-          fi
-      - name: Tests
-        run: |
-          cargo test --release --locked > probe-out/test.txt 2>&1 || true
-          grep -E "^(test result|running|failures:|---- )" probe-out/test.txt >> probe-out/test-summary.txt 2>/dev/null || true
-          tail -5 probe-out/test.txt >> probe-out/test-summary.txt 2>/dev/null || true
-      - name: Bench
-        run: |
-          ./target/release/flawless bench > probe-out/bench.txt 2>&1 || true
-          tail -3 probe-out/bench.txt >> probe-out/summary.txt || true
+      - name: Install python-chess + pyyaml (the harness oracles)
+        run: python3 -m pip install --user chess==1.11.2 pyyaml
+      - name: Run the validation suite
+        run: bash scripts/arena_probe_run.sh probe-out
       - name: Commit diagnostics
         if: always()
         run: |
