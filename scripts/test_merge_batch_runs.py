@@ -100,8 +100,7 @@ def run_merge(expected_games, expect_fail=False, suite=None):
     man = json.load(open(os.path.join(out, "manifest.json")))
     assert [g["schedule_index"] for g in canon] == list(range(expected_games))
     assert man["n_counted"] == expected_games and man["n_runs"] == 2
-    assert man["merged_sha256"] == hashlib.sha256(
-        open(os.path.join(out, "games.jsonl"), "rb").read()).hexdigest()
+    assert man["merged_sha256"] == ve.sha256_file(os.path.join(out, "games.jsonl"))
     return r.stdout.strip()
 
 
