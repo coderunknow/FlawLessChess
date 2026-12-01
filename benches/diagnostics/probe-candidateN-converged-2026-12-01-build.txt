@@ -1,0 +1,5 @@
+   Compiling flawless v0.1.0 (/home/runner/work/FlawLessChess/FlawLessChess)
+    Finished `release` profile [optimized] target(s) in 5.18s
+9f046886d100ec1131b8b90f2c2b2f63818e1937e4526d27cfee242963e1bebf  target/release/flawless
+bench signature: 4ba9e3cc338dcba7
+bench: 12 positions at depth 10 — 52972222 nodes in 108.37s (488798 nps)
