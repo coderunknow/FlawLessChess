@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -131,12 +133,81 @@ def test_fetch_writes_only_the_selected_fixture() -> None:
     )
 
 
+def test_last_src_change_is_merge_shape_stable() -> None:
+    """`last_src_change()` must not flip with git's path-limited merge simplification.
+
+    A path-limited `git log <ref> -- src/` simplifies merges: when both parents
+    carry the SAME `src/` tree, git keeps only one TREESAME parent's chain, so a
+    newer `src/` commit that landed through the other parent becomes invisible.
+    Live symptom (2026-12-01): the same history reported `389f199` from one tip
+    and `fb52308` from another, and `test_run_table.py` failed on whichever tip
+    disagreed with the committed note. The tool must walk `--full-history` and
+    return the newest `src/` commit regardless of merge parent order.
+    """
+
+    def git(*args: str, env: dict | None = None) -> str:
+        merged = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull,
+                  "GIT_CONFIG_SYSTEM": os.devnull,
+                  "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+                  "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+        if env:
+            merged.update(env)
+        out = subprocess.run(["git", *args], cwd=td, capture_output=True,
+                             text=True, check=True, env=merged)
+        return out.stdout.strip()
+
+    mod = load_tool()
+    with tempfile.TemporaryDirectory() as tmp:
+        td = tmp
+        git("init", "-q", "-b", "main")
+        (Path(td) / "src").mkdir()
+        (Path(td) / "src" / "lib.rs").write_text("v1\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "root",
+            env={"GIT_AUTHOR_DATE": "2026-12-01T10:00:00Z",
+                 "GIT_COMMITTER_DATE": "2026-12-01T10:00:00Z"})
+        root = git("rev-parse", "HEAD")
+        # Left: one way to change src/ to v2.
+        (Path(td) / "src" / "lib.rs").write_text("v2\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "left",
+            env={"GIT_AUTHOR_DATE": "2026-12-01T11:00:00Z",
+                 "GIT_COMMITTER_DATE": "2026-12-01T11:00:00Z"})
+        left = git("rev-parse", "HEAD")
+        # Right: the SAME src/ tree arrived through another branch, later.
+        git("checkout", "-q", "-b", "side", root)
+        (Path(td) / "src" / "lib.rs").write_text("v2\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "right",
+            env={"GIT_AUTHOR_DATE": "2026-12-01T12:00:00Z",
+                 "GIT_COMMITTER_DATE": "2026-12-01T12:00:00Z"})
+        right = git("rev-parse", "HEAD")
+        check(git("rev-parse", f"{left}^{{tree}}:src")
+              == git("rev-parse", f"{right}^{{tree}}:src"),
+              "both sides carry the identical src/ tree (the simplification trap)")
+        # Merge both orders; the answer must not depend on which parent is first.
+        for first, second, name in ((left, right, "L-R"), (right, left, "R-L")):
+            git("checkout", "-q", "-B", "m", first)
+            git("merge", "-q", "--no-ff", "-m", f"merge {name}", second)
+            tip = git("rev-parse", "HEAD")
+            mod.REPO_ROOT = Path(td)
+            mod.BRANCH_REF = tip
+            got = mod.last_src_change()
+            check(got == right,
+                  f"last_src_change() finds the newest src/ commit ({name}): "
+                  f"got {got and got[:8]} want {right[:8]}")
+            got_b = mod.boundary_for_tree(git("rev-parse", f"{right}^{{tree}}:src"))
+            check(got_b == right,
+                  f"boundary_for_tree() agrees under merge parent order ({name})")
+
+
 def main() -> int:
     test_two_pages_flatten()
     test_empty_response()
     test_malformed_response_refused()
     test_deterministic_fixture_generation()
     test_fetch_writes_only_the_selected_fixture()
+    test_last_src_change_is_merge_shape_stable()
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
 
