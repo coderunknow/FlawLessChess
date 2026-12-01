@@ -205,6 +205,52 @@ def main() -> int:
                   else dict(base, reason="stalemate"),
                   "ended by")
 
+    # ---- counted-record contradictions the runner cannot produce ----------
+    # Engine failures are always recorded uncounted and only move-cap records
+    # carry adjudicated=False, so any of these markers on a scored record is
+    # corruption even when the moves and the result replay cleanly.
+    expect_reject("counted engine_error markers are rejected",
+                  dict(base, engine_error=True), "engine_error")
+    expect_reject("counted error_side is rejected",
+                  dict(base, error_side="white"), "error_side")
+    expect_reject("adjudicated=False on a scored record is rejected",
+                  dict(base, adjudicated=False), "adjudicated=False")
+
+    # ---- opening-book contract -------------------------------------------
+    # With a registered suite, the game must play the line it is filed under:
+    # the only check that catches a game moved between schedule slots and
+    # relabelled (its moves stay legal and its result stays provable).
+    ok_book = base["moves"][:2]
+    try:
+        rv.replay_game(dict(base), "fixture", 1, book_moves=ok_book)
+        print("PASS record starts with its registered book line")
+    except rv.ReplayError as exc:  # pragma: no cover
+        raise AssertionError(f"book-matching record must pass: {exc}") from exc
+    try:
+        rv.replay_game(dict(base), "fixture", 1, book_moves=["a1a2", "h1h2"])
+    except rv.ReplayError as exc:
+        assert "book line" in str(exc), exc
+        print("PASS moves deviating from the registered book line are rejected")
+    else:
+        raise AssertionError("a game deviating from its book line must be rejected")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        bookfile = os.path.join(tmp, "book.jsonl")
+        with open(bookfile, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(dict(base, opening="Real Opening")) + "\n")
+        try:
+            rv.verify_evidence_file(bookfile, "fixture/book",
+                                    openings_book={"Other Opening": ["e2e4"]})
+        except rv.ReplayError as exc:
+            assert "unregistered opening label" in str(exc), exc
+            print("PASS an opening label outside the registered suite is rejected")
+        else:
+            raise AssertionError("an unregistered opening label must be rejected")
+        rep = rv.verify_evidence_file(bookfile, "fixture/book",
+                                      openings_book={"Real Opening": ok_book})
+        assert rep["counted_replayed"] == 1, rep
+        print("PASS a file keyed to the registered suite replays with book lines")
+
     # ---- real committed evidence (flag-heavy planned set) ------------------
     # batchA/wowl-1.3.7 is gate-planned canonical evidence whose counted games
     # are mostly loss-on-time endings: the exact population the first replay

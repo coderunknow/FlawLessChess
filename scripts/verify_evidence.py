@@ -144,6 +144,7 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
                            required_openings: int | None = None,
                            games_per_opening: int | None = None,
                            expected_openings: list[str] | None = None,
+                           openings_book: dict[str, list[str]] | None = None,
                            replay: bool = True,
                            runs_root: str | None = None) -> dict:
     if not os.path.exists(games_path):
@@ -225,7 +226,8 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
     replay_report = None
     if replay:
         try:
-            replay_report = verify_evidence_file(games_path, label)
+            replay_report = verify_evidence_file(games_path, label,
+                                                 openings_book=openings_book)
         except ReplayError as e:
             raise EvidenceError(f"{label}: replay verification failed: {e}") from e
 
@@ -275,19 +277,21 @@ def verify_all(plan_path: str, pool_path: str, replay: bool = True) -> dict:
         if expected_time_control is not None:
             plan_entry["time_control"] = expected_time_control
         expected_openings = None
+        suite_book = None
         if bp.get("suite_path"):
             if sha256_file(bp["suite_path"]) != bp["suite_sha256"]:
                 raise EvidenceError(f"{label}: committed opening suite bytes differ from the registered SHA-256")
         if bp.get("suite_path"):
             try:
+                suite_book = {}
                 with open(bp["suite_path"]) as suite_file:
-                    expected_openings = [
-                        line.partition("|")[0].strip()
-                        for line in suite_file
-                        if line.strip() and not line.lstrip().startswith("#")
-                    ]
+                    for line in suite_file:
+                        if line.strip() and not line.lstrip().startswith("#"):
+                            name, _, rest = line.partition("|")
+                            suite_book[name.strip()] = rest.strip().split()
             except OSError as e:
                 raise EvidenceError(f"{label}: cannot read registered opening suite: {e}") from e
+            expected_openings = list(suite_book)
         per_anchor = []
         for anchor_key in bp["anchors"]:
             if anchor_key not in pool_by_key:
@@ -299,7 +303,8 @@ def verify_all(plan_path: str, pool_path: str, replay: bool = True) -> dict:
                 exact_games=int(exact_games) if exact_games is not None else None,
                 required_openings=int(required_openings) if required_openings is not None else None,
                 games_per_opening=int(games_per_opening) if games_per_opening is not None else None,
-                expected_openings=expected_openings, replay=replay,
+                expected_openings=expected_openings, openings_book=suite_book,
+                replay=replay,
                 runs_root=provenance_runs_root(f"{base}/games.jsonl")))
         report["batches"][batch] = {"anchors": per_anchor}
 
