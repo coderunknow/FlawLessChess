@@ -251,7 +251,8 @@ def main() -> int:
 
         none_counted = os.path.join(tmp, "none.jsonl")
         with open(none_counted, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps(dict(base, counted=False)) + "\n")
+            fh.write(json.dumps(dict(base, counted=False, result="*",
+                                     reason="move_cap_unadjudicated")) + "\n")
         try:
             rv.verify_evidence_file(none_counted, "fixture/none")
         except rv.ReplayError as exc:
@@ -259,6 +260,32 @@ def main() -> int:
             print("PASS a file with no counted records fails closed")
         else:
             raise AssertionError("an all-uncounted file must fail closed")
+
+    # `counted` is the one field the estimator trusts to decide what enters a
+    # score, so using it to hide a scored game must fail closed. The harness
+    # itself produces exactly two honest uncounted shapes.
+    with tempfile.TemporaryDirectory() as tmp:
+        hidden = os.path.join(tmp, "hidden.jsonl")
+        with open(hidden, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(base) + "\n")
+            fh.write(json.dumps(dict(base, counted=False)) + "\n")
+        try:
+            rv.verify_evidence_file(hidden, "fixture/hidden")
+        except rv.ReplayError as exc:
+            assert "uncounted non-error attempt" in str(exc), exc
+            print("PASS a scored game hidden behind counted=false is rejected")
+        else:
+            raise AssertionError("an unscored attempt carrying a result must fail closed")
+
+        forfeited = os.path.join(tmp, "forfeited.jsonl")
+        with open(forfeited, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(base) + "\n")
+            fh.write(json.dumps(dict(base, counted=False, engine_error=True,
+                                     error_side="black", result="1-0",
+                                     reason="illegal_move")) + "\n")
+        report = rv.verify_evidence_file(forfeited, "fixture/forfeited")
+        assert report["counted_replayed"] == 1, report
+        print("PASS an engine-error forfeit attempt stays uncounted without failing the audit")
 
     # verify_evidence.py must reject a tampered result on otherwise
     # byte-and-hash consistent evidence, and accept the same evidence
