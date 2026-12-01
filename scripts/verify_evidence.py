@@ -13,6 +13,9 @@ preregistered gate plan (benches/gate-plan.json) and the frozen anchor pool:
   * game-record integrity: valid results, counted flag consistency, no
     duplicate (shard_id, schedule_index, replay_depth), engine-error accounting
   * counted-game totals vs the plan's minimum
+  * REPLAY: every counted record replays as a legal chess game on a fresh
+    python-chess board, ends at the fen it records, and its recorded `result`
+    is the outcome the rules actually prove (scripts/replay_verify.py)
   * control evidence paths exist and carry counted games
 
 Exit 0 only if everything verifies. Any mismatch exits non-zero with the exact
@@ -27,6 +30,7 @@ import json
 import os
 import sys
 from reduced_sample import SampleDesignError, validate_counted_sample
+from replay_verify import ReplayError, verify_evidence_file
 
 
 class EvidenceError(Exception):
@@ -54,7 +58,8 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
                            min_games: int, exact_games: int | None = None,
                            required_openings: int | None = None,
                            games_per_opening: int | None = None,
-                           expected_openings: list[str] | None = None) -> dict:
+                           expected_openings: list[str] | None = None,
+                           replay: bool = True) -> dict:
     if not os.path.exists(games_path):
         raise EvidenceError(f"{label}: missing {games_path}")
     if not os.path.exists(manifest_path):
@@ -124,6 +129,20 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
         raise EvidenceError(f"{label}: manifest n_counted {man.get('n_counted')} != recomputed {n_counted}")
     if min_games and n_counted < min_games:
         raise EvidenceError(f"{label}: counted games {n_counted} < required {min_games}")
+    # Legal-move replay. Identity hashes prove the bytes are the bytes the plan
+    # registered; they cannot prove the bytes describe LEGAL GAMES, and the
+    # estimator reads only `result`, so a flipped result token on an otherwise
+    # untouched file would silently move the absolute rating. This replays every
+    # counted record on a fresh rules oracle and fails closed on any
+    # inconsistency. `replay=False` exists only for the identity-only regression
+    # test; the hosted gate always replays.
+    replay_report = None
+    if replay:
+        try:
+            replay_report = verify_evidence_file(games_path, label)
+        except ReplayError as e:
+            raise EvidenceError(f"{label}: replay verification failed: {e}") from e
+
     sample = None
     if exact_games is not None:
         try:
@@ -137,10 +156,10 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
             raise EvidenceError(f"{label}: reduced-sample validation failed: {e}") from e
     return {"label": label, "n_counted": n_counted,
             "n_engine_errors": n_engine_errors, "n_records": len(seen),
-            "sample_design": sample}
+            "sample_design": sample, "replay": replay_report}
 
 
-def verify_all(plan_path: str, pool_path: str) -> dict:
+def verify_all(plan_path: str, pool_path: str, replay: bool = True) -> dict:
     plan = load_json(plan_path)
     pool = load_json(pool_path)
     if plan.get("schema") != 1:
@@ -184,7 +203,7 @@ def verify_all(plan_path: str, pool_path: str) -> dict:
                 exact_games=int(exact_games) if exact_games is not None else None,
                 required_openings=int(required_openings) if required_openings is not None else None,
                 games_per_opening=int(games_per_opening) if games_per_opening is not None else None,
-                expected_openings=expected_openings))
+                expected_openings=expected_openings, replay=replay))
         report["batches"][batch] = {"anchors": per_anchor}
 
     for name, cp in plan["controls"].items():
@@ -195,7 +214,7 @@ def verify_all(plan_path: str, pool_path: str) -> dict:
         plan_entry = {"suite_sha256": cp.get("suite_sha256")}
         info = verify_merged_evidence(f"control/{name}", games_path, manifest_path,
                                       plan_entry, cp["white_sha256"], cp["black_sha256"],
-                                      int(cp.get("min_counted", 1)))
+                                      int(cp.get("min_counted", 1)), replay=replay)
         report["controls"][name] = info
     return report
 
@@ -204,9 +223,16 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--plan", default="benches/gate-plan.json")
     ap.add_argument("--pool", default="benches/anchor-pool.json")
+    ap.add_argument(
+        "--no-replay",
+        action="store_true",
+        help="identity-only mode: skip the legal-move replay audit. For the "
+             "regression test that pins the pre-replay behaviour only; the "
+             "hosted gate must never pass this flag.",
+    )
     args = ap.parse_args()
     try:
-        report = verify_all(args.plan, args.pool)
+        report = verify_all(args.plan, args.pool, replay=not args.no_replay)
     except EvidenceError as e:
         print(f"verify_evidence: FAIL — {e}", file=sys.stderr)
         return 1

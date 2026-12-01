@@ -428,9 +428,22 @@ def test_verify_evidence_fail_closed():
                 json.dump(man, f)
             return man
 
-        rec = [{"moves": "e2e4 e7e5", "result": "1-0", "counted": True,
+        # The fixture must be a REAL rules-terminated game now that the verifier
+        # replays every counted record on python-chess: a synthetic record with
+        # no legal move list is exactly what the replay audit is there to reject.
+        # Fool's mate, played and adjudicated by the oracle itself.
+        import chess as _chess
+        _board = _chess.Board()
+        for _uci in ("f2f3", "e7e5", "g2g4", "d8h4"):
+            _board.push_uci(_uci)
+        _outcome = _board.outcome()
+        _moves = [m.uci() for m in _board.move_stack]
+        _fen = _board.fen()
+        assert _outcome is not None and _outcome.result() == "0-1", "fixture is not fool's mate"
+        rec = [{"moves": _moves, "move_count": len(_moves), "fen": _fen,
+                "result": "0-1", "counted": True, "adjudicated": True,
                 "engine_error": False, "_shard_id": "s0", "schedule_index": 0,
-                "replay_depth": 0}]
+                "replay_depth": 0, "opening": "fixture"}]
         eng = "e" * 64
         anc = "a" * 64
         mk_evidence(f"{td}/benches/evidence/batchA/topple-x", rec, eng=eng, anc=anc)
@@ -462,6 +475,26 @@ def test_verify_evidence_fail_closed():
                 check(False, "tampered games.jsonl must fail closed")
             except ve.EvidenceError:
                 check(True, "tampered games.jsonl must fail closed")
+            # A tampered RESULT keeps the bytes self-consistent (manifest digest
+            # recomputed below) so every identity check still passes; only the
+            # replay audit can catch it. This is the regression for the gap the
+            # replay audit closed.
+            tampered = [dict(rec[0], result="1-0")]
+            mk_evidence(f"{td}/benches/evidence/batchA/topple-x", tampered, eng=eng, anc=anc)
+            mk_evidence(f"{td}/benches/evidence/control/pair", tampered, eng=eng, anc=anc)
+            try:
+                ve.verify_all(pl, pp)
+                check(False, "a tampered result must fail closed even when hashes agree")
+            except ve.EvidenceError as exc:
+                check("replay" in str(exc),
+                      "a tampered result must fail closed even when hashes agree")
+            # ... and identity-only mode accepts exactly the same bytes, proving
+            # the replay audit (not the hash layer) is what rejected them.
+            rep_ident = ve.verify_all(pl, pp, replay=False)
+            check(rep_ident["batches"]["A"]["anchors"][0]["replay"] is None,
+                  "identity-only mode reproduces the pre-replay behaviour")
+            mk_evidence(f"{td}/benches/evidence/batchA/topple-x", rec, eng=eng, anc=anc)
+            mk_evidence(f"{td}/benches/evidence/control/pair", rec, eng=eng, anc=anc)
             # Wrong suite hash in the plan -> fail closed.
             plan["batches"]["A"]["suite_sha256"] = "x" * 64
             json.dump(plan, open(pl, "w"))
