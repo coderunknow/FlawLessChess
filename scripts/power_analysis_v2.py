@@ -399,15 +399,12 @@ def validate_exclusion_completeness(exclude: frozenset, pair_complete: dict[str,
 
 
 def verify_suite_digest(path: str, expected: str) -> None:
-    """Verify a suite file's bytes against its registered SHA-256 before any
+    """Verify a suite file's raw bytes against its registered SHA-256 before any
     registered hash is reported alongside its opening names.
 
-    Uses the platform-independent digest convention shared with
-    ``verify_evidence.sha256_file`` (binary reads, CRLF -> LF normalization):
-    registered digests are computed over LF content, and actions/checkout on
-    Windows can CRLF-ify a checkout, so raw-byte hashing made this check fail
-    there while Linux stayed green. The digest-pinned paths are additionally
-    pinned ``-text`` in ``.gitattributes`` so checkouts are byte-stable.
+    Reads in binary mode and normalizes Windows CRLF line endings to LF so the
+    digest matches the git-normalized content recorded in provenance, regardless
+    of the checkout's ``core.autocrlf`` setting.
     """
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
