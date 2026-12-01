@@ -1,6 +1,21 @@
 {
  "schema": 1,
- "revision": 14,
- "description": "STATE CORRECTION (revision 14): the revision-11/12/13 collection target run 46327393370 is a NO-OP execution \u2014 its resolve reported run=false (the triggering push 363fb0ac did not move benches/dispatch.json), every shard job is 'skipped', and the 12 recovery games for A/akimbo-0.1.1 slots 20-23/44-47/140-143 were NEVER PLAYED. There are no artifacts to collect; the earlier description claiming 'all 12 games complete' was incorrect and is retracted here. The A/akimbo-0.1.1 recovery (12 games), the A/topple-0.2.1 recovery (8 games) and the full B/akimbo-0.1.1 set (240 games) require genuine rating-run dispatches; they remain blocked on the strength gate per the registered sequencing and will be re-dispatched with fresh request/despatch revisions once it clears. No evidence was ever committed from run 46327393370.",
- "runs": []
+ "revision": 15,
+ "description": "ENGINE-4 confirmatory batch A, anchor akimbo-0.1.1 (\u00a78.3 replacement) \u2014 RECOVERY COLLECTION for dispatch revision 68's execution run 46573997411: shards 5 and 11 (schedule slots 20-23 and 44-47, 8 games) completed successfully; shard 35 (slots 140-143) was cancelled by the shard job's 350-minute timeout and uploaded a partial artifact that collect_completed_shards.py must exclude (fail closed). This revision collects ONLY the two completed shard artifacts as a separate run-* evidence directory (registered rule: recovery is represented by a separate run-* directory; never re-run counted slots). The 228 games of run-46218811120 stay committed evidence and are not re-collected. Slots 140-143 remain genuinely missing and will be re-dispatched after this collection lands. Canonical merge to benches/evidence/batchA/akimbo-0.1.1/ runs only after the full schedule 0..59 is covered exactly once (228 + 8 + 4 = 240). Identities: engine bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329 (frozen target cb7242cbb9a88a17e9c1a2b11437a507733e46eb), suite A 2c4a54d8a16f36d597cb2378ff74c1faafc636568647a257313274bd0969fc96, clock 40/900.0.",
+ "runs": [
+  {
+   "purpose": "confirmatory",
+   "batch": "A",
+   "anchor_id": "akimbo-0.1.1",
+   "white_engine": "flawless",
+   "black_engine": "akimbo-0.1.1",
+   "engine_sha256": "bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329",
+   "opening_suite_sha256": "2c4a54d8a16f36d597cb2378ff74c1faafc636568647a257313274bd0969fc96",
+   "tc_moves": 40,
+   "tc_seconds": 900.0,
+   "shard_count": 60,
+   "shard_indices": [5, 11],
+   "evidence_out": "benches/evidence/confirmatory/batchA/akimbo-0.1.1/run-46573997411"
+  }
+ ]
 }
