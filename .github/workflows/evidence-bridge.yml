@@ -173,6 +173,7 @@ jobs:
                   "--expected-shards", str(len(ent["shard_indices"])),
                   "--out", f"{out}/games.jsonl",
                   "--manifest", f"{out}/manifest.json",
+                  "--calibration", "benches/rating-calibration-record.json",
               ]
               print("invoking:", " ".join(cmd), flush=True)
               rc = subprocess.call(cmd)

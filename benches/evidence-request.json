@@ -1,27 +1,6 @@
 {
  "schema": 1,
- "revision": 13,
- "description": "ENGINE-4 confirmatory batch A, anchor akimbo-0.1.1 (\u00a78.3 replacement) \u2014 RECOVERY COLLECTION of run 46327393370 ONLY (shards 5/11/35 = schedule slots 20-23, 44-47, 140-143 cancelled in run 46218811120; 12 games, completed 2026-11-30). Run 46218811120's 228 games are already committed evidence (revision 10) and are NOT part of this request (revision 12 re-ran it and failed closed on the committed evidence; revision 13 removes it). Canonical merge (228 + 12 = 240) runs once this run directory is committed. Identities: engine bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329 (cb7242c), suite A 2c4a54d8a16f36d597cb2378ff74c1faafc636568647a257313274bd0969fc96, clock 40/900.0.",
- "runs": [
-  {
-   "purpose": "confirmatory",
-   "batch": "A",
-   "anchor_id": "akimbo-0.1.1",
-   "white_engine": "flawless",
-   "black_engine": "akimbo-0.1.1",
-   "engine_sha256": "bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329",
-   "opening_suite_sha256": "2c4a54d8a16f36d597cb2378ff74c1faafc636568647a257313274bd0969fc96",
-   "tc_moves": 40,
-   "tc_seconds": 900.0,
-   "shard_count": 60,
-   "shard_indices": [
-    5,
-    11,
-    35
-   ],
-   "evidence_purpose": "confirmatory-recovery",
-   "evidence_out": "benches/evidence/confirmatory/batchA/akimbo-0.1.1/run-46327393370",
-   "run_id": 46327393370
-  }
- ]
+ "revision": 14,
+ "description": "STATE CORRECTION (revision 14): the revision-11/12/13 collection target run 46327393370 is a NO-OP execution \u2014 its resolve reported run=false (the triggering push 363fb0ac did not move benches/dispatch.json), every shard job is 'skipped', and the 12 recovery games for A/akimbo-0.1.1 slots 20-23/44-47/140-143 were NEVER PLAYED. There are no artifacts to collect; the earlier description claiming 'all 12 games complete' was incorrect and is retracted here. The A/akimbo-0.1.1 recovery (12 games), the A/topple-0.2.1 recovery (8 games) and the full B/akimbo-0.1.1 set (240 games) require genuine rating-run dispatches; they remain blocked on the strength gate per the registered sequencing and will be re-dispatched with fresh request/despatch revisions once it clears. No evidence was ever committed from run 46327393370.",
+ "runs": []
 }
