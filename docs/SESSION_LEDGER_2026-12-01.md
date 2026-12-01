@@ -44,8 +44,8 @@ cancelled, no slot re-run, no threshold/seed change.
 
 | ID | Task | Status | Evidence |
 |----|------|--------|----------|
-| T1.1 | Regression coverage for any P0 fix | IN PROGRESS | appended as fixes land |
-| T1.2 | CI validation on session branch (workflow_dispatch) | IN PROGRESS | run after each significant push |
+| T1.1 | Regression coverage for fixes | DONE | provenance (125+46 checks), identity/counted-integrity (test_rating_estimator 109), + merged lanes' suites (verify_seating, merge_identity, evidence_bytes 104, workflow_concurrency 401) |
+| T1.2 | CI validation on session branch | DONE (local full parity + hosted probe) | Full ci.yml matrix reproduced locally on toolchain99: fmt/clippy/test/build OK; 29/29 python suites; opening+power asserts OK; UCI handshake OK; bestmove OK; protocol 12/12; malformed 37/37; selfplay OK; fullgame-ep PASS; resource probe OK; perft d3=8902; bench `4ba9e3cc338dcba7`. Hosted: engine-probe run 46697264139 (build+test+probe) dispatched via push trigger. NOT hostable by design: ci.yml is pull_request/main-push/dispatch only — the integration token cannot dispatch (HTTP 403) and the platform branch rule forbids opening a PR from the session branch (constraint explained in final report). MSRV 1.80 + Windows artifact = host-only runners. |
 
 ## P2 — strength research (preregistered only)
 
@@ -62,6 +62,24 @@ cancelled, no slot re-run, no threshold/seed change.
 | T3.2 | NPS measurement with pinned toolchain | DONE (baseline) | bench 52,972,222 nodes / 150.2 s ≈ 352,638 nps on this sandbox |
 
 ## Findings log (append during session)
+
+- P1 hardening (2026-12-01 ~18:20Z, commit b4938f8): verify_evidence/rating_estimator now
+  fail closed on (1) manifests filed under the wrong anchor/batch label, (2) counted records
+  with result '*' or engine_error, (3) game records without an explicit counted flag.
+  Historical compatibility proven: all 10 committed canonical sets + both controls verify OK
+  under the stricter rules; 7,331 records clean. test_rating_estimator.py 109 checks.
+- Merged PR #6 head e8d2e5b (2026-12-01 ~18:45Z, merge commit b201a43): their Candidate N
+  `king_danger` module (separate opt-in module, preregistered) + CRLF-safe digest migration +
+  verify_seating/verify_merge_identity composed with my Candidate K + P1 fixes. Conflicts in
+  PREREGISTRATION.md/eval.rs/verify_evidence.py resolved as union of both lanes. Merged tree:
+  fmt/clippy clean, 100 lib tests + all suites green (29/29 python files), **modules-off bench
+  `4ba9e3cc338dcba7` UNCHANGED with both candidate modules present and default-off**.
+- Gate snapshot (post-merge evidence, 2026-12-01 ~18:00Z): batch-A ci95 lower 2364.6,
+  batch-B 2260.6, combined 2328.6 — all > 2000; both null controls PASS; GATE: FAIL only on
+  the >=3-eligible rule (jointly eligible now: topple-0.1.1 + wyldchess-1.1; wowl-1.3.7
+  boundary-excluded s=1.000 / saturated |d|=880.6 in B; batch-A/topple-0.2.1 + batch-B/
+  akimbo-0.1.1 not yet committed). Gate goes GREEN when the campaign's two outstanding sets
+  land and stay interior.
 
 - P1 CONFIRMED + FIXED (2026-12-01): batch/run manifests omitted `FLAWLESS_MODULES` (masked runs
   indistinguishable from default). `flawless_modules` field now written by match.py and
