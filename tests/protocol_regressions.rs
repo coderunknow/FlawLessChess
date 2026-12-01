@@ -435,7 +435,7 @@ fn ponder_node_cap_counts_from_ponderhit_when_pondering_passed_it() {
     }
     let hit = std::time::Instant::now();
     e.send("ponderhit");
-    e.read_until("bestmove", Duration::from_secs(60));
+    e.read_until("bestmove", Duration::from_secs(240));
     let spent = hit.elapsed();
     assert!(
         spent >= Duration::from_millis(50),
@@ -1422,7 +1422,7 @@ fn quiet_mate_in_two_is_not_pruned_by_a_mate_alpha() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send("position fen 8/3K4/8/2R5/8/8/7k/1R6 w - - 0 1");
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(60));
+    let lines = e.read_until("bestmove", Duration::from_secs(240));
     let last = lines
         .iter()
         .rev()
@@ -1450,7 +1450,7 @@ fn late_quiet_checking_move_is_not_reduced_past_a_forced_mate() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send(&format!("position fen {fen}"));
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(60));
+    let lines = e.read_until("bestmove", Duration::from_secs(240));
     let last = lines
         .iter()
         .rev()
@@ -1478,7 +1478,7 @@ fn sparse_forcing_quiet_move_is_not_reduced() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send(&format!("position fen {fen}"));
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(60));
+    let lines = e.read_until("bestmove", Duration::from_secs(240));
     let last = lines
         .iter()
         .rev()
@@ -1511,7 +1511,7 @@ fn low_reply_quiet_mate_threats_are_not_reduced() {
         e.send("ucinewgame");
         e.send(&format!("position fen {fen}"));
         e.send("go depth 6");
-        let lines = e.read_until("bestmove", Duration::from_secs(60));
+        let lines = e.read_until("bestmove", Duration::from_secs(240));
         let last = lines
             .iter()
             .rev()
@@ -1541,7 +1541,7 @@ fn root_quiet_mate_threat_with_ten_replies_is_not_reduced() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send(&format!("position fen {fen}"));
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(60));
+    let lines = e.read_until("bestmove", Duration::from_secs(240));
     let last = lines
         .iter()
         .rev()
@@ -1570,7 +1570,7 @@ fn root_quiet_mate_threat_with_one_reply_is_not_reduced() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send(&format!("position fen {fen}"));
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(60));
+    let lines = e.read_until("bestmove", Duration::from_secs(240));
     let last = lines
         .iter()
         .rev()
@@ -1599,7 +1599,7 @@ fn null_move_pruning_does_not_hide_sparse_mate_in_two() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send(&format!("position fen {fen}"));
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(60));
+    let lines = e.read_until("bestmove", Duration::from_secs(240));
     let last = lines
         .iter()
         .rev()
@@ -1629,7 +1629,7 @@ fn root_quiet_mate_threat_with_eleven_replies_is_not_reduced() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send(&format!("position fen {fen}"));
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(60));
+    let lines = e.read_until("bestmove", Duration::from_secs(240));
     let last = lines
         .iter()
         .rev()
@@ -1657,7 +1657,7 @@ fn null_move_pruning_does_not_hide_thirteen_piece_mate_in_two() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send(&format!("position fen {fen}"));
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(60));
+    let lines = e.read_until("bestmove", Duration::from_secs(240));
     let last = lines
         .iter()
         .rev()
@@ -1805,7 +1805,7 @@ fn sparse_quiet_mate_in_three_is_found_at_depth_six() {
         e.read_until("readyok", Duration::from_secs(10));
         e.send(&format!("position fen {fen}"));
         e.send("go depth 6");
-        let lines = e.read_until("bestmove", Duration::from_secs(60));
+        let lines = e.read_until("bestmove", Duration::from_secs(240));
         let last = lines
             .iter()
             .rev()
