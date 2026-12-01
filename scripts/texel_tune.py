@@ -48,8 +48,8 @@ import argparse
 import hashlib
 import json
 import math
-import os
 import random
+import subprocess
 import sys
 from pathlib import Path
 
@@ -287,9 +287,12 @@ def self_test() -> None:
                 lines.append(f"{fen}|game-{g}|{result}")
         ds.write_text("\n".join(lines) + "\n")
         out = td / "out"
-        rc = os.system(
-            f"{sys.executable} {__file__} --dataset {ds} --out {out} --iters 3 --seed 11"
-        )
+        # list-argv subprocess (never a shell string): self-test paths can contain
+        # spaces, and shlex-quoting os.system strings is the bug class this replaces.
+        rc = subprocess.run(
+            [sys.executable, str(Path(__file__)), "--dataset", str(ds), "--out", str(out),
+             "--iters", "3", "--seed", "11"]
+        ).returncode
         if rc != 0:
             fail("self-test pipeline run failed")
         verdict = json.loads((out / "ship-verdict.json").read_text())
@@ -300,7 +303,11 @@ def self_test() -> None:
         # provenance refusal check
         bad = td / "bad.tsv"
         bad.write_text("fen|game|result\n")
-        rc2 = os.system(f"{sys.executable} {__file__} --dataset {bad} --out {td / 'bad-out'} 2>/dev/null")
+        rc2 = subprocess.run(
+            [sys.executable, str(Path(__file__)), "--dataset", str(bad),
+             "--out", str(td / "bad-out")],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        ).returncode
         assert rc2 != 0, "provenance gate must refuse header-less datasets"
     print("texel_tune self-test: OK")
 
