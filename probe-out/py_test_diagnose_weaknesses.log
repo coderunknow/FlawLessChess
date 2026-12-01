@@ -1,0 +1,59 @@
+ok   the PGN names the candidate as White
+ok   the PGN names the opponent
+ok   the PGN carries the result
+ok   the PGN carries the move history
+ok   the record parses as PGN
+ok   every move of the record replays from the start position
+ok   the replayed position is the position after the recorded moves
+ok   the diagnostic runs (rc=0)
+ok   a truncated game is not counted as a loss
+ok   a truncated game flags no material loss
+ok   the truncated game is recorded with the result '*'
+ok   the truncated game is marked unfinished
+ok   the truncated game is not marked as a loss
+ok   the truncated game is recorded with the result '*'
+ok   the truncated game is marked unfinished
+ok   the truncated game is not marked as a loss
+ok   the losing-games file is written
+ok   the losing-games file is empty when there is no loss
+ok   the diagnostic runs over the stale file (rc=0)
+ok   the stale losing games are replaced, not left in place
+ok   both records are parsed (parsed 2)
+ok   the first record keeps its own round header
+ok   the second record keeps its own round header
+ok   the first record keeps its own player headers
+ok   the second record keeps its own player headers
+ok   the first record keeps its own move history
+ok   the second record keeps its own move history
+ok   the records are separated by a blank line
+ok   a single newline still yields two records
+ok   a single newline strips the headers of the later record (the regression this guards)
+ok   a single newline strips the player headers of the later record
+ok   engine failure (0000) aborts with rc=3 (got 3)
+ok   engine failure (0000) names the failure on stderr
+ok   engine failure (0000) distinguishes itself from truncation
+ok   engine failure (0000) writes no summary claiming results
+ok   engine failure (malformed) aborts with rc=3 (got 3)
+ok   engine failure (malformed) names the failure on stderr
+ok   engine failure (malformed) distinguishes itself from truncation
+ok   engine failure (malformed) writes no summary claiming results
+ok   engine failure (illegal) aborts with rc=3 (got 3)
+ok   engine failure (illegal) names the failure on stderr
+ok   engine failure (illegal) distinguishes itself from truncation
+ok   engine failure (illegal) writes no summary claiming results
+ok   engine failure (missing bestmove) aborts with rc=3 (got 3)
+ok   engine failure (missing bestmove) names the failure on stderr
+ok   engine failure (missing bestmove) distinguishes itself from truncation
+ok   engine failure (missing bestmove) writes no summary claiming results
+ok   engine failure (no uciok) aborts with rc=3 (got 3)
+ok   engine failure (no uciok) names the failure on stderr
+ok   engine failure (no uciok) distinguishes itself from truncation
+ok   engine failure (no uciok) writes no summary claiming results
+ok   a missing binary exits 2 (got 2)
+ok   an engine failure exits 3 (got 3)
+ok   engine failure and binary-missing exit codes differ
+ok   the hanging-stub failure aborts (rc=3)
+ok   the stub recorded its pid
+ok   the engine child process is reaped before the abort returns
+
+57 checks passed, 0 failed

@@ -1,0 +1,32 @@
+................../usr/lib/python3.12/unittest/case.py:589: ResourceWarning: unclosed file <_io.BufferedReader name=5>
+  if method() is not None:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.12/unittest/case.py:589: ResourceWarning: unclosed file <_io.BufferedReader name=7>
+  if method() is not None:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./home/runner/work/FlawLessChess/FlawLessChess/scripts/test_windows_artifact.py:259: ResourceWarning: unclosed file <_io.BufferedWriter name=4>
+  with self.assertRaises(wa.CheckError):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/runner/work/FlawLessChess/FlawLessChess/scripts/test_windows_artifact.py:259: ResourceWarning: unclosed file <_io.BufferedReader name=5>
+  with self.assertRaises(wa.CheckError):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/runner/work/FlawLessChess/FlawLessChess/scripts/test_windows_artifact.py:259: ResourceWarning: unclosed file <_io.BufferedReader name=7>
+  with self.assertRaises(wa.CheckError):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./home/runner/work/FlawLessChess/FlawLessChess/scripts/test_windows_artifact.py:241: ResourceWarning: unclosed file <_io.BufferedReader name=5>
+  hs, bestmove, code, lines = wa.uci_session_bestmove(sys.executable, [self.script], "fake")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/runner/work/FlawLessChess/FlawLessChess/scripts/test_windows_artifact.py:241: ResourceWarning: unclosed file <_io.BufferedReader name=7>
+  hs, bestmove, code, lines = wa.uci_session_bestmove(sys.executable, [self.script], "fake")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./usr/lib/python3.12/traceback.py:241: ResourceWarning: unclosed file <_io.BufferedReader name=5>
+  tb.tb_frame.clear()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.12/traceback.py:241: ResourceWarning: unclosed file <_io.BufferedReader name=7>
+  tb.tb_frame.clear()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.
+----------------------------------------------------------------------
+Ran 22 tests in 3.062s
+
+OK

@@ -1,0 +1,14 @@
+PASS a shard that never wrote completed meta is reported missing
+PASS a complete, identity-consistent set collects all four shards
+PASS wrong engine identity is rejected
+PASS wrong anchor identity is rejected
+PASS wrong opening suite is rejected
+PASS a shard whose bytes do not match its digest is rejected
+PASS a shard whose counted games disagree with meta.json is rejected
+PASS a shard from a differently sized dispatch is rejected
+PASS exploratory collection without a frozen identity still works
+PASS duplicate shard indices are rejected
+PASS a duplicated index still leaves its sibling missing
+PASS a shard index beyond the registered shard count is rejected
+
+all collect_completed_shards checks passed

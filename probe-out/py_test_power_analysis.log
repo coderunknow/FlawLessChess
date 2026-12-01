@@ -1,0 +1,8 @@
+......./home/runner/work/FlawLessChess/FlawLessChess/scripts/test_power_analysis.py:331: ResourceWarning: unclosed file <_io.BufferedReader name='/tmp/tmp45zi8q09.txt'>
+  good = hashlib.sha256(open(path, "rb").read()).hexdigest()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.................
+----------------------------------------------------------------------
+Ran 24 tests in 0.016s
+
+OK

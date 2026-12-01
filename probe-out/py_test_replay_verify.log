@@ -1,0 +1,23 @@
+PASS legal counted fixture replays
+PASS illegal move is rejected
+PASS non-UCI token is rejected
+PASS empty move list is rejected
+PASS truncated move list is rejected
+PASS recorded fen mismatch is rejected
+PASS move_count mismatch is rejected
+PASS unadjudicated result on a counted record is rejected
+PASS flipped result 0-1->1-0 is rejected
+PASS clock forfeit by the side to move replays
+PASS clock forfeit with a small positive remainder is accepted
+PASS clock forfeit whose flagged side still has a quarter second is rejected
+PASS clock forfeit awarding the game to the flagged side is rejected
+PASS clock forfeit without a usable clock is rejected
+PASS clock forfeit with a non-integer clock is rejected
+PASS clock forfeit claimed on a rules-decided position is rejected
+PASS omitted final ply is rejected
+PASS uncounted records are skipped, counted ones replayed
+PASS a file with no counted records fails closed
+PASS tampered result 1/2-1/2->1-0 on committed-shape evidence is rejected by replay while every identity hash still matches
+PASS a missing rules oracle aborts instead of downgrading the gate
+
+all replay_verify checks passed

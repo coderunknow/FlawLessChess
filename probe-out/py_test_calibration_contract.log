@@ -1,0 +1,20 @@
+ok   good_record_validates
+ok   missing_field_fails_closed
+ok   non_object_fails_closed
+ok   wrong_method_fails_closed
+ok   wrong_reference_fails_closed
+ok   bad_runs_fails_closed
+ok   median_inconsistent_fails_closed
+ok   factor_inconsistent_fails_closed
+ok   eqtc_inconsistent_fails_closed
+ok   empty_source_fails_closed
+ok   missing_file_fails_closed
+ok   pool_block_validates
+ok   merge_requires_calibration
+ok   merge_rejects_invalid_record
+ok   merge_embeds_validated_block
+ok   verify_fails_closed_without_block
+ok   registered_record_validates
+ok   committed_manifests_validate
+
+all calibration-contract checks passed

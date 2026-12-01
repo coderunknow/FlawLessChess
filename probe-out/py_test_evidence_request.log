@@ -1,0 +1,11 @@
+....../home/runner/work/FlawLessChess/FlawLessChess/scripts/test_evidence_request.py:68: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/runner/work/FlawLessChess/FlawLessChess/benches/evidence-request.json' mode='r' encoding='UTF-8'>
+  req = json.load(open(REPO / "benches" / "evidence-request.json"))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/runner/work/FlawLessChess/FlawLessChess/scripts/test_evidence_request.py:69: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/runner/work/FlawLessChess/FlawLessChess/benches/anchor-pool.json' mode='r' encoding='UTF-8'>
+  pool = json.load(open(REPO / "benches" / "anchor-pool.json"))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.....................
+----------------------------------------------------------------------
+Ran 27 tests in 0.003s
+
+OK

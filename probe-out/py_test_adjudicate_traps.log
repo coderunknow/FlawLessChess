@@ -1,0 +1,18 @@
+ok   e5d6 is an en passant capture in the fixture
+ok   captured_square returns the double-pushed pawn's square (d5), white capturing
+ok   captured_square returns to_square for an ordinary capture
+ok   captured_square is None for a quiet move
+ok   white-focus en passant fixture raises exactly one moved_piece flag
+ok   a pawn collected en passant counts as collected (white focus)
+ok   black-focus fixture raises exactly two moved_piece flags (a6 and d5)
+ok   the pawn collected en passant counts as collected (black focus)
+ok   ordinary-capture fixture raises exactly one moved_piece flag
+ok   an ordinary capture of the moved piece still counts
+ok   the flag still fires when the move loses material elsewhere
+ok   a non-capturing reply collects nothing
+ok   two records with identical keys give exactly two flags
+ok   each flag is counted exactly once (no N x N cross-join)
+ok   no phantom details from duplicated keys
+ok   both source records were adjudicated
+
+16 passed, 0 failed

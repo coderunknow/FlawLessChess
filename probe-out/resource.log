@@ -1,0 +1,3 @@
+hash=  16 MB  movetime=1000 ms  wall=  1001 ms ( 100%)  cpu= 1.00 s ( 100% of one core)  idle_rss=   5.2 MiB  peak_rss=  22.1 MiB  depth=10 nodes=509884 exit=0
+hash=  64 MB  movetime=1000 ms  wall=  1001 ms ( 100%)  cpu= 1.00 s ( 100% of one core)  idle_rss=   5.2 MiB  peak_rss=  63.7 MiB  depth=10 nodes=509389 exit=0
+hash= 256 MB  movetime=1000 ms  wall=  1001 ms ( 100%)  cpu= 1.00 s ( 100% of one core)  idle_rss=   5.2 MiB  peak_rss= 116.2 MiB  depth=10 nodes=509370 exit=0

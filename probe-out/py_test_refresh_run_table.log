@@ -1,0 +1,19 @@
+ok   two slurped pages flatten to three comments
+ok   page order is preserved
+ok   a flat single-page list still parses
+ok   empty stdout yields an empty list
+ok   an empty JSON list yields an empty list
+ok   empty pages yield an empty list
+ok   malformed response refused: garbage
+ok   malformed response refused: truncated JSON
+ok   malformed response refused: a JSON object instead of a list
+ok   malformed response refused: mixed page/object shapes
+ok   fixture generation is order-independent
+ok   runs are ordered by (published_at, url) deterministically
+ok   the serialized fixture is byte-stable
+ok   the selected fixture is written
+ok   the fetched fixture holds the parsed summaries
+ok   the alternate fixture holds the fetched data
+ok   the committed default fixture is untouched by an alternate fetch
+
+17 passed, 0 failed
