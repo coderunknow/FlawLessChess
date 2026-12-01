@@ -73,6 +73,30 @@ mechanisms are intact and found **no new defect** to report:
   canonical evidence; merge only at exact schedule coverage; INCOMPLETE is a
   preserved, explicit state.
 
+## 3b. Later-session additions re-verified (same independent pass, updated)
+
+* **`king_danger` module (candidate N, commit `51d06ae`) audited:** preregistered
+  append-only in `PREREGISTRATION.md` BEFORE any screening; classical king-attack
+  unit weights `[1,2,2,3,5]` (the same weights the existing `king_safety` term
+  uses — no new fitted constants), priced at the in-tree `TEMPO`, 3×3 king zone,
+  block-aware sliders, defenders subtracted at the same scale, floored at zero,
+  mg-full/eg-quarter taper. **Default OFF** — the hosted `anchor-verify` run at a
+  head containing the module (run `46698251118`, head `79c61dd`) is **green**,
+  i.e. the pinned ENGINE-7 bench signature `4ba9e3cc338dcba7` is preserved. No
+  strength claim is attached (classification: INCONCLUSIVE — screening pending).
+* **Suite battery grew to 29 registered suites** (new: `test_evidence_bytes` 104
+  checks, `test_merge_identity` 34 checks, `test_verify_seating`,
+  `test_workflow_concurrency` grown to 401 checks) — **all 29 pass locally** in
+  CI order at the head under review.
+* **Digest-convention unification (CRLF-safe `sha256_file`) re-verified:** the
+  committed evidence still verifies under the unified convention (Linux LF bytes
+  hash identically); the full replay audit re-run at the updated head:
+  7,319 counted games, 0 problems.
+* The hosted CI red state observed 16:35–17:25 UTC was confined to the
+  Windows-CRLF digest convention chase and the STATUS.md "last src/ change"
+  consistency check during the concurrent recovery work; each was fixed by the
+  corresponding session commits (`0fc24a7`, `cf0ab3c`, `1446bba`, `1d3373b`).
+
 ## 4. Campaign supervision (2026-12-01)
 
 * Recovery run 46635890642 (A/akimbo-0.1.1 shard 35) landed as run
