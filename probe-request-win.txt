@@ -1,0 +1,1 @@
+commit a5038f5f (my PR #6 head) windows harness diagnostics
