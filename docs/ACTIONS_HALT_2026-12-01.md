@@ -125,7 +125,19 @@ signature, and it names the two things that would falsify that reading:
    created, which would look different — runs would be absent or rejected at
    creation, rather than present with unassigned jobs.
 
-Renewing the observation is cheap: the query is
-`gh api "repos/<owner>/<repo>/actions/runs?status=in_progress&per_page=100"`
-— an empty list across all workflows, combined with queued jobs that carry an
-empty `runner_name`, reproduces the finding.
+Renewing the observation is cheap, but **do not use the `status=` query
+parameter**: on this repository it returns the same two runs for every value
+(`requested`, `in_progress`, `queued`, `pending`, `completed`, `waiting` all
+returned `2`), so a filter-based probe reports "2 in progress" whether or not
+anything is running. The unfiltered list is trustworthy:
+
+```
+gh api "repos/<owner>/<repo>/actions/runs?per_page=100" \
+  --jq '[.workflow_runs[]|select(.status=="in_progress")]|length'
+```
+
+At 23:54Z that returned **0**, with **100 of 100** runs in the newest page
+`queued` or `pending`. Together with queued jobs that carry an empty
+`runner_name`, that reproduces the finding. (This note originally used the
+`status=` filter and briefly reported "2 in progress"; that reading was an
+artifact of the ignored parameter, not evidence that execution had resumed.)
