@@ -56,11 +56,18 @@ def _resolve_branch_ref() -> str:
         )
         return proc.returncode == 0
 
-    for cand in (BRANCH, f"origin/{BRANCH}", f"refs/remotes/origin/{BRANCH}"):
+    for cand in (BRANCH, f"origin/{BRANCH}", f"refs/remotes/origin/{BRANCH}",
+                 f"refs/pr/{BRANCH}", BRANCH):
         if ok(cand):
             return cand
     if ok("HEAD^2"):  # pull_request merge commit: second parent = branch tip
         return "HEAD^2"
+    # A detached checkout of the branch tip (no local branch, no remote-tracking
+    # ref, not a merge commit) still has the history: use it rather than failing
+    # on a ref name that merely happens not to exist in this clone. The table is
+    # about the branch's own commits, and HEAD is one of them here.
+    if ok("HEAD"):
+        return "HEAD"
     return BRANCH  # let git() fail with its usual diagnostic
 
 

@@ -76,6 +76,9 @@ jobs:
           python3 - <<'PY'
           import json, os, subprocess, sys
 
+          sys.path.insert(0, "scripts")
+          import screen_gate
+
           repo = os.environ["GITHUB_REPOSITORY"]
 
           # (5) deliberate top-commit gate
@@ -202,6 +205,9 @@ jobs:
           python3 - <<'PY'
           import json, os, subprocess, sys
 
+          sys.path.insert(0, "scripts")
+          import screen_gate
+
           repo = os.environ["GITHUB_REPOSITORY"]
 
           def api(path: str):
@@ -225,28 +231,17 @@ jobs:
               sys.exit(0)
 
           skip_suffixes = (".md",)
-          skip_prefixes = ("docs/", "benches/evidence/", "benches/diagnostics/", ".github/")
-          skip_exact = {
-              "PREREGISTRATION.md", "AGENTS_LOG.md", "MERGE_REPORT.md",
-              "benches/evidence-request.json", "benches/dispatch.json",
-              "benches/cancel-stale-runs.json", "benches/gate-plan.json",
-          }
-
+          # The "what counts as code" decision is scripts/screen_gate.py's --
+          # the same one the screen itself uses, so the gate that skips a
+          # screen and this cleanup that cancels a superseded one can never
+          # disagree about which commits measure something.
           def measures_nothing(sha: str):
-              """False when the screen's own gate would classify the top commit run=false."""
-              diff = subprocess.run(
-                  ["git", "diff", "--name-only", f"{sha}~1", sha],
-                  capture_output=True, text=True)
-              if diff.returncode != 0:
-                  return None  # cannot verify -> leave alone
-              for path in (p for p in diff.stdout.split() if p):
-                  if path == "benches/benchmark-request.json":
-                      return False  # a marker push always runs
-                  if path in skip_exact or path.startswith(skip_prefixes) \
-                          or path.endswith(skip_suffixes):
-                      continue
-                  return False
-              return True
+              """True when the screen's own gate would classify this commit run=false."""
+              try:
+                  return not screen_gate.decide(sha)
+              except screen_gate.Unreadable as exc:
+                  print(f"screen-cleanup: {sha[:7]}: {exc} -- left alone")
+                  return None
 
           cancelled, kept = [], []
           for run in pending[:-1]:
