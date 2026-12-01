@@ -10,6 +10,8 @@ any failure.
 """
 import json, os, shutil, subprocess, sys, tempfile, hashlib
 
+import verify_evidence as ve
+
 ROOT = tempfile.mkdtemp(prefix="mergetest-")
 SUITE50 = os.path.join(ROOT, "suite50.txt")
 SUITE60 = os.path.join(ROOT, "suite60.txt")
@@ -76,7 +78,7 @@ def write_run(name, games, man, shard_ids=None):
     man["shard_ids"] = list(shard_ids)
     man["n_shards"] = len(shard_ids)
     man["hardware_cpu_model"] = ["AMD EPYC 9V74 80-Core Processor"]
-    man["merged_sha256"] = hashlib.sha256(open(gp, "rb").read()).hexdigest()
+    man["merged_sha256"] = ve.sha256_file(gp)
     with open(os.path.join(d, "manifest.json"), "w") as f:
         json.dump(man, f)
 
