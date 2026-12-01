@@ -20,7 +20,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.after }}
+          # `github.event.after` is the tip that triggered this push; on a
+          # docs-only push it can lag, so fetch and reset to the live branch tip
+          # before running anything (the diagnostics must describe the code that
+          # actually asked for them).
+          ref: ${{ github.ref_name }}
           fetch-depth: 0
       - name: Install Rust (pinned)
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
