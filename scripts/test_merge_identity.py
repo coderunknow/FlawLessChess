@@ -41,6 +41,7 @@ from verify_evidence import (  # noqa: E402
     EvidenceError,
     sha256_file,
     shard_block,
+    sha256_file,
     verify_merge_identity,
     verify_provenance,
 )
@@ -71,14 +72,14 @@ def expect_error(fn, message, needle=None):
 
 def write_json(path, obj):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(obj, fh, indent=2, sort_keys=True)
         fh.write("\n")
 
 
 def write_games(path, records):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
         for record in records:
             fh.write(json.dumps(record, sort_keys=True) + "\n")
 
