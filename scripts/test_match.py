@@ -374,6 +374,45 @@ def test_e2e_shard_manifest():
 
 
 
+def test_e2e_module_condition_recorded():
+    """The opt-in module switch is env-gated inside one binary, so the manifest must record the
+    effective FLAWLESS_MODULES value exactly like FLAWLESS_ABLATE: without it, a module run and a
+    classical run from the same commit/seed/binary hash are indistinguishable in the record."""
+    with tempfile.TemporaryDirectory() as td:
+        saved = {k: os.environ.get(k) for k in ("FLAWLESS_MODULES", "FLAWLESS_ABLATE")}
+        os.environ["FLAWLESS_MODULES"] = "all,king_danger"
+        os.environ["FLAWLESS_ABLATE"] = ""
+        try:
+            proc, meta, games = run_match(td, ["--movetime", "5"],
+                                          [OPENING_BLACK_MATES], "mods")
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        check(proc.returncode == 0, f"module-condition batch exit 0 (got {proc.returncode})")
+        check(meta.get("flawless_modules") == "all,king_danger",
+              "manifest records the effective module-enable spec")
+        check(meta.get("flawless_ablate") == "", "manifest records the empty ablate spec")
+
+        # The unset case is recorded as the empty string, so 'unset' and 'enabled' runs can
+        # never share a manifest shape.
+        os.environ.pop("FLAWLESS_MODULES", None)
+        try:
+            proc, meta, games = run_match(td, ["--movetime", "5"],
+                                          [OPENING_BLACK_MATES], "mods-unset")
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        check(proc.returncode == 0, f"unset-module batch exit 0 (got {proc.returncode})")
+        check(meta.get("flawless_modules") == "",
+              "manifest records the unset module condition as empty")
+
+
 def test_e2e_exact_schedule_index_recovery():
     with tempfile.TemporaryDirectory() as td:
         proc, meta, games = run_match(
@@ -451,6 +490,7 @@ def main():
     test_e2e_replay_recovery()
     test_e2e_move_cap()
     test_e2e_shard_manifest()
+    test_e2e_module_condition_recorded()
     test_e2e_exact_schedule_index_recovery()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
