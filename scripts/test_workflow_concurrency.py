@@ -98,7 +98,7 @@ class Workflow:
     def __init__(self, path: pathlib.Path):
         self.path = path
         self.rel = str(path.relative_to(ROOT))
-        self.text = path.read_text()
+        self.text = path.read_text(encoding="utf-8")
         self.data = yaml.safe_load(self.text) or {}
         markers = MARKER_RE.findall(self.text)
         self.markers = markers
@@ -455,7 +455,7 @@ def test_cancel_stale_marker_is_valid() -> None:
     marker = ROOT / "benches" / "cancel-stale-runs.json"
     if not marker.exists():  # pragma: no cover - optional operational tool
         return
-    data = json.loads(marker.read_text())
+    data = json.loads(marker.read_text(encoding="utf-8"))
     check(data.get("schema") == 1, "cancel-stale marker: schema must be 1")
     runs = data.get("runs")
     check(isinstance(runs, list) and bool(runs), "cancel-stale marker: runs must be a non-empty list")
