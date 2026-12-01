@@ -36,6 +36,31 @@ except ImportError:  # pragma: no cover - CI installs pyyaml alongside chess
     print("PyYAML is required for the workflow concurrency policy tests")
     raise
 
+
+class _NoDuplicateKeyLoader(yaml.SafeLoader):
+    """PyYAML silently overwrites duplicate mapping keys; GitHub's workflow
+    parser rejects them and fails every run of the workflow with zero jobs
+    (observed 2026-12-01: a double `fetch-depth:` in cancel-stale-runs.yml
+    broke every cancellation for ~40 minutes). This loader refuses them."""
+
+
+def _construct_mapping_checking_duplicates(loader, node, deep=False):
+    seen = set()
+    for key_node, _value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if isinstance(key, list):
+            key = tuple(key)
+        if key in seen:
+            raise yaml.YAMLError(f"duplicate mapping key {key!r} in workflow file")
+        seen.add(key)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep)
+
+
+_NoDuplicateKeyLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _construct_mapping_checking_duplicates,
+)
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 
@@ -175,6 +200,22 @@ def load_workflows() -> list[Workflow]:
 # ---------------------------------------------------------------------------
 # 1. Classification: a new workflow cannot bypass the policy.
 # ---------------------------------------------------------------------------
+def test_workflow_files_have_no_duplicate_mapping_keys() -> None:
+    # GitHub's parser rejects duplicate keys (PyYAML does not), so a duplicate
+    # silently breaks the workflow in CI while every local check stays green.
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        try:
+            yaml.compose(str(path), Loader=_NoDuplicateKeyLoader)
+            ok = True
+            err = ""
+        except yaml.YAMLError as exc:
+            ok, err = False, str(exc)
+        check(
+            ok,
+            f"{path.relative_to(ROOT)}: {err or 'unexpected compose success'}",
+        )
+
+
 def test_every_workflow_has_exactly_one_policy_class() -> None:
     for wf in load_workflows():
         check(
@@ -500,6 +541,7 @@ def test_top_commit_gates_key_on_the_checked_out_commit() -> None:
 
 
 def main() -> int:
+    test_workflow_files_have_no_duplicate_mapping_keys()
     test_every_workflow_has_exactly_one_policy_class()
     test_heavy_workflows_share_the_retained_benchmark_queue()
     test_no_cancel_in_progress_in_benchmark_families()
