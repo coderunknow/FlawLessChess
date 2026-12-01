@@ -35,7 +35,7 @@ def main():
                          "fails closed without it")
     a = ap.parse_args()
     from calibration_contract import load_calibration_record
-    from verify_evidence import ANCHOR_POOL_CALIBRATION_FAMILY
+    from verify_evidence import ANCHOR_POOL_CALIBRATION_FAMILY, sha256_file
     calibration = load_calibration_record(a.calibration, "merge_batch_runs")
     # Registered confirmatory designs: games -> (opening clusters, schedule slots
     # per opening). The opening/AB-BA mapping must be validated for EVERY design,
@@ -97,7 +97,12 @@ def main():
             if "replay_of_schedule_index" not in g:
                 die(f"{r}: uncounted game without replay_of_schedule_index: {g}")
         prov = {"run": r, "n_counted": len(counted), "n_replay": len(replays),
-                "run_games_sha256": hashlib.sha256(open(gp, "rb").read()).hexdigest(),
+                # The CRLF-normalized digest (verify_evidence.sha256_file) is the
+                # ONE pipeline-wide convention: manifests record it, verify_provenance
+                # checks it, and a raw-bytes hash here made every Windows path
+                # disagree with the recorded digests (test_merge_batch_runs case1
+                # failed on windows-latest, 2026-12-01).
+                "run_games_sha256": sha256_file(gp),
                 "manifest": man.get("merged_sha256"), "n_shards": man.get("n_shards")}
         models = man.get("hardware_cpu_model")
         if isinstance(models, str):
@@ -186,10 +191,10 @@ def main():
             die(f"counted schedule index {index} has wrong seated engine identities")
     os.makedirs(a.out, exist_ok=True)
     gp = os.path.join(a.out, "games.jsonl")
-    with open(gp, "w") as f:
+    with open(gp, "w", newline="\n") as f:
         for g in all_games:
             f.write(json.dumps(g, sort_keys=True) + "\n")
-    sha = hashlib.sha256(open(gp, "rb").read()).hexdigest()
+    sha = sha256_file(gp)
     man = dict(ident0)
     # Unit lineage: everything a downstream audit needs to prove that this
     # canonical set is ONE complete schedule measured on documented hardware.
@@ -240,7 +245,7 @@ def main():
         "merge_rule": "counted games only; schedule_index must cover 0..n-1 exactly once; "
                        f"{clusters} registered openings x {slots_per_opening} slots (AB/BA pairs)",
     })
-    with open(os.path.join(a.out, "manifest.json"), "w") as f:
+    with open(os.path.join(a.out, "manifest.json"), "w", newline="\n") as f:
         json.dump(man, f, indent=2, sort_keys=True)
         f.write("\n")
     print(f"merge_batch_runs: OK — {len(all_games)} counted games from {len(runs)} runs -> {a.out} "
