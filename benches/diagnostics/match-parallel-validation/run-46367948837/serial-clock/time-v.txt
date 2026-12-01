@@ -1,0 +1,23 @@
+	Command being timed: "python3 scripts/match.py --white-cmd python3 scripts/uci_tee.py --log /tmp/study-serial-clock/nps-white.log -- ./engine-src/target/release/flawless uci --black-cmd python3 scripts/uci_tee.py --log /tmp/study-serial-clock/nps-black.log -- /tmp/anchor/topple-0.2.1.src/topple --white-name flawless --black-name topple-0.2.1 --tc 40/2 --games 8 --repetitions 1 --openings /tmp/study-openings.txt --out /tmp/study-serial-clock/out --parallel-games 1"
+	User time (seconds): 3446.64
+	System time (seconds): 2.90
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 57:45.19
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 137036
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 716405
+	Voluntary context switches: 162234
+	Involuntary context switches: 22544
+	Swaps: 0
+	File system inputs: 3672
+	File system outputs: 10176
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

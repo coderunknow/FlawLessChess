@@ -1,0 +1,7 @@
+{
+  "arm": "parallel-clock",
+  "mode": "clock",
+  "wall_seconds": 841.3,
+  "cpu_seconds": 3010.1,
+  "busy_cores_avg": 3.578
+}

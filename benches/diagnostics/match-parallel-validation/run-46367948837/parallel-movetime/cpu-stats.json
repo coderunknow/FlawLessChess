@@ -1,0 +1,7 @@
+{
+  "arm": "parallel-movetime",
+  "mode": "movetime",
+  "wall_seconds": 119.6,
+  "cpu_seconds": 373.5,
+  "busy_cores_avg": 3.123
+}

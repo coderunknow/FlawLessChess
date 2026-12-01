@@ -1,0 +1,112 @@
+{
+  "manifest_version": 2,
+  "completion_status": "completed",
+  "white_cmd": "python3 scripts/uci_tee.py --log /tmp/study-parallel-movetime/nps-white.log -- ./engine-src/target/release/flawless uci",
+  "black_cmd": "python3 scripts/uci_tee.py --log /tmp/study-parallel-movetime/nps-black.log -- /tmp/anchor/topple-0.2.1.src/topple",
+  "white_name": "flawless",
+  "black_name": "topple-0.2.1",
+  "batch_id": null,
+  "shard_id": null,
+  "time_control": {
+    "mode": "movetime",
+    "depth": null,
+    "movetime_ms": 300,
+    "note": "screening only \u2014 never gate evidence"
+  },
+  "hash_mb": null,
+  "threads": null,
+  "parallel_games": 4,
+  "engine_threads_per_game": 1,
+  "cpu_budget": 4,
+  "cpu_count_detected": 4,
+  "skill_white": null,
+  "skill_black": null,
+  "openings_file": "/tmp/study-openings.txt",
+  "openings_file_sha256": "7b4d63feadb3fc270a7569d97243cfb590e1146244671c1f8e71bf5291b87805",
+  "schedule": {
+    "repetitions": 1,
+    "colors": "AB/BA exact reversal per (opening, repetition)",
+    "order": "opening-major, repetition-minor, AB then BA",
+    "schedule_sha256": "fc0e956411baf9b6350758b857d4684a7b7cb1ff35e207f9a51d636af821e165",
+    "n_scheduled": 12,
+    "shard": null
+  },
+  "n_games_planned": 12,
+  "error_policy": {
+    "max_errors_per_side": 2,
+    "max_replays_per_game": 1,
+    "move_cap_policy": "unadjudicated",
+    "note": "engine-error attempts are recorded uncounted and replayed; batch aborts as invalid when ONE ENGINE accumulates max_errors_per_side failures (counted by engine identity across AB/BA color reversal \u2014 protocol \u00a73: 2 failures at the same anchor invalidate it)"
+  },
+  "white_artifact": {
+    "cmd": "python3 scripts/uci_tee.py --log /tmp/study-parallel-movetime/nps-white.log -- ./engine-src/target/release/flawless uci",
+    "artifacts": [
+      {
+        "path": "/usr/bin/python3",
+        "sha256": "e50d468e8b0adfb05733f5b87b3cff34829c4a8c1aea50c865aa8bdfe4bb150f"
+      },
+      {
+        "path": "scripts/uci_tee.py",
+        "sha256": "941d5afc56de3d67ae07d8d152fc044b3f4208aab654b3264c91fbc9a791617b"
+      },
+      {
+        "path": "/tmp/study-parallel-movetime/nps-white.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "./engine-src/target/release/flawless",
+        "sha256": "bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329"
+      }
+    ],
+    "binary_path": "/usr/bin/python3",
+    "sha256": "e50d468e8b0adfb05733f5b87b3cff34829c4a8c1aea50c865aa8bdfe4bb150f"
+  },
+  "black_artifact": {
+    "cmd": "python3 scripts/uci_tee.py --log /tmp/study-parallel-movetime/nps-black.log -- /tmp/anchor/topple-0.2.1.src/topple",
+    "artifacts": [
+      {
+        "path": "/usr/bin/python3",
+        "sha256": "e50d468e8b0adfb05733f5b87b3cff34829c4a8c1aea50c865aa8bdfe4bb150f"
+      },
+      {
+        "path": "scripts/uci_tee.py",
+        "sha256": "941d5afc56de3d67ae07d8d152fc044b3f4208aab654b3264c91fbc9a791617b"
+      },
+      {
+        "path": "/tmp/study-parallel-movetime/nps-black.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "/tmp/anchor/topple-0.2.1.src/topple",
+        "sha256": "c5443e6f81aef3bfa033ee6233e2064c9fcc50c64cd41f74adbbf66d61c38ac6"
+      }
+    ],
+    "binary_path": "/usr/bin/python3",
+    "sha256": "e50d468e8b0adfb05733f5b87b3cff34829c4a8c1aea50c865aa8bdfe4bb150f"
+  },
+  "git_commit": "8e9cc8f3d83e4474ca979d81e715b53ac6b16c60",
+  "hardware": {
+    "platform": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.39",
+    "os": "Linux 7.0.0-1018-aws",
+    "kernel": "#19~24.04.1-Ubuntu SMP PREEMPT Thu Nov 12 17:17:32 UTC 2026",
+    "cpu_model": "Intel(R) Xeon(R) 6975P-C",
+    "cpu_count": 4,
+    "ram_bytes": 16464277504,
+    "hostname": "ip-10-0-132-152",
+    "python": "3.12.3",
+    "machine": "x86_64"
+  },
+  "flawless_ablate": "",
+  "anchor_pool": null,
+  "color_pairs": "AB/BA alternating per (opening, repetition) (exact color reversal)",
+  "adjudication": "FIDE termination via python-chess outcome(claim_draw=True) (50-move/3-fold claims enforced); flag-on-time => loss; illegal/exit/timeout => engine_error attempt (recorded, replayed per policy); move_cap => unadjudicated '*' by default",
+  "match_utc_start": "2026-11-30T08:02:06Z",
+  "match_utc_end": "2026-11-30T08:04:06Z",
+  "n_attempts": 12,
+  "n_games_counted": 12,
+  "n_replays": 0,
+  "n_engine_errors": 0,
+  "n_unadjudicated": 0,
+  "engine_errors_by_side": {},
+  "engine_errors_by_engine": {}
+}

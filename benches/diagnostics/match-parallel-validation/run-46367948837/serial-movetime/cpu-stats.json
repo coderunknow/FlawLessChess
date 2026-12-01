@@ -1,0 +1,7 @@
+{
+  "arm": "serial-movetime",
+  "mode": "movetime",
+  "wall_seconds": 575.4,
+  "cpu_seconds": 556.4,
+  "busy_cores_avg": 0.967
+}

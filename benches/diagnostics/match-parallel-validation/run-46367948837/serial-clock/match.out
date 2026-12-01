@@ -1,0 +1,8 @@
+[game    1] sched#   0 rep 0 Ruy Lopez Morphy             flawless vs topple-0.2.1 -> 1-0 (checkmate)
+[game    2] sched#   1 rep 0 Ruy Lopez Morphy             topple-0.2.1 vs flawless -> 0-1 (checkmate)
+[game    3] sched#   2 rep 0 Ruy Lopez Berlin             flawless vs topple-0.2.1 -> 0-1 (checkmate)
+[game    4] sched#   3 rep 0 Ruy Lopez Berlin             topple-0.2.1 vs flawless -> 1-0 (checkmate)
+[game    5] sched#   4 rep 0 Italian Game                 flawless vs topple-0.2.1 -> 0-1 (checkmate)
+[game    6] sched#   5 rep 0 Italian Game                 topple-0.2.1 vs flawless -> 1-0 (checkmate)
+[game    7] sched#   6 rep 0 Italian Two Knights          flawless vs topple-0.2.1 -> 0-1 (checkmate)
+[game    8] sched#   7 rep 0 Italian Two Knights          topple-0.2.1 vs flawless -> 1/2-1/2 (threefold_repetition)
