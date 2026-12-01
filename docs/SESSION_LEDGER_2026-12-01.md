@@ -82,6 +82,6 @@ artifact (commit, run id, script output). Final report is issued at/after the de
 
 | dispatch | commit | run | status |
 |---|---|---|---|
-| engine-probe `d1-candidate-2026-12-01` (pre-convergence tree record) | 8aff8fc | 46695437157 | queued |
+| engine-probe `d1-candidate-2026-12-01` (pre-convergence tree record) | 8aff8fc | 46695437157 | SUCCESS — cargo build + cargo test exit 0 (lib 96 + integration suites), bench signature `4ba9e3cc338dcba7` (52,972,222 nodes) held on the pre-convergence tree; logs committed at cb5a6ab |
 | engine-probe `candidateN-converged-2026-12-01` (converged tree: build + release tests) | b82abf2 | 46698237438 | queued |
 | benchmark-request revision 7 (Candidate N stage-1, seed 20261202) | ccaf517 | 46698391111 | queued (heavy queue behind the campaign) |
