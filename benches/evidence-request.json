@@ -1,7 +1,7 @@
 {
  "schema": 1,
- "revision": 16,
- "description": "ENGINE-4 confirmatory batch A, anchor akimbo-0.1.1 (\u00a78.3 replacement) \u2014 RECOVERY COLLECTION for dispatch revision 68's execution run 46573997411: shards 5 and 11 (schedule slots 20-23 and 44-47, 8 games) completed successfully; shard 35 (slots 140-143) was cancelled by the shard job's 350-minute timeout and uploaded a partial artifact that collect_completed_shards.py must exclude (fail closed). Revision 16 re-fires the identical rev-15 collection after the bridge workflow gained annotation-based failure propagation (the rev-15 run failed fail-closed in 15 s with its reason unreadable). This revision collects ONLY the two completed shard artifacts as a separate run-* evidence directory (registered rule: recovery is represented by a separate run-* directory; never re-run counted slots). The 228 games of run-46218811120 stay committed evidence and are not re-collected. Slots 140-143 remain genuinely missing and will be re-dispatched after this collection lands. Canonical merge to benches/evidence/batchA/akimbo-0.1.1/ runs only after the full schedule 0..59 is covered exactly once (228 + 8 + 4 = 240). Identities: engine bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329 (frozen target cb7242cbb9a88a17e9c1a2b11437a507733e46eb), suite A 2c4a54d8a16f36d597cb2378ff74c1faafc636568647a257313274bd0969fc96, clock 40/900.0.",
+ "revision": 17,
+ "description": "ENGINE-4 confirmatory batch A, anchor akimbo-0.1.1 (\u00a78.3 replacement) \u2014 RECOVERY COLLECTION for dispatch revision 68's execution run 46573997411: shards 5 and 11 (schedule slots 20-23 and 44-47, 8 games) completed successfully; shard 35 (slots 140-143) was cancelled by the shard job's 350-minute timeout and uploaded a partial artifact that collect_completed_shards.py must exclude (fail closed). Revision 17 is the corrected rev-15/16 collection: rev 15 failed because its run entry OMITTED the required `run_id` key (the bridge died on a silent KeyError before any artifact work), and rev 16 re-fired that malformed marker unchanged. The entry now carries run_id 46573997411; the bridge gained an annotation-producing preflight (scripts/validate_evidence_request.py) so this entry class can never fail silently again. This revision collects ONLY the two completed shard artifacts as a separate run-* evidence directory (registered rule: recovery is represented by a separate run-* directory; never re-run counted slots). The 228 games of run-46218811120 stay committed evidence and are not re-collected. Slots 140-143 remain genuinely missing and will be re-dispatched after this collection lands. Canonical merge to benches/evidence/batchA/akimbo-0.1.1/ runs only after the full schedule 0..59 is covered exactly once (228 + 8 + 4 = 240). Identities: engine bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329 (frozen target cb7242cbb9a88a17e9c1a2b11437a507733e46eb), suite A 2c4a54d8a16f36d597cb2378ff74c1faafc636568647a257313274bd0969fc96, clock 40/900.0.",
  "runs": [
   {
    "purpose": "confirmatory",
@@ -18,7 +18,8 @@
     5,
     11
    ],
-   "evidence_out": "benches/evidence/confirmatory/batchA/akimbo-0.1.1/run-46573997411"
+   "evidence_out": "benches/evidence/confirmatory/batchA/akimbo-0.1.1/run-46573997411",
+   "run_id": 46573997411
   }
  ]
 }

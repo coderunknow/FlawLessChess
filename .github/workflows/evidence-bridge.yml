@@ -82,6 +82,19 @@ jobs:
               fail("evidence-request schema must be 1")
           pool = json.load(open("benches/anchor-pool.json"))
 
+          # Preflight: the same fail-closed validator the committed-marker test
+          # uses (scripts/test_evidence_request.py). Any shape problem is
+          # rejected here with the exact reason annotated, before any GitHub
+          # API call or artifact download runs.
+          r0 = subprocess.run(
+              [sys.executable, "scripts/validate_evidence_request.py",
+               "--request", "benches/evidence-request.json",
+               "--pool", "benches/anchor-pool.json"],
+              capture_output=True, text=True)
+          if r0.returncode != 0:
+              fail(f"evidence-request preflight failed rc={r0.returncode}: "
+                   f"{(r0.stdout or '') + (r0.stderr or '')}")
+
           def sha_of(slot, engine_sha):
               if slot == "flawless":
                   return engine_sha
@@ -91,6 +104,25 @@ jobs:
               fail(f"unknown engine slot {slot}")
 
           for ent in req["runs"]:
+              # Adversarial hardening (2026-12-01): a malformed entry used to die
+              # as a silent KeyError traceback (exit 1, no annotation — the rev-15
+              # request shipped without `run_id` and the failure was undiagnosable
+              # from the sandbox). Validate the entry shape fail-closed FIRST, with
+              # the reason surfaced through the annotation channel.
+              required = ("run_id", "purpose", "batch", "anchor_id", "white_engine",
+                          "black_engine", "engine_sha256", "opening_suite_sha256",
+                          "tc_moves", "tc_seconds", "shard_indices")
+              missing_keys = [k for k in required if k not in ent]
+              if missing_keys:
+                  fail(f"evidence-request entry missing required keys: {missing_keys} "
+                       f"(entry keys present: {sorted(ent)})")
+              if not isinstance(ent["shard_indices"], list) or not ent["shard_indices"] \
+                      or not all(isinstance(i, int) for i in ent["shard_indices"]):
+                  fail(f"run {ent['run_id']}: shard_indices must be a non-empty list of ints")
+              if not isinstance(ent["tc_moves"], int) or not isinstance(ent["tc_seconds"], (int, float)):
+                  fail(f"run {ent['run_id']}: tc_moves/tc_seconds must be numeric")
+              if "evidence_out" not in ent and "evidence_purpose" not in ent:
+                  fail(f"run {ent['run_id']}: entry needs evidence_out or evidence_purpose")
               run_id = str(ent["run_id"])
               # Fail closed on unusable shards: the run must be completed and EVERY
               # shard job successful. The run-level conclusion is deliberately not
