@@ -53,6 +53,25 @@ game, seed, threshold, evidence shape or recovery semantics change; CI
 contention during the overnight final window is accepted on purpose and the
 budget review is recorded here rather than silently drifting.
 
+**2026-12-01 run-amplification fix (scheduling-only).** The deliberate-screen
+gate in `relative-benchmark.yml` and the deliberate-dispatch gate in
+`rating-run.yml` both keyed on `HEAD~1..HEAD` instead of the commit
+`actions/checkout` actually checked out (`github.event.pull_request.head.sha`).
+`HEAD~1..HEAD` is only correct while HEAD is the PR tip; if the checkout is
+ever detached, shallow or advanced the range degrades to an empty diff and
+*every* push is classified as a non-dispatch. On 2026-12-01 that produced 10
+pending `Relative strength benchmark` runs from the campaign's own dispatch
+and evidence commits, each holding the shared heavy group ahead of the
+confirmatory shards. Both gates now resolve the event head sha explicitly,
+and the screen's skip list names the evidence/scheduling paths
+(`benches/evidence/*`, `benches/dispatch.json`, `benches/cancel-stale-runs.json`,
+`benches/gate-plan.json`) instead of relying on incidental `benches/*`
+patterns. Verified against synthetic commit shapes for every class:
+evidence, dispatch, cancel-marker, workflow-only and docs-only commits skip;
+a `src/` change runs. Pinned by `scripts/test_workflow_concurrency.py`.
+No games, seeds, thresholds, evidence shape or the heavy-queue serialization
+change: this only stops runs that measure nothing from occupying the queue.
+
 ## How serialization works
 
 Every heavy benchmark workflow carries the same top-level block:

@@ -1,5 +1,31 @@
 # §8.3 gate-completion runbook (written 2026-12-01, before any of the three runs finished)
 
+## 0a. Operational recovery record — 2026-12-01 15:35–16:10 UTC (scheduling only)
+
+The registered rev 71/72/73 dispatches were enqueued behind a wedged
+heavy-benchmark retained queue: ten `rating-run` runs created between 11:24 and
+15:32Z were `pending` — the rev 72 / rev 73 markers' own queued runs (both
+created before the scheduling amendment, so executing at the pre-amendment
+16-job matrix cap) plus eight no-op placeholders from docs/evidence pushes.
+No pending run had ever started; none contained games or evidence. The
+campaign token (an integration credential) cannot cancel runs (HTTP 403 on
+`POST /actions/runs/{id}/cancel`), so the recovery used the repository's own
+`cancel-stale-runs.yml` (fail-closed: exact run id + byte-verified head_sha
+assertion, refuses `in_progress`, top-commit gated, verifies every
+cancellation by re-reading the run). All ten listed runs were verified
+`completed/cancelled` at ~16:07Z: 46636069617 (rev 73 old), 46636999827
+(rev 72 old), 46638797439, 46640657497, 46641103787, 46643983099,
+46648095732, 46652931892, 46679656648, 46680222812. The registered content
+was then re-dispatched byte-identically under the 2026-12-01 HEAVY_BUDGET
+amendment (16 → 64, docs/WORKFLOW_CONCURRENCY.md): **rev 74** = A/topple-0.2.1
+recovery shards 5+9 (run `46686639799`) and **rev 75** = B/akimbo-0.1.1 full
+set (run `46686668405`); both markers regenerate byte-identically from
+`scripts/make_batch_dispatch.py` and no counted slot was re-run. Two pending
+`Relative strength benchmark` screens created by the same pushes were added to
+the marker and cancelled by commit `0f5fe2c`. The in-flight rev 71 run
+(`46635890642`) was never touched; it completed and its evidence job promoted
+A/akimbo-0.1.1 to canonical (240 counted, provenance-verified).
+
 Mechanical completion steps for the ENGINE-4 rating gate after dispatches rev 71/72/73 land.
 Registered basis: PREREGISTRATION.md §8.3 replacement amendment (2026-11-28 evening) + the
 2026-11-29 operational amendment (scheduling-only) + the 2026-11-29/12-01 parallel-study

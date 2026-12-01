@@ -450,6 +450,53 @@ def test_cancel_stale_marker_is_valid() -> None:
           "cancel-stale-runs.yml verifies the cancellation instead of trusting the request")
     check("failures.append" in wf.text and "sys.exit(1)" in wf.text,
           "cancel-stale-runs.yml fails closed when a requested cancellation did not take effect")
+    # Superseded SCREEN cleanup must be proved, never blind: it keeps the newest
+    # pending screen, verifies the cancellation, and leaves unverifiable commits
+    # alone. Without this, a screen is queued per push and each holds the heavy
+    # group ahead of the campaign (2026-12-01: 12 superseded screens pending).
+    check("Cancel superseded screen runs" in wf.text,
+          "cancel-stale-runs.yml cleans up superseded screen runs")
+    check("pending[:-1]" in wf.text,
+          "screen cleanup always keeps the newest pending screen (the current tree)")
+    check("screen-cleanup verify" in wf.text,
+          "screen cleanup verifies each cancellation instead of trusting it")
+    check("not available — left alone" in wf.text,
+          "screen cleanup leaves runs with unavailable commits alone")
+    # ...which is only a safety net, not the normal path: it must actually have
+    # the PR history to compare, or it would look like a no-op forever.
+    check("fetch-depth: 0" in wf.text,
+          "cancel-stale-runs checks out full history so the per-run commit diff is possible")
+
+
+# ---------------------------------------------------------------------------
+# 12. The deliberate-dispatch gates must key on the checked-out top commit.
+# ---------------------------------------------------------------------------
+def test_top_commit_gates_key_on_the_checked_out_commit() -> None:
+    """Every campaign/dispatch gate must examine the commit that was checked out.
+
+    A gate that reads `HEAD~1..HEAD` is only correct while HEAD is the tip; if
+    the checkout is detached, shallow or advanced, the range degrades to an
+    empty diff and every run is classified as a non-dispatch while still
+    occupying the retained heavy queue. Both gates now read the event's head
+    sha explicitly, and the screen's skip list names the evidence and
+    scheduling paths instead of relying on broad `benches/*` patterns.
+    """
+    rating = Workflow(WORKFLOWS / "rating-run.yml")
+    check("f\"{head}~1\"" in rating.text or 'f"{head}~1"' in rating.text,
+          "rating-run gate diffs the checked-out head sha, not bare HEAD")
+    check('"HEAD~1", "HEAD"' not in rating.text and "HEAD~1 HEAD" not in rating.text,
+          "rating-run gate no longer ranges over a bare HEAD~1..HEAD")
+    relative = Workflow(WORKFLOWS / "relative-benchmark.yml")
+    check("INPUT_HEAD_SHA" in relative.text,
+          "relative-benchmark gate reads github.event.pull_request.head.sha")
+    check("$top~1" in relative.text and "HEAD~1 HEAD" not in relative.text,
+          "relative-benchmark gate diffs the checked-out top commit")
+    # The evidence and scheduling paths must be explicit skips: they do not
+    # change the engine a screen measures, and each one used to re-arm it.
+    for path in ("benches/evidence/*", "benches/dispatch.json",
+                 "benches/cancel-stale-runs.json", "benches/gate-plan.json"):
+        check(path in relative.text,
+              f"relative-benchmark gate names {path} as a non-code skip")
 
 
 def main() -> int:
@@ -464,6 +511,7 @@ def main() -> int:
     test_benchmark_shaped_workflows_cannot_claim_light()
     test_smoke_workflow_cannot_dispatch_benchmarks()
     test_cancel_stale_marker_is_valid()
+    test_top_commit_gates_key_on_the_checked_out_commit()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
 

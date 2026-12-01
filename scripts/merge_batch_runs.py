@@ -35,6 +35,7 @@ def main():
                          "fails closed without it")
     a = ap.parse_args()
     from calibration_contract import load_calibration_record
+    from verify_evidence import ANCHOR_POOL_CALIBRATION_FAMILY
     calibration = load_calibration_record(a.calibration, "merge_batch_runs")
     # Registered confirmatory designs: games -> (opening clusters, schedule slots
     # per opening). The opening/AB-BA mapping must be validated for EVERY design,
@@ -68,7 +69,7 @@ def main():
     # audit 2026-11-16; see FAILURE_LEDGER.)
     id_keys = ("batch", "anchor", "engine_sha256", "anchor_sha256",
                "opening_suite_sha256", "time_control")
-    all_games, provenance, ident0 = [], [], None
+    all_games, provenance, ident0, unit_facts = [], [], None, []
     total_planned = 0
     for r in runs:
         base = os.path.join(a.runs_root, r)
@@ -97,13 +98,56 @@ def main():
                 die(f"{r}: uncounted game without replay_of_schedule_index: {g}")
         prov = {"run": r, "n_counted": len(counted), "n_replay": len(replays),
                 "run_games_sha256": hashlib.sha256(open(gp, "rb").read()).hexdigest(),
-                "manifest": man.get("merged_sha256")}
+                "manifest": man.get("merged_sha256"), "n_shards": man.get("n_shards")}
+        models = man.get("hardware_cpu_model")
+        if isinstance(models, str):
+            models = [models]
+        counted_indices = sorted({g.get("schedule_index") for g in counted})
+        if not counted_indices or any(type(i) is not int for i in counted_indices):
+            die(f"{r}: counted records carry no usable schedule_index values")
+        shard_ids = man.get("shard_ids")
+        if not isinstance(shard_ids, list):
+            die(f"{r}: manifest carries no shard_ids list")
+        unit_facts.append({
+            "first": counted_indices[0],
+            "last": counted_indices[-1],
+            "schedule_indices": counted_indices,
+            "shard_ids": [str(s) for s in shard_ids],
+            "cpu_models": [str(m) for m in (models or [])],
+        })
         if prov["manifest"] != prov["run_games_sha256"]:
             die(f"{r}: manifest merged_sha256 does not match games.jsonl bytes")
         provenance.append(prov)
         total_planned += len(counted)
         all_games += counted
 
+    declared_shards = sum(p.get("n_shards") or 0 for p in provenance)
+    if not declared_shards or a.expected_games % declared_shards != 0:
+        die(f"expected_games {a.expected_games} is not divisible by the "
+            f"{declared_shards} declared shards")
+    per_shard_games = a.expected_games // declared_shards
+    # Every counted index must sit inside a shard the producing run claims, and the
+    # shard sets must be disjoint: this is what proves the canonical set is ONE
+    # complete schedule rather than two shards collapsed into one hole.
+    shard_owner: dict[str, str] = {}
+    for prov, unit in zip(provenance, unit_facts):
+        shard_ids = unit["shard_ids"]
+        if prov["n_shards"] != len(shard_ids):
+            die(f"{prov['run']}: n_shards {prov['n_shards']} != {len(shard_ids)} shard ids")
+        claimed: dict[int, str] = {}
+        for shard in shard_ids:
+            if shard in shard_owner:
+                die(f"shard {shard!r} claimed by two runs ({shard_owner[shard]} and "
+                    f"{prov['run']})")
+            shard_owner[shard] = prov["run"]
+            index = int(shard.rsplit("-", 1)[-1])
+            for value in range(index * per_shard_games, (index + 1) * per_shard_games):
+                claimed[value] = shard
+        produced = set(unit["schedule_indices"])
+        if produced != set(claimed):
+            die(f"{prov['run']}: records and shard manifest disagree "
+                f"(uncovered {sorted(produced - set(claimed))[:5]}, "
+                f"unrecorded {sorted(set(claimed) - produced)[:5]})")
     idx = [g.get("schedule_index") for g in all_games]
     if any(type(value) is not int for value in idx):
         die("a counted game has a missing/non-integer schedule_index")
@@ -147,12 +191,52 @@ def main():
             f.write(json.dumps(g, sort_keys=True) + "\n")
     sha = hashlib.sha256(open(gp, "rb").read()).hexdigest()
     man = dict(ident0)
+    # Unit lineage: everything a downstream audit needs to prove that this
+    # canonical set is ONE complete schedule measured on documented hardware.
+    # `schedule` pins the block layout the merge enforced above; `units` records
+    # what each run actually produced; `hardware_*` records the measured CPU
+    # models (the pool requires any out-of-family machine to be documented, and
+    # the canonical manifest used to carry exactly one frozen calibration record
+    # for sets whose shards were spread over up to seven CPU models).
+    hardware_family = ANCHOR_POOL_CALIBRATION_FAMILY
+    units = []
+    out_of_family = []
+    for prov, unit in zip(provenance, unit_facts):
+        models = unit["cpu_models"]
+        flagged = sorted({m for m in models if m not in hardware_family})
+        if flagged:
+            out_of_family.append(prov["run"])
+        units.append({
+            "run": prov["run"],
+            "n_counted": prov["n_counted"],
+            "first_schedule_index": unit["first"],
+            "last_schedule_index": unit["last"],
+            "n_shards": prov.get("n_shards"),
+            "shards": list(unit["shard_ids"]),
+            "cpu_models": models,
+            "out_of_family_models": flagged,
+        })
     man.update({
         "calibration": calibration,
         "merged_sha256": sha,
         "n_counted": len(all_games),
         "n_runs": len(runs),
         "provenance": provenance,
+        "schedule": {
+            "expected_games": a.expected_games,
+            "games_per_shard": a.expected_games // declared_shards,
+            "shards_declared": declared_shards,
+            "n_counted": len(all_games),
+            "opening_clusters": clusters,
+            "slots_per_opening": slots_per_opening,
+            "rule": "each shard owns games_per_shard contiguous schedule indices; the "
+                    "runs' shard sets must be disjoint and cover 0..expected_games-1 "
+                    "exactly once (recovery runs own arbitrary shard subsets)",
+        },
+        "units": units,
+        "hardware_cpu_models": sorted({m for u in units for m in u["cpu_models"]}),
+        "hardware_out_of_family_units": out_of_family,
+        "hardware_family": sorted(hardware_family),
         "merge_rule": "counted games only; schedule_index must cover 0..n-1 exactly once; "
                        f"{clusters} registered openings x {slots_per_opening} slots (AB/BA pairs)",
     })
