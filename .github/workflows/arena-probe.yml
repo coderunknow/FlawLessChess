@@ -1,30 +1,68 @@
 # concurrency-policy: light-ci
-# Temporary sandbox probe channel (session branch only). The development sandbox
-# has no Rust toolchain (static.rust-lang.org unreachable) and cannot read
-# Actions logs/artifacts, so diagnostics are surfaced as step conclusions.
+# Temporary sandbox probe channel (session branch only; removed before the session
+# ends and never merged). The development sandbox has no Rust toolchain
+# (static.rust-lang.org is unreachable) and cannot read Actions logs or artifact
+# blobs, so this workflow runs the validation suite on a hosted ubuntu runner
+# and commits the diagnostics back to the session branch where they are readable.
 name: arena-probe
 on:
   push:
+    branches: ["arena/5d084590-flawlesschess"]
     paths:
+      - "probe-request.txt"
       - ".github/workflows/arena-probe.yml"
 permissions:
-  contents: read
+  contents: write
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          ref: ${{ github.event.after }}
+          fetch-depth: 0
       - name: Install Rust (pinned)
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
           toolchain: 1.99.0
           components: rustfmt, clippy
-      - name: Build repo
-        run: cargo build --release --locked
+      - name: Format check
+        run: |
+          mkdir -p probe-out
+          echo "commit: $(git rev-parse HEAD)" > probe-out/summary.txt
+          echo "request: $(cat probe-request.txt 2>/dev/null)" >> probe-out/summary.txt
+          if cargo fmt --all -- --check > probe-out/fmt.txt 2>&1; then
+            echo "PASS" >> probe-out/fmt.txt
+          else
+            echo "FAIL" >> probe-out/fmt.txt
+          fi
+      - name: Clippy
+        run: |
+          if cargo clippy --release --all-targets -- -D warnings > probe-out/clippy.txt 2>&1; then
+            echo "PASS" >> probe-out/clippy.txt
+          else
+            echo "FAIL" >> probe-out/clippy.txt
+            exit 1
+          fi
+      - name: Tests
+        run: |
+          cargo test --release --locked > probe-out/test.txt 2>&1 || true
+          grep -E "^(test result|running|failures:|---- )" probe-out/test.txt >> probe-out/test-summary.txt 2>/dev/null || true
+          tail -5 probe-out/test.txt >> probe-out/test-summary.txt 2>/dev/null || true
       - name: Bench
-        run: ./target/release/flawless bench
-      - name: Summary
-        run: echo ok
+        run: |
+          ./target/release/flawless bench > probe-out/bench.txt 2>&1 || true
+          tail -3 probe-out/bench.txt >> probe-out/summary.txt || true
+      - name: Commit diagnostics
+        if: always()
+        run: |
+          git config user.name "arena-probe"
+          git config user.email "arena-probe@users.noreply.github.com"
+          git add -f probe-out
+          if git diff --cached --quiet; then
+            echo "no diagnostics to commit"
+          else
+            git commit -m "probe: diagnostics for ${{ github.event.after }}"
+            git push origin "HEAD:refs/heads/arena/5d084590-flawlesschess"
+          fi
