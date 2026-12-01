@@ -25,6 +25,30 @@ import chess
 SCORE_RE = re.compile(r"score (cp|mate) (-?\d+)")
 
 
+def parse_best_score(lines, fen):
+    """The search's final word: the score at the highest completed depth.
+
+    A proven mate early-exits iterative deepening, so the requested depth is
+    never reached for a decided position (`go depth 4` on a mate-in-1 completes
+    only depth 1). Both a FEN and its colour-mirror early-exit identically for a
+    decided position, so comparing highest-completed-depth scores stays fair.
+    Returns (kind, value) or raises on truly scoreless output.
+    """
+    found = None
+    best_depth = -1
+    for line in lines:
+        m = re.match(r"info depth (\d+) ", line)
+        if m:
+            d = int(m.group(1))
+            s = SCORE_RE.search(line)
+            if s and d > best_depth:
+                best_depth = d
+                found = (s.group(1), int(s.group(2)))
+    if found is None:
+        raise RuntimeError(f"no completed-depth score for {fen} (requested depth from output)")
+    return found
+
+
 class Searcher:
     """One engine process; each `go` is waited to its `bestmove` before anything else is sent.
 
@@ -81,15 +105,7 @@ class Searcher:
         self.send(f"position fen {fen}")
         self.send(f"go depth {depth}")
         lines = self.wait_for("bestmove")
-        found = None
-        for line in lines:
-            if line.startswith(f"info depth {depth} "):
-                m = SCORE_RE.search(line)
-                if m:
-                    found = (m.group(1), int(m.group(2)))
-        if found is None:
-            raise RuntimeError(f"no depth-{depth} score for {fen}")
-        return found
+        return parse_best_score(lines, fen)
 
     def kill(self):
         if self.p.poll() is None:
@@ -139,12 +155,18 @@ def main():
             fens.append(b.fen())
 
     mismatches = []
+    decided = 0
     eng = Searcher(args.engine)
     try:
         for fen in fens:
             mirror = chess.Board(fen).mirror().fen()
             a = eng.score(fen, args.depth)
             b = eng.score(mirror, args.depth)
+            # A proven mate early-exits iterative deepening, so the requested depth is
+            # never reached for a decided position; both a FEN and its colour-mirror
+            # early-exit at the same depth, so the score pair still compares fairly.
+            if a[0] == "mate" or b[0] == "mate":
+                decided += 1
             if a != b:
                 mismatches.append((fen, a, mirror, b))
     except BaseException:
@@ -152,7 +174,8 @@ def main():
         raise
     eng.close()
 
-    print(f"positions={len(fens)} depth={args.depth} search_mismatches={len(mismatches)} (informational)")
+    print(f"positions={len(fens)} depth={args.depth} decided_by_mate={decided} "
+          f"search_mismatches={len(mismatches)} (informational)")
     for m in mismatches[:10]:
         print("SEARCH-MISMATCH", m)
     print("Probe completed. Static evaluation symmetry is gated by the Rust test, not by this probe.")
