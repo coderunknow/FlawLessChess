@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 
+import verify_evidence as ve
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from calibration_contract import (  # noqa: E402
@@ -174,7 +176,7 @@ def _write_fixture(root, n_games=100):
            "n_attempts": n_games, "n_counted": n_games,
            "shard_ids": shard_ids, "n_shards": len(shard_ids),
            "hardware_cpu_model": ["AMD EPYC 9V74 80-Core Processor"],
-           "merged_sha256": hashlib.sha256(open(gp, "rb").read()).hexdigest()}
+           "merged_sha256": ve.sha256_file(gp)}
     with open(os.path.join(runs, "run-1", "manifest.json"), "w") as f:
         json.dump(man, f)
     clusters = n_games // 2

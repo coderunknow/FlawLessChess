@@ -9,3 +9,4 @@ clippy.log
 bench-signature-*.txt
 release-binary-*.sha256
 release-manifest-*.txt
+.venv/

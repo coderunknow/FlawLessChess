@@ -74,6 +74,24 @@ ANCHOR_POOL_CALIBRATION_FAMILY = frozenset({
 
 
 def sha256_file(path: str) -> str:
+    """Digest of the file's **exact bytes**.
+
+    The registered contract (RATING_PROTOCOL §9 provenance: `run_games_sha256`,
+    `merged_sha256`, `suite_sha256`) is the SHA-256 of the committed bytes as
+    written by the aggregator — never of a line-ending equivalence class of
+    them. Normalizing CRLF at read time was tried and rejected (2026-12-01): it
+    silently redefines every recorded digest, lets distinct byte streams
+    collide, and broke the good case of test_verify_evidence_fail_closed on
+    windows (the fixture records the digest of the bytes it wrote, which the
+    normalizing read then disagreed with — run 46693522683).
+
+    Byte stability across checkouts is enforced where it belongs: git must
+    materialize identical bytes everywhere. `.gitattributes` pins
+    `benches/evidence/**` and `benches/rating-openings-*.txt` with `-text`, and
+    scripts/test_evidence_bytes.py pins those rules against every digest-hashed
+    path. With the checkout bytes canonical, a raw digest is both portable and
+    meaningful.
+    """
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):

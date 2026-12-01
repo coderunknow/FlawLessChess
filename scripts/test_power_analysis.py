@@ -7,6 +7,8 @@ import sys
 import tempfile
 import unittest
 
+import verify_evidence as ve
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
@@ -328,7 +330,7 @@ class CodeRabbitHardeningTests(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as fh:
             fh.write("Ruy Lopez Morphy|e2e4\n")
             path = fh.name
-        good = hashlib.sha256(open(path, "rb").read()).hexdigest()
+        good = ve.sha256_file(path)
         v2.verify_suite_digest(path, good)  # matching bytes pass
         with self.assertRaisesRegex(ValueError, "registered digest"):
             v2.verify_suite_digest(path, "0" * 64)

@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 
+import verify_evidence as ve
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "collect_completed_shards.py")
 sys.path.insert(0, HERE)
@@ -34,7 +36,7 @@ def write_shard(root: str, index: int, *, total: int = 4, counted: int = 4,
     with open(games, "w", encoding="utf-8") as fh:
         for record in records:
             fh.write(json.dumps(record) + "\n")
-    digest = hashlib.sha256(open(games, "rb").read()).hexdigest()
+    digest = ve.sha256_file(games)
     with open(os.path.join(path, "games.pgn"), "w", encoding="utf-8") as fh:
         fh.write("[Event \"fixture\"]\n")
     meta = {
