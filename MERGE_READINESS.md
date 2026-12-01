@@ -341,3 +341,60 @@ candidate. Evidence produced under one identity is never reused for another.
 
 - No merge, tag, or release has been performed. Per the 2026-11-28 mission instruction, PR #6
   must be left OPEN and merge-ready for an explicitly authorized merge; nothing here merges it.
+
+### Session checkpoint (2026-12-01, branch `arena/e4bd9f0c-flawlesschess` fast-forwarded onto PR #6 head `9e92db9`, session commits pushed to the PR branch)
+
+**Verdict at this checkpoint: NOT MERGE-READY — the registered §8.3 campaign is the single open
+gate; its remaining work is in flight on hosted runners.** Everything below is verified against
+the cited run/job IDs, not assumed.
+
+Verified this session:
+
+1. **ENGINE-7 identity intact at the session head.** `cargo build --release --locked` +
+   `./target/release/flawless bench` at `e9f7a0e`: signature **`4ba9e3cc338dcba7`**,
+   52,972,222 nodes — the pinned ENGINE-7 value (hosted `anchor-verify` green at this head,
+   run 46638797598, all 13 anchor builds + verify-flawless + sf10-calibration pass).
+2. **Full local validation battery green at the session head**: `cargo fmt --all -- --check`,
+   `cargo clippy --release --all-targets -- -D warnings`, `cargo test --release --locked`
+   (89+3+3+3+45+12+51+11 = 217 tests), all 22 Python suites (21 pre-existing + the new
+   evidence-request suite), UCI protocol/malformed/extreme-args/bestmove probes, perft d3,
+   diftest (2287 positions, 0 mismatches), perft-random differential, legal-differential fuzz
+   (8360/8360), FEN-extremes fuzz, UCI-grammar fuzz, interleave fuzz, tt_bestmove 400/0,
+   mate1 120/0, multipv 30/0, negative_mate 12/0, searchmoves 299/0, pv_legality 588 lines/0,
+   clock sweep 24/24, time_budget 8/8, selfplay, en-passant full-game probe, resource probe,
+   eval-symmetry probe (0 mismatches).
+3. **Parallel-games study CLOSED with a registered verdict** (see PREREGISTRATION append-only
+   entry 2026-12-01): G1 pass, **G2 FAIL in both modes** (per-engine median-NPS ratios
+   0.48–0.65 vs the registered [0.85, 1.15] band; four concurrent games = eight engine
+   processes on four vCPUs). Committed evidence at
+   `benches/diagnostics/match-parallel-validation/run-46367948837/`. Confirmatory execution
+   stays serial for the whole campaign; no set, threshold, or identity is affected. The study
+   workflow's revs-1-7 plumbing failure (push without `persist-credentials`) is fixed.
+4. **Campaign recovery state corrected and dispatched.** Run 46573997411 (dispatch rev 68's
+   execution) played shards 5+11 (8 games) before shard 35 hit the shard job's registered
+   350-minute timeout; the two completed artifacts were bridge-collected (evidence-request
+   rev 15→17 after the missing-`run_id` defect, which now preflights through
+   `scripts/validate_evidence_request.py` + a 27-check adversarial suite) and committed as
+   `benches/evidence/confirmatory/batchA/akimbo-0.1.1/run-46573997411/` (8 games, slots
+   20-23/44-47, identities verified). Remaining sets, all dispatched serially per the
+   registered sequencing and the study verdict: **rev 71** A/akimbo-0.1.1 shard 35 (slots
+   140-143; run 46635890642 executing), **rev 73** B/akimbo-0.1.1 full 60-shard set (run
+   46636069617 queued), **rev 72** A/topple-0.2.1 shards 5+9 (run 46636999827 queued). The
+   rev-72 numbering replaces the never-dispatched rev-69/70 placeholders (the generator
+   enforces monotonic revisions; no registered content changed).
+5. **Failure-propagation hardening (P1).** evidence-bridge: every fail-closed exit now emits
+   `::error::bridge:` annotations (run logs are unreachable from the sandbox) and dumps a
+   per-artifact classification on completed-shard count mismatches; match-parallel-validation
+   gained the deliberate-dispatch top-commit gate (fail-open on shallow git context).
+6. **Probe fix (P1).** `scripts/eval_symmetry_probe.py` crashed on decided positions (a
+   mate-in-1 early-exits iterative deepening so the requested depth is never printed; the
+   default seed hits a real mate-in-1 FEN). Now compares highest-completed-depth scores with
+   a `decided_by_mate` counter and a 7-check parsing suite. The engine behavior was verified
+   CORRECT (d8h4# verified with python-chess); the defect was the probe's contract.
+
+Open gates (unchanged in substance): Phase B/C evidence completion via the three dispatched
+runs above + the estimator gate; Phase D king-attack danger attribution remains registered
+follow-up engineering — **deliberately NOT implemented in this window**: any `src/` change
+invalidates the accepted ENGINE-7 identity (`4ba9e3cc338dcba7` pinned in anchor-verify) and
+requires its own preregistered chain; the campaign holds the heavy queue. Phase G/I/J/K
+re-run at the final head after the campaign closes.
