@@ -478,6 +478,21 @@ def main() -> int:
         if existing.strip() != block.strip():
             print("FAIL: the quick-run table in STATUS.md is out of date")
             print("  run scripts/refresh_run_table.py --write")
+            # Surface the first real difference: the annotations channel is the
+            # only reliable log from the dev sandbox, so the diagnosis must be
+            # self-contained (which ref resolved, and the first differing line).
+            print(f"  resolved BRANCH_REF: {BRANCH_REF} -> {git('rev-parse', BRANCH_REF)}")
+            print(f"  sys.version: {sys.version.split()[0]}")
+            old_lines = existing.strip().split("\n")
+            new_lines = block.strip().split("\n")
+            for index in range(max(len(old_lines), len(new_lines))):
+                a = old_lines[index] if index < len(old_lines) else "<missing>"
+                b = new_lines[index] if index < len(new_lines) else "<missing>"
+                if a != b:
+                    print(f"  first diff at line {index + 1}:")
+                    print(f"    in STATUS.md: {a!r}")
+                    print(f"    generated:    {b!r}")
+                    break
             return 1
         print(f"ok   the quick-run table in STATUS.md matches all {len(rows)} published summaries")
         return 0
