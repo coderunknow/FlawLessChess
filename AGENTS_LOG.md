@@ -1855,3 +1855,22 @@ both queued in the heavy-benchmark queue (budget raised to 64 by `98e20ae`).
 - Dispatch plan: the screening request commit lands AFTER CI is green on the candidate; it
   queues behind the campaign in the shared heavy queue (campaign priority preserved by
   construction — nothing is cancelled or re-dispatched).
+
+## Session 2026-12-01 18:20-19:00Z — convergence with the PR branch (Candidate N), D1 retracted, provenance fix kept
+
+- The PR branch landed its own registered `king_danger` (Candidate N, `51d06ae`) while this
+  session had registered an alternate design (D1). Merge `e6a010a` converges deliberately:
+  the shipped implementation is Candidate N (registered first, landed first); D1 is RETRACTED
+  before any result (PREREGISTRATION.md, append-only, with the ledger row). No D1 match was
+  ever run; the alternate implementation is dropped.
+- KEPT from this session and now required BY Candidate N's own screening plan: the P1
+  provenance fix (FLAWLESS_MODULES recorded in match.py/relative_benchmark.py manifests) —
+  Candidate N's stage-1 compares the same commit with the module on/off, which is
+  indistinguishable in manifests without it — plus the per-variant `modules` request spec.
+- docs/ABLATIONS.md identity note: `all` = six terms now; the accepted candidate-M build
+  reproduces via `FLAWLESS_MODULES=pawn_structure,fortress,progress,htn,king_safety`.
+- Full battery on the converged tree: all 29 Python suites green (incl. the PR branch's new
+  evidence-byte/merge-identity/seating/workflow-concurrency audits).
+- The PR branch's operational recovery (rev 72/73 superseded-pending runs cancelled fail-closed
+  via benches/cancel-stale-runs.json; identical content re-dispatched as rev 74/75; queue
+  sweeps of no-op placeholders) is acknowledged; campaign monitoring continues from here.
