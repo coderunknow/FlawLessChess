@@ -73,6 +73,30 @@ mechanisms are intact and found **no new defect** to report:
   canonical evidence; merge only at exact schedule coverage; INCOMPLETE is a
   preserved, explicit state.
 
+## 3b. Later-session additions re-verified (same independent pass, updated)
+
+* **`king_danger` module (candidate N, commit `51d06ae`) audited:** preregistered
+  append-only in `PREREGISTRATION.md` BEFORE any screening; classical king-attack
+  unit weights `[1,2,2,3,5]` (the same weights the existing `king_safety` term
+  uses — no new fitted constants), priced at the in-tree `TEMPO`, 3×3 king zone,
+  block-aware sliders, defenders subtracted at the same scale, floored at zero,
+  mg-full/eg-quarter taper. **Default OFF** — the hosted `anchor-verify` run at a
+  head containing the module (run `46698251118`, head `79c61dd`) is **green**,
+  i.e. the pinned ENGINE-7 bench signature `4ba9e3cc338dcba7` is preserved. No
+  strength claim is attached (classification: INCONCLUSIVE — screening pending).
+* **Suite battery grew to 29 registered suites** (new: `test_evidence_bytes` 104
+  checks, `test_merge_identity` 34 checks, `test_verify_seating`,
+  `test_workflow_concurrency` grown to 401 checks) — **all 29 pass locally** in
+  CI order at the head under review.
+* **Digest-convention unification (CRLF-safe `sha256_file`) re-verified:** the
+  committed evidence still verifies under the unified convention (Linux LF bytes
+  hash identically); the full replay audit re-run at the updated head:
+  7,319 counted games, 0 problems.
+* The hosted CI red state observed 16:35–17:25 UTC was confined to the
+  Windows-CRLF digest convention chase and the STATUS.md "last src/ change"
+  consistency check during the concurrent recovery work; each was fixed by the
+  corresponding session commits (`0fc24a7`, `cf0ab3c`, `1446bba`, `1d3373b`).
+
 ## 4. Campaign supervision (2026-12-01)
 
 * Recovery run 46635890642 (A/akimbo-0.1.1 shard 35) landed as run
@@ -85,6 +109,37 @@ mechanisms are intact and found **no new defect** to report:
   under the documented scheduling-only amendment (HEAVY_BUDGET 16 → 64,
   `docs/WORKFLOW_CONCURRENCY.md`). Games, seeds, thresholds, suites and evidence
   shape are unchanged; no counted slot was re-run.
+* Rev 74 execution: shard 9 completed (4 games, 3 h 48 m); shard 5 was killed by
+  the shard job's 350-minute job timeout at 22:29:36Z with its four games NOT
+  counted (run 46686639799, conclusion `cancelled`, evidence job skipped). The
+  concurrent session recovered exactly per the runbook: completed shard 9 was
+  bridge-collected (evidence-request rev 18, commit `e8d2b73`, no counted slot
+  re-run), shard 5 was re-dispatched (rev 77, commit `77991dd`, superseding the
+  same-content rev 76), and the shard job timeout was widened 350 → 600 minutes
+  (commit `885078d`) — a scheduling-mechanics change only (jobs, games, seeds,
+  suites, frozen target and evidence shape unchanged; the never-counted slots
+  are re-queued, nothing else re-runs).
+* Rev 75 (B/akimbo-0.1.1, 60 shards) began executing at 22:29:54Z with 40
+  concurrent shard jobs and 20 queued behind them (the repository's observed
+  hosted-runner ceiling of 40).
 * This session's own lane stayed strictly complementary: independent verification
   (this file), read-only source audit, and campaign supervision. No dispatch
   marker, cancel marker, or evidence path was touched by this session.
+
+## 5. Expected completion mechanics (registered, automatic)
+
+1. Rev 75 completes (~4 h/shard wave; 40-way → two waves), its evidence job
+   aggregates the 60 shard artifacts, `try_merge_confirmatory.py` merges the
+   canonical B/akimbo-0.1.1 set at exact 240/60×4 coverage, and the evidence-bot
+   commit lands on this branch.
+2. Rev 77 (shard 5) completes afterwards, bridge/run evidence adds its 4 games,
+   and `try_merge_confirmatory.py` promotes A/topple-0.2.1 to canonical (240).
+3. Every evidence push re-runs `rating-gate.yml` automatically: `verify_evidence.py`
+   (fail-closed, incl. provenance/replay/seating/schedule-identity) then the
+   registered estimator (threshold 2000, both null controls, ≥ 3 eligible
+   anchors). With both sets canonical the jointly eligible anchors become
+   topple-0.1.1, wyldchess-1.1, topple-0.2.1, akimbo-0.1.1 (4 ≥ 3) under the
+   unchanged rule.
+4. Hosted CI (ubuntu/windows/msrv/windows-artifact, anchor-verify, evidence-bridge,
+   concurrency-smoke) re-runs on each push; the final head's runs decide the last
+   merge-readiness condition.

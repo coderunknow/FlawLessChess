@@ -38,7 +38,11 @@ def random_positions(count):
     return out
 
 
-SEARCH_S = 60.0  # a depth-limited search of these positions takes well under a second
+SEARCH_S = 180.0  # hang detector, not a speed test: a few pathological positions
+# (long forcing lines in queen-heavy middlegames) reach 25-30M nodes at depth 6
+# and take ~75 s even in a release build on ~360k nps hardware (verified identical
+# node counts on the pre-TT-change 4682196 build, so the weight is inherent to the
+# registered search profile). 180 s keeps hangs detectable without false alarms.
 HANDSHAKE_S = 10.0
 
 eng = Engine(exe)
