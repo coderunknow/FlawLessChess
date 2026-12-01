@@ -356,7 +356,7 @@ Verified this session:
    run 46638797598, all 13 anchor builds + verify-flawless + sf10-calibration pass).
 2. **Full local validation battery green at the session head**: `cargo fmt --all -- --check`,
    `cargo clippy --release --all-targets -- -D warnings`, `cargo test --release --locked`
-   (89+3+3+3+45+12+51+11 = 217 tests), all 22 Python suites (21 pre-existing + the new
+   (89+3+3+3+45+12+51+11 = 217 tests), all 23 Python suites on disk (each listed in ci.yml, including the new
    evidence-request suite), UCI protocol/malformed/extreme-args/bestmove probes, perft d3,
    diftest (2287 positions, 0 mismatches), perft-random differential, legal-differential fuzz
    (8360/8360), FEN-extremes fuzz, UCI-grammar fuzz, interleave fuzz, tt_bestmove 400/0,

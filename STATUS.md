@@ -630,5 +630,5 @@ study completed with registered G2-FAIL verdict (confirmatory stays serial; stud
 committed); evidence-bridge fail-closed reasons now surface as annotations with a marker
 preflight validator + adversarial suite; eval-symmetry probe fixed for decided positions
 (engine verified correct); ENGINE-7 bench signature `4ba9e3cc338dcba7` re-verified at the
-session head; full local validation battery green (217 Rust tests + 22 Python suites + all
+session head; full local validation battery green (217 Rust tests + 23 Python suites + all
 UCI/search/fuzz/perft probes). No merge, tag, or release performed.
