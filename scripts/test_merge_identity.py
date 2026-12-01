@@ -129,7 +129,8 @@ def build_canonical(root, games_per_shard=4, units=((0, 1), (2, 3), (4, 5)),
         provenance.append({
             "run": run, "n_counted": len(records),
             "run_games_sha256": __import__("hashlib").sha256(
-                open(os.path.join(run_dir, "games.jsonl"), "rb").read()).hexdigest(),
+                open(os.path.join(run_dir, "games.jsonl"), "rb").read()
+                .replace(b"\r\n", b"\n")).hexdigest(),
         })
         all_records.extend(records)
     write_games(os.path.join(canonical_dir, "games.jsonl"),
@@ -192,7 +193,8 @@ def main() -> int:
         write_games(os.path.join(run_dir, "games.jsonl"), records)
         # keep provenance honest so ONLY the ownership guard can fire
         bad["provenance"][0]["run_games_sha256"] = __import__("hashlib").sha256(
-            open(os.path.join(run_dir, "games.jsonl"), "rb").read()).hexdigest()
+            open(os.path.join(run_dir, "games.jsonl"), "rb").read()
+            .replace(b"\r\n", b"\n")).hexdigest()
         expect_error(lambda: audit(games_path, runs_root, bad),
                      "record outside the run's claimed shards is rejected",
                      needle="do not cover")
@@ -246,7 +248,8 @@ def main() -> int:
         bad = json.loads(json.dumps(man))
         bad["provenance"][2]["n_counted"] = 3
         bad["provenance"][2]["run_games_sha256"] = __import__("hashlib").sha256(
-            open(run_games, "rb").read()).hexdigest()
+            open(run_games, "rb").read()
+            .replace(b"\r\n", b"\n")).hexdigest()
         bad["n_counted"] = 11
         # contract restated so the arithmetic is exact (12 would not divide by a
         # short unit); the missing schedule index still has to be caught.

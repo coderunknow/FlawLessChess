@@ -169,7 +169,10 @@ def main():
             print(f"AGGREGATION FAILED for {anchor}: {agg.stderr[-400:]}"); overall = False; continue
         man = json.load(open(os.path.join(out_dir, "manifest.json")))
         committed = os.path.join(REPO, "benches", "evidence", "screening-2", anchor, "games.jsonl")
-        h = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+        # Digest convention: CRLF-normalized like every text-file hasher (see
+        # verify_evidence.sha256_file) — line-ending-only differences are not a
+        # content change; committed-vs-recomputed must compare content.
+        h = lambda p: hashlib.sha256(open(p, "rb").read().replace(b"\r\n", b"\n")).hexdigest()
         match = os.path.exists(committed) and h(committed) == h(os.path.join(out_dir, "games.jsonl"))
         print(f"  aggregated {man['n_counted']} games; engine_sha256={eng[:16]}…; "
               f"bytes_match_committed={match}")

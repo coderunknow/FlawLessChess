@@ -291,7 +291,7 @@ jobs:
                   for field in ("reviewer", "reviewed_at", "evidence_ref", "decision_rule")
               ):
                   fail("power PASS requires explicit reviewer, timestamp, evidence and decision rule")
-              power_sha = hashlib.sha256(open(power_path, "rb").read()).hexdigest()
+              power_sha = hashlib.sha256(open(power_path, "rb").read().replace(b"\r\n", b"\n")).hexdigest()
               if cfg.get("power_assessment_sha256") != power_sha:
                   fail("dispatch power-assessment SHA-256 does not match the committed report")
               suites = power.get("opening_suites", {})
@@ -357,7 +357,7 @@ jobs:
           suite = cfg.get("opening_suite", "")
           if not os.path.exists(suite):
               fail(f"opening suite not found: {suite}")
-          got = hashlib.sha256(open(suite, "rb").read()).hexdigest()
+          got = hashlib.sha256(open(suite, "rb").read().replace(b"\r\n", b"\n")).hexdigest()
           want = cfg.get("opening_suite_sha256", "")
           if not re.fullmatch(r"[0-9a-f]{64}", want or "") or got != want:
               fail(f"suite hash mismatch: got {got} want {want!r}")

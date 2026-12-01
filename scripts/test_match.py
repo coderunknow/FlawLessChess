@@ -290,7 +290,8 @@ def test_e2e_clock_batch():
         check(meta["n_games_planned"] == 8 and meta["n_games_counted"] == 8, "8 planned = 8 counted")
         check(meta["schedule"]["n_scheduled"] == 8, "schedule count recorded")
         check(meta["openings_file_sha256"] == hashlib.sha256(
-            open(os.path.join(td, "openings.txt"), "rb").read()).hexdigest(), "opening-suite hash recorded")
+            open(os.path.join(td, "openings.txt"), "rb").read().replace(b"\r\n", b"\n")
+        ).hexdigest(), "opening-suite hash recorded (CRLF-normalized)")
         check("match_utc_start" in meta and "match_utc_end" in meta, "start+end timestamps")
         check(all(g["counted"] and g["adjudicated"] for g in games), "all games counted + adjudicated")
         check(all(g["result"] in ("1-0", "0-1") for g in games), "mate endings decisive")

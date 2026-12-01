@@ -243,8 +243,14 @@ def src_tree(commit: str) -> str | None:
 
 
 def last_src_change() -> str | None:
+    # `--full-history` is load-bearing: with a path-limited log, git's default
+    # history simplification keeps only one TREESAME parent of a merge whose
+    # parents share the same `src/` tree, so a newer `src/` commit that landed
+    # through the *other* parent becomes invisible and the answer flips
+    # depending on the tip's merge shape (seen live on 2026-12-01: the same
+    # history reported `389f199` from one tip and `fb52308` from another).
     proc = subprocess.run(
-        ["git", "log", "-1", "--format=%H", BRANCH_REF, "--", "src/"],
+        ["git", "log", "-1", "--full-history", "--format=%H", BRANCH_REF, "--", "src/"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -263,7 +269,7 @@ def boundary_for_tree(tree: str) -> str | None:
     introduced more than once).
     """
     proc = subprocess.run(
-        ["git", "log", "--format=%H", BRANCH_REF, "--", "src/"],
+        ["git", "log", "--full-history", "--format=%H", BRANCH_REF, "--", "src/"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,

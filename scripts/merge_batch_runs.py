@@ -35,7 +35,7 @@ def main():
                          "fails closed without it")
     a = ap.parse_args()
     from calibration_contract import load_calibration_record
-    from verify_evidence import ANCHOR_POOL_CALIBRATION_FAMILY
+    from verify_evidence import ANCHOR_POOL_CALIBRATION_FAMILY, sha256_file
     calibration = load_calibration_record(a.calibration, "merge_batch_runs")
     # Registered confirmatory designs: games -> (opening clusters, schedule slots
     # per opening). The opening/AB-BA mapping must be validated for EVERY design,
@@ -97,7 +97,7 @@ def main():
             if "replay_of_schedule_index" not in g:
                 die(f"{r}: uncounted game without replay_of_schedule_index: {g}")
         prov = {"run": r, "n_counted": len(counted), "n_replay": len(replays),
-                "run_games_sha256": hashlib.sha256(open(gp, "rb").read()).hexdigest(),
+                "run_games_sha256": sha256_file(gp),
                 "manifest": man.get("merged_sha256"), "n_shards": man.get("n_shards")}
         models = man.get("hardware_cpu_model")
         if isinstance(models, str):
@@ -189,7 +189,7 @@ def main():
     with open(gp, "w") as f:
         for g in all_games:
             f.write(json.dumps(g, sort_keys=True) + "\n")
-    sha = hashlib.sha256(open(gp, "rb").read()).hexdigest()
+    sha = sha256_file(gp)
     man = dict(ident0)
     # Unit lineage: everything a downstream audit needs to prove that this
     # canonical set is ONE complete schedule measured on documented hardware.

@@ -74,28 +74,28 @@ ANCHOR_POOL_CALIBRATION_FAMILY = frozenset({
 
 
 def sha256_file(path: str) -> str:
-    """Digest of the file's **exact bytes**.
+    """Digest of a text artifact, CRLF-normalized (the project-wide convention).
 
-    The registered contract (RATING_PROTOCOL §9 provenance: `run_games_sha256`,
-    `merged_sha256`, `suite_sha256`) is the SHA-256 of the committed bytes as
-    written by the aggregator — never of a line-ending equivalence class of
-    them. Normalizing CRLF at read time was tried and rejected (2026-12-01): it
-    silently redefines every recorded digest, lets distinct byte streams
-    collide, and broke the good case of test_verify_evidence_fail_closed on
-    windows (the fixture records the digest of the bytes it wrote, which the
-    normalizing read then disagreed with — run 46693522683).
+    Reads in binary mode and normalizes Windows CRLF line endings to LF so the
+    digest matches the git-normalized content recorded in provenance, regardless
+    of the checkout's ``core.autocrlf`` setting (actions/checkout defaults to
+    true on Windows, which would otherwise CRLF-ify committed LF files and break
+    every ``run_games_sha256`` / ``merged_sha256`` / suite digest check).
 
-    Byte stability across checkouts is enforced where it belongs: git must
-    materialize identical bytes everywhere. `.gitattributes` pins
-    `benches/evidence/**` and `benches/rating-openings-*.txt` with `-text`, and
-    scripts/test_evidence_bytes.py pins those rules against every digest-hashed
-    path. With the checkout bytes canonical, a raw digest is both portable and
-    meaningful.
+    This convention is applied uniformly by every text-file hasher in the
+    toolchain (aggregate_shards, collect_completed_shards, make_batch_dispatch,
+    power_analysis_v2, merge_batch_runs, recover_screen2, verify_opening_subsets,
+    verify_run1_both_paths, and the matcher's power_sha — 2026-12-01 migration;
+    PR review thread #issuecomment-7318471241 records the exact-bytes
+    alternative and why uniformity matters more than the choice). Binary
+    artifacts (engine/anchor binaries) keep raw digests. The registered
+    historical digests were recorded on LF runners where raw == normalized, so
+    both conventions reproduce them exactly.
     """
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
+            h.update(chunk.replace(b"\r\n", b"\n"))
     return h.hexdigest()
 
 

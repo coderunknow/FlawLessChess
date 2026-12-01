@@ -42,7 +42,10 @@ def verify(original_a: str, original_b: str, suite_a: str, suite_b: str) -> dict
     ):
         if actual != expected:
             raise ValueError(f"Batch {label}: selected lines/order differ from deterministic selector")
-        digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
+        # CRLF-normalized digest (project-wide text-file convention; the
+        # preregistered EXPECTED values were recorded on LF bytes, where raw ==
+        # normalized).
+        digest = hashlib.sha256(open(path, "rb").read().replace(b"\r\n", b"\n")).hexdigest()
         if digest != EXPECTED[label]:
             raise ValueError(f"Batch {label}: SHA-256 {digest} != preregistered {EXPECTED[label]}")
     names_a = [line.split("|", 1)[0] for line in actual_a]

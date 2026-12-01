@@ -949,7 +949,12 @@ def main() -> int:
         "skill_white": args.skill_white,
         "skill_black": args.skill_black,
         "openings_file": os.path.abspath(args.openings),
-        "openings_file_sha256": file_sha256(args.openings),
+        # The openings suite is a text artifact: digest is CRLF-normalized like
+        # every text-file hasher (verify_evidence.sha256_file). Binary probe
+        # artifacts above keep raw digests.
+        "openings_file_sha256": hashlib.sha256(
+            open(args.openings, "rb").read().replace(b"\r\n", b"\n")
+        ).hexdigest(),
         "schedule": {
             "repetitions": args.repetitions,
             "colors": "AB/BA exact reversal per (opening, repetition)",

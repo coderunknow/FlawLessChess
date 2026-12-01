@@ -14,7 +14,9 @@ import recover_screen2 as rec
 
 RUN = "43714600687"
 COMMITTED = os.path.join(rec.REPO, "benches", "evidence", "screening-2", "topple-0.1.1", "games.jsonl")
-h = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+# CRLF-normalized digest (project-wide text-file convention; see
+# verify_evidence.sha256_file).
+h = lambda p: hashlib.sha256(open(p, "rb").read().replace(b"\r\n", b"\n")).hexdigest()
 
 def aggregate(rdir, out_dir):
     os.makedirs(out_dir, exist_ok=True)
