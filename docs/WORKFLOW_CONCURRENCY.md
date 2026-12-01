@@ -19,7 +19,7 @@ runs all `queued`. The fix bounds concurrency without losing any work.
 | --- | --- | --- | --- |
 | **heavy-benchmark** | **64** (since 2026-12-01; was 16) | `rating-run.yml`, `relative-benchmark.yml` | shared `flawlesschess-heavy-benchmark-queue` |
 | **medium-integration** | **8** | `anchor-verify.yml`, `engine-probe.yml` | shared `flawlesschess-medium-integration-queue` |
-| **light-utility** | per-workflow | `evidence-bridge.yml`, `rating-gate.yml`, `anchor-research.yml`, `concurrency-smoke.yml` | private `flawlesschess-light-*` group each |
+| **light-utility** | per-workflow | `evidence-bridge.yml`, `rating-gate.yml`, `anchor-research.yml`, `concurrency-smoke.yml`, `cancel-stale-runs.yml` | private `flawlesschess-light-*` group each |
 | **light-ci** | unbounded, independent | `ci.yml` | none — stays responsive |
 
 Budget rationale (2026-11-29, initial):
@@ -99,6 +99,35 @@ Medium workflows share `flawlesschess-medium-integration-queue` the same way.
 Light-utility workflows each get a private `flawlesschess-light-*` group with
 `queue: max` so burst pushes cannot stack duplicates of themselves (and
 evidence-bridge commits serialize instead of racing).
+
+## Draining the queue (`cancel-stale-runs.yml`)
+
+The retained queue keeps every request, which is the point — but on a
+long-lived PR the requests that *measure nothing* accumulate and each holds
+the shared group ahead of the campaign. `cancel-stale-runs.yml` is the only
+instrument that removes them, and on 2026-12-01 it was found inert in two
+independent ways while the queue filled to 58 unfinished runs:
+
+* **It could not decide.** Its top-commit gate ranged over a bare
+  `HEAD~1..HEAD`; in a detached, shallow or advanced checkout that range is
+  empty, and empty output was read as "does not touch the marker — no-op".
+  Every real cancellation therefore exited 0 having cancelled nothing, and the
+  marker grew to 72 unactioned entries. This is the same defect class as the
+  run-amplification gates above, surviving in the tool those gates rely on.
+  The gate now resolves the checked-out commit and its parent explicitly and
+  **fails closed** when either is unresolvable or the diff fails.
+* **It was never armed.** Its trigger was path-filtered to the marker file,
+  while the queue is fed by pushes of every kind. It now runs on **every
+  push** (`push` only — a `pull_request` trigger too would create two runs per
+  commit). The top-commit gate still exits in seconds for pushes that do not
+  touch the marker; the superseded-screen cleanup is proved per candidate run
+  (newest screen always kept, every cancellation re-read and required to have
+  taken effect, unverifiable commits left alone).
+
+Scheduling-only: no shard, game, seed, threshold, evidence shape or queue
+serialization changes. Pinned by `scripts/test_workflow_concurrency.py`,
+including a dynamic replay that reproduces the empty-range signature in a
+shallow clone.
 
 ## Run-amplification gates (top-commit triggers)
 
