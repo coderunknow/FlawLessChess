@@ -106,7 +106,10 @@ jobs:
       - name: Checkout harness (branch head carries scripts/)
         uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          # The "Commit study outputs" step pushes to the branch; the default
+          # checkout must keep the Actions token for that push (revs 1-7 all
+          # died with exit 128 on a credential-less push).
+          persist-credentials: true
 
       - name: Resolve study parameters (marker file wins over inputs)
         env:
@@ -339,8 +342,6 @@ jobs:
               fi
             done
             if [ "$PUSHED" != 1 ]; then echo "::error::study output push failed after retries"; exit 1; fi
-            if false; then
-            fi
           fi
 
       - name: Upload study artifacts
@@ -360,7 +361,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          # The "Commit salvaged study evidence" step pushes to the branch;
+          # keep the Actions token (rev 7 died with exit 128 on the push).
+          persist-credentials: true
 
       - name: Download study artifact from the given run
         uses: actions/download-artifact@v4
