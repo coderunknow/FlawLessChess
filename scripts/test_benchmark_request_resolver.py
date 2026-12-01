@@ -162,6 +162,61 @@ def test_the_screen_profile_still_runs_the_ablation_variants() -> None:
     check("counter_move" in out, "the ablation mask of the counter-move variant is exported")
 
 
+def test_the_screen_profile_runs_module_variants() -> None:
+    # The opt-in module switch (FLAWLESS_MODULES) is part of the candidate's measured identity:
+    # the screen profile must carry per-variant module specs, and the resolver must export them.
+    variants = [
+        {"name": "full", "ablate": "", "modules": ""},
+        {"name": "mods", "ablate": "", "modules": "all"},
+        {"name": "mods-kd", "ablate": "", "modules": "all,king_danger"},
+    ]
+    rc, out, _err = resolve(
+        {
+            "schema": 1,
+            "profile": "screen",
+            "seed": 20261205,
+            "variants": variants,
+            "opening_suites": BATCH_SUITES,
+        }
+    )
+    check(rc == 0, "the module-variant request resolves")
+    check("all,king_danger" in out, "the research-term module spec is exported")
+    check('"modules": "all"' in out or '"modules":"all"' in out, "the module spec is exported")
+
+    # A request that pre-dates the field still resolves, with modules defaulting to empty.
+    rc, out, _err = resolve(
+        {"schema": 1, "profile": "screen", "seed": 20261130, "variants": [FULL]}
+    )
+    check(rc == 0, "a variant without a modules field still resolves")
+    check('"modules": ""' in out or '"modules":""' in out, "the missing module spec defaults to empty")
+
+    # Non-string specs are rejected instead of silently coerced.
+    rc, _out, err = resolve(
+        {
+            "schema": 1,
+            "profile": "screen",
+            "seed": 20261205,
+            "variants": [{"name": "bad", "ablate": "", "modules": 3}],
+        }
+    )
+    check(rc != 0, "a non-string module spec is rejected")
+    check("must be strings" in err, "the rejection names the string requirement")
+
+
+def test_the_extended_profile_rejects_module_variants() -> None:
+    rc, _out, err = resolve(
+        {
+            "schema": 1,
+            "profile": "extended",
+            "seed": 20261201,
+            "variants": [{"name": "mods", "ablate": "", "modules": "all"}],
+            "opening_suites": BATCH_SUITES,
+        }
+    )
+    check(rc != 0, "an extended request with a module variant is rejected")
+    check("module variants" in err, "the rejection names the module variants")
+
+
 def test_an_unknown_profile_is_rejected() -> None:
     rc, _out, err = resolve(
         {"schema": 1, "profile": "nonsense", "seed": 1, "variants": [FULL]}
@@ -254,6 +309,8 @@ def main() -> int:
     test_the_manual_dispatch_branch_resolves_the_right_suites()
     test_the_extended_profile_rejects_what_it_cannot_measure()
     test_the_screen_profile_still_runs_the_ablation_variants()
+    test_the_screen_profile_runs_module_variants()
+    test_the_extended_profile_rejects_module_variants()
     test_an_unknown_profile_is_rejected()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0

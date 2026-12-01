@@ -117,7 +117,7 @@ jobs:
             esac
             printf 'profile=%s\n' "$INPUT_PROFILE" >> "$GITHUB_OUTPUT"
             printf 'seed=%s\n' "$INPUT_SEED" >> "$GITHUB_OUTPUT"
-            printf 'variants=[{"name":"full","ablate":""}]\n' >> "$GITHUB_OUTPUT"
+            printf 'variants=[{"name":"full","ablate":"","modules":""}]\n' >> "$GITHUB_OUTPUT"
             # The quick profile is the 20-opening screen. The screen and extended profiles are
             # the 100-opening tournament and are frozen to the two batch suites, so a manual
             # dispatch measures the same openings as a dispatched one.
@@ -144,6 +144,9 @@ jobs:
               if not isinstance(variant, dict) or "name" not in variant:
                   raise SystemExit("every variant needs a name")
               variant.setdefault("ablate", "")
+              variant.setdefault("modules", "")
+              if not isinstance(variant["ablate"], str) or not isinstance(variant["modules"], str):
+                  raise SystemExit("variant ablate/modules must be strings")
           suites = req.get("opening_suites") or ["benches/openings-20.txt"]
           if not isinstance(suites, list) or not suites:
               raise SystemExit("opening_suites must be a non-empty list")
@@ -151,10 +154,11 @@ jobs:
               # The extended job runs the full candidate and nothing else: it does not consume
               # the variants, and it does not consume the suites. A request that asks for
               # something the job would ignore is rejected here rather than measured wrongly.
-              if len(variants) != 1 or variants[0].get("name") != "full" or variants[0].get("ablate", ""):
+              if (len(variants) != 1 or variants[0].get("name") != "full"
+                      or variants[0].get("ablate", "") or variants[0].get("modules", "")):
                   raise SystemExit(
                       "the extended profile runs the full candidate only; it does not support "
-                      "ablation variants"
+                      "ablation variants or module variants"
                   )
               if suites != ["benches/rating-openings-100-batchA.txt", "benches/rating-openings-100-batchB.txt"]:
                   raise SystemExit(
@@ -170,7 +174,7 @@ jobs:
           fi
           printf 'profile=quick\n' >> "$GITHUB_OUTPUT"
           printf 'seed=20261124\n' >> "$GITHUB_OUTPUT"
-          printf 'variants=[{"name":"full","ablate":""}]\n' >> "$GITHUB_OUTPUT"
+          printf 'variants=[{"name":"full","ablate":"","modules":""}]\n' >> "$GITHUB_OUTPUT"
           printf 'suites=benches/openings-20.txt\n' >> "$GITHUB_OUTPUT"
 
   quick:
@@ -196,6 +200,9 @@ jobs:
       # The ablation switch is honoured by the candidate only: the pinned baseline predates the
       # module and ignores the variable, so the baseline always plays as it always did.
       FLAWLESS_ABLATE: ${{ matrix.variant.ablate }}
+      # The opt-in module switch (FLAWLESS_MODULES) is honoured by the candidate only, like
+      # the ablation switch: the pinned baseline predates both switches and ignores them.
+      FLAWLESS_MODULES: ${{ matrix.variant.modules || '' }}
       QUICK_SUITES: ${{ needs.request.outputs.suites }}
       QUICK_PROFILE: ${{ needs.request.outputs.profile }}
     steps:
