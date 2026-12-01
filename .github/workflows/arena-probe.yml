@@ -36,10 +36,9 @@ jobs:
         run: |
           git config user.name "arena-probe"
           git config user.email "arena-probe@users.noreply.github.com"
+          git fetch origin arena/5d084590-flawlesschess
           git add -f probe-out
-          if git diff --cached --quiet; then
-            echo "no diagnostics to commit"
-          else
-            git commit -m "probe: diagnostics for ${{ github.event.after }}"
-            git push origin "HEAD:refs/heads/arena/5d084590-flawlesschess"
-          fi
+          TREE=$(git write-tree)
+          COMMIT=$(git commit-tree "$TREE" -p "origin/arena/5d084590-flawlesschess" -m "probe: diagnostics for ${{ github.event.after }}")
+          git push origin "$COMMIT:refs/heads/arena/5d084590-flawlesschess"
+          echo "pushed $COMMIT"
