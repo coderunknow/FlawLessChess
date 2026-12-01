@@ -1,10 +1,10 @@
 {
-    "label": "d1-candidate-2026-12-01",
+    "label": "candidateN-converged-2026-12-01",
     "depths": [
         8,
         10,
         12
     ],
     "patch": "",
-    "description": "Session-branch candidate validation probe (arena/f1367b7a-flawlesschess head): clean build of the tree carrying (a) the FLAWLESS_MODULES manifest provenance fix in scripts/match.py and scripts/relative_benchmark.py and (b) the preregistered D1 research term king_danger in src/eval.rs + src/ablation.rs (explicit-name opt-in; default path byte-identical, ENGINE-7 bench signature 4ba9e3cc338dcba7 untouched). This probe exists to run the hosted cargo build --release --locked AND cargo test --release --locked on the candidate (this sandbox has no Rust toolchain and workflow_dispatch is token-blocked); the committed build/test logs are the validation record. Position probes are diagnostic only. No patch applied."
+    "description": "Converged-tree validation probe (merge e6a010a + docs 3fd2b32): the tree that ships Candidate N's king_danger (PR-branch implementation, default OFF) together with the FLAWLESS_MODULES manifest provenance fix and the per-variant modules request spec. Hosted cargo build --release --locked + cargo test --release --locked record for the converged tree (this sandbox has no Rust toolchain; workflow_dispatch is token-blocked). Probe 1 (d1-candidate-2026-12-01) documented the pre-convergence tree and stays valid as history. Position probes diagnostic only. No patch applied."
 }
