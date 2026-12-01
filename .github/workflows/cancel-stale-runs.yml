@@ -58,10 +58,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          # The screen cleanup compares each queued run's own top commit with its
-          # parent, and those commits are PR-branch history that the default
-          # depth-1 clone does not contain: without history every run is
-          # "not available locally" and the cleanup silently does nothing.
+          # Full history: the screen cleanup compares each queued run's own top
+          # commit with its parent, and those commits are PR-branch history that
+          # the default depth-1 clone does not contain — without it every run is
+          # "not available locally" and the cleanup silently does nothing. It
+          # also serves this job's HEAD~1..HEAD top-commit gate.
+          # NOTE: exactly ONE fetch-depth key — a duplicate mapping key is
+          # accepted by PyYAML but rejected by GitHub's workflow parser, which
+          # fails every run of this workflow with zero jobs (observed
+          # 2026-12-01 16:27-16:31Z, runs 46691511672..46692138392).
           fetch-depth: 0
 
       - name: Cancel only the listed stale queued runs (fail closed)
