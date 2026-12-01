@@ -1203,8 +1203,7 @@ mod tests {
         let bw = breakdown(&white_exposed);
         let bb = breakdown(&black_exposed);
         assert_eq!(
-            bw.king_danger,
-            -bb.king_danger,
+            bw.king_danger, -bb.king_danger,
             "mirrored danger must be the negation"
         );
     }

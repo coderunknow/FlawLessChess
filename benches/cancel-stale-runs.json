@@ -1,237 +1,77 @@
 {
   "schema": 1,
   "recorded_at": "2026-12-01",
-  "reason": "Scheduling-only recovery of superseded PENDING dispatch runs. These rating-run runs were queued behind the heavy-benchmark retained queue under the pre-amendment 16-job matrix cap. None of them ever started (status queued at listing time, 2026-12-01 ~15:40 UTC); no games were played and no evidence was produced by them. Cancelling them and re-dispatching the identical registered content (dispatch rev 74 / rev 75, byte-identical to registered rev 72 / rev 73 modulo the revision field) under the 2026-12-01 HEAVY_BUDGET amendment (16 -> 64, docs/WORKFLOW_CONCURRENCY.md) completes the registered campaign inside its completion window. The in-flight rev-71 run 46635890642 is deliberately NOT listed and the tool refuses to touch any in_progress run.",
+  "reason": "queue sweep: superseded no-op rating-run / relative-benchmark runs (top commit does not touch benches/dispatch.json under the 4682196 gate) holding the heavy-benchmark retained queue ahead of dispatch runs 46686639799 (rev 74) and 46686668405 (rev 75); head_sha values byte-verified via the API and the non-dispatch top-commit rule verified locally via git diff",
   "runs": [
     {
-      "run_id": 46636069617,
-      "head_sha": "9c1d8a726057d530189c8256a4a3334d0f035672",
-      "label": "superseded dispatch rev 73 (B/akimbo-0.1.1 full set) \u2014 re-dispatched as rev 75 with identical registered content"
+      "run_id": 46691385873,
+      "head_sha": "77466010b80b5f537c9f5ce38464604ba0db4374",
+      "label": "no-op relative-benchmark screen placeholder"
     },
     {
-      "run_id": 46636999827,
-      "head_sha": "bdc306976ed00d30cf429157bdd682776678b49f",
-      "label": "superseded dispatch rev 72 re-dispatch (A/topple-0.2.1 recovery shards 5+9) \u2014 re-dispatched as rev 74 with identical registered content"
+      "run_id": 46691386101,
+      "head_sha": "77466010b80b5f537c9f5ce38464604ba0db4374",
+      "label": "no-op rating-run placeholder"
     },
     {
-      "run_id": 46638797439,
-      "head_sha": "e9f7a0eec6d8f5a469ca2c16518dce5d27857349",
-      "label": "no-op queue placeholder (top commit e9f7a0e does not touch benches/dispatch.json; resolve would exit run=false)"
+      "run_id": 46691328479,
+      "head_sha": "7ab55580617c74586e4b8d76e217c1557f7b8b8c",
+      "label": "no-op rating-run placeholder"
     },
     {
-      "run_id": 46640657497,
-      "head_sha": "54a9a90d0a6f5f4cf60322ad020c77f17afeff71",
-      "label": "no-op queue placeholder (docs commit)"
+      "run_id": 46691329089,
+      "head_sha": "7ab55580617c74586e4b8d76e217c1557f7b8b8c",
+      "label": "no-op relative-benchmark screen placeholder"
     },
     {
-      "run_id": 46641103787,
-      "head_sha": "5ea37d77c6a977c3d805404a531003250178ff5a",
-      "label": "no-op queue placeholder (docs commit)"
+      "run_id": 46690697147,
+      "head_sha": "d24fbe9ad4daf355c4f571d209e8ecc3d06b98f6",
+      "label": "no-op rating-run placeholder"
     },
     {
-      "run_id": 46643983099,
-      "head_sha": "40266d0d57263f25e127bb25fdfa2aa0cc52292f",
-      "label": "no-op queue placeholder (gate-plan commit)"
+      "run_id": 46690697313,
+      "head_sha": "d24fbe9ad4daf355c4f571d209e8ecc3d06b98f6",
+      "label": "no-op relative-benchmark screen placeholder"
     },
     {
-      "run_id": 46648095732,
-      "head_sha": "884adeaea42b6d9d8656f0b4b785371bbe49fc97",
-      "label": "no-op queue placeholder (runbook commit)"
+      "run_id": 46690091120,
+      "head_sha": "ca9c6d3acb1992b9b8b97ebca633a1ad20d0b4c5",
+      "label": "no-op relative-benchmark screen placeholder"
     },
     {
-      "run_id": 46652931892,
-      "head_sha": "2d46f9383d3c5c6f00f545d14a4874da335db0b9",
-      "label": "no-op queue placeholder (gate-plan commit)"
+      "run_id": 46690091150,
+      "head_sha": "ca9c6d3acb1992b9b8b97ebca633a1ad20d0b4c5",
+      "label": "no-op rating-run placeholder"
     },
     {
-      "run_id": 46679656648,
-      "head_sha": "7dabdaa333b60b33a53bf6e869cf63ba0a6d55a1",
-      "label": "no-op queue placeholder (replay-audit commit; top commit does not touch benches/dispatch.json)"
+      "run_id": 46689874813,
+      "head_sha": "c42e976f163fd40b72a0934b039e01400f17422a",
+      "label": "no-op rating-run placeholder"
     },
     {
-      "run_id": 46680222812,
-      "head_sha": "fc78670cd58c9dd1dc9b7fdb08cfa5a014a1228c",
-      "label": "no-op queue placeholder (review-disposition docs commit)"
+      "run_id": 46689874873,
+      "head_sha": "c42e976f163fd40b72a0934b039e01400f17422a",
+      "label": "no-op relative-benchmark screen placeholder"
     },
     {
-      "run_id": 46686118160,
-      "head_sha": "7183ac1c03113745fc47d073e039bf5c4f13f037",
-      "label": "superseded relative-benchmark screen (docs/evidence-era commit; the screen measures nothing changed)"
-    },
-    {
-      "run_id": 46686639757,
-      "head_sha": "570964d9b3434d883e70ebc4f1443eaa60a3d321",
-      "label": "superseded relative-benchmark screen fired by the rev-75 dispatch commit"
-    },
-    {
-      "run_id": 46686668472,
-      "head_sha": "fa0c54ed40c2ff4ad18ec979470a5660f294630f",
-      "label": "superseded relative-benchmark screen fired by the rev-75 dispatch push"
-    },
-    {
-      "run_id": 46686363146,
-      "head_sha": "51232a69b137f0d2c455b9c5681e7397d27ebdfb",
-      "label": "superseded relative-benchmark screen on the other session branch (same repo state)"
-    },
-    {
-      "run_id": 46683022779,
-      "head_sha": "1e45be295b7a7c928dcc76cbc7ab5e466d674a1f",
-      "label": "noise dispatch: top commit of 1e45be2 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46684069509,
-      "head_sha": "5b12711de0d25721b42d15f82dd0268203a6dcaf",
-      "label": "noise dispatch: top commit of 5b12711 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46684104854,
-      "head_sha": "c5d4d22abc4d31c61d7ec3c49df1dbba885fe21e",
-      "label": "noise dispatch: top commit of c5d4d22 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46684482653,
-      "head_sha": "4a131ad122bc2772f5d10c363a44a128f56b37ca",
-      "label": "noise dispatch: top commit of 4a131ad does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46685183067,
-      "head_sha": "d1d070fcbed39894d45e5a876c645aaca92b5f6c",
-      "label": "noise dispatch: top commit of d1d070f does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46685288087,
-      "head_sha": "a06a7375e67daa10f3b0e4180423bb0e26f5f1c6",
-      "label": "noise dispatch: top commit of a06a737 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46685291182,
-      "head_sha": "d68441dbd457442f1037558f62572557760ead94",
-      "label": "noise dispatch: top commit of d68441d does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46685385437,
-      "head_sha": "1d9839b221ad3566411a57d3fac348e0c0ef6b68",
-      "label": "noise dispatch: top commit of 1d9839b does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46685451543,
-      "head_sha": "0afa910d681f04363eb9a4847aee223ce1193e68",
-      "label": "noise dispatch: top commit of 0afa910 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46685562791,
-      "head_sha": "dba05703a25589acee0c46a21478ccd73362daf0",
-      "label": "noise dispatch: top commit of dba0570 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46686031902,
-      "head_sha": "759ab130864e2e8a178fd03689c48a8251000484",
-      "label": "noise dispatch: top commit of 759ab13 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46686117999,
-      "head_sha": "7183ac1c03113745fc47d073e039bf5c4f13f037",
-      "label": "noise dispatch: top commit of 7183ac1 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46686363006,
-      "head_sha": "51232a69b137f0d2c455b9c5681e7397d27ebdfb",
-      "label": "noise dispatch: top commit of 51232a6 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46687259794,
-      "head_sha": "46821965c3b2005fa0278b2740e1ba7640e1ea51",
-      "label": "noise dispatch: top commit of 4682196 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46687454394,
-      "head_sha": "feae6469b21bcddcf265b8ead333086d1d685fe5",
-      "label": "noise dispatch: top commit of feae646 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46687496316,
-      "head_sha": "0f5fe2c69cc7e390e1b94f1f93dfe44a2254882f",
-      "label": "noise dispatch: top commit of 0f5fe2c does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46687988379,
-      "head_sha": "43353b319009fc25f9171843a9c8a7a4caa7d739",
-      "label": "noise dispatch: top commit of 43353b3 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46688343605,
-      "head_sha": "a5038f5f776f23ca5af306c46280a449b9de6b32",
-      "label": "noise dispatch: top commit of a5038f5 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46689212660,
-      "head_sha": "7ce7987640aea07763395835812fad9a027a9378",
-      "label": "noise dispatch: top commit of 7ce7987 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46689564026,
+      "run_id": 46689564226,
       "head_sha": "e05533305c34df42f4efad92af136ff55480bad4",
-      "label": "noise dispatch: top commit of e055333 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+      "label": "no-op relative-benchmark screen placeholder"
     },
     {
-      "run_id": 46640658615,
-      "head_sha": "54a9a90d0a6f5f4cf60322ad020c77f17afeff71",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+      "run_id": 46689212559,
+      "head_sha": "7ce7987640aea07763395835812fad9a027a9378",
+      "label": "no-op relative-benchmark screen placeholder"
     },
     {
-      "run_id": 46641103741,
-      "head_sha": "5ea37d77c6a977c3d805404a531003250178ff5a",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+      "run_id": 46688343300,
+      "head_sha": "a5038f5f776f23ca5af306c46280a449b9de6b32",
+      "label": "no-op relative-benchmark screen placeholder"
     },
     {
-      "run_id": 46648095677,
-      "head_sha": "884adeaea42b6d9d8656f0b4b785371bbe49fc97",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
-    },
-    {
-      "run_id": 46652932044,
-      "head_sha": "2d46f9383d3c5c6f00f545d14a4874da335db0b9",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
-    },
-    {
-      "run_id": 46680221662,
-      "head_sha": "fc78670cd58c9dd1dc9b7fdb08cfa5a014a1228c",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
-    },
-    {
-      "run_id": 46684069359,
-      "head_sha": "5b12711de0d25721b42d15f82dd0268203a6dcaf",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
-    },
-    {
-      "run_id": 46684104369,
-      "head_sha": "c5d4d22abc4d31c61d7ec3c49df1dbba885fe21e",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
-    },
-    {
-      "run_id": 46685297708,
-      "head_sha": "d68441dbd457442f1037558f62572557760ead94",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
-    },
-    {
-      "run_id": 46685385527,
-      "head_sha": "1d9839b221ad3566411a57d3fac348e0c0ef6b68",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
-    },
-    {
-      "run_id": 46687454321,
-      "head_sha": "feae6469b21bcddcf265b8ead333086d1d685fe5",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
-    },
-    {
-      "run_id": 46687496395,
-      "head_sha": "0f5fe2c69cc7e390e1b94f1f93dfe44a2254882f",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
-    },
-    {
-      "run_id": 46687988293,
-      "head_sha": "43353b319009fc25f9171843a9c8a7a4caa7d739",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+      "run_id": 46687260043,
+      "head_sha": "46821965c3b2005fa0278b2740e1ba7640e1ea51",
+      "label": "no-op relative-benchmark screen placeholder"
     },
     {
       "run_id": 46686031347,
@@ -274,13 +114,243 @@
       "label": "superseded relative-benchmark screen ahead of the confirmatory dispatches (head 7dabdaa3; superseded by a newer run of the same workflow on a newer tree; a screen is never evidence)"
     },
     {
+      "run_id": 46636069617,
+      "head_sha": "9c1d8a726057d530189c8256a4a3334d0f035672",
+      "label": "superseded dispatch rev 73 (B/akimbo-0.1.1 full set) \u2014 re-dispatched as rev 75 with identical registered content"
+    },
+    {
+      "run_id": 46636999827,
+      "head_sha": "bdc306976ed00d30cf429157bdd682776678b49f",
+      "label": "superseded dispatch rev 72 re-dispatch (A/topple-0.2.1 recovery shards 5+9) \u2014 re-dispatched as rev 74 with identical registered content"
+    },
+    {
+      "run_id": 46638797439,
+      "head_sha": "e9f7a0eec6d8f5a469ca2c16518dce5d27857349",
+      "label": "no-op queue placeholder (top commit e9f7a0e does not touch benches/dispatch.json; resolve would exit run=false)"
+    },
+    {
+      "run_id": 46640657497,
+      "head_sha": "54a9a90d0a6f5f4cf60322ad020c77f17afeff71",
+      "label": "no-op queue placeholder (docs commit)"
+    },
+    {
+      "run_id": 46640658615,
+      "head_sha": "54a9a90d0a6f5f4cf60322ad020c77f17afeff71",
+      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+    },
+    {
+      "run_id": 46641103741,
+      "head_sha": "5ea37d77c6a977c3d805404a531003250178ff5a",
+      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+    },
+    {
+      "run_id": 46641103787,
+      "head_sha": "5ea37d77c6a977c3d805404a531003250178ff5a",
+      "label": "no-op queue placeholder (docs commit)"
+    },
+    {
+      "run_id": 46643983099,
+      "head_sha": "40266d0d57263f25e127bb25fdfa2aa0cc52292f",
+      "label": "no-op queue placeholder (gate-plan commit)"
+    },
+    {
+      "run_id": 46648095677,
+      "head_sha": "884adeaea42b6d9d8656f0b4b785371bbe49fc97",
+      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+    },
+    {
+      "run_id": 46648095732,
+      "head_sha": "884adeaea42b6d9d8656f0b4b785371bbe49fc97",
+      "label": "no-op queue placeholder (runbook commit)"
+    },
+    {
+      "run_id": 46652931892,
+      "head_sha": "2d46f9383d3c5c6f00f545d14a4874da335db0b9",
+      "label": "no-op queue placeholder (gate-plan commit)"
+    },
+    {
+      "run_id": 46652932044,
+      "head_sha": "2d46f9383d3c5c6f00f545d14a4874da335db0b9",
+      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+    },
+    {
+      "run_id": 46679656648,
+      "head_sha": "7dabdaa333b60b33a53bf6e869cf63ba0a6d55a1",
+      "label": "no-op queue placeholder (replay-audit commit; top commit does not touch benches/dispatch.json)"
+    },
+    {
+      "run_id": 46680221662,
+      "head_sha": "fc78670cd58c9dd1dc9b7fdb08cfa5a014a1228c",
+      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+    },
+    {
+      "run_id": 46680222812,
+      "head_sha": "fc78670cd58c9dd1dc9b7fdb08cfa5a014a1228c",
+      "label": "no-op queue placeholder (review-disposition docs commit)"
+    },
+    {
+      "run_id": 46683022779,
+      "head_sha": "1e45be295b7a7c928dcc76cbc7ab5e466d674a1f",
+      "label": "noise dispatch: top commit of 1e45be2 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46684069359,
+      "head_sha": "5b12711de0d25721b42d15f82dd0268203a6dcaf",
+      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+    },
+    {
+      "run_id": 46684069509,
+      "head_sha": "5b12711de0d25721b42d15f82dd0268203a6dcaf",
+      "label": "noise dispatch: top commit of 5b12711 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46684104369,
+      "head_sha": "c5d4d22abc4d31c61d7ec3c49df1dbba885fe21e",
+      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+    },
+    {
+      "run_id": 46684104854,
+      "head_sha": "c5d4d22abc4d31c61d7ec3c49df1dbba885fe21e",
+      "label": "noise dispatch: top commit of c5d4d22 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46684482653,
+      "head_sha": "4a131ad122bc2772f5d10c363a44a128f56b37ca",
+      "label": "noise dispatch: top commit of 4a131ad does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46685183067,
+      "head_sha": "d1d070fcbed39894d45e5a876c645aaca92b5f6c",
+      "label": "noise dispatch: top commit of d1d070f does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46685288087,
+      "head_sha": "a06a7375e67daa10f3b0e4180423bb0e26f5f1c6",
+      "label": "noise dispatch: top commit of a06a737 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46685291182,
+      "head_sha": "d68441dbd457442f1037558f62572557760ead94",
+      "label": "noise dispatch: top commit of d68441d does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46685297708,
+      "head_sha": "d68441dbd457442f1037558f62572557760ead94",
+      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+    },
+    {
+      "run_id": 46685385437,
+      "head_sha": "1d9839b221ad3566411a57d3fac348e0c0ef6b68",
+      "label": "noise dispatch: top commit of 1d9839b does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46685385527,
+      "head_sha": "1d9839b221ad3566411a57d3fac348e0c0ef6b68",
+      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+    },
+    {
+      "run_id": 46685451543,
+      "head_sha": "0afa910d681f04363eb9a4847aee223ce1193e68",
+      "label": "noise dispatch: top commit of 0afa910 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46685562791,
+      "head_sha": "dba05703a25589acee0c46a21478ccd73362daf0",
+      "label": "noise dispatch: top commit of dba0570 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46686031902,
+      "head_sha": "759ab130864e2e8a178fd03689c48a8251000484",
+      "label": "noise dispatch: top commit of 759ab13 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46686117999,
+      "head_sha": "7183ac1c03113745fc47d073e039bf5c4f13f037",
+      "label": "noise dispatch: top commit of 7183ac1 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46686118160,
+      "head_sha": "7183ac1c03113745fc47d073e039bf5c4f13f037",
+      "label": "superseded relative-benchmark screen (docs/evidence-era commit; the screen measures nothing changed)"
+    },
+    {
+      "run_id": 46686363006,
+      "head_sha": "51232a69b137f0d2c455b9c5681e7397d27ebdfb",
+      "label": "noise dispatch: top commit of 51232a6 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46686363146,
+      "head_sha": "51232a69b137f0d2c455b9c5681e7397d27ebdfb",
+      "label": "superseded relative-benchmark screen on the other session branch (same repo state)"
+    },
+    {
+      "run_id": 46686639757,
+      "head_sha": "570964d9b3434d883e70ebc4f1443eaa60a3d321",
+      "label": "superseded relative-benchmark screen fired by the rev-75 dispatch commit"
+    },
+    {
+      "run_id": 46686668472,
+      "head_sha": "fa0c54ed40c2ff4ad18ec979470a5660f294630f",
+      "label": "superseded relative-benchmark screen fired by the rev-75 dispatch push"
+    },
+    {
+      "run_id": 46687259794,
+      "head_sha": "46821965c3b2005fa0278b2740e1ba7640e1ea51",
+      "label": "noise dispatch: top commit of 4682196 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46687454321,
+      "head_sha": "feae6469b21bcddcf265b8ead333086d1d685fe5",
+      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+    },
+    {
+      "run_id": 46687454394,
+      "head_sha": "feae6469b21bcddcf265b8ead333086d1d685fe5",
+      "label": "noise dispatch: top commit of feae646 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46687496316,
+      "head_sha": "0f5fe2c69cc7e390e1b94f1f93dfe44a2254882f",
+      "label": "noise dispatch: top commit of 0f5fe2c does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46687496395,
+      "head_sha": "0f5fe2c69cc7e390e1b94f1f93dfe44a2254882f",
+      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+    },
+    {
+      "run_id": 46687988293,
+      "head_sha": "43353b319009fc25f9171843a9c8a7a4caa7d739",
+      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+    },
+    {
+      "run_id": 46687988379,
+      "head_sha": "43353b319009fc25f9171843a9c8a7a4caa7d739",
+      "label": "noise dispatch: top commit of 43353b3 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46688343605,
+      "head_sha": "a5038f5f776f23ca5af306c46280a449b9de6b32",
+      "label": "noise dispatch: top commit of a5038f5 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46689212660,
+      "head_sha": "7ce7987640aea07763395835812fad9a027a9378",
+      "label": "noise dispatch: top commit of 7ce7987 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
+      "run_id": 46689564026,
+      "head_sha": "e05533305c34df42f4efad92af136ff55480bad4",
+      "label": "noise dispatch: top commit of e055333 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+    },
+    {
       "run_id": 46643983132,
       "head_sha": "40266d0d57263f25e127bb25fdfa2aa0cc52292f",
-      "label": "superseded relative-benchmark screen ahead of the confirmatory dispatches (head 40266d0d; superseded by a newer run of the same workflow on a newer tree; a screen is never evidence)"
+      "label": "superseded screen (head 40266d0d) \u2014 LISTED LAST ON PURPOSE: it is in_progress (quick screen began ~16:39Z) so the tool's deliberate in_progress hard-error must fire only AFTER every live cancellation below/above has been performed; the abort is the safety rule working as designed, not a partial pass. Its 40-game quick screen completes on its own and needs no cancellation afterwards (re-runs skip it)."
     }
   ],
   "retry_2026_12_01c": "Second pass, 2026-12-01 ~16:00Z. The first two runs (46685548818, 46685562887) reported SUCCESS having cancelled nothing: every listed run is held by the heavy-benchmark RETAINED queue and GitHub reports those as status 'pending' (with 0 jobs and concluded=null), while the tool only cancelled status == 'queued' and printed 'skip' for everything else. Verified live for every entry: status=pending, jobs=0, head_sha matching. The tool now (a) requests cancellation for 'pending' as well as 'queued', (b) reads every requested run back and fails closed if it is still pending/queued/in_progress, and (c) prints the cancelled/skipped sets. Regression coverage added to scripts/test_workflow_concurrency.py (130 checks). No entry, head_sha or safety rule changes: in_progress is still a hard error and the in-flight rev-71 work is not listed.",
   "screen_cleanup_2026_12_01d": "Fourth pass, 2026-12-01 ~16:10Z. The gates are fixed at 4682196 (they now diff the checked-out head sha and name the evidence/scheduling paths as skips), but the screens ALREADY queued still hold the retained heavy group ahead of the confirmatory shards (rev 74 A/topple-0.2.1 recovery and rev 75 B/akimbo-0.1.1). Every run listed here is superseded by a newer run of the same workflow on the same or newer tree, all status=pending with 0 jobs, so no games exist behind them and none has ever started. The NEWEST screen (46687260043, commit 4682196, the fix commit) is deliberately NOT listed: it is the one that exercises the fixed gate in production and proves a workflow-only top commit now skips. Resolution is unchanged: no entry that ever started is touched, in_progress is still a hard error, head_sha is asserted per entry.",
   "noise_cleanup_2026_12_01e": "Fifth pass, 2026-12-01 ~16:20Z. The two REAL dispatches (46686639799 rev 74 A/topple-0.2.1 recovery, 46686668405 rev 75 B/akimbo-0.1.1 full set) are still pending and sit behind a stack of 20 further pending rating-run runs whose own top commit does not touch benches/dispatch.json (verified per run with git diff <sha>~1 <sha>) \u2014 so each one can only resolve to run=false and play nothing, yet each holds the retained heavy queue in front of the campaign. Those are listed here; the two real dispatches are deliberately NOT listed, and the tool's in_progress refusal, per-entry head_sha assertion and read-back verification are unchanged. Also lists 12 superseded RELATIVE-BENCHMARK screens whose top commit the fixed deliberate-screen gate classifies as run=false (same skip list, evaluated per run); their newest counterpart always stays queued.",
-  "screen_cleanup_2026_12_01f": "Sixth pass, 2026-12-01 ~16:35Z, same registered operational recovery. These Relative-strength-benchmark screens are exactly the class cancelled in the fourth pass (superseded by a newer run of the same workflow on the same or newer tree; each is status=pending with 0 jobs and none has ever started, so no games exist behind them and no evidence is lost: a screen is never evidence), but they were left out of the fifth pass's enumeration and still sit AHEAD of the two real dispatches (46686639799 rev 74 A/topple-0.2.1 recovery, 46686668405 rev 75 B/akimbo-0.1.1 full set) in the retained heavy queue \u2014 a ~20-minute quick screen each, ~3 h of delay in front of the registered campaign. The tool's safety rules are unchanged: in_progress is a hard error, each head_sha is asserted, the effect is read back, and already-cancelled entries skip. NOTE (same pass, 2026-12-01 ~16:35Z): the tool itself was dead on arrival at commit d24fbe9 \u2014 a duplicated `fetch-depth` mapping key (0 then 2) made GitHub reject the workflow with a run-level 'workflow file issue' and zero jobs, so the first attempt at this pass (runs 46691324589/46691371824/46691375040) failed before executing. The duplicate key is removed here and scripts/test_workflow_concurrency.py now parses every workflow with a duplicate-key-rejecting loader so this class of defect cannot recur silently."
+  "screen_cleanup_2026_12_01f": "Sixth pass, 2026-12-01 ~16:35Z, same registered operational recovery. These Relative-strength-benchmark screens are exactly the class cancelled in the fourth pass (superseded by a newer run of the same workflow on the same or newer tree; each is status=pending with 0 jobs and none has ever started, so no games exist behind them and no evidence is lost: a screen is never evidence), but they were left out of the fifth pass's enumeration and still sit AHEAD of the two real dispatches (46686639799 rev 74 A/topple-0.2.1 recovery, 46686668405 rev 75 B/akimbo-0.1.1 full set) in the retained heavy queue \u2014 a ~20-minute quick screen each, ~3 h of delay in front of the registered campaign. The tool's safety rules are unchanged: in_progress is a hard error, each head_sha is asserted, the effect is read back, and already-cancelled entries skip. NOTE (same pass, 2026-12-01 ~16:35Z): the tool itself was dead on arrival at commit d24fbe9 \u2014 a duplicated `fetch-depth` mapping key (0 then 2) made GitHub reject the workflow with a run-level 'workflow file issue' and zero jobs, so the first attempt at this pass (runs 46691324589/46691371824/46691375040) failed before executing. The duplicate key is removed here and scripts/test_workflow_concurrency.py now parses every workflow with a duplicate-key-rejecting loader so this class of defect cannot recur silently. MERGE NOTE (~16:45Z): the seventh-pass marker merges this branch's passes (46+9 entries) with the concurrent queue-sweep pass (14 entries, 0ee3c4a) whose merge had dropped the earlier entries; the union is 69 entries, nothing deleted. Ordering is execution-safety only: the 22 live cancellations first (newest-first), the 46 already-cancelled entries (idempotent skip) next, and run 46643983132 last because it is in_progress and the tool's in_progress hard-error would otherwise abort the pass before the live cancellations. Expected outcome of this run: 22 requested cancellations, 46 skips, then a deliberate fail-closed abort on the final entry."
 }

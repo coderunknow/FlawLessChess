@@ -74,10 +74,18 @@ ANCHOR_POOL_CALIBRATION_FAMILY = frozenset({
 
 
 def sha256_file(path: str) -> str:
+    """Platform-independent file digest.
+
+    Reads in binary mode and normalizes Windows CRLF line endings to LF so the
+    digest matches the git-normalized content recorded in provenance, regardless
+    of the checkout's ``core.autocrlf`` setting (actions/checkout defaults to
+    true on Windows, which would otherwise CRLF-ify committed LF files and break
+    every ``run_games_sha256`` / ``merged_sha256`` / suite digest check).
+    """
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
+            h.update(chunk.replace(b"\r\n", b"\n"))
     return h.hexdigest()
 
 
