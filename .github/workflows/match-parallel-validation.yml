@@ -92,6 +92,20 @@ jobs:
             import_run_id=$(python3 -c "import json;print(json.load(open('benches/diagnostics/match-parallel-validation-request.json')).get('artifact_import_run_id') or '')")
           fi
           if [ -n "$import_run_id" ]; then mode=salvage; fi
+          # Deliberate-dispatch gate (same discipline as rating-run/evidence-bridge):
+          # a push-event paths filter matches the WHOLE PR diff, so without this
+          # check every unrelated docs/dispatch push re-runs whatever mode the
+          # marker last described. Only the TOP commit moving the marker is a
+          # dispatch. Fail OPEN on unusable git context (shallow push checkouts):
+          # a deliberate dispatch must always execute; the gate only suppresses
+          # when it can prove the top commit did not move the marker.
+          if [ "$EVENT_NAME" = "push" ]; then
+            touched=$(git diff --name-only HEAD~1 HEAD -- benches/diagnostics/match-parallel-validation-request.json 2>/dev/null || echo unknown)
+            if [ "$touched" != "unknown" ] && ! printf '%s' "$touched" | grep -q .; then
+              mode=none
+              echo "top commit does not move the marker — NOT a dispatch; skipping"
+            fi
+          fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "import_run_id=$import_run_id" >> "$GITHUB_OUTPUT"
           echo "resolved: mode=$mode import_run_id=$import_run_id"

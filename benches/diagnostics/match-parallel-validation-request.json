@@ -15,7 +15,7 @@
     "G2_nps": "per-engine median-NPS ratio parallel/serial in [0.85, 1.15]",
     "G3_results": "per-(opening,pair) score deltas + exact discordance; color-correlated divergence = bias finding"
   },
-  "revision": 8,
-  "rerun_note": "Rev 8 re-fires the identical rev-7 salvage after fixing the study workflow's push credentials (revs 1-7 could never push their committed outputs: the job checkouts used persist-credentials: false, so every commit step died with git exit 128). Same imported run 46367948837, same registered parameters, analyzer unchanged.",
+  "revision": 9,
+  "rerun_note": "Study COMPLETE (salvage of run 46367948837 committed at benches/diagnostics/match-parallel-validation/run-46367948837/): G1 PASS (3.578 / 3.123 busy cores) but G2 FAIL in both modes - per-engine median-NPS ratios parallel/serial 0.48-0.65, far below the registered [0.85, 1.15] band; four concurrent games mean EIGHT single-threaded engine processes on a 4-vCPU runner, so every engine runs near half strength. Registered verdict verdict_accept_parallel=false. Per the operational amendment the confirmatory workflow stays at serial execution; no evidence dispatch is affected. Re-dispatching the study would require a new preregistered hypothesis (e.g. --parallel-games 2, which implies 4 engine processes on 4 vCPUs); none is registered, so this marker schedules nothing further.",
   "artifact_import_run_id": "46367948837"
 }
