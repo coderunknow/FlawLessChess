@@ -1,0 +1,69 @@
+# §8.3 gate-completion runbook (written 2026-12-01, before any of the three runs finished)
+
+Mechanical completion steps for the ENGINE-4 rating gate after dispatches rev 71/72/73 land.
+Registered basis: PREREGISTRATION.md §8.3 replacement amendment (2026-11-28 evening) + the
+2026-11-29 operational amendment (scheduling-only) + the 2026-11-29/12-01 parallel-study
+addendum (confirmatory stays SERIAL). No threshold, seed, suite, sample size or eligibility
+rule may change in any step below.
+
+## 0. State at the time of writing
+
+| set | committed confirmatory runs | missing | completing dispatch |
+|---|---|---|---|
+| A/akimbo-0.1.1 | run-46218811120 (228) + run-46573997411 (8) | shard 35 (slots 140–143, 4 games) | rev 71 → run 46635890642 |
+| A/topple-0.2.1 | run-46216998860 (232) | shards 5+9 (slots 20–23/36–39, 8 games) | rev 72 → run 46636999827 |
+| B/akimbo-0.1.1 | — | all 240 | rev 73 → run 46636069617 |
+
+Each rating-run collects its own shard artifacts (`collect_completed_shards.py`, fail-closed on
+partial uploads), commits `benches/evidence/confirmatory/batch<Y>/<anchor>/run-<id>/`, and runs
+`try_merge_confirmatory.py`, which merges the committed run dirs + the new shards into canonical
+`benches/evidence/batch<Y>/<anchor>/` ONLY when the schedule 0..59 is covered exactly once
+(240 games) — otherwise it prints INCOMPLETE and commits nothing canonical.
+
+## 1. After each run completes
+
+1. Check the run's jobs: `resolve` success; every shard job `success` (a `failure`/`cancelled`
+   shard job means recovery: identify missing indices with
+   `scripts/collect_completed_shards.py` semantics — genuinely missing slots only — and dispatch
+   a recovery revision via `scripts/make_batch_dispatch.py --recovery`; ONE deliberate dispatch
+   per push; never re-run counted slots; the shard timeout is 350 min — 4-game serial shards
+   average ~348 min, so expect occasional timeouts and recover them, never widen the timeout).
+2. Confirm the evidence-bot commit on the PR branch contains the new run dir (+ canonical dir
+   when the set completed). Verify locally after fetching:
+   `python3 scripts/verify_evidence.py --plan benches/gate-plan.json --pool benches/anchor-pool.json`
+   (passes whenever every planned anchor has canonical evidence; until step 2 lands the §8.3
+   plan, the committed plan still names the original three anchors).
+3. ENGINE-7 identity unaffected: these runs build the frozen ENGINE-4 target `cb7242c` and check
+   binary SHA-256 `bbf9582…`; no `src/` change is involved or allowed.
+
+## 2. When all four §8.3 sets are canonical
+
+1. Generate the registered §8.3 plan (tool refuses any other set):
+   `python3 scripts/make_gate_plan.py --replacement-8-3 --batch-anchors wowl-1.3.7 topple-0.1.1 wyldchess-1.1 topple-0.2.1 akimbo-0.1.1 --out benches/gate-plan.json`
+   (carries engine hash `bbf9582…`, suites, controls, seeds, and the registered screening
+   history verbatim from the current verified plan; only anchors + selection rule change).
+2. Validate: `python3 scripts/verify_evidence.py --plan benches/gate-plan.json --pool benches/anchor-pool.json`
+   must print OK (all five anchors × both batches canonical, 240 counted games each, hashes ok).
+3. Dry-run the estimator exactly as rating-gate.yml does (build /tmp/gate-args.txt from the plan
+   with the workflow's heredoc, then `python3 scripts/rating_estimator.py gate $(tr '\n' ' ' < /tmp/gate-args.txt)`).
+   Expect the sole previously-failing check (anchor eligibility) to flip to PASS with 4 jointly
+   eligible anchors, and the gate verdict to be decided by the registered rule:
+   unrounded `ci95_calibrated[0] > 2000` for Batch A, Batch B and combined + both null controls.
+4. Commit `benches/gate-plan.json` (one commit, message citing the §8.3 amendment), push to the
+   PR branch (+ session branch). The push triggers rating-gate (paths include benches/gate-plan.json).
+5. Hosted gate must be GREEN on the final head. If it is red, read the fail-closed reason and fix
+   mechanics only (never the rule).
+
+## 3. Final closure (Phases G/I/J/K)
+
+1. Fresh full-diff review of the final head (Phase G) — at minimum the diff since the last
+   reviewed checkpoint, all workflows and scripts touched this session.
+2. Full hosted CI green on the exact final head (Phase I): ubuntu/windows/msrv/windows-artifact,
+   anchor-verify (incl. bench signature `4ba9e3cc338dcba7`), evidence-bridge, concurrency-smoke;
+   rating-gate green after step 2.4; Kilo Code Review's external-billing failure documented as
+   not content-related.
+3. Docs reconciliation (Phase J): PREREGISTRATION (no new entries needed unless a recovery
+   deviates), MERGE_READINESS.md + STATUS.md final checkpoints, PR description rewritten to the
+   final state (gate result table, final verdict).
+4. Gate checklist + final report with the verdict (Phase K). PR stays OPEN and unmerged; no tag,
+   release, or package.
