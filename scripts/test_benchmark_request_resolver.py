@@ -186,6 +186,51 @@ def test_the_screen_profile_still_runs_the_ablation_variants() -> None:
     check("counter_move" in out, "the ablation mask of the counter-move variant is exported")
 
 
+def test_the_screen_profile_carries_the_per_engine_module_masks() -> None:
+    """The paired A/B screen declares the module mask of each side.
+
+    The resolver must carry `modules` (candidate) and `baseline_modules`
+    (baseline) through to the matrix, so the harness can run ONE binary in two
+    configurations. The extended profile still refuses them: it measures the
+    full candidate only.
+    """
+    variants = [
+        {"name": "full", "ablate": "", "modules": "", "baseline_modules": ""},
+        {"name": "king-attack", "ablate": "", "modules": "king_attack", "baseline_modules": ""},
+    ]
+    rc, out, _err = resolve(
+        {
+            "schema": 1,
+            "profile": "screen",
+            "seed": 1,
+            "variants": variants,
+            "opening_suites": ["benches/openings-20.txt"],
+        }
+    )
+    check(rc == 0, "the screen profile accepts module variants")
+    resolved = json.loads(
+        [line for line in out.splitlines() if line.startswith("variants=")][0][len("variants="):]
+    )
+    check(len(resolved) == 2, "both variants survive the resolver")
+    check(resolved[1]["modules"] == "king_attack", "the candidate module mask is carried")
+    check(resolved[1]["baseline_modules"] == "", "the baseline module mask is carried")
+    check(resolved[0]["modules"] == "", "a variant without module masks defaults to empty")
+
+    rc, _out, err = resolve(
+        {
+            "schema": 1,
+            "profile": "extended",
+            "seed": 1,
+            "variants": [
+                {"name": "king-attack", "ablate": "", "modules": "king_attack", "baseline_modules": ""}
+            ],
+            "opening_suites": BATCH_SUITES,
+        }
+    )
+    check(rc != 0, "the extended profile refuses a module variant")
+    check("module variants" in err, "the rejection names the module variants")
+
+
 def test_an_unknown_profile_is_rejected() -> None:
     rc, _out, err = resolve(
         {"schema": 1, "profile": "nonsense", "seed": 1, "variants": [FULL]}
@@ -312,6 +357,7 @@ def main() -> int:
     test_the_module_vocabulary_is_enforced()
     test_the_extended_profile_rejects_what_it_cannot_measure()
     test_the_screen_profile_still_runs_the_ablation_variants()
+    test_the_screen_profile_carries_the_per_engine_module_masks()
     test_an_unknown_profile_is_rejected()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0

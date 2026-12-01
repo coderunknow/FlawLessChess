@@ -244,6 +244,9 @@ pub struct EvalBreakdown {
     pub king_safety: i32,
     /// Attacker-weighted king-zone danger (module `king_danger`; default off).
     pub king_danger: i32,
+    /// Attacker-material-weighted pressure on the 5x5 sphere around the king
+    /// (module `king_attack`; default off).
+    pub king_attack: i32,
     pub bishop_pair: i32,
     pub rook_file: i32,
     pub space: i32,
@@ -314,6 +317,7 @@ struct ColorEval {
     pawn_structure: i32,
     king_safety: i32,
     king_danger: i32,
+    king_attack: i32,
     bishop_pair: i32,
     rook_file: i32,
     space: i32,
@@ -335,6 +339,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         pawn_structure: 0,
         king_safety: 0,
         king_danger: 0,
+        king_attack: 0,
         bishop_pair: 0,
         rook_file: 0,
         space: 0,
@@ -852,6 +857,25 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         out.eg += danger / 4;
     }
 
+    // king attack (module `king_attack`; second, independent follow-up to the
+    // documented king-attack attribution weakness). Unlike `king_danger`
+    // (classical unit count over the pressed 3x3 zone) this term measures the
+    // attacker's MATERIAL weight and uses a wider, clipped 5x5 sphere around
+    // the king, with a quadratic response:
+    //   units  = sum over enemy attackers of (piece value x pressed squares)
+    //   danger = -(units^2 / DANGER_DIVISOR)
+    // The attack sets are the real, block-aware magic-bitboard sets, so a
+    // piece hidden behind its own blocker contributes nothing. Default OFF:
+    // with the module disabled the default eval path is unchanged and the
+    // ENGINE-7 identity (bench 4ba9e3cc338dcba7) is preserved. Tapered like
+    // the other king terms (mg full, eg quarter).
+    if crate::ablation::module_active(crate::ablation::KING_ATTACK) {
+        let ka = crate::king_attack::danger(pos, color);
+        out.king_attack = ka;
+        out.mg += ka;
+        out.eg += ka / 4;
+    }
+
     out
 }
 
@@ -975,6 +999,7 @@ pub fn breakdown(pos: &Position) -> EvalBreakdown {
         pawn_structure: w.pawn_structure - b.pawn_structure,
         king_safety: w.king_safety - b.king_safety,
         king_danger: w.king_danger - b.king_danger,
+        king_attack: w.king_attack - b.king_attack,
         bishop_pair: w.bishop_pair - b.bishop_pair,
         rook_file: w.rook_file - b.rook_file,
         space: w.space - b.space,
@@ -1220,5 +1245,79 @@ mod tests {
         let pos = crate::position::Position::from_fen(fen).expect("fen");
         let b = breakdown(&pos);
         assert_eq!(b.king_danger, -27 * TEMPO, "net 27 units x TEMPO");
+    }
+
+    // ---- king_attack module tests (module `king_attack`, DEFAULT OFF) ----
+    // Independent positions only (none of them come from the trap-fixture
+    // needle set); the term is validated by formula pins, attacker weighting,
+    // blocker awareness and colour symmetry — never fitted to fixtures
+    // (PREREGISTRATION: no fixture-fitting).
+
+    /// The term is zero in the start position even when the module is on: no
+    /// enemy piece bears on either king's sphere.
+    #[test]
+    fn king_attack_is_zero_in_the_start_position() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_ATTACK);
+        let pos = crate::position::Position::startpos();
+        let b = breakdown(&pos);
+        assert_eq!(b.king_attack, 0, "no attackers in the opening position");
+    }
+
+    /// Formula pin: a black rook on h2 presses three squares of the white
+    /// king's (clipped) sphere -> 3 x 500 = 1500 units ->
+    /// 1500^2 / 121500 = 18 cp.
+    #[test]
+    fn king_attack_formula_pin() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_ATTACK);
+        let pos = crate::position::Position::from_fen("7k/8/8/8/8/8/7r/K7 w - - 0 1").expect("fen");
+        let b = breakdown(&pos);
+        assert_eq!(b.king_attack, -18);
+    }
+
+    /// Attacker weighting: the same pressed geometry costs strictly more when
+    /// a queen presses it than when a rook does.
+    #[test]
+    fn king_attack_is_attacker_weighted() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_ATTACK);
+        let rook =
+            crate::position::Position::from_fen("7k/8/8/8/8/8/7r/K7 w - - 0 1").expect("fen");
+        let queen =
+            crate::position::Position::from_fen("7k/8/8/8/8/8/7q/K7 w - - 0 1").expect("fen");
+        let br = breakdown(&rook);
+        let bq = breakdown(&queen);
+        assert!(
+            bq.king_attack < br.king_attack,
+            "a queen must weigh more than a rook: {} vs {}",
+            bq.king_attack,
+            br.king_attack
+        );
+    }
+
+    /// Blockers are respected end to end: the same rook, blocked by a pawn,
+    /// contributes nothing.
+    #[test]
+    fn king_attack_respects_blockers() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_ATTACK);
+        let open =
+            crate::position::Position::from_fen("7k/8/8/8/8/8/7r/K7 w - - 0 1").expect("fen");
+        let blocked =
+            crate::position::Position::from_fen("7k/8/8/8/8/8/4p2r/K7 w - - 0 1").expect("fen");
+        assert!(breakdown(&open).king_attack < 0);
+        assert_eq!(breakdown(&blocked).king_attack, 0);
+    }
+
+    /// Colour symmetry: mirroring the board flips the sign of the term.
+    #[test]
+    fn king_attack_is_mirror_symmetric() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_ATTACK);
+        let white =
+            crate::position::Position::from_fen("7k/8/8/8/8/8/7r/K7 w - - 0 1").expect("fen");
+        let mirrored =
+            crate::position::Position::from_fen("7k/R7/8/8/8/8/8/K7 b - - 0 1").expect("fen");
+        assert_eq!(
+            breakdown(&white).king_attack,
+            -breakdown(&mirrored).king_attack,
+            "mirrored danger must be the negation"
+        );
     }
 }

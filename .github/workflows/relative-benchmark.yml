@@ -112,7 +112,7 @@ jobs:
           python3 - "$INPUT_MODULES" <<'PY'
           import sys
           spec = sys.argv[1].strip()
-          allowed = {"pawn_structure", "fortress", "progress", "htn", "king_safety", "king_danger"}
+          allowed = {"pawn_structure", "fortress", "progress", "htn", "king_safety", "king_danger", "king_attack"}
           if spec not in ("", "all"):
               names = [n.strip() for n in spec.split(",") if n.strip()]
               unknown = [n for n in names if n not in allowed]
@@ -147,7 +147,7 @@ jobs:
             # as the request-level `modules` output.
             printf 'profile=%s\n' "$INPUT_PROFILE" >> "$GITHUB_OUTPUT"
             printf 'seed=%s\n' "$INPUT_SEED" >> "$GITHUB_OUTPUT"
-            printf 'variants=[{"name":"full","ablate":"","modules":"%s"}]\n' "$INPUT_MODULES" >> "$GITHUB_OUTPUT"
+            printf 'variants=[{"name":"full","ablate":"","modules":"%s","baseline_modules":""}]\n' "$INPUT_MODULES" >> "$GITHUB_OUTPUT"
             printf 'modules=%s\n' "$INPUT_MODULES" >> "$GITHUB_OUTPUT"
             # The quick profile is the 20-opening screen. The screen and extended profiles are
             # the 100-opening tournament and are frozen to the two batch suites, so a manual
@@ -175,9 +175,14 @@ jobs:
               if not isinstance(variant, dict) or "name" not in variant:
                   raise SystemExit("every variant needs a name")
               variant.setdefault("ablate", "")
+              # Per-engine module masks. `modules` is handed to the CANDIDATE engine
+              # process and `baseline_modules` to the BASELINE engine process, so the
+              # paired A/B screen can run ONE binary in two configurations (a module
+              # on for one side, off for the other).
               variant.setdefault("modules", "")
+              variant.setdefault("baseline_modules", "")
               mspec = variant["modules"].strip()
-              allowed = {"pawn_structure", "fortress", "progress", "htn", "king_safety", "king_danger"}
+              allowed = {"pawn_structure", "fortress", "progress", "htn", "king_safety", "king_danger", "king_attack"}
               if mspec not in ("", "all"):
                   names = [n.strip() for n in mspec.split(",") if n.strip()]
                   unknown = [n for n in names if n not in allowed]
@@ -190,10 +195,16 @@ jobs:
               # The extended job runs the full candidate and nothing else: it does not consume
               # the variants, and it does not consume the suites. A request that asks for
               # something the job would ignore is rejected here rather than measured wrongly.
-              if len(variants) != 1 or variants[0].get("name") != "full" or variants[0].get("ablate", ""):
+              if (
+                  len(variants) != 1
+                  or variants[0].get("name") != "full"
+                  or variants[0].get("ablate", "")
+                  or variants[0].get("modules", "")
+                  or variants[0].get("baseline_modules", "")
+              ):
                   raise SystemExit(
                       "the extended profile runs the full candidate only; it does not support "
-                      "ablation variants"
+                      "ablation variants or module variants"
                   )
               if suites != ["benches/rating-openings-100-batchA.txt", "benches/rating-openings-100-batchB.txt"]:
                   raise SystemExit(
@@ -302,6 +313,8 @@ jobs:
             --seed "$QUICK_SEED" \
             --candidate-sha "$CANDIDATE_SHA" \
             --baseline-sha "$BASELINE_SHA" \
+            --candidate-modules "${{ matrix.variant.modules }}" \
+            --baseline-modules "${{ matrix.variant.baseline_modules }}" \
             --out "benchmark-output/quick-${GITHUB_RUN_ID}-${{ matrix.variant.name }}"
 
       - name: Publish the benchmark summary (job summary and pull request comment)

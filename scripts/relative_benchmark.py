@@ -312,6 +312,19 @@ def _cpu_model() -> str | None:
 
 
 def run_benchmark(args: argparse.Namespace) -> int:
+    # The effective module mask of each engine process. `None` means "inherit the
+    # runner's own FLAWLESS_MODULES"; an explicit value (including the empty string)
+    # is handed to that engine process only.
+    candidate_modules = (
+        os.environ.get("FLAWLESS_MODULES", "")
+        if args.candidate_modules is None
+        else args.candidate_modules
+    )
+    baseline_modules = (
+        os.environ.get("FLAWLESS_MODULES", "")
+        if args.baseline_modules is None
+        else args.baseline_modules
+    )
     out = Path(args.out).resolve()
     if out.exists():
         raise SystemExit(f"refusing to overwrite existing benchmark evidence directory: {out}")
@@ -388,6 +401,13 @@ def run_benchmark(args: argparse.Namespace) -> int:
         # seed are indistinguishable in the record. The pinned baseline predates both switches and
         # always plays the full evaluation.
         **candidate_env_identity(),
+        # The per-engine module masks are part of the identity of the measured run: the
+        # paired A/B screen runs ONE binary in two configurations (a module on for one
+        # side, off for the other), and without this record the two sides of the
+        # comparison are indistinguishable in the saved evidence.
+        "candidate_modules": candidate_modules,
+        "baseline_modules": baseline_modules,
+        "per_side_modules_applies_to": "candidate and baseline processes, per side",
         "statistics": {
             "bootstrap_replicates": BOOTSTRAP_REPLICATES,
             "bootstrap_seed": bootstrap_seed,
@@ -422,6 +442,10 @@ def run_benchmark(args: argparse.Namespace) -> int:
         "--max-replays-per-game", "0",
         "--batch-id", f"relative-{args.profile}-seed-{args.seed}",
     ]
+    # The module mask travels with the engine process, not with the batch: the candidate
+    # and the baseline may be the SAME binary in two different configurations.
+    match_cmd += ["--white-env", f"FLAWLESS_MODULES={candidate_modules}"]
+    match_cmd += ["--black-env", f"FLAWLESS_MODULES={baseline_modules}"]
     started = time.monotonic()
     completed = subprocess.run(match_cmd, cwd=ROOT, check=False)
     elapsed = time.monotonic() - started
@@ -544,7 +568,18 @@ def aggregate_runs(args: argparse.Namespace) -> int:
         validation_errors.append(
             f"replicate ablation masks differ ({sorted(ablate_masks)}); runs cannot be combined"
         )
+    # Two records of the same fact, kept side by side: the mask the candidate
+    # inherited from the runner (`flawless_modules`) and the EFFECTIVE per-side
+    # masks the two engine processes were handed. Either one differing between
+    # replicates makes them uncombinable.
     module_masks = {m.get("flawless_modules", "") for m, _g, _s in runs}
+    if len(module_masks) != 1:
+        validation_errors.append(
+            f"replicate module masks differ ({sorted(module_masks)}); runs cannot be combined"
+        )
+    module_masks = {
+        (m.get("candidate_modules", ""), m.get("baseline_modules", "")) for m, _g, _s in runs
+    }
     if len(module_masks) != 1:
         validation_errors.append(
             f"replicate module masks differ ({sorted(module_masks)}); runs cannot be combined"
@@ -641,6 +676,12 @@ def make_parser() -> argparse.ArgumentParser:
     run.add_argument("--out", required=True, help="new evidence directory; existing directories are never overwritten")
     run.add_argument("--candidate-sha", default=None)
     run.add_argument("--baseline-sha", default=None)
+    run.add_argument("--candidate-modules", default=None,
+                     help="FLAWLESS_MODULES value handed to the CANDIDATE engine process only "
+                          "(default: the runner's own FLAWLESS_MODULES)")
+    run.add_argument("--baseline-modules", default=None,
+                     help="FLAWLESS_MODULES value handed to the BASELINE engine process only "
+                          "(default: the runner's own FLAWLESS_MODULES)")
     run.set_defaults(func=run_benchmark)
     aggregate = sub.add_parser("aggregate", help="combine three completed extended replicate artifacts")
     aggregate.add_argument("--runs-root", required=True)

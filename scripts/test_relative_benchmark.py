@@ -438,6 +438,59 @@ def test_candidate_env_identity_records_both_switches() -> None:
                 _os.environ[k] = v
 
 
+def test_replicates_with_different_module_masks_cannot_be_combined() -> None:
+    """The module mask is part of the run identity, exactly like the ablation mask.
+
+    The paired A/B screen runs ONE binary in two configurations, so a pooled
+    summary that mixes two module masks would be meaningless. The aggregation
+    must refuse the mix instead of quietly producing a number.
+    """
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "runs"
+        suite_lines = random_legal_opening_lines(100, 59)
+        for run_no in range(1, 4):
+            run = root / f"replicate-{run_no}"
+            match = run / "match"
+            match.mkdir(parents=True)
+            rb.write_openings(run / "openings.used.txt", suite_lines, 20261124 + run_no)
+            games: list[dict] = []
+            for index, (name, _moves) in enumerate(suite_lines):
+                pair = make_pair(name, "1-0", "1/2-1/2")
+                for row in pair:
+                    row["schedule_index"] = index * 2 + (0 if row["color_pair"] == "AB" else 1)
+                games.extend(pair)
+            (match / "games.jsonl").write_text(
+                "".join(json.dumps(row) + "\n" for row in games), encoding="utf-8"
+            )
+            (run / "summary.json").write_text(json.dumps({"valid": True}), encoding="utf-8")
+            manifest = {
+                "kind": "relative_engine_match",
+                "profile": "extended",
+                "status": "completed",
+                "seed": 20261124 + run_no,
+                "candidate_commit": "candidate-sha",
+                "baseline_commit": "baseline-sha",
+                "candidate_binary": {"sha256": "c" * 64},
+                "baseline_binary": {"sha256": "b" * 64},
+                "opening_suites": [{"path": "suite.txt", "sha256": "a" * 64}],
+                "opening_order_file": "openings.used.txt",
+                "opening_order_sha256": rb.sha256_file(run / "openings.used.txt"),
+                "flawless_ablate": "",
+                "candidate_modules": "king_attack" if run_no != 2 else "",
+                "baseline_modules": "",
+                "elapsed_seconds": 1.0,
+            }
+            (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        out = Path(td) / "aggregate-mixed-modules"
+        code = rb.aggregate_runs(Namespace(runs_root=str(root), out=str(out), bootstrap_seed=75))
+        result = json.loads((out / "aggregate-summary.json").read_text(encoding="utf-8"))
+        check(code != 0, "replicates under different module masks cannot be combined")
+        check(not result["valid"], "mixed module masks invalidate the aggregate")
+        check(any("module masks differ" in e for e in result["validation_errors"]),
+              "the mixed module mask is reported as a validation error")
+
+
 def main() -> int:
     test_openings_are_verified_and_shuffle_reproducible()
     test_color_pairing_and_wdl_summary()
@@ -450,6 +503,7 @@ def main() -> int:
     test_missing_opening_order_digest_is_rejected()
     test_replicates_with_different_ablation_masks_cannot_be_combined()
     test_candidate_env_identity_records_both_switches()
+    test_replicates_with_different_module_masks_cannot_be_combined()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
 

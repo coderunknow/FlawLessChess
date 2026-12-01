@@ -66,6 +66,9 @@ while True:
         continue
     cmd = parts[0]
     if cmd == "uci":
+        if mode == "envreport" and marker:
+            with open(marker, "w") as fh:
+                fh.write(os.environ.get("FLAWLESS_MODULES", ""))
         print("uciok", flush=True)
     elif cmd == "isready":
         print("readyok", flush=True)
@@ -440,6 +443,65 @@ def test_e2e_error_abort_alternating_seats():
               "failures occurred in opposite seats (AB/BA reversal)")
 
 
+def test_e2e_per_engine_env_override():
+    """The module mask travels with the ENGINE process, not with the batch.
+
+    The paired A/B screen runs ONE binary in two configurations (a module on for
+    the candidate, off for the baseline). The override must therefore reach the
+    spawned engine process, and the manifest must record what each side ran
+    with — otherwise the two sides of the comparison are indistinguishable in
+    the saved evidence.
+    """
+    with tempfile.TemporaryDirectory() as td:
+        stub = write_stub(td)
+        white_marker = os.path.join(td, "white_modules.txt")
+        black_marker = os.path.join(td, "black_modules.txt")
+        op = os.path.join(td, "openings.txt")
+        with open(op, "w") as f:
+            f.write("\n".join(OPENINGS_MATE) + "\n")
+        out = os.path.join(td, "batch-env")
+        cmd = [sys.executable, os.path.join(HERE, "match.py"),
+               "--white-cmd", f"{sys.executable} {stub} envreport {white_marker}",
+               "--black-cmd", f"{sys.executable} {stub} envreport {black_marker}",
+               "--openings", op, "--out", out,
+               "--movetime", "50", "--repetitions", "1",
+               "--max-errors-per-side", "1", "--max-replays-per-game", "0",
+               "--white-env", "FLAWLESS_MODULES=king_attack",
+               "--black-env", "FLAWLESS_MODULES="]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        check(proc.returncode == 0, f"the batch with per-engine env runs (rc={proc.returncode})")
+        check(os.path.exists(white_marker), "the white engine reported its module mask")
+        check(os.path.exists(black_marker), "the black engine reported its module mask")
+        if os.path.exists(white_marker):
+            check(open(white_marker).read() == "king_attack",
+                  "the white engine process saw its own module mask")
+        if os.path.exists(black_marker):
+            check(open(black_marker).read() == "",
+                  "the black engine process saw the baseline module mask")
+        meta = json.load(open(os.path.join(out, "meta.json")))
+        check(meta.get("engine_env") == {"white": {"FLAWLESS_MODULES": "king_attack"},
+                                         "black": {"FLAWLESS_MODULES": ""}},
+              f"the manifest records the per-engine env (got {meta.get('engine_env')})")
+        check(meta.get("flawless_modules") == {"white": "king_attack", "black": ""},
+              f"the manifest records the effective module masks (got {meta.get('flawless_modules')})")
+
+
+def test_parse_env_overrides():
+    check(match.parse_env_overrides([]) == {}, "no overrides -> empty mapping")
+    check(match.parse_env_overrides(["A=1", "B=x=y"]) == {"A": "1", "B": "x=y"},
+          "KEY=VALUE pairs parse, value may contain '='")
+    try:
+        match.parse_env_overrides(["nope"])
+        check(False, "a malformed override is a hard error")
+    except ValueError:
+        check(True, "a malformed override is a hard error")
+    try:
+        match.parse_env_overrides(["=1"])
+        check(False, "an empty override key is a hard error")
+    except ValueError:
+        check(True, "an empty override key is a hard error")
+
+
 def main():
     test_parse_tc()
     test_game_clock()
@@ -452,6 +514,8 @@ def main():
     test_e2e_move_cap()
     test_e2e_shard_manifest()
     test_e2e_exact_schedule_index_recovery()
+    test_parse_env_overrides()
+    test_e2e_per_engine_env_override()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
 
