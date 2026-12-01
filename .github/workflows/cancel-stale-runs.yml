@@ -104,6 +104,8 @@ jobs:
                   fail(f"entry {entry.get('run_id')}: head_sha {sha!r} is not a full "
                        f"40-character commit sha (length {len(sha)})")
 
+          cancelled = []
+          skipped = []
           for entry in runs:
               rid, want = entry["run_id"], entry["head_sha"]
               label = entry.get("label", "")
@@ -119,15 +121,50 @@ jobs:
               status = run.get("status")
               if status == "in_progress":
                   fail(f"run {rid} is in_progress — refusing to touch a running campaign")
-              if status == "queued":
+              if status == "pending":
+                  # A run held by the heavy-benchmark RETAINED queue reports
+                  # `pending`, not `queued`. The previous revision treated only
+                  # `queued` as cancellable and printed "skip" for everything
+                  # else, so runs 46685548818 / 46685562887 reported success
+                  # having cancelled nothing while the ten listed runs stayed
+                  # pending. Never silently skip a run this tool was asked to
+                  # cancel: either it moves to cancelled, or this fails closed.
+                  cancel = subprocess.run(
+                      ["gh", "api", "-X", "POST",
+                       f"/repos/{repo}/actions/runs/{rid}/cancel"],
+                      capture_output=True, text=True)
+                  if cancel.returncode != 0:
+                      fail(f"run {rid}: cancel of a pending run failed: {cancel.stderr[:300]}")
+                  cancelled.append(rid)
+                  print(f"requested cancellation of pending run {rid} ({label})")
+              elif status == "queued":
                   cancel = subprocess.run(
                       ["gh", "api", "-X", "POST",
                        f"/repos/{repo}/actions/runs/{rid}/cancel"],
                       capture_output=True, text=True)
                   if cancel.returncode != 0:
                       fail(f"run {rid}: cancel failed: {cancel.stderr[:300]}")
-                  print(f"cancelled stale queued run {rid} ({label})")
+                  cancelled.append(rid)
+                  print(f"requested cancellation of queued run {rid} ({label})")
               else:
+                  skipped.append((rid, status, run.get("conclusion")))
                   print(f"run {rid}: status={status} conclusion={run.get('conclusion')} — skip")
+
+          # Verify the effect instead of trusting the request: read every run
+          # back and require that what we asked to cancel is no longer pending.
+          failures = []
+          for rid in cancelled:
+              reread = json.loads(subprocess.run(
+                  ["gh", "api", f"/repos/{repo}/actions/runs/{rid}"],
+                  capture_output=True, text=True).stdout)
+              after = reread.get("status")
+              print(f"verify run {rid}: status={after} conclusion={reread.get('conclusion')}")
+              if after in ("pending", "queued", "in_progress"):
+                  failures.append(f"run {rid} still {after} after a successful cancel request")
+          print(f"cancelled={cancelled} skipped={[s[0] for s in skipped]}")
+          if failures:
+              for message in failures:
+                  print(f"::error::cancel-stale-runs: {message}")
+              sys.exit(1)
           print("done")
           PY
