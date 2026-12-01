@@ -17,7 +17,7 @@ runs all `queued`. The fix bounds concurrency without losing any work.
 
 | Family | Concurrent jobs (aggregate) | Members | Queue |
 | --- | --- | --- | --- |
-| **heavy-benchmark** | **16** | `rating-run.yml`, `relative-benchmark.yml` | shared `flawlesschess-heavy-benchmark-queue` |
+| **heavy-benchmark** | **64** (since 2026-12-01; was 16) | `rating-run.yml`, `relative-benchmark.yml` | shared `flawlesschess-heavy-benchmark-queue` |
 | **medium-integration** | **8** | `anchor-verify.yml`, `engine-probe.yml` | shared `flawlesschess-medium-integration-queue` |
 | **light-utility** | per-workflow | `evidence-bridge.yml`, `rating-gate.yml`, `anchor-research.yml`, `concurrency-smoke.yml` | private `flawlesschess-light-*` group each |
 | **light-ci** | unbounded, independent | `ci.yml` | none — stays responsive |
@@ -36,6 +36,22 @@ Budget rationale (2026-11-29, initial):
   worst-case concurrent leaves headroom without starving CI.
 * CI stays out of both queues on purpose: lint/unit-test checks must never
   wait hours behind a campaign.
+
+**2026-12-01 campaign-completion amendment (scheduling-only, HEAVY_BUDGET
+16 → 64).** The registered §8.3 campaign completion (rev 71/72/73: 252
+remaining counted games at the registered 40/15 wall-clock TC, observed mean
+≈ 59 min/game from 236 committed games) cannot finish inside its completion
+window under a 16-job cap: a 60-shard confirmatory set would need ≥ 4 serial
+matrix waves (≈ 18–24 h) on top of the queued recovery sets. The 2026-11-29
+incident itself observed ≥ 40 concurrent shard jobs sustained by the account
+(the jobs ran; only downstream CI starved), so the hard constraint is the
+account runner pool, not 16. Raising the matrix cap to 64 lets GitHub's
+runner pool schedule whatever it can sustain (jobs beyond capacity queue at
+the runner level and start as slots free; none are cancelled) while the
+heavy-run QUEUE keeps serializing campaigns exactly as before. No shard,
+game, seed, threshold, evidence shape or recovery semantics change; CI
+contention during the overnight final window is accepted on purpose and the
+budget review is recorded here rather than silently drifting.
 
 ## How serialization works
 

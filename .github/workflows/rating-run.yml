@@ -430,9 +430,12 @@ jobs:
     strategy:
       fail-fast: false
       # Heavy-workload budget (docs/WORKFLOW_CONCURRENCY.md): cap aggregate
-      # concurrent shard jobs at 16. This limits scheduling only — the matrix
-      # still contains every registered shard_index and every shard still runs.
-      max-parallel: 16
+      # concurrent shard jobs at HEAVY_BUDGET (64 since the 2026-12-01
+      # campaign-completion amendment; was 16). This limits scheduling only —
+      # the matrix still contains every registered shard_index and every shard
+      # still runs; jobs beyond the account's runner capacity queue at the
+      # runner level and start as slots free, never cancelled.
+      max-parallel: 64
       matrix:
         shard_index: ${{ fromJson(needs.resolve.outputs.indices) }}
     steps:

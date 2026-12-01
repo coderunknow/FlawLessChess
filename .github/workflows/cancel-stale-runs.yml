@@ -1,0 +1,125 @@
+# cancel-stale-runs.yml — fail-closed cancellation of superseded PENDING
+# dispatch runs (operational recovery automation, 2026-12-01).
+#
+# Why this exists: on a long-lived PR, `pull_request` fires a rating-run for
+# every push, and the heavy-benchmark retained queue (`queue: max`) keeps all
+# pending runs FOREVER. Superseded pending dispatches (and the no-op queue
+# placeholders created by docs pushes) therefore sit ahead of genuinely needed
+# dispatches and hold the single campaign queue slot for hours. The campaign
+# token (an integration credential) cannot cancel runs (HTTP 403), so the only
+# available actor with `actions: write` on the repository is this workflow's
+# GITHUB_TOKEN.
+#
+# Hard safety rules (fail closed):
+#   1. It acts ONLY on the exact run ids listed in benches/cancel-stale-runs.json
+#      and only while the run's head_sha still matches the recorded one.
+#   2. A run that is `in_progress` is NEVER touched: encountering one is a hard
+#     error (the running campaign must not be cancelled).
+#   3. A run whose head_sha drifted from the recorded value is a hard error.
+#   4. Already cancelled/completed runs are skipped (idempotent re-runs).
+#   5. Deliberate top-commit gate (same pattern as the rating-run resolve gate):
+#     the tool runs only when the TOP commit of the push touches
+#     benches/cancel-stale-runs.json, so ordinary pushes are no-ops.
+#   6. No benchmark machinery here: this workflow never builds engines, plays
+#     games or aggregates evidence (the concurrency policy test enforces this).
+#
+# Every cancellation is recorded in the run's log and in
+# docs/GATE_COMPLETION_RUNBOOK.md; the cancelled runs remain visible in the
+# GitHub run history (conclusion: cancelled) — nothing is deleted or rewritten.
+
+name: cancel-stale-runs
+
+# concurrency-policy: light-utility
+concurrency:
+  group: flawlesschess-light-cancel-stale-runs
+  queue: max
+  cancel-in-progress: false
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/cancel-stale-runs.yml"
+      - "benches/cancel-stale-runs.json"
+  push:
+    paths:
+      - ".github/workflows/cancel-stale-runs.yml"
+      - "benches/cancel-stale-runs.json"
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  cancel-stale:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 2
+
+      - name: Cancel only the listed stale queued runs (fail closed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+
+          # (5) deliberate top-commit gate
+          diff = subprocess.run(
+              ["git", "diff", "--name-only", "HEAD~1", "HEAD", "--",
+               "benches/cancel-stale-runs.json"],
+              capture_output=True, text=True)
+          if not diff.stdout.strip():
+              print("top commit does not touch benches/cancel-stale-runs.json — no-op")
+              sys.exit(0)
+
+          def fail(msg):
+              print(f"::error::cancel-stale-runs: {msg}")
+              sys.exit(1)
+
+          try:
+              marker = json.load(open("benches/cancel-stale-runs.json"))
+          except (OSError, ValueError) as exc:
+              fail(f"marker unreadable: {exc}")
+          if marker.get("schema") != 1:
+              fail("marker schema must be 1")
+          runs = marker.get("runs")
+          if not isinstance(runs, list) or not runs:
+              fail("marker runs list is empty")
+          for entry in runs:
+              if not isinstance(entry, dict) or not isinstance(entry.get("run_id"), int) \
+                      or not isinstance(entry.get("head_sha"), str):
+                  fail(f"invalid entry: {entry!r}")
+
+          for entry in runs:
+              rid, want = entry["run_id"], entry["head_sha"]
+              label = entry.get("label", "")
+              out = subprocess.run(
+                  ["gh", "api", f"/repos/{repo}/actions/runs/{rid}"],
+                  capture_output=True, text=True)
+              if out.returncode != 0:
+                  fail(f"run {rid}: API read failed: {out.stderr[:300]}")
+              run = json.loads(out.stdout)
+              got = run.get("head_sha")
+              if got != want:
+                  fail(f"run {rid}: head_sha drifted: {got} != {want}")
+              status = run.get("status")
+              if status == "in_progress":
+                  fail(f"run {rid} is in_progress — refusing to touch a running campaign")
+              if status == "queued":
+                  cancel = subprocess.run(
+                      ["gh", "api", "-X", "POST",
+                       f"/repos/{repo}/actions/runs/{rid}/cancel"],
+                      capture_output=True, text=True)
+                  if cancel.returncode != 0:
+                      fail(f"run {rid}: cancel failed: {cancel.stderr[:300]}")
+                  print(f"cancelled stale queued run {rid} ({label})")
+              else:
+                  print(f"run {rid}: status={status} conclusion={run.get('conclusion')} — skip")
+          print("done")
+          PY

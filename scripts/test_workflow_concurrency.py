@@ -16,8 +16,9 @@ unrelated CI. These tests parse the REAL workflow files and fail closed:
   * ``cancel-in-progress: true`` and single-pending (non-``max``) queues are
     rejected wherever benchmark requests must be retained.
 
-Budgets are deliberate and documented: HEAVY_BUDGET = 16 (the initial
-heavy-workload budget set on 2026-11-29), MEDIUM_BUDGET = 8. Changing them is
+Budgets are deliberate and documented: HEAVY_BUDGET = 64 (raised from the
+initial 16 by the 2026-12-01 campaign-completion amendment — see
+docs/WORKFLOW_CONCURRENCY.md), MEDIUM_BUDGET = 8. Changing them is
 a policy change: update docs/WORKFLOW_CONCURRENCY.md and these constants
 together, on purpose.
 """
@@ -37,7 +38,7 @@ except ImportError:  # pragma: no cover - CI installs pyyaml alongside chess
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 
-HEAVY_BUDGET = 16
+HEAVY_BUDGET = 64
 MEDIUM_BUDGET = 8
 HEAVY_GROUP = "flawlesschess-heavy-benchmark-queue"
 MEDIUM_GROUP = "flawlesschess-medium-integration-queue"

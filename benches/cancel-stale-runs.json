@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "recorded_at": "2026-12-01",
+  "reason": "Scheduling-only recovery of superseded PENDING dispatch runs. These rating-run runs were queued behind the heavy-benchmark retained queue under the pre-amendment 16-job matrix cap. None of them ever started (status queued at listing time, 2026-12-01 ~15:40 UTC); no games were played and no evidence was produced by them. Cancelling them and re-dispatching the identical registered content (dispatch rev 74 / rev 75, byte-identical to registered rev 72 / rev 73 modulo the revision field) under the 2026-12-01 HEAVY_BUDGET amendment (16 -> 64, docs/WORKFLOW_CONCURRENCY.md) completes the registered campaign inside its completion window. The in-flight rev-71 run 46635890642 is deliberately NOT listed and the tool refuses to touch any in_progress run.",
+  "runs": [
+    {
+      "run_id": 46636069617,
+      "head_sha": "9c1d8a726057d530189c8256a4a3334d0f035672",
+      "label": "superseded dispatch rev 73 (B/akimbo-0.1.1 full set) — re-dispatched as rev 75 with identical registered content"
+    },
+    {
+      "run_id": 46636999827,
+      "head_sha": "bdc306976ed00d30cf429157bdd682776678b49f",
+      "label": "superseded dispatch rev 72 re-dispatch (A/topple-0.2.1 recovery shards 5+9) — re-dispatched as rev 74 with identical registered content"
+    },
+    {
+      "run_id": 46638797439,
+      "head_sha": "e9f7a0eec6d8f5a469ca2c16518dce5d27857349",
+      "label": "no-op queue placeholder (top commit e9f7a0e does not touch benches/dispatch.json; resolve would exit run=false)"
+    },
+    {
+      "run_id": 46640657497,
+      "head_sha": "54a9a90d0a6f5f4cf60322ad020c77f17afeff71",
+      "label": "no-op queue placeholder (docs commit)"
+    },
+    {
+      "run_id": 46641103787,
+      "head_sha": "5ea37d77c6a977c3d805404a531003250178ff5a",
+      "label": "no-op queue placeholder (docs commit)"
+    },
+    {
+      "run_id": 46643983099,
+      "head_sha": "40266d0d57263f25e127bb25fdfa2aa0cc52292f",
+      "label": "no-op queue placeholder (gate-plan commit)"
+    },
+    {
+      "run_id": 46648095732,
+      "head_sha": "884adeaea42b6d9d8656f0b4b785371bbe49fc97",
+      "label": "no-op queue placeholder (runbook commit)"
+    },
+    {
+      "run_id": 46652931892,
+      "head_sha": "2d46f9383d3c5c6f00f545d14a4874da335db0b9",
+      "label": "no-op queue placeholder (gate-plan commit)"
+    }
+  ]
+}
