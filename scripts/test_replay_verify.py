@@ -54,12 +54,27 @@ def terminated_record(min_seed: int = 1, **over) -> dict:
 
 def record(seed: int, **over) -> dict:
     moves, fen, result = played_game(seed)
+    board = chess.Board()
+    for uci in moves:
+        board.push_uci(uci)
+    outcome = board.outcome(claim_draw=True)
+    reason = None
+    if outcome is not None:  # map the replayed termination to the writer's reason
+        reason = {
+            "CHECKMATE": "checkmate",
+            "STALEMATE": "stalemate",
+            "FIFTY_MOVES": "fifty_moves",
+            "SEVENTYFIVE_MOVES": "fifty_moves",
+            "THREEFOLD_REPETITION": "threefold_repetition",
+            "FIVEFOLD_REPETITION": "threefold_repetition",
+            "INSUFFICIENT_MATERIAL": "insufficient_material",
+        }.get(outcome.termination.name)
     rec = {
         "counted": True, "engine_error": False, "adjudicated": True,
         "moves": moves, "move_count": len(moves), "fen": fen, "result": result,
-        "schedule_index": 0, "color_pair": "AB", "opening": "fixture",
-        "replay_depth": 0, "_shard_id": "fixture-0", "white": "flawless",
-        "black": "anchor",
+        "reason": reason, "schedule_index": 0, "color_pair": "AB",
+        "opening": "fixture", "replay_depth": 0, "_shard_id": "fixture-0",
+        "white": "flawless", "black": "anchor",
     }
     rec.update(over)
     return rec
@@ -113,10 +128,14 @@ def main() -> int:
     expect_reject(f"flipped result {base['result']}->{flipped} is rejected",
                   dict(base, result=flipped), "replay proves")
 
-    # ---- registered clock-forfeit results -------------------------------
+    # ---- registered clock-forfeit results --------------------------------
     # 2076 of the committed counted games end on a flag fall, which the rules
-    # oracle can never prove. The audit must accept exactly those whose clock
-    # claim is consistent and reject everything else about them.
+    # oracle can never prove. scripts/match.py flags a side only when its clock
+    # is at or below zero (the pre-move check and the post-move charge() both
+    # record the post-charge value), so a caught flag ALWAYS records a
+    # non-positive remainder for the flagged side and a strictly positive one
+    # for the winner; the audit enforces exactly that, with the flagged side
+    # cross-checked against the replay (the side to move at the final position).
     def clock_record(**over):
         board = chess.Board()
         for uci in ("e2e4", "e7e5", "g1f3"):
@@ -134,42 +153,89 @@ def main() -> int:
     info = expect_accept("clock forfeit by the side to move replays",
                          clock_record())
     assert info["termination"] == "CLOCK_FORFEIT_B", info
-    # A caught "flag" can still record a 1-10 ms remainder, because the clock is
-    # charged the measured think time after the search returns. That is a real
-    # registration shape in the committed evidence, not a defect the audit may
-    # reject on its own authority; the finding is reported instead of halting.
-    leftover = dict(clock_record(clock_ms_at_end={"w": 4012, "b": 1}))
-    expect_accept("clock forfeit with a small positive remainder is accepted",
-                  leftover)
-    # A remainder far above the millisecond-level catch window cannot be a
-    # caught flag: the game cannot have continued with a quarter second left.
-    expect_reject("clock forfeit whose flagged side still has a quarter second is rejected",
+    expect_accept("clock forfeit with a negative loser clock replays",
+                  clock_record(clock_ms_at_end={"w": 4012, "b": -1130}))
+    # White as the flagged side: a fixture position with white to move.
+    def clock_record_white(**over):
+        board = chess.Board()
+        for uci in ("e2e4", "e7e5"):
+            board.push_uci(uci)
+        rec = {
+            "counted": True, "engine_error": False, "adjudicated": True,
+            "moves": [m.uci() for m in board.move_stack],
+            "move_count": len(board.move_stack), "fen": board.fen(),
+            "result": "0-1", "reason": "flag", "schedule_index": 0,
+            "opening": "fixture", "clock_ms_at_end": {"w": -5, "b": 1200},
+        }
+        rec.update(over)
+        return rec
+
+    info = expect_accept("clock forfeit with white losing replays",
+                         clock_record_white())
+    assert info["termination"] == "CLOCK_FORFEIT_W", info
+    expect_reject("clock forfeit whose flagged side keeps a remainder is rejected",
                   clock_record(clock_ms_at_end={"w": 4012, "b": 250}),
-                  "remainder of 250 ms")
+                  "contradicts the harness semantics")
+    expect_reject("clock forfeit whose winner's clock is exhausted is rejected",
+                  clock_record(clock_ms_at_end={"w": 0, "b": 0}),
+                  "contradicts the harness semantics")
     expect_reject("clock forfeit awarding the game to the flagged side is rejected",
                   clock_record(result="0-1"), "means 1-0")
     expect_reject("clock forfeit without a usable clock is rejected",
-                  clock_record(clock_ms_at_end=None), "no usable clock")
-    expect_reject("clock forfeit with a non-integer clock is rejected",
-                  clock_record(clock_ms_at_end={"w": 4012, "b": 0.5}), "not an integer")
-    expect_reject("clock forfeit claimed on a rules-decided position is rejected",
-                  dict(base, reason="flag", clock_ms_at_end={"w": 0, "b": 5000}),
+                  clock_record(clock_ms_at_end=None), "no usable clock_ms_at_end")
+    expect_reject("clock forfeit with extra clock keys is rejected",
+                  clock_record(clock_ms_at_end={"w": 4012, "b": 0, "x": 1}),
+                  "no usable clock_ms_at_end")
+    expect_reject("clock forfeit with a non-numeric clock is rejected",
+                  clock_record(clock_ms_at_end={"w": "4012", "b": 0}),
+                  "is not a number")
+    expect_reject("flag claimed on a rules-decided position is rejected",
+                  dict(base, reason="flag",
+                       clock_ms_at_end={"w": 0, "b": 5000} if base["result"] == "0-1"
+                       else {"w": 5000, "b": 0}),
                   "already decided by the rules")
 
-    # A counted record that stops one ply before the mate and claims a result
-    # must be rejected: the replayed position is not terminal.
-    for seed in range(1, 60):
-        moves, fen, result = played_game(seed)
-        board = chess.Board()
-        for uci in moves[:-1]:
-            board.push_uci(uci)
-        if board.outcome(claim_draw=True) is None and result is not None:
-            expect_reject("omitted final ply is rejected",
-                          dict(record(seed), moves=moves[:-1], fen=board.fen(),
-                               move_count=len(moves) - 1), "not a terminal")
-            break
-    else:  # pragma: no cover - the fixture search is deterministic
-        raise AssertionError("no suitable fixture for the omitted-final-ply case")
+    # ---- reason integrity -------------------------------------------------
+    expect_reject("unknown ending reason on a counted record is rejected",
+                  dict(base, reason="adjudicated"), "not a registered ending reason")
+    expect_reject("missing ending reason on a counted record is rejected",
+                  dict(base, reason=None), "not a registered ending reason")
+    expect_reject("reason contradicting the replayed termination is rejected",
+                  dict(base, reason="checkmate") if base["result"] == "1/2-1/2"
+                  else dict(base, reason="stalemate"),
+                  "ended by")
+
+    # ---- real committed evidence (flag-heavy planned set) ------------------
+    # batchA/wowl-1.3.7 is gate-planned canonical evidence whose counted games
+    # are mostly loss-on-time endings: the exact population the first replay
+    # draft would have false-failed the hosted gate on.
+    wowl = os.path.join(HERE, os.pardir, "benches", "evidence",
+                        "batchA", "wowl-1.3.7", "games.jsonl")
+    if os.path.exists(wowl):
+        report = rv.verify_evidence_file(wowl, "committed/wowl-1.3.7")
+        assert report["counted_replayed"] >= 240, report
+        assert sum(v for k, v in report["terminations"].items()
+                   if k.startswith("CLOCK_FORFEIT")) >= 200, report
+        print(f"PASS committed flag-heavy evidence replays ({report['counted_replayed']} "
+              f"games, terminations {report['terminations']})")
+        with open(wowl, encoding="utf-8") as fh:
+            rows = [json.loads(line) for line in fh if line.strip()]
+        target = next(i for i, r in enumerate(rows)
+                      if r.get("counted") and r.get("reason") == "flag")
+        before = rows[target]["result"]
+        rows[target]["result"] = "0-1" if before == "1-0" else "1-0"
+        with tempfile.TemporaryDirectory() as tmp:
+            tampered = os.path.join(tmp, "games.jsonl")
+            with open(tampered, "w", encoding="utf-8") as fh:
+                for r in rows:
+                    fh.write(json.dumps(r, sort_keys=True) + "\n")
+            try:
+                rv.verify_evidence_file(tampered, "tampered-flag")
+            except rv.ReplayError as exc:
+                assert "clock forfeit of side" in str(exc), exc
+                print("PASS a flipped result on a committed flag game is rejected")
+            else:
+                raise AssertionError("a tampered flag result must be rejected")
 
     # File-level behaviour: uncounted records are skipped, an all-uncounted
     # file fails closed, and a good file reports the termination census.

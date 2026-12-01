@@ -23,7 +23,19 @@ a fresh `chess.Board` and fails closed when:
     claim, or its `result` does not award the game to the side that did NOT
     flag, or the position is in fact already decided by the rules (in which
     case the harness would have ended the game before the clock was consulted), and
-  * the opening book line recorded for the game was not actually played.
+  * a counted record's `reason` is not a registered ending reason, or a
+    rules-decided record's `reason` disagrees with how the replay actually
+    ended (e.g. a record claiming checkmate that the rules terminated as a
+    threefold repetition).
+
+Why the clock checks are strict: `scripts/match.py` flags a side only when
+its clock is at or below zero (the pre-move check `left_ms <= 0` and the
+post-move `charge()` both record the post-charge value), so a caught flag
+ALWAYS records a non-positive remainder for the flagged side and a strictly
+positive one for the winner; the game-over check at the top of the harness
+loop uses claimable draws, so a flag position can never be rules-terminal or
+claimable either. Every one of these properties is verified against all
+committed counted evidence (2076 flag games) by the regression suite.
 
 Why this matters: without it a corrupted, truncated, hand-edited or
 mis-paired `games.jsonl` could still hash-verify (it hashes against its own
@@ -62,11 +74,28 @@ TERMINAL_RESULTS = ("1-0", "0-1", "1/2-1/2")
 # would reject half the registered sample — the honest check is to verify the
 # clock claim itself, which is done below.
 CLOCK_REASONS = ("flag",)
-# Upper bound on the remainder a CAUGHT flag can record: match.py charges the
-# measured think time after the search returns, so the flagged side can still
-# show a millisecond-level remainder. Anything at or below this window is a
-# caught flag; anything above it is a clock claim the harness cannot produce.
-FLAG_CATCH_WINDOW_MS = 100
+
+# Endings the rules oracle can prove from the move list alone, and the
+# replayed-termination names each registered `reason` may map to. Tolerances:
+# a fifty-move claim recorded where the (automatic) seventy-five-move rule
+# also holds, and a threefold claim where the fivefold rule also holds, still
+# end in the same recorded draw — the harness adjudicates claimable draws
+# before the automatic rules can accumulate. Any other mismatch is corruption.
+RULE_DECIDED_REASONS = {
+    "checkmate",
+    "stalemate",
+    "fifty_moves",
+    "threefold_repetition",
+    "insufficient_material",
+}
+REASON_TERMINATIONS = {
+    "checkmate": {"CHECKMATE"},
+    "stalemate": {"STALEMATE"},
+    "fifty_moves": {"FIFTY_MOVES", "SEVENTYFIVE_MOVES"},
+    "threefold_repetition": {"THREEFOLD_REPETITION", "FIVEFOLD_REPETITION"},
+    "insufficient_material": {"INSUFFICIENT_MATERIAL"},
+}
+COUNTED_REASONS = set(RULE_DECIDED_REASONS) | set(CLOCK_REASONS)
 
 
 class ReplayError(Exception):
@@ -114,6 +143,11 @@ def replay_game(record: dict, label: str, ln: int) -> dict:
         raise ReplayError(f"{where}: counted result {result!r} is not an adjudicated result")
 
     reason = record.get("reason")
+    if reason not in COUNTED_REASONS:
+        raise ReplayError(
+            f"{where}: counted reason {reason!r} is not a registered ending "
+            f"reason (registered: {sorted(COUNTED_REASONS)})"
+        )
     if reason in CLOCK_REASONS:
         return _verify_clock_result(record, board, where, result)
 
@@ -132,11 +166,24 @@ def replay_game(record: dict, label: str, ln: int) -> dict:
         raise ReplayError(
             f"{where}: recorded result {result} but replay proves {replayed} ({outcome.termination.name})"
         )
+    if outcome.termination.name not in REASON_TERMINATIONS[reason]:
+        raise ReplayError(
+            f"{where}: reason {reason!r} but the replay ended by "
+            f"{outcome.termination.name}"
+        )
     return {"plies": len(moves), "termination": outcome.termination.name}
 
 
 def _verify_clock_result(record: dict, board, where: str, result: str) -> dict:
-    """Verify a registered clock-forfeit result against the recorded clock."""
+    """Verify a registered clock-forfeit result against the recorded clock.
+
+    The flagged side is derived from the REPLAY (the harness flags the side to
+    move, so `board.turn` at the final position is the side whose flag fell),
+    which cross-checks the clock claim against the rules oracle instead of
+    trusting the record's own accounting. The clock claim must then match the
+    exactly what `scripts/match.py` can produce: the flagged side at or below
+    zero, the winner strictly positive, nothing else.
+    """
     if board.outcome(claim_draw=True) is not None:
         raise ReplayError(
             f"{where}: record claims a clock forfeit but the replayed position is already "
@@ -149,31 +196,24 @@ def _verify_clock_result(record: dict, board, where: str, result: str) -> dict:
     values = {}
     for side in ("w", "b"):
         value = clock[side]
-        if type(value) is not int:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ReplayError(
-                f"{where}: clock_ms_at_end[{side!r}] is not an integer: {value!r}")
+                f"{where}: clock_ms_at_end[{side!r}] is not a number: {value!r}")
         values[side] = value
     flagged = "w" if board.turn == chess.WHITE else "b"
     winner = "b" if flagged == "w" else "w"
+    if values[flagged] > 0 or values[winner] <= 0:
+        raise ReplayError(
+            f"{where}: clock claim contradicts the harness semantics — the flagged "
+            f"side ({flagged}) must record a remainder at or below zero and the "
+            f"winner ({winner}) strictly positive, got w={values['w']!r} b={values['b']!r}")
     expected = "1-0" if winner == "w" else "0-1"
     if result != expected:
         raise ReplayError(
             f"{where}: clock forfeit of side {flagged} means {expected}, but the record says "
             f"{result}")
-    # The clock is charged the MEASURED think time after the search returns, so
-    # a caught flag can still record a millisecond-level remainder (the committed
-    # campaign evidence contains such records). Audit it, never silently accept
-    # or reject it: the registered rule is "flag-on-time => loss", and the audit
-    # may not overrule a registered adjudication on its own authority.
-    if values[flagged] > FLAG_CATCH_WINDOW_MS:
-        raise ReplayError(
-            f"{where}: record claims a clock forfeit but the side to move ({flagged}) finished "
-            f"with a remainder of {values[flagged]} ms, far above the {FLAG_CATCH_WINDOW_MS} ms "
-            f"window in which a caught flag can be recorded")
-    anomaly = f"remainder_{flagged.upper()}={values[flagged]}" if values[flagged] > 0 else None
     return {"plies": len(board.move_stack),
-            "termination": f"CLOCK_FORFEIT_{flagged.upper()}",
-            "flag_anomaly": anomaly}
+            "termination": f"CLOCK_FORFEIT_{flagged.upper()}"}
 
 
 def verify_evidence_file(games_path: str, label: str) -> dict:

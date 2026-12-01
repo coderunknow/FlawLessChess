@@ -475,7 +475,8 @@ def test_verify_evidence_fail_closed():
         _fen = _board.fen()
         assert _outcome is not None and _outcome.result() == "0-1", "fixture is not fool's mate"
         rec = [{"moves": _moves, "move_count": len(_moves), "fen": _fen,
-                "result": "0-1", "counted": True, "adjudicated": True,
+                "result": "0-1", "reason": "checkmate", "counted": True,
+                "adjudicated": True,
                 "engine_error": False, "_shard_id": "s0", "schedule_index": 0,
                 "replay_depth": 0, "opening": "fixture"}]
         eng = "e" * 64
