@@ -95,6 +95,14 @@ jobs:
               if not isinstance(entry, dict) or not isinstance(entry.get("run_id"), int) \
                       or not isinstance(entry.get("head_sha"), str):
                   fail(f"invalid entry: {entry!r}")
+              # A git commit SHA is 40 (or 64 for SHA-256 repos) hex characters.
+              # A truncated value can never equal the API's head_sha, so it would
+              # surface as a misleading "head_sha drifted" at cancel time (the
+              # 2026-12-01 run 46684482445 failure). Refuse the marker up front.
+              sha = entry["head_sha"]
+              if len(sha) not in (40, 64) or any(c not in "0123456789abcdef" for c in sha):
+                  fail(f"entry {entry.get('run_id')}: head_sha {sha!r} is not a full "
+                       f"40-character commit sha (length {len(sha)})")
 
           for entry in runs:
               rid, want = entry["run_id"], entry["head_sha"]
