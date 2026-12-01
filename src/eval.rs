@@ -242,6 +242,11 @@ pub struct EvalBreakdown {
     /// refinement for passers (feature-gated by the `pawn_structure` ablation bit).
     pub pawn_structure: i32,
     pub king_safety: i32,
+    /// Research term `king_danger` (PREREGISTRATION.md "D1"): the
+    /// attacker-weighted danger score contributed by the opt-in research term,
+    /// or 0 when it is not enabled. Kept separate from `king_safety` so the two
+    /// danger models can be adjudicated independently.
+    pub king_danger: i32,
     pub bishop_pair: i32,
     pub rook_file: i32,
     pub space: i32,
@@ -295,6 +300,7 @@ struct ColorEval {
     pawns: i32,
     pawn_structure: i32,
     king_safety: i32,
+    king_danger: i32,
     bishop_pair: i32,
     rook_file: i32,
     space: i32,
@@ -315,6 +321,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         pawns: 0,
         pawn_structure: 0,
         king_safety: 0,
+        king_danger: 0,
         bishop_pair: 0,
         rook_file: 0,
         space: 0,
@@ -657,10 +664,20 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         out.eg += 44;
     }
 
-    // king safety (midgame only, castled-side kings)
+    // King danger & shelter. The registered `king_safety` module (opt-in) adds
+    // the pawn-shelter score and the historical attack-unit danger score, for
+    // home-rank kings only. The research term `king_danger` (opt-in by explicit
+    // name, PREREGISTRATION.md "D1") supersedes the DANGER component with a
+    // fixture-independent attacker-weighted model and applies wherever the king
+    // stands. With both enabled the shelter score is kept and the danger score
+    // comes from `king_danger` only — the two danger models never add up. With
+    // both terms off (the shipped default) this block computes exactly the
+    // historical `king_safety` breakdown value and contributes nothing to the
+    // totals, so the ENGINE-7 identity is untouched.
     let kf = file_of(king_sq) as i32;
     let kr = rank_of(king_sq) as i32;
     let home_rank = if is_white { kr <= 2 } else { kr >= 5 };
+    let king_danger_on = crate::ablation::module_active(crate::ablation::KING_DANGER);
     if home_rank {
         let mut kscore = 0i32;
         let shield_rank = if is_white { kr + 1 } else { kr - 1 };
@@ -678,52 +695,164 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
                 }
             }
         }
-        // enemy attack units near our king
-        let mut zone = 0u64;
-        for df in [-1, 0, 1] {
-            for dr in [-1, 0, 1] {
-                let nf = kf + df;
-                let nr = kr + dr;
-                if (0..8).contains(&nf) && (0..8).contains(&nr) {
-                    zone |= 1u64 << make_square(nf as u8, nr as u8);
+        // enemy attack units near our king (the historical danger model; skipped
+        // when the `king_danger` research term supersedes it)
+        if !king_danger_on {
+            let mut zone = 0u64;
+            for df in [-1, 0, 1] {
+                for dr in [-1, 0, 1] {
+                    let nf = kf + df;
+                    let nr = kr + dr;
+                    if (0..8).contains(&nf) && (0..8).contains(&nr) {
+                        zone |= 1u64 << make_square(nf as u8, nr as u8);
+                    }
                 }
             }
-        }
-        let ebase = them * 6;
-        let mut units = 0i32;
-        let mut e = pos.pieces[ebase + KNIGHT];
-        while e != 0 {
-            let sq = lsb(e);
-            e &= e - 1;
-            if attack::KNIGHT_ATTACKS[sq as usize] & zone != 0 {
-                units += 2;
+            let ebase = them * 6;
+            let mut units = 0i32;
+            let mut e = pos.pieces[ebase + KNIGHT];
+            while e != 0 {
+                let sq = lsb(e);
+                e &= e - 1;
+                if attack::KNIGHT_ATTACKS[sq as usize] & zone != 0 {
+                    units += 2;
+                }
             }
-        }
-        let mut e = pos.pieces[ebase + BISHOP] | pos.pieces[ebase + QUEEN];
-        while e != 0 {
-            let sq = lsb(e);
-            e &= e - 1;
-            if attack::bishop_attacks(sq, occ) & zone != 0 {
-                units += 2;
+            let mut e = pos.pieces[ebase + BISHOP] | pos.pieces[ebase + QUEEN];
+            while e != 0 {
+                let sq = lsb(e);
+                e &= e - 1;
+                if attack::bishop_attacks(sq, occ) & zone != 0 {
+                    units += 2;
+                }
             }
-        }
-        let mut e = pos.pieces[ebase + ROOK] | pos.pieces[ebase + QUEEN];
-        while e != 0 {
-            let sq = lsb(e);
-            e &= e - 1;
-            if attack::rook_attacks(sq, occ) & zone != 0 {
-                units += 3;
+            let mut e = pos.pieces[ebase + ROOK] | pos.pieces[ebase + QUEEN];
+            while e != 0 {
+                let sq = lsb(e);
+                e &= e - 1;
+                if attack::rook_attacks(sq, occ) & zone != 0 {
+                    units += 3;
+                }
             }
+            kscore -= units * units / 14 + units * 2;
         }
-        kscore -= units * units / 14 + units * 2;
         out.king_safety = kscore;
         if crate::ablation::module_active(crate::ablation::KING_SAFETY) {
             out.mg += kscore;
             out.eg += kscore / 4;
         }
     }
+    if king_danger_on {
+        let danger = king_danger_cp(pos, them, occ, king_sq, king_found);
+        out.king_danger = danger;
+        out.mg += danger;
+        out.eg += danger / 4;
+    }
 
     out
+}
+
+/// Research term `king_danger` (PREREGISTRATION.md "D1"): a fixture-independent,
+/// attacker-weighted king-danger score in centipawns (0 or negative).
+///
+/// Model — every constant is derived from the engine's own material values or
+/// from pure geometry; nothing is fitted to test fixtures:
+///
+/// * zone `Z` = the 3x3 block around our king, clipped to the board;
+///   `z = |Z|` (4..9).
+/// * attacker weight `w_p = round(PIECE_VALUE_MG[p] / 100)` in pawn units
+///   (P=1, N=3, B=3, R=5, Q=9). The king's value constant is 0, so it
+///   contributes neither danger nor defense.
+/// * geometry `a_p = popcount(attacks(p) & Z)` — the number of DISTINCT zone
+///   squares the piece actually attacks on the current occupancy (a blocked
+///   slider counts only what it really attacks; a piece attacking three zone
+///   squares counts triple).
+/// * `attack = Σ w_p·a_p` over enemy pieces and pawns; `defense = Σ w_d·a_d`
+///   over our own pieces and pawns. `net = (attack − defense)⁺` — a defused
+///   attack scores exactly zero.
+/// * danger in centipawns: `−(net²/(4·z) + net/2)`. With `f = net/z` (mean net
+///   attack force per zone square, pawn units) this is `−(z/4)(f² + 2f)`: the
+///   classical quadratic-concentration shape scaled by the zone size, anchored
+///   at exactly 0 for `net = 0` with a first-marginal of ½ cp per pawn-unit of
+///   net attack (unit analysis: one pawn-unit of net attack per zone square is
+///   worth at least half a centipawn of danger). Both constants are frozen in
+///   the preregistration BEFORE any match result.
+/// * tapering: full weight in the middlegame total, one quarter in the
+///   endgame — the same tapering the registered `king_safety` term applies.
+///
+/// The term follows the king wherever it stands (no home-rank gate: a king
+/// caught in the open is in MORE danger, not less).
+fn king_danger_cp(pos: &Position, them: usize, occ: u64, king_sq: Square, king_found: bool) -> i32 {
+    if !king_found {
+        return 0;
+    }
+    let kf = file_of(king_sq) as i32;
+    let kr = rank_of(king_sq) as i32;
+    let mut zone = 0u64;
+    for df in [-1, 0, 1] {
+        for dr in [-1, 0, 1] {
+            let nf = kf + df;
+            let nr = kr + dr;
+            if (0..8).contains(&nf) && (0..8).contains(&nr) {
+                zone |= 1u64 << make_square(nf as u8, nr as u8);
+            }
+        }
+    }
+    let z = popcount(zone) as i32;
+    if z == 0 {
+        return 0;
+    }
+    // Attacker/defender weight in pawn units, derived from the engine's own
+    // material constants (round-half-up of PIECE_VALUE_MG/100).
+    let w = |piece: usize| (PIECE_VALUE_MG[piece] + 50) / 100;
+
+    // Distinct attacked zone squares per piece type, weighted.
+    let side_units = |color: usize| -> i32 {
+        let base = color * 6;
+        let mut units = 0i32;
+        let mut add = |att: u64, piece: usize| {
+            units += w(piece) * popcount(att & zone) as i32;
+        };
+        let mut bb = pos.pieces[base + PAWN];
+        while bb != 0 {
+            let sq = lsb(bb);
+            bb &= bb - 1;
+            add(attack::pawn_attacks_lookup(color, sq), PAWN);
+        }
+        let mut bb = pos.pieces[base + KNIGHT];
+        while bb != 0 {
+            let sq = lsb(bb);
+            bb &= bb - 1;
+            add(attack::KNIGHT_ATTACKS[sq as usize], KNIGHT);
+        }
+        let mut bb = pos.pieces[base + BISHOP];
+        while bb != 0 {
+            let sq = lsb(bb);
+            bb &= bb - 1;
+            add(attack::bishop_attacks(sq, occ), BISHOP);
+        }
+        let mut bb = pos.pieces[base + ROOK];
+        while bb != 0 {
+            let sq = lsb(bb);
+            bb &= bb - 1;
+            add(attack::rook_attacks(sq, occ), ROOK);
+        }
+        let mut bb = pos.pieces[base + QUEEN];
+        while bb != 0 {
+            let sq = lsb(bb);
+            bb &= bb - 1;
+            add(attack::queen_attacks(sq, occ), QUEEN);
+        }
+        units
+    };
+
+    let attack_units = side_units(them);
+    let defense_units = side_units(1 - them);
+    let net = (attack_units - defense_units).max(0);
+    if net == 0 {
+        return 0;
+    }
+    -(net * net / (4 * z) + net / 2)
 }
 
 /// Middlegame PST gain of moving `ptype` from `from` to `to` (colour-normalized
@@ -845,6 +974,7 @@ pub fn breakdown(pos: &Position) -> EvalBreakdown {
         pawns: w.pawns - b.pawns,
         pawn_structure: w.pawn_structure - b.pawn_structure,
         king_safety: w.king_safety - b.king_safety,
+        king_danger: w.king_danger - b.king_danger,
         bishop_pair: w.bishop_pair - b.bishop_pair,
         rook_file: w.rook_file - b.rook_file,
         space: w.space - b.space,
@@ -993,5 +1123,115 @@ mod tests {
             b.space, 0,
             "white king on a1 must contribute its space squares"
         );
+    }
+
+    // ---- research term `king_danger` (PREREGISTRATION.md "D1") --------------------
+    // Pinned values for the fixture-independent attacker-weighted model:
+    // w_p = round(PIECE_VALUE_MG/100) pawn units (N=3, B=3, R=5, Q=9), geometry =
+    // distinct attacked zone squares, danger = −(net²/(4z) + net/2).
+
+    /// The shipped default (no modules) must compute exactly the historical
+    /// values: the research term contributes nothing and the registered
+    /// `king_safety` breakdown value is unchanged. In this position White's
+    /// king safety is −54 shelter − 6 units = −60 and Black's is −54 shelter,
+    /// so the white-minus-black breakdown field is −6.
+    #[test]
+    fn king_danger_default_path_is_historically_unchanged() {
+        // Explicit mask 0 (not "no guard"): the override lock serializes this
+        // against the module-enabling tests, so a concurrent guard can never
+        // leak its mask into the default-path assertions.
+        let _guard = crate::ablation::ModuleTestGuard::enable(0);
+        let pos =
+            crate::position::Position::from_fen("4k3/8/8/8/3r4/8/8/4K3 w - - 0 1").expect("fen");
+        let b = breakdown(&pos);
+        assert_eq!(b.king_danger, 0, "research term off by default");
+        assert_eq!(
+            b.king_safety, -6,
+            "the historical attack-unit value must be computed unchanged"
+        );
+    }
+
+    #[test]
+    fn king_danger_pins_attacker_weighted_geometry() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_DANGER);
+        // Bare kings: nothing attacks the zone.
+        let bare = crate::position::Position::from_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1").expect("fen");
+        assert_eq!(breakdown(&bare).king_danger, 0, "no attackers, no danger");
+
+        // Black rook d5 attacks d2+d1 of the e1 zone (z=6): w=5, a=2 => attack=10,
+        // net=10 => −(100/24 + 5) = −9.
+        let rook = crate::position::Position::from_fen("4k3/8/8/8/3r4/8/8/4K3 w - - 0 1").expect("fen");
+        assert_eq!(breakdown(&rook).king_danger, -9, "rook geometry pin");
+
+        // Black knight d4 attacks exactly e2 of the zone: w=3, a=1 => net=3
+        // => −(9/24 + 1) = −1. The old units model counted this the same as a
+        // knight attacking two zone squares; the geometry term does not.
+        let knight =
+            crate::position::Position::from_fen("4k3/8/8/8/3n4/8/8/4K3 w - - 0 1").expect("fen");
+        assert_eq!(breakdown(&knight).king_danger, -1, "knight geometry pin");
+    }
+
+    /// Defenders subtract at the same (weight × geometry) measure: a bishop
+    /// defending exactly one zone square removes 3 of the rook's 10 attack
+    /// units => net=7 => −(49/24 + 3) = −5.
+    #[test]
+    fn king_danger_subtracts_defenders() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_DANGER);
+        let defended =
+            crate::position::Position::from_fen("4k3/8/8/8/3r4/8/2B5/4K3 w - - 0 1").expect("fen");
+        assert_eq!(breakdown(&defended).king_danger, -5, "defender pin");
+    }
+
+    /// No home-rank gate: a king caught in the open is in MORE danger. White
+    /// king e4 (z=9) with a black rook on a4 attacking d4+e4: attack=10, net=10
+    /// => −(100/36 + 5) = −7. The historical units model scores 0 here (the
+    /// king is not on a home rank).
+    #[test]
+    fn king_danger_follows_a_walking_king() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_DANGER);
+        let walking =
+            crate::position::Position::from_fen("4k3/8/8/8/r3K3/8/8/8 w - - 0 1").expect("fen");
+        assert_eq!(breakdown(&walking).king_danger, -7, "walking-king pin");
+    }
+
+    /// With both terms enabled the research model SUPERSEDES the historical
+    /// danger units — the two danger models never add up. Shelter (the
+    /// `king_safety` module's other component) is kept. Black's pawn shield
+    /// makes the arithmetic visible: old = (−54−6) − (+36) = −96, superseded =
+    /// (−54) − (+36) = −90, i.e. exactly the units term (−6) is replaced by the
+    /// research danger (−9, recorded separately).
+    #[test]
+    fn king_danger_supersedes_the_historical_units_model() {
+        let rook =
+            crate::position::Position::from_fen("4k3/3ppp2/8/8/3r4/8/8/4K3 w - - 0 1").expect("fen");
+        {
+            let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_SAFETY);
+            let b = breakdown(&rook);
+            assert_eq!(b.king_safety, -96, "(shelter -54, units -6) minus (shelter +36)");
+            assert_eq!(b.king_danger, 0);
+        }
+        {
+            let _guard = crate::ablation::ModuleTestGuard::enable(
+                crate::ablation::KING_SAFETY | crate::ablation::KING_DANGER,
+            );
+            let b = breakdown(&rook);
+            assert_eq!(b.king_safety, -90, "shelter only: the units model is superseded");
+            assert_eq!(b.king_danger, -9, "the research model supplies the danger");
+        }
+    }
+
+    /// The term is colour-symmetric: the rank-flipped, colour-swapped mirror
+    /// produces exactly the negated danger score and an equal side-relative
+    /// total.
+    #[test]
+    fn king_danger_is_colour_symmetric() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_DANGER);
+        let a = crate::position::Position::from_fen("4k3/8/8/8/3r4/8/8/4K3 w - - 0 1").expect("fen");
+        let b = crate::position::Position::from_fen("4k3/8/8/8/3R4/8/8/4K3 b - - 0 1").expect("fen");
+        let ea = breakdown(&a);
+        let eb = breakdown(&b);
+        assert_eq!(ea.king_danger, -9);
+        assert_eq!(eb.king_danger, 9, "mirror negates the danger score");
+        assert_eq!(ea.total, eb.total, "king_danger breaks colour symmetry");
     }
 }

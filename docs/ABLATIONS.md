@@ -37,9 +37,23 @@ FLAWLESS_ABLATE=space,outpost,typo ./target/release/flawless uci
 | `pawn_structure` | The free-path passer refinement contributes nothing (classic isolated/doubled/passed terms stay on). | `src/eval.rs` |
 | `fortress`    | The fortress corridor clamp is not applied (F1/F2 recognition is inert). | `src/eval.rs`       |
 | `progress`    | The positional-progress ordering bonus is never computed or applied.     | `src/search.rs`     |
+| `htn`         | The HTN root-ordering bias is never computed or applied.                 | `src/htn.rs`        |
+| `king_safety` | The pawn-shelter and attack-unit danger scores are not added to the totals. | `src/eval.rs`    |
+| `king_danger` | The research attacker-weighted danger term is not added to the totals.   | `src/eval.rs`       |
 
 Unknown or empty names are ignored: a typo can never silently disable a different term. The
 shipped default (variable unset) disables nothing.
+
+## Opt-in terms (`FLAWLESS_MODULES`) and research terms
+
+`pawn_structure`, `fortress`, `progress`, `htn` and `king_safety` are **modules**: they ship
+OFF by default and are enabled with `FLAWLESS_MODULES=all|<csv>` (the ablation switch still
+disables anything, and wins over the enable). `all` is exactly that registered five-term block
+(candidate M / ENGINE-7). `king_danger` is a **research term** (PREREGISTRATION.md "D1"):
+opt-in by explicit name only (`FLAWLESS_MODULES=all,king_danger` or `FLAWLESS_MODULES=king_danger`),
+never swept into `all`, so the accepted module build stays reproducible from flags. When
+`king_danger` is active it supersedes the `king_safety` term's danger component (the two danger
+models never add up); the pawn-shelter component belongs to `king_safety` alone.
 
 ## Design guarantees
 
