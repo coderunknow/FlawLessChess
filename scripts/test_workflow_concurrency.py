@@ -462,6 +462,10 @@ def test_cancel_stale_marker_is_valid() -> None:
           "screen cleanup verifies each cancellation instead of trusting it")
     check("not available — left alone" in wf.text,
           "screen cleanup leaves runs with unavailable commits alone")
+    # ...which is only a safety net, not the normal path: it must actually have
+    # the PR history to compare, or it would look like a no-op forever.
+    check("fetch-depth: 0" in wf.text,
+          "cancel-stale-runs checks out full history so the per-run commit diff is possible")
 
 
 # ---------------------------------------------------------------------------
