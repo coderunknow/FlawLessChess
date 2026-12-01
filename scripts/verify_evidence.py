@@ -13,6 +13,12 @@ preregistered gate plan (benches/gate-plan.json) and the frozen anchor pool:
   * game-record integrity: valid results, counted flag consistency, no
     duplicate (shard_id, schedule_index, replay_depth), engine-error accounting
   * counted-game totals vs the plan's minimum
+  * SEATING: every counted record must name the two engines the plan registered
+    for that evidence, on the side the schedule says they sat on. The record's
+    `white`/`black` fields are what the estimator uses to decide which side is
+    the focus engine, so a record whose seating is inverted silently inverts
+    the score — and an anchor-vs-anchor control with its two engines swapped
+    would still pass every hash, digest, replay and schedule check.
   * PROVENANCE: a canonical batch manifest must account for every counted game
     it holds. Its `provenance` list must total exactly `n_counted`, each entry
     must name the committed `run-<id>` directory it came from, that directory's
@@ -148,6 +154,62 @@ def provenance_units(label: str, games_path: str, runs_root: str | None,
             "cpu_models": [str(m) for m in (models or [])],
         })
     return units
+
+
+def verify_seating(label: str, records: list, white_engine: str, black_engine: str,
+                   color_pair_field: bool = True) -> dict:
+    """Fail-closed seating audit: which engine sat on which side, per colour pair."""
+    if not color_pair_field:
+        # A control whose records carry no AB/BA label: the seating requirement is
+        # that every counted game seats exactly the two registered engines, in one
+        # of the two orders, and that both orders actually occur (a control played
+        # with one fixed seating is not colour-balanced).
+        wanted = {(white_engine, black_engine), (black_engine, white_engine)}
+        observed = {(r.get("white"), r.get("black")) for r in records
+                    if r.get("counted") is True}
+        if not observed:
+            raise EvidenceError(f"{label}: no counted records to audit seating on")
+        if not observed <= wanted:
+            raise EvidenceError(
+                f"{label}: seated {sorted(map(str, observed - wanted))}, not the registered "
+                f"{white_engine!r}/{black_engine!r} in either order")
+        if white_engine != black_engine and observed != wanted:
+            raise EvidenceError(
+                f"{label}: only one seating occurred ({sorted(map(str, observed))}); the "
+                f"control must be colour-balanced")
+        return {"color_pairs": {"AB+BA": sorted(map(list, observed))}}
+
+    seats: dict[str, set] = {}
+    for record in records:
+        if record.get("counted") is not True:
+            continue
+        pair = str(record.get("color_pair"))
+        seats.setdefault(pair, set()).add((record.get("white"), record.get("black")))
+    if not seats:
+        raise EvidenceError(f"{label}: no counted records to audit seating on")
+    for pair, observed in seats.items():
+        if len(observed) != 1:
+            raise EvidenceError(
+                f"{label}: colour_pair {pair} carries more than one seating: "
+                f"{sorted(map(str, observed))}")
+        white, black = next(iter(observed))
+        if white_engine == black_engine:
+            # Self-match or anchor-vs-anchor with one name: the two names must be
+            # exactly the registered pair, in either seat.
+            if (white, black) not in {(white_engine, black_engine),
+                                      (black_engine, white_engine)}:
+                raise EvidenceError(
+                    f"{label}: colour_pair {pair} seated {white!r}/{black!r}, not the "
+                    f"registered {white_engine!r}/{black_engine!r}")
+            continue
+        expected = (white_engine, black_engine) if pair == "AB" else (black_engine, white_engine)
+        if pair not in ("AB", "BA"):
+            raise EvidenceError(f"{label}: unexpected colour_pair label {pair!r}")
+        if (white, black) != expected:
+            raise EvidenceError(
+                f"{label}: colour_pair {pair} seated {white!r} (white) / {black!r} (black), "
+                f"but the registered schedule seats {expected[0]!r} / {expected[1]!r}")
+    return {"color_pairs": {pair: list(observed)[0] for pair, observed in seats.items()}}
 
 
 def verify_provenance(label: str, man: dict, games_path: str,
@@ -409,7 +471,9 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
                            expected_openings: list[str] | None = None,
                            openings_book: dict[str, list[str]] | None = None,
                            replay: bool = True,
-                           runs_root: str | None = None) -> dict:
+                           runs_root: str | None = None,
+                           seating: tuple[str, str] | None = None,
+                           color_pair_field: bool = True) -> dict:
     if not os.path.exists(games_path):
         raise EvidenceError(f"{label}: missing {games_path}")
     if not os.path.exists(manifest_path):
@@ -494,6 +558,11 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
         except ReplayError as e:
             raise EvidenceError(f"{label}: replay verification failed: {e}") from e
 
+    seating_report = None
+    if seating is not None:
+        seating_report = verify_seating(label, records, seating[0], seating[1],
+                                        color_pair_field=color_pair_field)
+
     provenance_report = None
     merge_identity = None
     if runs_root is not None:
@@ -517,7 +586,8 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
     return {"label": label, "n_counted": n_counted,
             "n_engine_errors": n_engine_errors, "n_records": len(seen),
             "sample_design": sample, "replay": replay_report,
-            "provenance": provenance_report, "merge_identity": merge_identity}
+            "provenance": provenance_report, "merge_identity": merge_identity,
+            "seating": seating_report}
 
 
 def verify_all(plan_path: str, pool_path: str, replay: bool = True) -> dict:
@@ -542,6 +612,9 @@ def verify_all(plan_path: str, pool_path: str, replay: bool = True) -> dict:
     for batch, bp in plan["batches"].items():
         label = f"batch-{batch}"
         plan_entry = {"suite_sha256": bp["suite_sha256"]}
+        # Seating needs the focus engine's name; a synthetic plan without one
+        # (fixtures that isolate identity/hash rules) simply skips the audit.
+        focus_engine = plan.get("focus")
         if expected_time_control is not None:
             plan_entry["time_control"] = expected_time_control
         expected_openings = None
@@ -573,7 +646,8 @@ def verify_all(plan_path: str, pool_path: str, replay: bool = True) -> dict:
                 games_per_opening=int(games_per_opening) if games_per_opening is not None else None,
                 expected_openings=expected_openings, openings_book=suite_book,
                 replay=replay,
-                runs_root=provenance_runs_root(f"{base}/games.jsonl")))
+                runs_root=provenance_runs_root(f"{base}/games.jsonl"),
+                seating=(focus_engine, anchor_key) if focus_engine else None))
         report["batches"][batch] = {"anchors": per_anchor}
 
     for name, cp in plan["controls"].items():
@@ -582,9 +656,14 @@ def verify_all(plan_path: str, pool_path: str, replay: bool = True) -> dict:
         # Controls have no min-games gate here (their own thresholds live in the
         # estimator); require at least one counted game.
         plan_entry = {"suite_sha256": cp.get("suite_sha256")}
+        control_seating = None
+        if cp.get("names"):
+            control_seating = (cp["names"][0], cp["names"][1])
         info = verify_merged_evidence(f"control/{name}", games_path, manifest_path,
                                       plan_entry, cp["white_sha256"], cp["black_sha256"],
-                                      int(cp.get("min_counted", 1)), replay=replay)
+                                      int(cp.get("min_counted", 1)), replay=replay,
+                                      seating=control_seating,
+                                      color_pair_field=name != "anchor_vs_anchor")
         report["controls"][name] = info
     return report
 
