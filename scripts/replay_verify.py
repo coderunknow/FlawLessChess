@@ -112,12 +112,26 @@ def _loads(line: str, label: str, ln: int) -> dict:
         raise ReplayError(f"{label}:{ln}: unparseable game record: {e}") from e
 
 
-def replay_game(record: dict, label: str, ln: int) -> dict:
-    """Replay one counted record; raise [`ReplayError`] on any inconsistency."""
+def replay_game(record: dict, label: str, ln: int,
+                book_moves: list[str] | None = None) -> dict:
+    """Replay one counted record; raise [`ReplayError`] on any inconsistency.
+
+    `book_moves`, when given, is the registered opening line (UCI) the game is
+    filed under; the record's moves must start with it. That is the only check
+    that catches a game moved between schedule slots and relabelled: the moves
+    stay legal and the result stays provable, only the opening it was actually
+    played from is wrong.
+    """
     where = f"{label}:{ln} (schedule_index {record.get('schedule_index')})"
     moves = record.get("moves")
     if not isinstance(moves, list) or not moves:
         raise ReplayError(f"{where}: counted record carries no moves")
+    if book_moves is not None and moves[: len(book_moves)] != book_moves:
+        raise ReplayError(
+            f"{where}: moves do not start with the registered book line for "
+            f"{record.get('opening')!r}: expected prefix {book_moves}, "
+            f"got {moves[: len(book_moves)]}"
+        )
     board = chess.Board()
     for ply, uci in enumerate(moves):
         if not isinstance(uci, str):
@@ -144,6 +158,17 @@ def replay_game(record: dict, label: str, ln: int) -> dict:
     result = record.get("result")
     if result not in TERMINAL_RESULTS:
         raise ReplayError(f"{where}: counted result {result!r} is not an adjudicated result")
+
+    # Contradictions the registered runner can never produce on a counted
+    # record: `scripts/match.py` records engine failures uncounted (they are
+    # replayed, never scored) and only move-cap records carry
+    # `adjudicated: False` alongside `result: "*"`.
+    if record.get("engine_error"):
+        raise ReplayError(f"{where}: counted record carries engine_error markers")
+    if record.get("error_side") is not None:
+        raise ReplayError(f"{where}: counted record carries error_side {record['error_side']!r}")
+    if record.get("adjudicated") is False:
+        raise ReplayError(f"{where}: counted record is marked adjudicated=False")
 
     reason = record.get("reason")
     if reason not in COUNTED_REASONS:
@@ -219,8 +244,14 @@ def _verify_clock_result(record: dict, board, where: str, result: str) -> dict:
             "termination": f"CLOCK_FORFEIT_{flagged.upper()}"}
 
 
-def verify_evidence_file(games_path: str, label: str) -> dict:
-    """Replay every counted record in one evidence file (fail closed)."""
+def verify_evidence_file(games_path: str, label: str,
+                         openings_book: dict[str, list[str]] | None = None) -> dict:
+    """Replay every counted record in one evidence file (fail closed).
+
+    `openings_book`, when given, maps registered opening labels to their book
+    lines (UCI); every counted record must carry one of those labels and its
+    moves must start with that line.
+    """
     checked = 0
     anomalies: list[str] = []
     terminations: dict[str, int] = {}
@@ -250,7 +281,16 @@ def verify_evidence_file(games_path: str, label: str) -> dict:
                             f"only when it is unscored '*' or forfeited on an engine error"
                         )
                 continue
-            info = replay_game(record, label, ln)
+            book_moves = None
+            if openings_book is not None:
+                opening = record.get("opening")
+                if opening not in openings_book:
+                    raise ReplayError(
+                        f"{label}:{ln}: counted record carries unregistered opening "
+                        f"label {opening!r}"
+                    )
+                book_moves = openings_book[opening]
+            info = replay_game(record, label, ln, book_moves=book_moves)
             checked += 1
             terminations[info["termination"]] = terminations.get(info["termination"], 0) + 1
             if info.get("flag_anomaly"):

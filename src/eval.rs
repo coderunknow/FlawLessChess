@@ -242,6 +242,8 @@ pub struct EvalBreakdown {
     /// refinement for passers (feature-gated by the `pawn_structure` ablation bit).
     pub pawn_structure: i32,
     pub king_safety: i32,
+    /// Attacker-weighted king-zone danger (module `king_danger`; default off).
+    pub king_danger: i32,
     pub bishop_pair: i32,
     pub rook_file: i32,
     pub space: i32,
@@ -286,6 +288,22 @@ const SPACE_WEIGHT: [i32; 64] = [
     1, 2, 3, 4, 4, 3, 2, 1, 0, 1, 2, 2, 2, 2, 1, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
+/// Classical king-attack unit weights for the `king_danger` module, indexed by
+/// piece type (pawn, knight, bishop, rook, queen, king). These are the
+/// long-standing classical king-attack units shared by classical engines
+/// (pawn contact 1, knight/bishop 2, rook 3, queen 5); the same weights drive
+/// the `king_safety` attack-unit score above, so no new hand-fitted numbers
+/// enter the eval. The enemy king is never an attacker (kings cannot attack
+/// into the zone); the friendly king defends its zone with weight 1.
+const KING_ATTACK_UNIT: [i32; 6] = [1, 2, 2, 3, 5, 1];
+
+/// Centipawns per king-attack unit aimed at (or defending) one zone square.
+/// Anchored to [`TEMPO`], the eval's own declared positional unit: one
+/// attacker unit pressed onto one square of the king zone is worth one tempo.
+/// Derived constants only — the scale is never fitted to the trap fixtures
+/// (PREREGISTRATION: no fixture-fitting).
+const KING_DANGER_UNIT_CP: i32 = TEMPO;
+
 struct ColorEval {
     mg: i32,
     eg: i32,
@@ -295,6 +313,7 @@ struct ColorEval {
     pawns: i32,
     pawn_structure: i32,
     king_safety: i32,
+    king_danger: i32,
     bishop_pair: i32,
     rook_file: i32,
     space: i32,
@@ -315,6 +334,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         pawns: 0,
         pawn_structure: 0,
         king_safety: 0,
+        king_danger: 0,
         bishop_pair: 0,
         rook_file: 0,
         space: 0,
@@ -742,6 +762,115 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         out.eg += kscore / 4;
     }
 
+    // king danger (module `king_danger`; ROADMAP follow-up to the documented
+    // king-attack attribution weakness). Attacker-weighted, geometry-based:
+    // every enemy piece pressing the 3x3 king zone is counted per zone square
+    // it covers, weighted by the classical king-attack units; friendly pieces
+    // defending the same squares subtract at the same scale. The net pressure
+    // (floored at zero — over-defence earns no bonus, avoiding double counting
+    // with the shield term above) is priced at one tempo per unit
+    // ([`KING_DANGER_UNIT_CP`]). Applies wherever the king stands (unlike the
+    // home-rank shield term above), tapered like `king_safety` (mg full, eg
+    // quarter). Default OFF: with the module disabled the default eval path is
+    // byte-for-byte unchanged.
+    if crate::ablation::module_active(crate::ablation::KING_DANGER) && king_found {
+        let kf = file_of(king_sq) as i32;
+        let kr = rank_of(king_sq) as i32;
+        let mut zone = 0u64;
+        for df in -1..=1 {
+            for dr in -1..=1 {
+                let nf = kf + df;
+                let nr = kr + dr;
+                if (0..8).contains(&nf) && (0..8).contains(&nr) {
+                    zone |= 1u64 << make_square(nf as u8, nr as u8);
+                }
+            }
+        }
+        let ebase = them * 6;
+        let ubase = color * 6;
+        let mut attack_units = 0i32;
+        let mut defense_units = 0i32;
+        // Enemy attackers (block-aware sliders; contact attacks for pawns).
+        let mut e = pos.pieces[ebase + PAWN];
+        while e != 0 {
+            let sq = lsb(e);
+            e &= e - 1;
+            let hits = popcount(attack::pawn_attacks_lookup(them, sq) & zone) as i32;
+            attack_units += KING_ATTACK_UNIT[PAWN] * hits;
+        }
+        let mut e = pos.pieces[ebase + KNIGHT];
+        while e != 0 {
+            let sq = lsb(e);
+            e &= e - 1;
+            let hits = popcount(attack::KNIGHT_ATTACKS[sq as usize] & zone) as i32;
+            attack_units += KING_ATTACK_UNIT[KNIGHT] * hits;
+        }
+        let mut e = pos.pieces[ebase + BISHOP];
+        while e != 0 {
+            let sq = lsb(e);
+            e &= e - 1;
+            let hits = popcount(attack::bishop_attacks(sq, occ) & zone) as i32;
+            attack_units += KING_ATTACK_UNIT[BISHOP] * hits;
+        }
+        let mut e = pos.pieces[ebase + ROOK];
+        while e != 0 {
+            let sq = lsb(e);
+            e &= e - 1;
+            let hits = popcount(attack::rook_attacks(sq, occ) & zone) as i32;
+            attack_units += KING_ATTACK_UNIT[ROOK] * hits;
+        }
+        let mut e = pos.pieces[ebase + QUEEN];
+        while e != 0 {
+            let sq = lsb(e);
+            e &= e - 1;
+            let hits = popcount(attack::queen_attacks(sq, occ) & zone) as i32;
+            attack_units += KING_ATTACK_UNIT[QUEEN] * hits;
+        }
+        // Friendly defenders at the same per-square scale (pawns, pieces, king).
+        let mut e = pos.pieces[ubase + PAWN];
+        while e != 0 {
+            let sq = lsb(e);
+            e &= e - 1;
+            let hits = popcount(attack::pawn_attacks_lookup(color, sq) & zone) as i32;
+            defense_units += KING_ATTACK_UNIT[PAWN] * hits;
+        }
+        let mut e = pos.pieces[ubase + KNIGHT];
+        while e != 0 {
+            let sq = lsb(e);
+            e &= e - 1;
+            let hits = popcount(attack::KNIGHT_ATTACKS[sq as usize] & zone) as i32;
+            defense_units += KING_ATTACK_UNIT[KNIGHT] * hits;
+        }
+        let mut e = pos.pieces[ubase + BISHOP];
+        while e != 0 {
+            let sq = lsb(e);
+            e &= e - 1;
+            let hits = popcount(attack::bishop_attacks(sq, occ) & zone) as i32;
+            defense_units += KING_ATTACK_UNIT[BISHOP] * hits;
+        }
+        let mut e = pos.pieces[ubase + ROOK];
+        while e != 0 {
+            let sq = lsb(e);
+            e &= e - 1;
+            let hits = popcount(attack::rook_attacks(sq, occ) & zone) as i32;
+            defense_units += KING_ATTACK_UNIT[ROOK] * hits;
+        }
+        let mut e = pos.pieces[ubase + QUEEN];
+        while e != 0 {
+            let sq = lsb(e);
+            e &= e - 1;
+            let hits = popcount(attack::queen_attacks(sq, occ) & zone) as i32;
+            defense_units += KING_ATTACK_UNIT[QUEEN] * hits;
+        }
+        let kdef = popcount(attack::KING_ATTACKS[king_sq as usize] & zone) as i32;
+        defense_units += KING_ATTACK_UNIT[KING] * kdef;
+        let danger_units = (attack_units - defense_units).max(0);
+        let danger = -danger_units * KING_DANGER_UNIT_CP;
+        out.king_danger = danger;
+        out.mg += danger;
+        out.eg += danger / 4;
+    }
+
     out
 }
 
@@ -864,6 +993,7 @@ pub fn breakdown(pos: &Position) -> EvalBreakdown {
         pawns: w.pawns - b.pawns,
         pawn_structure: w.pawn_structure - b.pawn_structure,
         king_safety: w.king_safety - b.king_safety,
+        king_danger: w.king_danger - b.king_danger,
         bishop_pair: w.bishop_pair - b.bishop_pair,
         rook_file: w.rook_file - b.rook_file,
         space: w.space - b.space,
@@ -1091,5 +1221,101 @@ mod tests {
             b.king_safety, -30,
             "rook on e8 hits e5+e4: 50x2 units, net 100, danger -30"
         );
+    }
+    // ---- king_danger module tests (module `king_danger`, DEFAULT OFF) ----
+    // Independent positions only: none of these FENs come from the trap-fixture
+    // needle set; the term is validated by formula pins, monotonicity, relief,
+    // and colour symmetry — never fitted to fixtures (PREREGISTRATION).
+
+    /// With the module mask forced to zero the term contributes exactly
+    /// nothing, even for a king under heavy fire.
+    #[test]
+    fn king_danger_is_silent_when_disabled() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(0);
+        let fen = "2rqr2k/8/8/6b1/6b1/6n1/8/3K4 w - - 0 1";
+        let pos = crate::position::Position::from_fen(fen).expect("fen");
+        let b = breakdown(&pos);
+        assert_eq!(b.king_danger, 0, "default-off term must stay at zero");
+    }
+
+    /// Formula pin on a quiet start position: no piece presses either king
+    /// zone, so the term is zero for both sides even when enabled.
+    #[test]
+    fn king_danger_is_zero_in_the_start_position() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_DANGER);
+        let pos = crate::position::Position::startpos();
+        let b = breakdown(&pos);
+        assert_eq!(b.king_danger, 0, "no attackers in the opening position");
+    }
+
+    /// Attacker-weighted monotonicity + exact formula pin. A black queen on
+    /// a4 presses c2/d1 (2 zone squares x 5 units = 10 attack units) against
+    /// the white king's own 5 defending units: net 5 units x TEMPO = 60 cp.
+    /// Adding a black rook on d8 (d2/d1: 2 x 3 = 6 more units) must deepen
+    /// the penalty to net 11 units x TEMPO = 132 cp.
+    #[test]
+    fn king_danger_counts_attackers_monotonically() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_DANGER);
+        let f1 = "7k/8/8/8/q7/8/8/3K4 w - - 0 1";
+        let queen_only = crate::position::Position::from_fen(f1).expect("fen");
+        let b1 = breakdown(&queen_only);
+        assert_eq!(b1.king_danger, -5 * TEMPO, "net 5 units against the king");
+        let f2 = "3r3k/8/8/8/q7/8/8/3K4 w - - 0 1";
+        let queen_rook = crate::position::Position::from_fen(f2).expect("fen");
+        let b2 = breakdown(&queen_rook);
+        assert_eq!(b2.king_danger, -11 * TEMPO, "net 11 units against the king");
+        assert!(
+            b2.king_danger < b1.king_danger,
+            "one more attacker must deepen the danger"
+        );
+    }
+
+    /// A friendly rook recapturing zone squares (c2/d1 from c1) relieves the
+    /// danger at exactly the same per-unit scale.
+    #[test]
+    fn king_danger_defense_relief_at_same_scale() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_DANGER);
+        let fu = "3r3k/8/8/8/q7/8/8/3K4 w - - 0 1";
+        let undefended = crate::position::Position::from_fen(fu).expect("fen");
+        let fd = "3r3k/8/8/8/q7/8/8/2RK4 w - - 0 1";
+        let defended = crate::position::Position::from_fen(fd).expect("fen");
+        let bu = breakdown(&undefended);
+        let bd = breakdown(&defended);
+        assert_eq!(bu.king_danger, -11 * TEMPO);
+        assert_eq!(bd.king_danger, -5 * TEMPO, "rook defends c2 and d1");
+        assert!(
+            bd.king_danger > bu.king_danger,
+            "defenders must relieve danger at the same scale"
+        );
+    }
+
+    /// Colour symmetry: mirroring the board flips the sign of the term.
+    #[test]
+    fn king_danger_is_mirror_symmetric() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_DANGER);
+        let fw = "7k/8/8/8/q7/8/8/3K4 w - - 0 1";
+        let white_exposed = crate::position::Position::from_fen(fw).expect("fen");
+        let fb = "3k4/8/8/Q7/8/8/8/7K b - - 0 1";
+        let black_exposed = crate::position::Position::from_fen(fb).expect("fen");
+        let bw = breakdown(&white_exposed);
+        let bb = breakdown(&black_exposed);
+        assert_eq!(
+            bw.king_danger, -bb.king_danger,
+            "mirrored danger must be the negation"
+        );
+    }
+
+    /// Heavy-assault formula pin: black Q+2R+2B+N pressing the d1 zone
+    /// (gross 32 units: queen 2x5, rooks 2x(2x3), bishops 2x2 + 2x2, knight 1x2)
+    /// against the king's 5 defending units = 27 net units x TEMPO = 324 cp.
+    /// The magnitude lands in the classical exposed-king band but was derived
+    /// from the unit weights and TEMPO alone, never fitted to fixtures.
+    #[test]
+    fn king_danger_heavy_assault_formula_pin() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_DANGER);
+        let fen = "2rqr2k/8/8/6b1/6b1/6n1/8/3K4 w - - 0 1";
+        let pos = crate::position::Position::from_fen(fen).expect("fen");
+        let b = breakdown(&pos);
+        assert_eq!(b.king_danger, -27 * TEMPO, "net 27 units x TEMPO");
     }
 }

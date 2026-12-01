@@ -399,12 +399,17 @@ def validate_exclusion_completeness(exclude: frozenset, pair_complete: dict[str,
 
 
 def verify_suite_digest(path: str, expected: str) -> None:
-    """Verify a suite file's raw bytes against its registered SHA-256 before any
-    registered hash is reported alongside its opening names."""
+    """Verify a suite file's content against its registered SHA-256 before any
+    registered hash is reported alongside its opening names.
+
+    Reads in binary mode and normalizes Windows CRLF line endings to LF so the
+    digest matches the git-normalized content recorded in provenance, regardless
+    of the checkout's ``core.autocrlf`` setting.
+    """
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
+            digest.update(chunk.replace(b"\r\n", b"\n"))
     if digest.hexdigest() != expected:
         raise ValueError(
             f"{path}: suite bytes hash to {digest.hexdigest()}, registered digest is {expected}")

@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 
+import verify_evidence as ve
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from calibration_contract import (  # noqa: E402
@@ -164,11 +166,17 @@ def _write_fixture(root, n_games=100):
     with open(gp, "w") as f:
         for g in games:
             f.write(json.dumps(g, sort_keys=True) + "\n")
+    # A real run manifest carries the shard ids it aggregated (the canonical
+    # merge proves schedule ownership from them). This fixture is one run holding
+    # the whole schedule, so it claims every 2-game shard.
+    shard_ids = [f"confirmatory-A-topple-0.1.1-{i}" for i in range(n_games // 2)]
     man = {"batch": "A", "anchor": "topple-0.1.1", "engine_sha256": "e" * 64,
            "anchor_sha256": "a" * 64, "opening_suite_sha256": "suite",
            "time_control": {"mode": "clock", "period_moves": 40, "period_seconds": 900.0},
            "n_attempts": n_games, "n_counted": n_games,
-           "merged_sha256": hashlib.sha256(open(gp, "rb").read()).hexdigest()}
+           "shard_ids": shard_ids, "n_shards": len(shard_ids),
+           "hardware_cpu_model": ["AMD EPYC 9V74 80-Core Processor"],
+           "merged_sha256": ve.sha256_file(gp)}
     with open(os.path.join(runs, "run-1", "manifest.json"), "w") as f:
         json.dump(man, f)
     clusters = n_games // 2

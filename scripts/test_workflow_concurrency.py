@@ -25,6 +25,7 @@ together, on purpose.
 
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import sys
@@ -34,6 +35,31 @@ try:
 except ImportError:  # pragma: no cover - CI installs pyyaml alongside chess
     print("PyYAML is required for the workflow concurrency policy tests")
     raise
+
+
+class _NoDuplicateKeyLoader(yaml.SafeLoader):
+    """PyYAML silently overwrites duplicate mapping keys; GitHub's workflow
+    parser rejects them and fails every run of the workflow with zero jobs
+    (observed 2026-12-01: a double `fetch-depth:` in cancel-stale-runs.yml
+    broke every cancellation for ~40 minutes). This loader refuses them."""
+
+
+def _construct_mapping_checking_duplicates(loader, node, deep=False):
+    seen = set()
+    for key_node, _value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if isinstance(key, list):
+            key = tuple(key)
+        if key in seen:
+            raise yaml.YAMLError(f"duplicate mapping key {key!r} in workflow file")
+        seen.add(key)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep)
+
+
+_NoDuplicateKeyLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _construct_mapping_checking_duplicates,
+)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -174,6 +200,22 @@ def load_workflows() -> list[Workflow]:
 # ---------------------------------------------------------------------------
 # 1. Classification: a new workflow cannot bypass the policy.
 # ---------------------------------------------------------------------------
+def test_workflow_files_have_no_duplicate_mapping_keys() -> None:
+    # GitHub's parser rejects duplicate keys (PyYAML does not), so a duplicate
+    # silently breaks the workflow in CI while every local check stays green.
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        try:
+            yaml.compose(str(path), Loader=_NoDuplicateKeyLoader)
+            ok = True
+            err = ""
+        except yaml.YAMLError as exc:
+            ok, err = False, str(exc)
+        check(
+            ok,
+            f"{path.relative_to(ROOT)}: {err or 'unexpected compose success'}",
+        )
+
+
 def test_every_workflow_has_exactly_one_policy_class() -> None:
     for wf in load_workflows():
         check(
@@ -398,7 +440,148 @@ def test_smoke_workflow_cannot_dispatch_benchmarks() -> None:
         )
 
 
+# ---------------------------------------------------------------------------
+# 11. The stale-run cancellation marker is valid BEFORE a run needs it.
+# ---------------------------------------------------------------------------
+def test_cancel_stale_marker_is_valid() -> None:
+    """Pin the shape of the stale-run cancellation marker before it is used.
+
+    Run 46684482445 failed with "head_sha drifted" because the marker recorded a
+    TRUNCATED commit sha for run 46680222812; the value could never equal the
+    API's head_sha, so a marker typo surfaced as a drift alarm on a run nobody
+    had touched. Validating every field up front turns that class of mistake
+    into a marker error that names the offending field.
+    """
+    marker = ROOT / "benches" / "cancel-stale-runs.json"
+    if not marker.exists():  # pragma: no cover - optional operational tool
+        return
+    data = json.loads(marker.read_text())
+    check(data.get("schema") == 1, "cancel-stale marker: schema must be 1")
+    runs = data.get("runs")
+    check(isinstance(runs, list) and bool(runs), "cancel-stale marker: runs must be a non-empty list")
+    seen = set()
+    for entry in runs:
+        rid = entry.get("run_id")
+        sha = entry.get("head_sha")
+        check(isinstance(rid, int) and rid > 0,
+              f"cancel-stale marker: run_id {rid!r} must be a positive integer")
+        check(rid not in seen, f"cancel-stale marker: run_id {rid} listed twice (idempotence)")
+        seen.add(rid)
+        check(isinstance(sha, str) and len(sha) == 40 and all(c in "0123456789abcdef" for c in sha),
+              f"cancel-stale marker: run {rid} head_sha {sha!r} is not a full 40-character "
+              f"lowercase commit sha (length {len(sha) if isinstance(sha, str) else 'n/a'}) — "
+              f"a truncated value can never match the API and surfaces as a misleading "
+              f"'head_sha drifted' failure at cancel time")
+        check(bool(entry.get("label")), f"cancel-stale marker: run {rid} needs a label")
+    path = WORKFLOWS / "cancel-stale-runs.yml"
+    check(path.exists(), "cancel-stale-runs.yml exists")
+    wf = Workflow(path)
+    check("--name-only" in wf.text and "benches/cancel-stale-runs.json" in wf.text,
+          "cancel-stale-runs.yml keeps the deliberate top-commit gate")
+    check("in_progress" in wf.text,
+          "cancel-stale-runs.yml refuses to touch an in_progress run")
+    # A run held by the retained heavy queue reports `pending`, not `queued`
+    # (verified live on 46636999827 / 46636069617: status "pending", 0 jobs).
+    # Treating only `queued` as cancellable made the tool report success while
+    # cancelling nothing, so the campaign stayed wedged.
+    check('status == "pending"' in wf.text,
+          "cancel-stale-runs.yml acts on runs the retained queue holds as 'pending'")
+    check("still {after} after a successful cancel request" in wf.text
+          or "still \" , after" in wf.text or "after a successful cancel request" in wf.text,
+          "cancel-stale-runs.yml verifies the cancellation instead of trusting the request")
+    check("failures.append" in wf.text and "sys.exit(1)" in wf.text,
+          "cancel-stale-runs.yml fails closed when a requested cancellation did not take effect")
+    # Superseded SCREEN cleanup must be proved, never blind: it keeps the newest
+    # pending screen, verifies the cancellation, and leaves unverifiable commits
+    # alone. Without this, a screen is queued per push and each holds the heavy
+    # group ahead of the campaign (2026-12-01: 12 superseded screens pending).
+    check("Cancel superseded screen runs" in wf.text,
+          "cancel-stale-runs.yml cleans up superseded screen runs")
+    check("pending[:-1]" in wf.text,
+          "screen cleanup always keeps the newest pending screen (the current tree)")
+    check("screen-cleanup verify" in wf.text,
+          "screen cleanup verifies each cancellation instead of trusting it")
+    check("not available — left alone" in wf.text,
+          "screen cleanup leaves runs with unavailable commits alone")
+    # ...which is only a safety net, not the normal path: it must actually have
+    # the PR history to compare, or it would look like a no-op forever.
+    check("fetch-depth: 0" in wf.text,
+          "cancel-stale-runs checks out full history so the per-run commit diff is possible")
+
+
+# ---------------------------------------------------------------------------
+# 12. The deliberate-dispatch gates must key on the checked-out top commit.
+# ---------------------------------------------------------------------------
+def test_top_commit_gates_key_on_the_checked_out_commit() -> None:
+    """Every campaign/dispatch gate must examine the commit that was checked out.
+
+    A gate that reads `HEAD~1..HEAD` is only correct while HEAD is the tip; if
+    the checkout is detached, shallow or advanced, the range degrades to an
+    empty diff and every run is classified as a non-dispatch while still
+    occupying the retained heavy queue. Both gates now read the event's head
+    sha explicitly, and the screen's skip list names the evidence and
+    scheduling paths instead of relying on broad `benches/*` patterns.
+    """
+    rating = Workflow(WORKFLOWS / "rating-run.yml")
+    check("f\"{head}~1\"" in rating.text or 'f"{head}~1"' in rating.text,
+          "rating-run gate diffs the checked-out head sha, not bare HEAD")
+    check('"HEAD~1", "HEAD"' not in rating.text and "HEAD~1 HEAD" not in rating.text,
+          "rating-run gate no longer ranges over a bare HEAD~1..HEAD")
+    relative = Workflow(WORKFLOWS / "relative-benchmark.yml")
+    check("INPUT_HEAD_SHA" in relative.text,
+          "relative-benchmark gate reads github.event.pull_request.head.sha")
+    check("$top~1" in relative.text and "HEAD~1 HEAD" not in relative.text,
+          "relative-benchmark gate diffs the checked-out top commit")
+    # The evidence and scheduling paths must be explicit skips: they do not
+    # change the engine a screen measures, and each one used to re-arm it.
+    for path in ("benches/evidence/*", "benches/dispatch.json",
+                 "benches/cancel-stale-runs.json", "benches/gate-plan.json"):
+        check(path in relative.text,
+              f"relative-benchmark gate names {path} as a non-code skip")
+
+
+# ---------------------------------------------------------------------------
+# 13. Workflow YAML must not carry duplicate mapping keys.
+# ---------------------------------------------------------------------------
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that rejects duplicate mapping keys.
+
+    Plain yaml.safe_load silently keeps the LAST duplicate, but GitHub Actions
+    rejects the workflow outright ("This run likely failed because of a workflow
+    file issue", zero jobs created). A duplicated `fetch-depth` introduced on
+    2026-12-01 (commit d24fbe9) failed every cancel-stale-runs run that way
+    until it was caught by hand; this loader makes the class of defect a test
+    failure instead.
+    """
+
+    def construct_mapping(self, node, deep=False):  # type: ignore[override]
+        keys: set = set()
+        for key_node, _value_node in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if key in keys:
+                raise yaml.constructor.ConstructorError(
+                    None, None,
+                    f"duplicate key {key!r} at line {key_node.start_mark.line + 1}",
+                    key_node.start_mark,
+                )
+            keys.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
+def test_workflows_have_no_duplicate_yaml_keys() -> None:
+    """Every workflow must parse under a duplicate-key-rejecting YAML loader."""
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        text = path.read_text(encoding="utf-8")
+        try:
+            yaml.load(text, Loader=_UniqueKeyLoader)
+        except yaml.YAMLError as exc:
+            check(False, f"{path.name} has duplicate/invalid YAML keys: {exc}")
+        else:
+            check(True, f"{path.name} unique keys")
+
+
 def main() -> int:
+    test_workflow_files_have_no_duplicate_mapping_keys()
     test_every_workflow_has_exactly_one_policy_class()
     test_heavy_workflows_share_the_retained_benchmark_queue()
     test_no_cancel_in_progress_in_benchmark_families()
@@ -409,6 +592,9 @@ def main() -> int:
     test_queue_is_never_single_where_runs_must_be_retained()
     test_benchmark_shaped_workflows_cannot_claim_light()
     test_smoke_workflow_cannot_dispatch_benchmarks()
+    test_cancel_stale_marker_is_valid()
+    test_top_commit_gates_key_on_the_checked_out_commit()
+    test_workflows_have_no_duplicate_yaml_keys()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
 
