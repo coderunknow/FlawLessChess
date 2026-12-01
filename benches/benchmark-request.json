@@ -1,22 +1,27 @@
 {
   "schema": 1,
-  "profile": "extended",
-  "seed": 20261201,
-  "revision": 6,
-  "requested_by": "PR #6 iteration (branch arena/247fe7df-flawlesschess)",
-  "purpose": "Measure the final head of PR #6 against the pinned baseline 6ab5b3349264c6c0a740c433ce454f8e1fed698a, on an independent seed, with the extended three-replicate profile (600 real UCI games).",
-  "note": "The three replicates run the same 100 paired openings (200 real UCI games each) with the seeds 20261201, 20261202 and 20261203, so the replicates are independent samples over the same openings. The ablation switch is honoured by the candidate only: the pinned baseline predates the module and ignores the variable.",
+  "profile": "quick",
+  "seed": 20261202,
+  "revision": 7,
+  "requested_by": "PR #6 iteration (session branch arena/f1367b7a-flawlesschess; Candidate N stage-1 per PREREGISTRATION.md)",
+  "purpose": "Candidate N stage-1 screening (PREREGISTRATION.md 'Candidate N', registered 2026-12-01 before any screening): measure the king_danger module ON vs the same commit default-OFF through the registered vehicle (relative-benchmark quick protocol, 40 games, seed 20261202). The two variants share one commit and differ only in FLAWLESS_MODULES (candidate seat only); each is measured against the pinned baseline, so the registered contrast (module minus default) is the difference of the two scores. Stage-2 gate as registered: proceed iff the module variant scores at or above the default variant.",
+  "note": "Deviation note (recorded before the run): the registration phrases stage 1 as a direct same-commit pairing (module-on vs default-off); the named vehicle (relative-benchmark) measures each seat against the pinned baseline 6ab5b3349264c6c0a740c433ce454f8e1fed698a, so the direct contrast is estimated as the difference of the two baseline scores on the same 20 paired openings. The manifests record the effective module spec per arm (flawless_modules), so the arms are identity-safe. Quick-profile noise is documented (see revision 6's interpretation note): this screen can only detect gross effects.",
   "opening_suites": [
-    "benches/rating-openings-100-batchA.txt",
-    "benches/rating-openings-100-batchB.txt"
+    "benches/openings-20.txt"
   ],
   "variants": [
     {
       "name": "full",
-      "ablate": ""
+      "ablate": "",
+      "modules": ""
+    },
+    {
+      "name": "kd",
+      "ablate": "",
+      "modules": "king_danger"
     }
   ],
-  "revision_note": "Revision 1 (seed 20261124, extended profile, 600 games) measured the pre-refinement head: 217 W / 164 D / 219 L, score 49.8%, relative Elo -23.2 to +21.5 (95% CI), INCONCLUSIVE. Revision 2 (seed 20261124, extended profile) measured the refined head: 227 W / 156 D / 217 L, score 50.8%, relative Elo -19.7 to +31.4 (95% CI), INCONCLUSIVE. Revision 5 (seed 20261130, screen profile) ran the ablation matrix: every variant was INCONCLUSIVE with overlapping intervals, so the study did not measure the contribution of any of the three terms. Revision 6 (seed 20261201, extended profile) measures the exact final head of this branch, whose engine source is byte-identical to the revision-2 candidate, with an independent seed.",
-  "interpretation": "A fixed-movetime screening comparison against a single opponent. Not an official rating, not an absolute rating, and not a strength claim. The 40-game quick and screen profiles swing by tens of points between runs of an unchanged engine and cannot be read as a strength signal.",
+  "revision_note": "Revisions 1-6 are recorded in the previous revision_note (pre-refinement head INCONCLUSIVE; refined head INCONCLUSIVE; revision 5 ablation matrix INCONCLUSIVE; revision 6 extended measurement of the final PR head). Revision 7 (this): Candidate N stage-1 screen at the registered seed 20261202, quick profile, variants full (FLAWLESS_MODULES unset) and kd (FLAWLESS_MODULES=king_danger), dispatched from the converged session branch that merges the PR-branch Candidate N implementation with the FLAWLESS_MODULES manifest provenance fix.",
+  "interpretation": "A fixed-movetime screening comparison against a single opponent. Not an official rating, not an absolute rating, and not a strength claim. The 40-game quick profile swings by tens of points between runs of an unchanged engine and cannot be read as a strength signal; it can only decide whether the registered stage-2 gate (module >= default) is passed grossly. Exactly one classification is issued when the registered stages complete.",
   "evidence": "github.com/coderunknow/FlawLessChess/actions/workflows/relative-benchmark.yml"
 }
