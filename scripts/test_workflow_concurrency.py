@@ -25,6 +25,7 @@ together, on purpose.
 
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import sys
@@ -398,6 +399,48 @@ def test_smoke_workflow_cannot_dispatch_benchmarks() -> None:
         )
 
 
+# ---------------------------------------------------------------------------
+# 11. The stale-run cancellation marker is valid BEFORE a run needs it.
+# ---------------------------------------------------------------------------
+def test_cancel_stale_marker_is_valid() -> None:
+    """Pin the shape of the stale-run cancellation marker before it is used.
+
+    Run 46684482445 failed with "head_sha drifted" because the marker recorded a
+    TRUNCATED commit sha for run 46680222812; the value could never equal the
+    API's head_sha, so a marker typo surfaced as a drift alarm on a run nobody
+    had touched. Validating every field up front turns that class of mistake
+    into a marker error that names the offending field.
+    """
+    marker = ROOT / "benches" / "cancel-stale-runs.json"
+    if not marker.exists():  # pragma: no cover - optional operational tool
+        return
+    data = json.loads(marker.read_text())
+    check(data.get("schema") == 1, "cancel-stale marker: schema must be 1")
+    runs = data.get("runs")
+    check(isinstance(runs, list) and bool(runs), "cancel-stale marker: runs must be a non-empty list")
+    seen = set()
+    for entry in runs:
+        rid = entry.get("run_id")
+        sha = entry.get("head_sha")
+        check(isinstance(rid, int) and rid > 0,
+              f"cancel-stale marker: run_id {rid!r} must be a positive integer")
+        check(rid not in seen, f"cancel-stale marker: run_id {rid} listed twice (idempotence)")
+        seen.add(rid)
+        check(isinstance(sha, str) and len(sha) == 40 and all(c in "0123456789abcdef" for c in sha),
+              f"cancel-stale marker: run {rid} head_sha {sha!r} is not a full 40-character "
+              f"lowercase commit sha (length {len(sha) if isinstance(sha, str) else 'n/a'}) — "
+              f"a truncated value can never match the API and surfaces as a misleading "
+              f"'head_sha drifted' failure at cancel time")
+        check(bool(entry.get("label")), f"cancel-stale marker: run {rid} needs a label")
+    path = WORKFLOWS / "cancel-stale-runs.yml"
+    check(path.exists(), "cancel-stale-runs.yml exists")
+    wf = Workflow(path)
+    check("--name-only" in wf.text and "benches/cancel-stale-runs.json" in wf.text,
+          "cancel-stale-runs.yml keeps the deliberate top-commit gate")
+    check("in_progress" in wf.text,
+          "cancel-stale-runs.yml refuses to touch an in_progress run")
+
+
 def main() -> int:
     test_every_workflow_has_exactly_one_policy_class()
     test_heavy_workflows_share_the_retained_benchmark_queue()
@@ -409,6 +452,7 @@ def main() -> int:
     test_queue_is_never_single_where_runs_must_be_retained()
     test_benchmark_shaped_workflows_cannot_claim_light()
     test_smoke_workflow_cannot_dispatch_benchmarks()
+    test_cancel_stale_marker_is_valid()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
 

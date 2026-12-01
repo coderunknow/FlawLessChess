@@ -26,6 +26,69 @@ commit; verified 2026-11-24).
 > - The V1 release gate (absolute rating > 2,000, two-sided 95% CI lower bound strictly > 2,000)
 >   remains NOT MEASURED and NOT MET; no absolute Elo claim is made.
 
+> ### Current session (2026-12-01, branch arena/247fe7df-flawlesschess — PR #6 open, unmerged)
+>
+> **PR #6 is OPEN and NOT YET MERGE-READY. Nothing below is a strength claim.**
+> The absolute V1 gate is decided by committed evidence only; at this checkpoint the
+> `rating-gate` check is red because two canonical sets are still executing, not because any
+> rule or threshold changed.
+>
+> **Three evidence-integrity defects were found by auditing the gate against the committed
+> evidence and are fixed, each with regression coverage** (details in
+> `docs/REVIEW_DISPOSITION_2026-12-01.md` and `docs/GATE_EVIDENCE_STATE_2026-12-01.md`):
+>
+> 1. **Nothing replayed a move.** `verify_evidence.py` proved the bytes were the registered bytes
+>    but never that they described legal games, and the estimator reads only `result` — so one
+>    flipped result token on an untouched `games.jsonl` moved the gate number while every check
+>    passed (the merged digest is recomputed over the tampered bytes). `scripts/replay_verify.py`
+>    now replays every counted record on a fresh `python-chess` board and fails closed on an
+>    illegal move, a fen/count mismatch, a non-terminal position, or a result the rules do not
+>    prove. A missing rules oracle aborts the gate instead of silently downgrading it.
+> 2. **The canonical manifest was never checked against the runs it came from.** A 240-game set
+>    and a set whose merge silently skipped a 4-game shard were indistinguishable. Provenance is
+>    now verified end to end: the entries must total exactly `n_counted`, name committed
+>    `run-<id>` directories, match their recorded digests and identities, and no run may appear
+>    twice.
+> 3. **`collect_completed_shards.py` selected shards only by `completion_status`.** A shard job
+>    that died before writing `meta.json` was invisible, so the collected set was silently short
+>    a shard — the mechanism by which (2) could have gone unnoticed. It now requires every
+>    registered shard index exactly once plus per-shard digest/count and one frozen identity.
+>
+> **A correction to my own first audit is recorded rather than quietly dropped:** the replay
+> check initially required a rules-terminated position for every counted result, which rejects
+> 2,076 of 4,275 counted games — the registered harness records clock forfeits as
+> `reason: "flag"`, and a flag fall is by construction not rules-terminal. Clock-forfeit records
+> are now verified against the harness's own semantics (see below), not against a rules ending.
+> Re-audited: every committed counted game replays legally with 0 problems.
+>
+> The clock semantics were then tightened once more, and that tightening is recorded because it
+> overrides an assumption I had made: `scripts/match.py` flags a side only when its clock is at
+> or below zero, so a caught flag ALWAYS records a non-positive remainder for the flagged side
+> and a strictly positive one for the winner. An intermediate 100 ms tolerance ("a caught flag
+> might still show a few ms") was therefore unjustified looseness, and the check now requires
+> exactly what the harness can produce — flagged side `<= 0`, winner `> 0`, the flagged side
+> derived from the replay (the side to move at the final position) rather than trusted from the
+> record, the position not already rules-decided (the harness ends claimable draws before the
+> clock can decide), and the result awarding the game to the side that did not flag. Counted
+> records must also carry a registered ending reason, and a rules-decided record's `reason` must
+> agree with how the replay actually ended (a `checkmate`-labelled threefold is corruption, not
+> a pass). Verified against all committed counted evidence: **7,319 counted games over 47
+> evidence files, 0 mismatches**, including all 2,076 flag games.
+>
+> **Gate evidence state (slot-level, computed from the committed bytes).** 8 canonical
+> (batch, anchor) sets verify. `A/akimbo-0.1.1` became canonical during this session when
+> recovery run `46635890642` completed (236 + 4 = 240, provenance now
+> `run-46218811120 + run-46573997411 + run-46635890642`). Still genuinely incomplete:
+> `A/topple-0.2.1` (232/240, shards 5 and 9 — rev 72 run queued) and `B/akimbo-0.1.1`
+> (0/240 — rev 73 run queued). Both are ordinary workflow executions; nothing in the
+> repository can produce those games without fabricating evidence.
+>
+> **Review threads.** All 19 inline threads that carried no author reply are dispositioned in
+> `docs/REVIEW_DISPOSITION_2026-12-01.md`: 15 already fixed earlier on this branch, 2 not
+> defects (the code they describe no longer exists or is already correct), 1 fixed in this
+> session, 1 is the missing-evidence execution state above. No finding was closed by assertion:
+> each names the code fact or regression test that decides it.
+>
 > ### Current session (2026-11-28, branch arena/247fe7df-flawlesschess — PR #6 open, mission Phases A–K)
 >
 > **PR #6 is OPEN and NOT MERGE-READY at this checkpoint.** The absolute V1 rating gate remains

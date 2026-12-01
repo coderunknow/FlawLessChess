@@ -26,7 +26,10 @@ a fresh `chess.Board` and fails closed when:
   * a counted record's `reason` is not a registered ending reason, or a
     rules-decided record's `reason` disagrees with how the replay actually
     ended (e.g. a record claiming checkmate that the rules terminated as a
-    threefold repetition).
+    threefold repetition), and
+  * an uncounted attempt that had no engine error carries a scored result —
+    `counted` decides what enters a score, so it may not be used to hide a
+    scored game.
 
 Why the clock checks are strict: `scripts/match.py` flags a side only when
 its clock is at or below zero (the pre-move check `left_ms <= 0` and the
@@ -260,6 +263,23 @@ def verify_evidence_file(games_path: str, label: str,
                 continue
             record = _loads(line, label, ln)
             if record.get("counted") is not True:
+                # `counted` is the ONE field the estimator and the gate trust to
+                # decide what enters a score, so it is also the cheapest thing to
+                # tamper with: flip it on the game that moved the number and the
+                # game silently leaves every check. The registered harness only
+                # leaves an attempt uncounted in two shapes: unscored ('*' /
+                # `move_cap_unadjudicated`), or scored-but-forfeited after an
+                # engine error (`err_result`, which sets `engine_error: true`).
+                # An uncounted attempt without an engine error that carries a
+                # scored result is neither, so it fails closed.
+                if not record.get("engine_error"):
+                    result = record.get("result")
+                    if result in TERMINAL_RESULTS:
+                        raise ReplayError(
+                            f"{label}:{ln}: uncounted non-error attempt carries the scored result "
+                            f"{result!r}; the registered harness leaves an attempt uncounted "
+                            f"only when it is unscored '*' or forfeited on an engine error"
+                        )
                 continue
             book_moves = None
             if openings_book is not None:
