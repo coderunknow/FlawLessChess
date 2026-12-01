@@ -17,7 +17,7 @@
 use std::sync::OnceLock;
 
 /// Term names understood by the switch. Keep in sync with `docs/ABLATIONS.md`.
-pub const TERMS: [&str; 8] = [
+pub const TERMS: [&str; 9] = [
     "space",
     "counter_move",
     "outpost",
@@ -26,6 +26,7 @@ pub const TERMS: [&str; 8] = [
     "progress",
     "htn",
     "king_safety",
+    "king_danger",
 ];
 
 /// Mask bit for the `space` evaluation term.
@@ -48,6 +49,10 @@ pub const PROGRESS: u32 = 1 << 5;
 pub const HTN: u32 = 1 << 6;
 /// Mask bit for the `king_safety` evaluation term (attack-unit king-danger score).
 pub const KING_SAFETY: u32 = 1 << 7;
+/// Mask bit for the `king_danger` evaluation term (attacker-weighted,
+/// geometry-based king-zone danger; ROADMAP follow-up to the known king-attack
+/// attribution weakness, see PREREGISTRATION.md).
+pub const KING_DANGER: u32 = 1 << 8;
 
 /// Maps a term name to its mask bit. Unknown names map to `0`, i.e. they disable nothing.
 pub fn term_bit(name: &str) -> u32 {
@@ -60,6 +65,7 @@ pub fn term_bit(name: &str) -> u32 {
         "progress" => PROGRESS,
         "htn" => HTN,
         "king_safety" => KING_SAFETY,
+        "king_danger" => KING_DANGER,
         _ => 0,
     }
 }
@@ -125,12 +131,13 @@ pub fn is_disabled(bit: u32) -> bool {
 /// remain fully shipped — code, tests, switches, ablation and overhead
 /// measurements — as opt-in features; the classical terms (space,
 /// counter_move, outpost) stay enabled by default as before.
-pub const MODULE_TERMS: [&str; 5] = [
+pub const MODULE_TERMS: [&str; 6] = [
     "pawn_structure",
     "fortress",
     "progress",
     "htn",
     "king_safety",
+    "king_danger",
 ];
 
 fn module_bit(name: &str) -> u32 {
@@ -249,7 +256,7 @@ mod tests {
         // "all" is expanded by module_mask() (the env reader); the helper parses lists. */
         assert_eq!(
             MODULE_TERMS.iter().fold(0u32, |acc, t| acc | term_bit(t)),
-            PAWN_STRUCTURE | FORTRESS | PROGRESS | HTN | KING_SAFETY
+            PAWN_STRUCTURE | FORTRESS | PROGRESS | HTN | KING_SAFETY | KING_DANGER
         );
         assert_eq!(
             mask_from_spec_with("htn,king_safety", &MODULE_TERMS),

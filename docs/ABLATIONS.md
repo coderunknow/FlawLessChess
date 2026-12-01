@@ -37,9 +37,30 @@ FLAWLESS_ABLATE=space,outpost,typo ./target/release/flawless uci
 | `pawn_structure` | The free-path passer refinement contributes nothing (classic isolated/doubled/passed terms stay on). | `src/eval.rs` |
 | `fortress`    | The fortress corridor clamp is not applied (F1/F2 recognition is inert). | `src/eval.rs`       |
 | `progress`    | The positional-progress ordering bonus is never computed or applied.     | `src/search.rs`     |
+| `htn`         | The fault-based heuristic threat-net nudges are never applied.           | `src/search.rs`     |
+| `king_safety` | The attack-unit king-safety score contributes nothing to the score.      | `src/eval.rs`       |
+| `king_danger` | The attacker-weighted king-zone danger term contributes nothing.         | `src/eval.rs`       |
 
 Unknown or empty names are ignored: a typo can never silently disable a different term. The
 shipped default (variable unset) disables nothing.
+
+## Modules (`FLAWLESS_MODULES`)
+
+Five evaluation/search refinements ship **opt-in** behind `FLAWLESS_MODULES` (accepted values:
+comma-separated term names or `all`; see `src/ablation.rs` `MODULE_TERMS`):
+
+| Module term   | Effect when enabled                                                      | Location            |
+|---------------|--------------------------------------------------------------------------|---------------------|
+| `pawn_structure` | Isolated/doubled penalties and the free-path passer refinement are applied. | `src/eval.rs`   |
+| `fortress`    | The fortress corridor clamp is applied to the tapered score.             | `src/eval.rs`       |
+| `progress`    | The positional-progress ordering bonus is computed and used.             | `src/search.rs`     |
+| `htn`         | The heuristic threat-net move nudges are applied (depth ≥ 6).            | `src/search.rs`     |
+| `king_safety` | The attack-unit king-safety score is applied (mg full, eg quarter).      | `src/eval.rs`       |
+| `king_danger` | The attacker-weighted, geometry-based king-zone danger term is applied (mg full, eg quarter; one tempo per attack unit). | `src/eval.rs` |
+
+Default OFF: with `FLAWLESS_MODULES` unset no module term contributes, and the default
+evaluation/search behaviour (the ENGINE-7 identity) is preserved bit-for-bit. `FLAWLESS_ABLATE`
+always wins over `FLAWLESS_MODULES`: a term listed in both is disabled.
 
 ## Design guarantees
 
