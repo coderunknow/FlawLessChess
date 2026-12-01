@@ -39,6 +39,7 @@ sys.path.insert(0, HERE)
 from verify_evidence import (  # noqa: E402
     ANCHOR_POOL_CALIBRATION_FAMILY,
     EvidenceError,
+    sha256_file,
     shard_block,
     sha256_file,
     verify_merge_identity,
