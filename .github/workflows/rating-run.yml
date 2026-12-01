@@ -140,12 +140,34 @@ jobs:
           # is NOT a dispatch: resolve succeeds with run=false and the shard
           # matrix is skipped. A dispatch push is therefore exactly one commit
           # whose diff touches benches/dispatch.json.
+          #
+          # The commit the gate examines is `github.event.pull_request.head.sha`
+          # (`HEAD_SHA`), which is what actions/checkout checked out above --
+          # NOT whatever `HEAD` happens to be. `HEAD~1..HEAD` is only correct
+          # while HEAD is the tip; if the checkout is ever detached, shallow or
+          # advanced, the range degrades to empty and EVERY run is classified
+          # as a non-dispatch while still occupying the retained heavy queue.
+          # A GitHub empty commit (`--allow-empty`) is still a commit: its diff
+          # to its parent is empty, and its metadata message is ignored here.
           run = "true"
           if ev == "pull_request":
               diff = subprocess.run(
-                  ["git", "diff", "--name-only", "HEAD~1", "HEAD", "--",
+                  ["git", "diff", "--name-only", f"{head}~1", head, "--",
                    "benches/dispatch.json"],
                   capture_output=True, text=True)
+              if diff.returncode != 0:
+                  # A parent that cannot be resolved means the dispatch record
+                  # cannot be verified. Fail closed by NOT dispatching, and say
+                  # so instead of silently treating it as an empty diff.
+                  run = "false"
+                  print("::notice::cannot resolve the top commit's parent "
+                        f"({head}~1: {diff.stderr.strip()[:200]}) — not dispatching")
+                  out = os.environ["GITHUB_OUTPUT"]
+                  with open(out, "a") as f:
+                      f.write(f"run={run}\n")
+                      f.write("indices=[]\n")
+                      f.write("config={}\n")
+                  sys.exit(0)
               if not diff.stdout.strip():
                   run = "false"
                   print("top commit does not touch benches/dispatch.json — NOT a dispatch; skipping shards")

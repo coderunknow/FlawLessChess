@@ -28,9 +28,11 @@ silent skip):
   pre-start state needs a human decision, not a guess.
 
 Post-cancel audit: a run can start between the status read and the cancel
-call (a small race).  After every cancellation the tool re-reads the run's
-jobs; if any job has started, the tool fails loudly so the incident is never
-silent.
+call (a small race), and a cancel request can return success without the run
+actually moving.  After every cancellation the tool re-reads the run: if any
+job has started (cancel/start race) or the run is still ``pending``/
+``queued``/``in_progress`` after a short settle window (no-op cancel), the
+tool fails loudly so the incident is never silent.
 
 Usage:
     python3 scripts/cancel_stale_runs.py --marker benches/cancel-stale-runs.json
@@ -160,8 +162,13 @@ class GhClient:
 
 
 def process_marker(entries: list[dict], client, *, dry_run: bool = False,
-                   log=print) -> int:
+                   log=print, sleep=None) -> int:
     """Apply the state policy to every marker entry. Returns 0 on success."""
+    import time
+    if sleep is None:
+        sleep = time.sleep
+    cancelled: list[int] = []
+    skipped: list[int] = []
     for entry in entries:
         rid, want = entry["run_id"], entry["head_sha"]
         label = entry.get("label", "")
@@ -182,11 +189,28 @@ def process_marker(entries: list[dict], client, *, dry_run: bool = False,
                     "re-running"
                 )
             log(f"run {rid}: status={status} conclusion={conclusion} — skip")
+            skipped.append(rid)
             continue
         if dry_run:
             log(f"run {rid}: status={status} — would cancel ({label})")
             continue
         client.cancel_run(rid)
+        # Verify the effect instead of trusting the request: a cancel request
+        # can return success while the run stays pending/queued (observed on
+        # the retained heavy queue), so poll until the run leaves the
+        # unstarted/running states — or fail closed.
+        reread: dict = run
+        for _ in range(5):
+            reread = client.get_run(rid)
+            after = reread.get("status") or ""
+            if after not in UNSTARTED_STATES and after != "in_progress":
+                break
+            sleep(2)
+        else:
+            raise CancelPolicyError(
+                f"run {rid}: still {after} after a successful cancel request — "
+                "the cancellation did not take effect; do not trust the queue"
+            )
         # Post-cancel audit (fail closed): if the run started between the
         # status read and the cancel call, the campaign run was just cancelled
         # and that must never pass silently.
@@ -198,7 +222,10 @@ def process_marker(entries: list[dict], client, *, dry_run: bool = False,
                 "already started; the cancel raced a start. Investigate the "
                 "run before trusting the queue."
             )
-        log(f"cancelled stale {status} run {rid} ({label})")
+        log(f"run {rid}: cancelled (was {status}; now "
+            f"{after}/{reread.get('conclusion')}) ({label})")
+        cancelled.append(rid)
+    log(f"cancelled={cancelled} skipped={skipped}")
     log("done")
     return 0
 

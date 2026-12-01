@@ -54,16 +54,28 @@ def manifest(engine_sha256=None):
             "merged_sha256": None}
 
 
-def write_run(name, games, man):
+def write_run(name, games, man, shard_ids=None):
     d = os.path.join(ROOT, "runs", name)
     os.makedirs(d, exist_ok=True)
     gp = os.path.join(d, "games.jsonl")
     with open(gp, "w") as f:
         for g in games:
             f.write(json.dumps(g, sort_keys=True) + "\n")
+    # A real run manifest always carries the shard ids it aggregated, and the
+    # merge now requires every counted index to sit inside a claimed shard
+    # (schedule identity). Derive the fixture's shards from its counted games:
+    # fixture shards are 2 games wide for the 100-game design, 4 for the 240.
+    if shard_ids is None:
+        counted = [g["schedule_index"] for g in games if g.get("counted") is True]
+        width = 2 if (max(counted) < 100 if counted else True) else 4
+        shard_ids = sorted({f"confirmatory-A-topple-0.1.1-{i // width}"
+                            for i in counted})
     man = dict(man)
     man["n_attempts"] = len(games)
     man["n_counted"] = sum(1 for g in games if g.get("counted") is True)
+    man["shard_ids"] = list(shard_ids)
+    man["n_shards"] = len(shard_ids)
+    man["hardware_cpu_model"] = ["AMD EPYC 9V74 80-Core Processor"]
     man["merged_sha256"] = hashlib.sha256(open(gp, "rb").read()).hexdigest()
     with open(os.path.join(d, "manifest.json"), "w") as f:
         json.dump(man, f)

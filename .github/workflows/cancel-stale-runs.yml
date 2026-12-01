@@ -75,13 +75,19 @@ jobs:
       - name: Cancel only the listed stale queued runs (fail closed)
         env:
           GH_TOKEN: ${{ github.token }}
+          # Key the deliberate top-commit gate on the CHECKED-OUT commit, not
+          # bare HEAD: HEAD~1..HEAD is only correct while HEAD is the tip, and
+          # on a detached/shallow/advanced checkout the range degrades to an
+          # empty diff (same fix as the rating-run / relative-benchmark gates,
+          # 2026-12-01).
+          TOP_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           # (5) deliberate top-commit gate (same pattern as the rating-run
           # resolve gate): the tool runs only when the TOP commit of the push
           # touches benches/cancel-stale-runs.json, so ordinary pushes are
           # no-ops.
-          if git diff --name-only HEAD~1 HEAD -- benches/cancel-stale-runs.json | grep -q .; then
+          if git diff --name-only "$TOP_SHA~1" "$TOP_SHA" -- benches/cancel-stale-runs.json | grep -q .; then
             python3 scripts/cancel_stale_runs.py \
               --marker benches/cancel-stale-runs.json \
               --repo "$GITHUB_REPOSITORY"

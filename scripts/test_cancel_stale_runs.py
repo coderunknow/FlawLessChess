@@ -50,14 +50,18 @@ class FakeClient:
     """Records calls; scripted per run_id."""
 
     def __init__(self, runs: dict, jobs: dict | None = None,
-                 jobs_after_cancel: dict | None = None) -> None:
+                 jobs_after_cancel: dict | None = None,
+                 runs_after_cancel: dict | None = None) -> None:
         self.runs = runs
         self.jobs = jobs or {}
         self.jobs_after_cancel = jobs_after_cancel or {}
+        self.runs_after_cancel = runs_after_cancel or {}
         self.cancelled = []
         self._cancel_count = {}
 
     def get_run(self, run_id: int) -> dict:
+        if run_id in self._cancel_count and run_id in self.runs_after_cancel:
+            return self.runs_after_cancel[run_id]
         return self.runs[run_id]
 
     def get_jobs(self, run_id: int) -> list:
@@ -144,10 +148,12 @@ def test_process_cancels_unstarted() -> None:
     for status in ("pending", "queued"):
         client = FakeClient(
             runs={1: {"head_sha": SHA, "status": status, "conclusion": None}},
+            runs_after_cancel={1: {"head_sha": SHA, "status": "completed",
+                                   "conclusion": "cancelled"}},
             jobs_after_cancel={1: [{"id": 7, "name": "cancel-stale", "started_at": None}]},
         )
         logs = []
-        rc = mod.process_marker([entry()], client, log=logs.append)
+        rc = mod.process_marker([entry()], client, log=logs.append, sleep=lambda _: None)
         check(rc == 0 and client.cancelled == [1],
               f"a {status} run listed in the marker is actually cancelled")
 
@@ -213,14 +219,31 @@ def test_post_cancel_job_audit_is_loud() -> None:
     mod = load_tool()
     client = FakeClient(
         runs={1: {"head_sha": SHA, "status": "queued", "conclusion": None}},
+        runs_after_cancel={1: {"head_sha": SHA, "status": "completed",
+                               "conclusion": "cancelled"}},
         jobs_after_cancel={1: [{"id": 9, "name": "resolve", "started_at": "2026-12-01T00:00:00Z"}]},
     )
     try:
-        mod.process_marker([entry()], client, log=lambda *_: None)
+        mod.process_marker([entry()], client, log=lambda *_: None, sleep=lambda _: None)
         check(False, "a cancel that raced a start is a loud incident")
     except mod.CancelPolicyError as exc:
         check("INCIDENT" in str(exc),
               "a cancel that raced a job start raises a loud INCIDENT error")
+
+
+def test_noop_cancel_is_detected() -> None:
+    mod = load_tool()
+    client = FakeClient(
+        runs={1: {"head_sha": SHA, "status": "pending", "conclusion": None}},
+        runs_after_cancel={1: {"head_sha": SHA, "status": "pending", "conclusion": None}},
+    )
+    try:
+        mod.process_marker([entry()], client, log=lambda *_: None, sleep=lambda _: None)
+        check(False, "a cancel request that does not move the run fails closed")
+    except mod.CancelPolicyError as exc:
+        check("did not take effect" in str(exc),
+              "a run still pending after a 'successful' cancel is a loud failure "
+              "(the retained-queue no-op cancel regression)")
 
 
 def test_dry_run_cancels_nothing() -> None:
@@ -244,6 +267,7 @@ def main() -> int:
     test_process_completed_with_real_work_fails()
     test_process_completed_idempotent_skip()
     test_post_cancel_job_audit_is_loud()
+    test_noop_cancel_is_detected()
     test_dry_run_cancels_nothing()
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0

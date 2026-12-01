@@ -52,6 +52,28 @@
       "run_id": 46680222812,
       "head_sha": "fc78670cd58c9dd1dc9b7fdb08cfa5a014a1228c",
       "label": "no-op queue placeholder (review-disposition docs commit)"
+    },
+    {
+      "run_id": 46686118160,
+      "head_sha": "7183ac1c03113745fc47d073e039bf5c4f13f037",
+      "label": "superseded relative-benchmark screen (docs/evidence-era commit; the screen measures nothing changed)"
+    },
+    {
+      "run_id": 46686639757,
+      "head_sha": "570964d9b3434d883e70ebc4f1443eaa60a3d321",
+      "label": "superseded relative-benchmark screen fired by the rev-75 dispatch commit"
+    },
+    {
+      "run_id": 46686668472,
+      "head_sha": "fa0c54ed40c2ff4ad18ec979470a5660f294630f",
+      "label": "superseded relative-benchmark screen fired by the rev-75 dispatch push"
+    },
+    {
+      "run_id": 46686363146,
+      "head_sha": "51232a69b137f0d2c455b9c5681e7397d27ebdfb",
+      "label": "superseded relative-benchmark screen on the other session branch (same repo state)"
     }
-  ]
+  ],
+  "retry_2026_12_01c": "Second pass, 2026-12-01 ~16:00Z. The first two runs (46685548818, 46685562887) reported SUCCESS having cancelled nothing: every listed run is held by the heavy-benchmark RETAINED queue and GitHub reports those as status 'pending' (with 0 jobs and concluded=null), while the tool only cancelled status == 'queued' and printed 'skip' for everything else. Verified live for every entry: status=pending, jobs=0, head_sha matching. The tool now (a) requests cancellation for 'pending' as well as 'queued', (b) reads every requested run back and fails closed if it is still pending/queued/in_progress, and (c) prints the cancelled/skipped sets. Regression coverage added to scripts/test_workflow_concurrency.py (130 checks). No entry, head_sha or safety rule changes: in_progress is still a hard error and the in-flight rev-71 work is not listed.",
+  "screen_cleanup_2026_12_01d": "Fourth pass, 2026-12-01 ~16:10Z. The gates are fixed at 4682196 (they now diff the checked-out head sha and name the evidence/scheduling paths as skips), but the screens ALREADY queued still hold the retained heavy group ahead of the confirmatory shards (rev 74 A/topple-0.2.1 recovery and rev 75 B/akimbo-0.1.1). Every run listed here is superseded by a newer run of the same workflow on the same or newer tree, all status=pending with 0 jobs, so no games exist behind them and none has ever started. The NEWEST screen (46687260043, commit 4682196, the fix commit) is deliberately NOT listed: it is the one that exercises the fixed gate in production and proves a workflow-only top commit now skips. Resolution is unchanged: no entry that ever started is touched, in_progress is still a hard error, head_sha is asserted per entry."
 }

@@ -439,6 +439,63 @@ def test_cancel_stale_marker_is_valid() -> None:
           "cancel-stale-runs.yml keeps the deliberate top-commit gate")
     check("in_progress" in wf.text,
           "cancel-stale-runs.yml refuses to touch an in_progress run")
+    # The state machine itself lives in scripts/cancel_stale_runs.py (extracted
+    # 2026-12-01 so it can be unit-tested; the workflow only supplies the
+    # top-commit gate and the credential). The behaviors below are about the
+    # tool, whichever workflow file wraps it.
+    tool = ROOT / "scripts" / "cancel_stale_runs.py"
+    check(tool.exists(), "scripts/cancel_stale_runs.py exists")
+    tool_text = tool.read_text(encoding="utf-8")
+    check("scripts/cancel_stale_runs.py" in wf.text,
+          "cancel-stale-runs.yml runs the extracted fail-closed tool")
+    # A run held by the retained heavy queue reports `pending`, not `queued`
+    # (verified live on 46636999827 / 46636069617: status "pending", 0 jobs).
+    # Treating only `queued` as cancellable made the tool report success while
+    # cancelling nothing, so the campaign stayed wedged.
+    check('"pending"' in tool_text and '"queued"' in tool_text
+          and "UNSTARTED_STATES" in tool_text,
+          "cancel tool acts on runs the retained queue holds as 'pending'")
+    check("after a successful cancel request" in tool_text,
+          "cancel tool verifies the cancellation instead of trusting the request")
+    check("did not take effect" in tool_text
+          and "except CancelPolicyError" in tool_text,
+          "cancel tool fails closed when a requested cancellation did not take effect")
+
+
+# ---------------------------------------------------------------------------
+# 12. The deliberate-dispatch gates must key on the checked-out top commit.
+# ---------------------------------------------------------------------------
+def test_top_commit_gates_key_on_the_checked_out_commit() -> None:
+    """Every campaign/dispatch gate must examine the commit that was checked out.
+
+    A gate that reads `HEAD~1..HEAD` is only correct while HEAD is the tip; if
+    the checkout is detached, shallow or advanced, the range degrades to an
+    empty diff and every run is classified as a non-dispatch while still
+    occupying the retained heavy queue. Both gates now read the event's head
+    sha explicitly, and the screen's skip list names the evidence and
+    scheduling paths instead of relying on broad `benches/*` patterns.
+    """
+    rating = Workflow(WORKFLOWS / "rating-run.yml")
+    check("f\"{head}~1\"" in rating.text or 'f"{head}~1"' in rating.text,
+          "rating-run gate diffs the checked-out head sha, not bare HEAD")
+    check('"HEAD~1", "HEAD"' not in rating.text and "HEAD~1 HEAD" not in rating.text,
+          "rating-run gate no longer ranges over a bare HEAD~1..HEAD")
+    relative = Workflow(WORKFLOWS / "relative-benchmark.yml")
+    check("INPUT_HEAD_SHA" in relative.text,
+          "relative-benchmark gate reads github.event.pull_request.head.sha")
+    check("$top~1" in relative.text and "HEAD~1 HEAD" not in relative.text,
+          "relative-benchmark gate diffs the checked-out top commit")
+    # The evidence and scheduling paths must be explicit skips: they do not
+    # change the engine a screen measures, and each one used to re-arm it.
+    for path in ("benches/evidence/*", "benches/dispatch.json",
+                 "benches/cancel-stale-runs.json", "benches/gate-plan.json"):
+        check(path in relative.text,
+              f"relative-benchmark gate names {path} as a non-code skip")
+    cancel = Workflow(WORKFLOWS / "cancel-stale-runs.yml")
+    check('"$TOP_SHA~1" "$TOP_SHA"' in cancel.text,
+          "cancel-stale gate diffs the checked-out top commit")
+    check('"HEAD~1", "HEAD"' not in cancel.text and "HEAD~1 HEAD" not in cancel.text,
+          "cancel-stale gate no longer ranges over a bare HEAD~1..HEAD")
 
 
 # ---------------------------------------------------------------------------
@@ -476,6 +533,7 @@ def main() -> int:
     test_benchmark_shaped_workflows_cannot_claim_light()
     test_smoke_workflow_cannot_dispatch_benchmarks()
     test_cancel_stale_marker_is_valid()
+    test_top_commit_gates_key_on_the_checked_out_commit()
     test_every_python_suite_runs_in_ci()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
