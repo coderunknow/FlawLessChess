@@ -398,3 +398,47 @@ follow-up engineering — **deliberately NOT implemented in this window**: any `
 invalidates the accepted ENGINE-7 identity (`4ba9e3cc338dcba7` pinned in anchor-verify) and
 requires its own preregistered chain; the campaign holds the heavy queue. Phase G/I/J/K
 re-run at the final head after the campaign closes.
+
+---
+
+# PR #6 merge-readiness checklist (mandate 2026-12-01; evidence-closed items only)
+
+Policy unchanged: an item is checked ONLY with verifiable evidence. HEAD at last
+update: `f74a624` (= PR #6 tip). PR stays OPEN and UNMERGED.
+
+## Definition-of-done ledger
+
+| # | item | state | evidence |
+|---|---|---|---|
+| 1 | P0 chess/protocol/evidence blockers fixed | **DONE** | replay-audit P0: `4a131ad` (reason/clock/flag contract) + `d1d070f` (uncounted-hiding) + `e559ddf` (book-line + counted contradictions), corpus 7,319 counted/47 files/0 failures at `7183ac1`; evidence-integrity set `a5038f5` (merge = ONE schedule on documented hardware), `7ce7987` (seating), `da40f0e`+line (CRLF-safe digests incl. `verify_suite_digest`, `merge_batch_runs` canonical LF bytes); chess-correctness P0s (EVAL-2, tempo, F-52, F-64/EXT_BUDGET) fixed in earlier sessions and re-validated |
+| 2 | In-scope changes implemented or justified | **DONE** | candidate M ACCEPTED (`1451d8a`, ENGINE-7 `4ba9e3cc338dcba7`); candidate N `king_danger` shipped default-OFF (`51d06ae`+fmt), preregistered before screening, classification INCONCLUSIVE (no claim); queen-flight/quiet-queen-threat qsearch retained per adjudication; trap-geometry narrowing on the rejection ledger |
+| 3 | Regression tests for every repaired defect | **DONE** | 28/28 Python suites green at `f74a624` (replay-verify, verify-seating, merge-identity, refresh-run-table, …); `test_merge_identity.py` digest sites platform-matched to the verifier; king_danger unit tests (formula pins, monotonicity, relief, mirror) on independent positions |
+| 4 | Mandatory validation suites run | **DONE (code state)** | `cargo fmt/clippy/test/build` green on hosted CI at `dd9bee7` (ubuntu+windows+msrv+artifact; zero src/tests/Cargo/scripts changes dd9bee7→f74a624 — diff is dispatch markers + one workflow timeout + docs); all 28 Python suites green locally at `f74a624`; `refresh_run_table.py --check` OK |
+| 5 | Hosted CI green on the exact FINAL head | **IN PROGRESS (externally queued)** | runner pool is saturated by the 40 in-flight campaign shard jobs; the f74a624 CI/anchor-verify/evidence-bridge runs are queued and will complete as runners free (wave-1 drain ≈ 02:20Z). Code identical to the all-green `dd9bee7` |
+| 6 | Review findings resolved | **DONE** | 51/51 GraphQL review threads resolved (re-verified 23:52Z); 19 dispositioned threads in `docs/REVIEW_DISPOSITION_2026-12-01.md` |
+| 7 | Historical identities intact | **DONE** | ENGINE-7 bench pin `4ba9e3cc338dcba7` unchanged by the default-off `king_danger` term (anchor-verify holds); ENGINE-4 campaign identity (`bbf9582…`/`cb7242c`) + recorded hashes untouched; no rebase/force-push on shared history |
+| 8 | Experimental claims honest | **DONE** | candidate ledger in `PREREGISTRATION.md` (P REJECTED / M ACCEPTED / N INCONCLUSIVE-screening-pending); no inconclusive result presented as improvement |
+| 9 | Docs reconciled with implementation | **DONE** | PR body updated (candidate N, campaign state, architecture honesty); `docs/ABLATIONS.md` registry synced; `docs/ARCHITECTURE_STATUS_2026-12-01.md` (KPK none / Syzygy seam-only / SMP single-threaded / NNUE seam-only); AGENTS_LOG/STATUS/INDEPENDENT_VERIFICATION current |
+| 10 | Coherent, reviewable diff pushed | **DONE** | PR #6 tip `f74a624`, 310+ file diff vs `6ab5b33`, mergeable; both session + integration refs pushed |
+| 11 | PR open and unmerged | **DONE** | `gh pr view 6` = OPEN; no merge/tag/release created |
+| 12 | §8.3 rating campaign + gate | **IN PROGRESS (externally bounded)** | see campaign ledger below; gate rule unchanged (`ci95_calibrated[0] > 2000` + both null controls + ≥3 eligible; eligible sets = topple-0.1.1, wyldchess-1.1, topple-0.2.1, akimbo-0.1.1 once both pending sets land) |
+
+## Campaign ledger (2026-12-01 23:55Z)
+
+| set | state | mechanism |
+|---|---|---|
+| batchA/topple-0.1.1, wyldchess-1.1, wowl-1.3.7 | canonical (240 each) | earlier recoveries, verified |
+| batchA/akimbo-0.1.1 (240) | canonical, verified | rev 71 (run 46635890642) + merge identity audit |
+| batchA/topple-0.2.1 shard 9 (4 games) | complete, bridge-collected | rev 74 (run 46686639799), evidence-request rev 18 (`e8d2b73`) |
+| batchA/topple-0.2.1 shard 5 (4 games) | **queued** | rev 77 (run 46762992051; 600-min job timeout, `885078d`); runs after rev 75's run releases the heavy queue |
+| batchB/akimbo-0.1.1 (240; 60×4) | **executing** | rev 75 (run 46686668405): 40 shards in flight since 22:29:54Z, 20 queued behind the hosted-runner ceiling (~4 h/shard wave → wave 1 ≈ 02:20Z, wave 2 ≈ 06:10Z) |
+
+Gate verification currently fails closed exactly on `missing
+benches/evidence/batchA/topple-0.2.1/games.jsonl` (recorded 23:53Z; the fail-closed
+contract is the expected incomplete-evidence state, not a defect).
+
+Completion mechanics (registered, automatic per `docs/INDEPENDENT_VERIFICATION_2026-12-01.md`
+§5): each evidence push re-runs `rating-gate.yml` (verify_evidence with
+provenance/replay/seating/schedule-identity, then the registered estimator); when both
+sets are canonical the gate re-run decides. The remaining compute is hosted-runner
+wall-clock (~6.5 h of shard time from 23:55Z), not agent work.

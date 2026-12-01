@@ -532,16 +532,25 @@ def test_top_commit_gates_key_on_the_checked_out_commit() -> None:
     check('"HEAD~1", "HEAD"' not in rating.text and "HEAD~1 HEAD" not in rating.text,
           "rating-run gate no longer ranges over a bare HEAD~1..HEAD")
     relative = Workflow(WORKFLOWS / "relative-benchmark.yml")
-    check("INPUT_HEAD_SHA" in relative.text,
-          "relative-benchmark gate reads github.event.pull_request.head.sha")
-    check("$top~1" in relative.text and "HEAD~1 HEAD" not in relative.text,
-          "relative-benchmark gate diffs the checked-out top commit")
-    # The evidence and scheduling paths must be explicit skips: they do not
-    # change the engine a screen measures, and each one used to re-arm it.
-    for path in ("benches/evidence/*", "benches/dispatch.json",
-                 "benches/cancel-stale-runs.json", "benches/gate-plan.json"):
-        check(path in relative.text,
-              f"relative-benchmark gate names {path} as a non-code skip")
+    check("github.event.pull_request.head.sha || github.sha" in relative.text,
+          "relative-benchmark gate reads the checked-out head sha")
+    # The classification itself moved out of the workflow: one shared
+    # definition (scripts/screen_gate.py) serves both the gate that SKIPS a
+    # screen and the cleanup that CANCELS a superseded one. Pinning the inline
+    # list here would re-pin the drift that caused the 2026-12-01 queue (18
+    # armed screens, none able to measure anything). The path list itself is
+    # pinned in scripts/test_screen_gate.py.
+    check("scripts/screen_gate.py" in relative.text,
+          "relative-benchmark delegates the screen decision to screen_gate.py")
+    check("--github-output" in relative.text,
+          "relative-benchmark writes the shared decision to $GITHUB_OUTPUT")
+    check("needs.request.outputs.run == 'true'" in relative.text,
+          "the quick job is conditioned on the shared decision")
+    check("run: ${{ steps.gate.outputs.run }}" in relative.text,
+          "the request job exports the shared decision")
+    cancel = Workflow(WORKFLOWS / "cancel-stale-runs.yml")
+    check("import screen_gate" in cancel.text,
+          "cancel-stale cleanup reuses the same decision, not a second copy")
 
 
 # ---------------------------------------------------------------------------
