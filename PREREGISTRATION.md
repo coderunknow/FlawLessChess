@@ -1174,3 +1174,113 @@ Result, exactly as analyzed by the committed analyzer
   A future parallel hypothesis (e.g. `--parallel-games 2` = 4 engine processes on 4 vCPUs, which
   the G2 arithmetic above predicts would pass) is NOT registered here and must go through its own
   pre-registered study before any confirmatory use.
+
+---
+
+## Candidate K preregistration (2026-12-01, attacker-weighted king-danger term) — registered before implementation results
+
+Date registered: **2026-12-01 ~16:20 UTC, before the candidate's implementation was written or
+any candidate result examined.** Append-only. Nothing in the ENGINE-4 §8.3 campaign, its
+thresholds/seeds/eligibility, the ENGINE-7 default identity (`4ba9e3cc338dcba7`), or the candidate
+ledger's accepted/rejected entries is affected or reinterpreted by this registration.
+
+### Hypothesis and technical rationale
+
+The registered follow-up weakness (DEEP_AUDIT_2026-11-29-30.md §13; needle-adjudication
+2026-11-29 case-2 root cause): the `king_safety` module's danger sub-term counts enemy "attack
+units" crudely — each enemy piece that attacks ANY square of the 3×3 king zone counts once with a
+type cap (N/B/Q-diagonal 2, R/Q-file 3), independent of how much of the zone it attacks, of the
+piece's value, and with no defender discount. The term's output range (~5–25 cp) is an order of
+magnitude below the classical pawn-equivalent cost of an exposed king, so material grabs against
+an exposed king read as profitable in the evaluation.
+
+**Candidate K (design K-D1)** replaces ONLY the danger sub-term inside the opt-in `king_safety`
+module (`FLAWLESS_MODULES`; the default build's classical evaluation and the ENGINE-7 bench
+identity are untouched — the historical term, evidence and identities are preserved as-is):
+
+* Zone: the same 3×3 square set around the king.
+* Attacker units: for each enemy piece p of type t attacking a_p ≥ 1 zone squares,
+  `u_p = value10(t) × min(a_p, 4)` where `value10(t) = PIECE_VALUE_MG[t] / 10`
+  (P10/N32/B33/R50/Q90) — weights DERIVED from the engine's own material table; the density
+  cap 4 is the zone's attack fan-in ceiling (no piece can meaningfully pressure more than the
+  full zone at once).
+* Defender units: the same formula over OUR non-king pieces defending ≥1 zone square.
+* Net pressure: `net = max(0, 2·attacker_units − defender_units) / 2` (classical two-to-one
+  attacker/defender convention).
+* Danger mapping: `danger_cp = −(net² / 2000 + net / 4)`, net in ×10-pawn units. The two scale
+  constants are anchored to fixture-independent reference points, NOT fitted to any position:
+  (a) a lone minor attacker on the zone ≈ the historical term's magnitude (≈ −8 cp), and
+  (b) queen+rook+minor bearing on an undefended zone ≈ one pawn of danger (≈ −100..−150 cp),
+  the classical Steinitz "attack compensates material" anchor.
+* The pawn-shield sub-term is semantically unchanged (home-rank shelter). The danger sub-term
+  applies wherever the king stands (attack geometry is defined for any square); mg/eg scaling
+  unchanged (full mg, eg/4).
+
+Anti-overfit rules (binding): no coefficient, cap, or shape may be adjusted by reference to the
+7 trap fixtures, the case-2 root, or any needle/test position. Validation positions are
+independent (see below). The case-2 diagnostic may be REPORTED after registration as a side
+observation only; it does not gate the decision.
+
+### Implementation and configuration constraints
+
+* Candidate source: the PR #6 engine sources with the K-D1 term inside the `king_safety` module;
+  `FLAWLESS_MODULES=all` (module block on) for BOTH arms of the comparison. Baseline arm: the
+  exact pre-candidate commit's engine under the identical module config (old danger sub-term).
+* Both arms: release profile (LTO=fat, codegen-units=1), same toolchain, same machine, single
+  thread, no other source difference.
+* The default identity build (modules off) MUST retain bench signature `4ba9e3cc338dcba7`
+  (checked after implementation; a change is a protocol violation and voids this candidate).
+
+### Metric, design and decision rule
+
+* **Screening (stage 1, this session):** paired games old-term vs new-term, `scripts/match.py`,
+  fixed movetime 100 ms (the harness screening TC), 20-opening quick suite
+  (`benches/openings-20.txt`), AB/BA color pairs, 40 games per replicate (20 clusters × 2),
+  replicates on the seeds 2026120101 and 2026120102. Both arms carry `FLAWLESS_MODULES=all`.
+  Game records + manifests are retained (module mask recorded per the new provenance field).
+* **Decision (registered now):**
+  * `ACCEPTED` (module-term improvement) iff pooled score ≥ 55.0% over the ≥80 paired games AND
+    the tactical suite (`scripts/tactic_test.py`) shows no regression on the candidate build AND
+    the full Rust + Python batteries stay green AND the modules-off bench signature is unchanged.
+  * `REJECTED` iff pooled score ≤ 45.0% or any tactical/correctness regression appears.
+  * `INCONCLUSIVE` otherwise (including sample shortfall).
+* **Side validations (reported, not decisional):** colour-symmetry of the new term; independent
+  unit positions (Kings exposed vs sheltered in mirrored non-fixture positions); the case-2
+  root static score movement vs SF19's registered −145 reference.
+* **Confirmatory (stage 2, only after an ACCEPTED screening):** hosted extended profile vs the
+  pinned baseline `6ab5b33` on an independent seed (20261204+), requires the harness to carry
+  the module mask (FLAWLESS_MODULES) into hosted runs; until that plumbing exists, no hosted
+  strength claim about the term is admissible.
+
+No other candidate is screened in this window; the ledger records this entry as exactly one
+candidate with one classification. Statistical caveat (binding): with 80 paired games at
+100 ms/movetime, only effects of ≳ +10 pp are reliably resolvable; anything weaker is
+INCONCLUSIVE by design and must not be presented as an improvement.
+
+### Outcome addendum (2026-12-01, classification recorded exactly once)
+
+Screening executed locally 2026-12-01 ~17:00Z: `scripts/match.py`, movetime 100 ms, serial
+(`--parallel-games 1`), `benches/openings-20.txt`, `FLAWLESS_MODULES=all` for BOTH arms (the
+env is inherited by the engines; the new `flawless_modules` manifest field recorded `"all"` —
+first live use of the P1 provenance fix). Old-term arm = pre-change build (`1d9839b` worktree);
+new-term arm = K-D1 build. 80 counted games, 0 engine errors = the two preregistered 40-game
+replicates as the schedule's two repetition layers (20 openings × 2 colours × 2 reps). Documented
+immaterial deviation: match.py has no `--seed`; the registered seeds permute opening ORDER only
+(game composition is identical), so the repetition layers serve as the replicates.
+
+- Replicate 1: 19.0/40 = **47.50 %**
+- Replicate 2: 22.0/40 = **55.00 %**
+- Pooled: 41.0/80 = **51.25 %**
+
+Decision rule (pre-registered): pooled ≥ 55 % ACCEPTED / ≤ 45 % REJECTED / else INCONCLUSIVE.
+**Classification: INCONCLUSIVE** — 51.25 % sits inside the band; the replicate spread
+(47.5 % → 55.0 %) shows the screening signal is dominated by the 100 ms noise floor. K-D1 stays
+a DRAFT opt-in module (`king_safety`); default identity untouched (modules-off bench still
+`4ba9e3cc338dcba7`).
+
+Side validations (non-decisional): (a) case-2 root static king-safety ≈ **−55 cp** vs the old
+term's −56 — the root static score did NOT move toward SF19's −145: documented miss, consistent
+with the needle-adjudication note that the queen-hunt failure is a search-side geometry blind
+spot a static term cannot fix alone; (b) modules-off bench identity unchanged (verified);
+(c) 5 unit-test invariants hold. Stage-2 confirmatory run NOT triggered (classification is
+final; no re-run without a new preregistration).

@@ -299,6 +299,44 @@ def test_e2e_clock_batch():
         check([g["repetition"] for g in games] == [0, 0, 1, 1, 0, 0, 1, 1], "repetition ids recorded")
 
 
+def test_e2e_env_provenance_recorded():
+    """The evaluation switches (FLAWLESS_MODULES / FLAWLESS_ABLATE) are part of
+    the measured identity: the batch manifest records their effective values,
+    including the unset case, before any game runs."""
+    saved_modules = os.environ.get("FLAWLESS_MODULES")
+    saved_ablate = os.environ.get("FLAWLESS_ABLATE")
+    os.environ["FLAWLESS_MODULES"] = "all"
+    os.environ["FLAWLESS_ABLATE"] = "space"
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            proc, meta, _games = run_match(td, ["--tc", "40/5s", "--repetitions", "1",
+                                                "--threads", "1"],
+                                           OPENINGS_MATE[:1], "batch-env")
+            check(proc.returncode == 0, "env-provenance batch runs")
+            check(meta is not None, "manifest written")
+            check(meta["flawless_modules"] == "all",
+                  "flawless_modules recorded from the environment")
+            check(meta["flawless_ablate"] == "space",
+                  "flawless_ablate recorded from the environment")
+    finally:
+        if saved_modules is None:
+            os.environ.pop("FLAWLESS_MODULES", None)
+        else:
+            os.environ["FLAWLESS_MODULES"] = saved_modules
+        if saved_ablate is None:
+            os.environ.pop("FLAWLESS_ABLATE", None)
+        else:
+            os.environ["FLAWLESS_ABLATE"] = saved_ablate
+    # The unset case is recorded as the empty string, not omitted.
+    with tempfile.TemporaryDirectory() as td:
+        proc, meta, _games = run_match(td, ["--tc", "40/5s", "--repetitions", "1",
+                                            "--threads", "1"],
+                                       OPENINGS_MATE[:1], "batch-unset")
+        check(proc.returncode == 0, "unset-env batch runs")
+        check(meta["flawless_modules"] == "" and meta["flawless_ablate"] == "",
+              "unset switches recorded as empty strings")
+
+
 def test_e2e_error_abort():
     with tempfile.TemporaryDirectory() as td:
         proc, meta, games = run_match(td, ["--movetime", "50", "--games", "1",
@@ -446,6 +484,7 @@ def main():
     test_schedule()
     test_anchor_schema()
     test_e2e_clock_batch()
+    test_e2e_env_provenance_recorded()
     test_e2e_error_abort()
     test_e2e_error_abort_alternating_seats()
     test_e2e_replay_recovery()

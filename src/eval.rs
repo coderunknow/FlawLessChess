@@ -657,12 +657,17 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         out.eg += 44;
     }
 
-    // king safety (midgame only, castled-side kings)
+    // King safety: pawn-shelter structure (home-rank kings only) plus the K-D1
+    // attacker-weighted danger term (PREREGISTRATION.md "Candidate K"). The
+    // danger term is attack-geometry based and applies wherever the king
+    // stands; the shelter term keeps its historical home-rank semantics. Both
+    // live behind the opt-in `king_safety` module (FLAWLESS_MODULES): with the
+    // module off the classical evaluation identity is byte-for-byte unchanged.
     let kf = file_of(king_sq) as i32;
     let kr = rank_of(king_sq) as i32;
     let home_rank = if is_white { kr <= 2 } else { kr >= 5 };
+    let mut kscore = 0i32;
     if home_rank {
-        let mut kscore = 0i32;
         let shield_rank = if is_white { kr + 1 } else { kr - 1 };
         if (0..8).contains(&shield_rank) {
             for df in [-1, 0, 1] {
@@ -678,7 +683,14 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
                 }
             }
         }
-        // enemy attack units near our king
+    }
+    // K-D1 attacker-weighted danger. Zone: the 3x3 square set around the king.
+    // Per-piece units: value10(t) x min(zone squares attacked, 4), with
+    // value10(t) = PIECE_VALUE_MG[t] / 10 — weights derived from the engine's
+    // own material table, never fitted to fixtures. Defenders of the zone are
+    // discounted two-to-one (classical attacker/defender convention); the
+    // danger mapping's scale anchors are registered in PREREGISTRATION.md.
+    {
         let mut zone = 0u64;
         for df in [-1, 0, 1] {
             for dr in [-1, 0, 1] {
@@ -690,37 +702,44 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
             }
         }
         let ebase = them * 6;
-        let mut units = 0i32;
-        let mut e = pos.pieces[ebase + KNIGHT];
-        while e != 0 {
-            let sq = lsb(e);
-            e &= e - 1;
-            if attack::KNIGHT_ATTACKS[sq as usize] & zone != 0 {
-                units += 2;
+        let mut att = 0i32;
+        let mut def = 0i32;
+        for piece in [PAWN, KNIGHT, BISHOP, ROOK, QUEEN] {
+            let value10 = PIECE_VALUE_MG[piece] / 10;
+            let mut e = pos.pieces[ebase + piece];
+            while e != 0 {
+                let sq = lsb(e);
+                e &= e - 1;
+                let hits = match piece {
+                    PAWN => attack::pawn_attacks_lookup(them, sq),
+                    KNIGHT => attack::KNIGHT_ATTACKS[sq as usize],
+                    BISHOP => attack::bishop_attacks(sq, occ),
+                    ROOK => attack::rook_attacks(sq, occ),
+                    _ => attack::bishop_attacks(sq, occ) | attack::rook_attacks(sq, occ),
+                };
+                att += value10 * (hits & zone).count_ones().min(4) as i32;
+            }
+            let mut u = pos.pieces[base + piece];
+            while u != 0 {
+                let sq = lsb(u);
+                u &= u - 1;
+                let hits = match piece {
+                    PAWN => attack::pawn_attacks_lookup(color, sq),
+                    KNIGHT => attack::KNIGHT_ATTACKS[sq as usize],
+                    BISHOP => attack::bishop_attacks(sq, occ),
+                    ROOK => attack::rook_attacks(sq, occ),
+                    _ => attack::bishop_attacks(sq, occ) | attack::rook_attacks(sq, occ),
+                };
+                def += value10 * (hits & zone).count_ones().min(4) as i32;
             }
         }
-        let mut e = pos.pieces[ebase + BISHOP] | pos.pieces[ebase + QUEEN];
-        while e != 0 {
-            let sq = lsb(e);
-            e &= e - 1;
-            if attack::bishop_attacks(sq, occ) & zone != 0 {
-                units += 2;
-            }
-        }
-        let mut e = pos.pieces[ebase + ROOK] | pos.pieces[ebase + QUEEN];
-        while e != 0 {
-            let sq = lsb(e);
-            e &= e - 1;
-            if attack::rook_attacks(sq, occ) & zone != 0 {
-                units += 3;
-            }
-        }
-        kscore -= units * units / 14 + units * 2;
-        out.king_safety = kscore;
-        if crate::ablation::module_active(crate::ablation::KING_SAFETY) {
-            out.mg += kscore;
-            out.eg += kscore / 4;
-        }
+        let net = (2 * att - def).max(0) / 2;
+        kscore -= (net * net) / 2000 + net / 4;
+    }
+    out.king_safety = kscore;
+    if crate::ablation::module_active(crate::ablation::KING_SAFETY) {
+        out.mg += kscore;
+        out.eg += kscore / 4;
     }
 
     out
@@ -992,6 +1011,85 @@ mod tests {
         assert_eq!(
             b.space, 0,
             "white king on a1 must contribute its space squares"
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // K-D1 attacker-weighted danger (PREREGISTRATION.md "Candidate K").
+    // Positions below are constructed for these tests — none is a needle
+    // fixture. The numbers pin the registered formula on independent
+    // geometry; they were not tuned against any game-derived position.
+    // ------------------------------------------------------------------
+
+    /// Kings only: both shelter terms cancel (mirrored), no attackers, and the
+    /// net king-safety breakdown must be exactly 0.
+    #[test]
+    fn king_danger_kings_only_is_zero() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
+        let pos =
+            crate::position::Position::from_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1").expect("fen");
+        let b = breakdown(&pos);
+        assert_eq!(b.king_safety, 0, "no attackers, mirrored shelter => 0");
+    }
+
+    /// A lone black knight on d3 attacks two White-king-zone squares (e1, f2):
+    /// units = 32 x 2 = 64, net 64, danger = -(4096/2000 + 64/4) = -18.
+    /// Black's own shelter mirrors White's, so the breakdown pins the danger
+    /// term exactly: -18.
+    #[test]
+    fn king_danger_single_minor_attacker_pins_formula() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
+        let pos =
+            crate::position::Position::from_fen("4k3/8/8/8/8/3n4/8/4K3 w - - 0 1").expect("fen");
+        let b = breakdown(&pos);
+        assert_eq!(
+            b.king_safety, -18,
+            "knight d3 hits e1+f2: 32x2 units, net 64, danger -18"
+        );
+    }
+
+    /// Adding a White knight on d2 (defends f1 in the zone) discounts the
+    /// attack two-to-one: def = 32, net = (2x64 - 32)/2 = 48,
+    /// danger = -(2304/2000 + 48/4) = -13. The defender must REDUCE danger.
+    #[test]
+    fn king_danger_defender_discounts() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
+        let pos =
+            crate::position::Position::from_fen("4k3/8/8/8/8/3n4/3N4/4K3 w - - 0 1").expect("fen");
+        let b = breakdown(&pos);
+        assert_eq!(b.king_safety, -13, "defender on d2 halves the net pressure");
+    }
+
+    /// Attack density is weighted: a queen bearing on four zone squares must
+    /// register strictly more danger than a knight touching one, in mirrored
+    /// positions differing only in the attacking piece.
+    #[test]
+    fn king_danger_grows_with_attacker_weight_and_density() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
+        let knight =
+            crate::position::Position::from_fen("4k3/8/8/8/8/3n4/8/4K3 w - - 0 1").expect("fen");
+        let queen =
+            crate::position::Position::from_fen("4k3/8/8/8/8/3q4/8/4K3 w - - 0 1").expect("fen");
+        let d_knight = breakdown(&knight).king_safety;
+        let d_queen = breakdown(&queen).king_safety;
+        assert!(
+            d_queen < d_knight && d_knight < 0,
+            "queen pressure ({d_queen}) must exceed knight pressure ({d_knight})"
+        );
+    }
+
+    /// The danger term is not home-rank gated: a king on e4 under a rook on
+    /// the e-file (zone hits e5, e4) is penalised too. Old semantics scored 0
+    /// for off-home kings; K-D1 scores the geometry wherever the king stands.
+    #[test]
+    fn king_danger_applies_to_midboard_kings() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
+        let pos =
+            crate::position::Position::from_fen("4r3/8/8/8/4K3/8/8/4k3 w - - 0 1").expect("fen");
+        let b = breakdown(&pos);
+        assert_eq!(
+            b.king_safety, -30,
+            "rook on e8 hits e5+e4: 50x2 units, net 100, danger -30"
         );
     }
 }

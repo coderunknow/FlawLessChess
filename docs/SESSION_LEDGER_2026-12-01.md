@@ -1,0 +1,81 @@
+# SESSION LEDGER — 2026-12-01/02 (branch `arena/5260bf1a-flawlesschess`)
+
+Status vocabulary: `DONE` / `IN PROGRESS` / `BLOCKED` / `NOT APPLICABLE`.
+Evidence: every status is backed by concrete artifacts (commands, SHAs, run ids).
+
+## Branch / platform constraint (read first)
+
+- Platform (Arena) pins this session to branch `arena/5260bf1a-flawlesschess` (created from
+  `main` = `6ab5b33`). Platform rules forbid pushing to any other branch. The mandate names PR
+  #6's head branch `arena/247fe7df-flawlesschess`; that name is from a previous session and the
+  platform marks it as not-this-session. Resolution: the session branch was fast-forwarded to
+  the exact PR #6 head (`2d46f9383d3c5c6f00f545d14a4874da335db0b9`, all 100 PR commits preserved)
+  and carries the full PR content + all new work. PR #6 stays OPEN/UNMERGED and untouched.
+  Evidence commits made by hosted jobs (evidence-bridge / rating-run aggregate) land on the PR
+  branch and are merged back here (`git fetch` + `git merge`, no history rewrite).
+
+## P0 — correctness / protocol / evidence integrity
+
+| ID | Task | Status | Evidence |
+|----|------|--------|----------|
+| T0.1 | Establish local toolchain parity with CI (rust 1.99.0, clippy 0.1.99, rustfmt 1.10.0) | DONE | npm `@toolchain-bin/*` set assembled at `~/toolchain99`; `rustc 1.99.0 (b940084d7)`; note: sandbox cannot reach static.rust-lang.org (allowlist) |
+| T0.2 | Mandatory validation at PR head `2d46f938` | DONE | fmt clean; clippy `-D warnings` clean; `cargo test --release --locked` 217/217 (89+3+3+3+45+12+51+11); build OK; bench signature `4ba9e3cc338dcba7` (ENGINE-7 pinned identity) |
+| T0.3 | Python harness battery (24 CI suites + opening subsets + power smoke) | DONE | 24/24 suites pass locally (test_match 119, run_table 121, workflow_concurrency 76, …) |
+| T0.4 | verify_evidence fail-closed behaviour at incomplete state | DONE | rc=1 "batch-A/akimbo-0.1.1: missing …/games.jsonl" — correct fail-closed |
+| T0.5 | Audit evidence-critical tooling (verify/aggregate/merge/dispatch/bridge) | IN PROGRESS | see §P0-audit findings below |
+| T0.6 | Engine correctness audit (search/TT/UCI/movegen/eval) | IN PROGRESS | 217 tests green baseline; audit notes below |
+| T0.7 | Review-thread state on PR #6 | DONE | 51/51 review threads RESOLVED (GraphQL isResolved); Kilo check = ACTION_REQUIRED (external billing path, documented not content-related); CodeRabbit SKIPPED; Devin SUCCESS |
+
+## Campaign (ENGINE-4 §8.3, rating-240-v1) — critical path to gate green
+
+| ID | Task | Status | Evidence |
+|----|------|--------|----------|
+| C1 | A/akimbo-0.1.1 shard 35 recovery (4 games, rev 71) | IN PROGRESS | run 46635890642, shard job `confirmatory-A-akimbo-0.1.1-shard35` running since 11:23Z (≈350-min shard); expected ≈17:15Z |
+| C2 | A/topple-0.2.1 shards 5+9 recovery (8 games, rev 72) | BLOCKED (queued) | run 46636999827 queued behind C3 in `flawlesschess-heavy-benchmark-queue` (queue:max FIFO, by design) |
+| C3 | B/akimbo-0.1.1 full set (240 games, rev 73) | BLOCKED (queued) | run 46636069617 queued; 60 shards × ~5 h at max-parallel 16 ≈ 19–23 h wall |
+| C4 | Verify merged canonical sets after each run | IN PROGRESS | local `verify_evidence.py` + `rating_estimator.py gate` reproduction |
+| C5 | Gate re-run to GREEN on complete evidence | BLOCKED on C1–C3 | rating-gate is fail-closed-red until all 5 planned anchors × 2 batches are canonical |
+
+Scheduling policy (unchanged, registered): HEAVY_BUDGET=16 fan-out cap, 350-min shard timeout,
+serial confirmatory execution (G2-FAIL verdict forbids parallel-mode evidence). No run is
+cancelled, no slot re-run, no threshold/seed change.
+
+## P1 — tests / CI / hardening
+
+| ID | Task | Status | Evidence |
+|----|------|--------|----------|
+| T1.1 | Regression coverage for any P0 fix | IN PROGRESS | appended as fixes land |
+| T1.2 | CI validation on session branch (workflow_dispatch) | IN PROGRESS | run after each significant push |
+
+## P2 — strength research (preregistered only)
+
+| ID | Task | Status | Evidence |
+|----|------|--------|----------|
+| T2.1 | King-attack danger attribution (attacker-weighted term) | DONE (classified INCONCLUSIVE) | Candidate K preregistered pre-implementation (PREREGISTRATION.md); K-D1 implemented in `king_safety` opt-in module; screening 47.50%/55.00%, pooled 51.25% (80 games, movetime 100, FLAWLESS_MODULES=all both arms) vs rule >=55/<=45 → INCONCLUSIVE (recorded exactly once); modules-off bench `4ba9e3cc338dcba7` unchanged |
+| T2.2 | Preserve accepted/rejected history (Candidate M accepted; P rejected; EXT_BUDGET ≥ 3; queen-flight/threat qsearch kept) | DONE (constraint) | PREREGISTRATION.md + docs/REGRESSION_INVESTIGATION_2026-11-30.md |
+
+## P3 — performance / endgame survey
+
+| ID | Task | Status | Evidence |
+|----|------|--------|----------|
+| T3.1 | Verify KPK/Syzygy/SMP/NNUE claims against actual code | DONE (verified accurate) | endgame.rs seam-only (probe() always `Unavailable`, no probe sites in search); Threads 1/1/1 honest (2-vCPU budget, evidence serial per G2-FAIL); NNUE absent/deferred |
+| T3.2 | NPS measurement with pinned toolchain | DONE (baseline) | bench 52,972,222 nodes / 150.2 s ≈ 352,638 nps on this sandbox |
+
+## Findings log (append during session)
+
+- P1 CONFIRMED + FIXED (2026-12-01): batch/run manifests omitted `FLAWLESS_MODULES` (masked runs
+  indistinguishable from default). `flawless_modules` field now written by match.py and
+  relative_benchmark.py ("" = unset = default identity); aggregate validator fail-closed on
+  module-mask mismatch across replicates; docs/ABLATIONS.md documents the rule; regression tests
+  added (test_match.py 125 checks incl. env-provenance; test_relative_benchmark.py 46 checks
+  incl. cross-replicate module-mask combination guard).
+- Candidate K (P2 mandate): preregistered then implemented K-D1 (attacker-weighted, no fitted
+  constants: units = value10 x min(zone-squares-hit, 4); net = max(0, 2*att - def)/2;
+  danger = -(net^2/2000 + net/4); shield kept +12/-18 home-rank). Screening: 47.50%/55.00%,
+  pooled 51.25% → INCONCLUSIVE (exactly once; PREREGISTRATION.md outcome addendum). Side
+  validation documented miss: case-2 root static ks ≈ -55 vs old -56 (queen-hunt failure is a
+  search-side geometry blind spot per needle-adjudication). K-D1 stays DRAFT opt-in; default
+  identity untouched.
+- Validation state on the candidate-K tree: fmt/clippy clean (toolchain99), 94 lib tests (5 new
+  king_danger shape pins), all integration suites green, python suites green, modules-off bench
+  `4ba9e3cc338dcba7` (ENGINE-7 identity), FLAWLESS_MODULES=all bench `856aea0bf1da660c`.

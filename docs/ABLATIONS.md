@@ -108,6 +108,22 @@ The aggregation step refuses to combine replicates whose masks differ, so a full
 ablated run can never be pooled into one summary by accident. An unset mask and a mask of `""`
 mean the same thing: no term is switched off.
 
+## The module mask is part of the evidence record too
+
+`FLAWLESS_MODULES` (the opt-in module block, unset = OFF = the classical eval identity) selects
+which evaluation produced the games just as `FLAWLESS_ABLATE` does, so it is recorded on the same
+terms:
+
+* `scripts/match.py` writes `flawless_modules` into the batch manifest (effective value, unset
+  case recorded as the empty string).
+* `scripts/relative_benchmark.py` writes `flawless_modules` into the run manifest with
+  `flawless_modules_applies_to` naming the candidate as the only engine that honours it (the
+  pinned baseline predates the switch).
+* The aggregation step refuses to combine replicates whose module masks differ.
+
+Older manifests that predate the field read as `""` (the default identity), which is exactly
+what they were produced under.
+
 ## Source
 
 * `src/ablation.rs` — the switch, the mask, and its unit tests.

@@ -979,6 +979,11 @@ def main() -> int:
         # record identifies its own ablation condition: without it, an ablated run and a full run
         # from the same commit and seed would produce indistinguishable manifests.
         "flawless_ablate": os.environ.get("FLAWLESS_ABLATE", ""),
+        # The module-enable mask (FLAWLESS_MODULES=all|csv; unset = OFF = the classical eval
+        # identity) is inherited by the engine process and selects which evaluation produced the
+        # games. Recorded for the same reason as the ablation mask: a module-on run and a default
+        # run from the same commit and seed must be distinguishable in the record.
+        "flawless_modules": os.environ.get("FLAWLESS_MODULES", ""),
         "anchor_pool": anchor_pool,
         "color_pairs": "AB/BA alternating per (opening, repetition) (exact color reversal)",
         "adjudication": "FIDE termination via python-chess outcome(claim_draw=True) (50-move/3-fold "

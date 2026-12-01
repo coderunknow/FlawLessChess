@@ -373,6 +373,12 @@ def run_benchmark(args: argparse.Namespace) -> int:
         # The pinned baseline predates the switch and always plays the full evaluation.
         "flawless_ablate": os.environ.get("FLAWLESS_ABLATE", ""),
         "flawless_ablate_applies_to": "candidate only",
+        # The module-enable mask the candidate engine inherits (FLAWLESS_MODULES=all|csv; unset
+        # = OFF = the classical eval identity). It selects which evaluation produced the games,
+        # so it is part of the measured candidate's identity; the pinned baseline predates the
+        # switch and always plays the classical evaluation.
+        "flawless_modules": os.environ.get("FLAWLESS_MODULES", ""),
+        "flawless_modules_applies_to": "candidate only",
         "statistics": {
             "bootstrap_replicates": BOOTSTRAP_REPLICATES,
             "bootstrap_seed": bootstrap_seed,
@@ -528,6 +534,11 @@ def aggregate_runs(args: argparse.Namespace) -> int:
     if len(ablate_masks) != 1:
         validation_errors.append(
             f"replicate ablation masks differ ({sorted(ablate_masks)}); runs cannot be combined"
+        )
+    module_masks = {m.get("flawless_modules", "") for m, _g, _s in runs}
+    if len(module_masks) != 1:
+        validation_errors.append(
+            f"replicate module masks differ ({sorted(module_masks)}); runs cannot be combined"
         )
     if len(suite_identities) != 1:
         validation_errors.append("replicate opening-suite identities differ")
