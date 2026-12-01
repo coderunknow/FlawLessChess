@@ -84,15 +84,18 @@ jobs:
           for suite in scripts/test_match.py scripts/test_match_parallel.py scripts/test_relative_benchmark.py scripts/test_rating_estimator.py scripts/test_reduced_sample.py scripts/test_make_batch_dispatch.py scripts/test_power_analysis.py scripts/test_merge_batch_runs.py scripts/test_calibration_contract.py scripts/test_windows_artifact.py scripts/test_aggregate_60.py scripts/test_analyze_game_losses.py scripts/test_benchmark_request_resolver.py scripts/test_diagnose_weaknesses.py scripts/test_mate_proof_classify.py scripts/test_probe_io.py scripts/test_recover_download.py scripts/test_run_table.py scripts/test_refresh_run_table.py scripts/test_adjudicate_traps.py scripts/test_workflow_concurrency.py; do
             if ! "$PY" "$suite" > suite-out.txt 2>&1; then
               echo "::error::$suite FAILED"
+              echo "::error::pyver: $("$PY" --version 2>&1)"
               # Surface the REAL diagnostic through annotations (logs are unreadable
               # from the dev sandbox; annotations API is the only reliable channel).
               # FAIL/Traceback/Error lines FIRST — the annotation budget is capped,
               # and the raw tail can bury the one line that matters.
-              grep -E "FAIL|Traceback|Error|error:|assert" suite-out.txt | tail -12 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | sed 's/^/::error::diag: /'
+              grep -E "FAIL|Traceback|Error|error:|assert" suite-out.txt | tail -7 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | sed 's/^/::error::diag: /'
               tail -c 2500 suite-out.txt | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | sed 's/^/::error::out: /'
               exit 1
             fi
-            tail -1 suite-out.txt | sed 's/^/::notice::ok: /'
+            # Plain stdout: ::notice annotations are capped per job and were
+            # crowding out the failing suite's ::error::diag lines.
+            tail -1 suite-out.txt
           done
 
       - name: Verify amended 50-opening suites and prospective power model
