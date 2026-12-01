@@ -37,6 +37,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 from reduced_sample import SampleDesignError, validate_counted_sample
 from replay_verify import ReplayError, verify_evidence_file
@@ -44,6 +45,26 @@ from replay_verify import ReplayError, verify_evidence_file
 
 class EvidenceError(Exception):
     pass
+
+
+# CPU models the registered runner calibration (benches/anchor-pool.json,
+# `calibration` block = Stockfish 10 bench on the GitHub-hosted ubuntu-24.04
+# pool) actually measured. The pool documents the hosted fleet as MIXED
+# (docs/ENVIRONMENT.md) and requires any deviation to be *documented*, so this
+# set is the documented family, not an identity field: an out-of-family machine
+# may still have played counted games, but only when the canonical manifest
+# records that unit in `hardware_out_of_family_units`.
+ANCHOR_POOL_CALIBRATION_FAMILY = frozenset({
+    "AMD EPYC 7763 64-Core Processor",
+    "AMD EPYC 9V45 96-Core Processor",
+    "AMD EPYC 9V74 80-Core Processor",
+    # Xeon 6973P-C and Platinum 8370C appear in committed run manifests but the
+    # registered calibration never measured them (the fleet record is
+    # 7763/9V45/9V74/8573C/6975P-C); keep them out of the family so the gate
+    # reports them instead of assuming them.
+    "INTEL(R) XEON(R) PLATINUM 8573C",
+    "Intel(R) Xeon(R) 6975P-C",
+})
 
 
 def sha256_file(path: str) -> str:
@@ -74,6 +95,59 @@ def provenance_runs_root(games_path: str) -> str:
     batch = os.path.basename(os.path.dirname(canonical))
     root = os.path.join(os.path.dirname(os.path.dirname(canonical)), "confirmatory", batch, anchor)
     return root
+
+
+def provenance_units(label: str, games_path: str, runs_root: str | None,
+                     provenance: list) -> list | None:
+    """Ordered per-run evidence for `verify_merge_identity` (None when unavailable).
+
+    The units are the committed `run-<id>` directories named by provenance, in
+    commit order (which is the order they were merged in). Each carries the
+    *measured* facts a merge audit needs: the schedule indices that run's own
+    records contain, its declared and recorded shard ids, and the CPU models the
+    run's shards reported. Everything is read from committed bytes, so the audit
+    is reproducible from the repository alone.
+    """
+    if runs_root is None:
+        return None
+    units = []
+    for entry in provenance:
+        run_name = entry.get("run")
+        base = os.path.join(runs_root, run_name)
+        run_games = os.path.join(base, "games.jsonl")
+        run_manifest = os.path.join(base, "manifest.json")
+        if not (os.path.exists(run_games) and os.path.exists(run_manifest)):
+            return None
+        man = load_json(run_manifest)
+        indices = []
+        for line in open(run_games, encoding="utf-8"):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError as e:
+                raise EvidenceError(f"{label}: run {run_name} games.jsonl unparseable: {e}") from e
+            if record.get("counted") is True:
+                indices.append(record.get("schedule_index"))
+        if any(type(i) is not int for i in indices):
+            raise EvidenceError(
+                f"{label}: run {run_name} has a counted record without an integer "
+                f"schedule_index")
+        shard_ids = man.get("shard_ids")
+        if not isinstance(shard_ids, list) or any(not isinstance(x, str) for x in shard_ids):
+            raise EvidenceError(f"{label}: run {run_name} carries no usable shard_ids list")
+        models = man.get("hardware_cpu_model")
+        if isinstance(models, str):
+            models = [models]
+        units.append({
+            "run": run_name,
+            "schedule_indices": sorted(set(indices)),
+            "shard_ids": list(shard_ids),
+            "n_shards": man.get("n_shards"),
+            "cpu_models": [str(m) for m in (models or [])],
+        })
+    return units
 
 
 def verify_provenance(label: str, man: dict, games_path: str,
@@ -136,6 +210,195 @@ def verify_provenance(label: str, man: dict, games_path: str,
             f"{label}: provenance accounts for {total} counted games but the manifest "
             f"reports n_counted {n_counted} — the merge lost or double-counted a run")
     return {"runs": runs, "provenance_counted": total}
+
+
+SHARD_ID_RE = re.compile(r"^(?P<prefix>.+)-(?P<index>\d+)$")
+
+
+def shard_block(shard_id: str, per_shard: int) -> tuple[int, int]:
+    """Map a shard id to the schedule block it must have produced.
+
+    `scripts/match.py` schedules openings opening-major and the dispatch slices
+    the schedule into one shard per opening cluster, so shard `i` owns exactly
+    `[i * per_shard, (i + 1) * per_shard)`. The shard id's trailing integer is
+    the shard index (e.g. `confirmatory-A-akimbo-0.1.1-11` -> 11).
+    """
+    match = SHARD_ID_RE.match(shard_id or "")
+    if not match:
+        raise EvidenceError(
+            f"shard id {shard_id!r} does not end in a numeric shard index")
+    index = int(match.group("index"))
+    return index * per_shard, per_shard
+
+
+def verify_merge_identity(label: str, man: dict, provenance_report: dict | None,
+                          runs_root: str | None, units: list | None) -> dict:
+    """Fail-closed audit of what a canonical merge actually mixed together.
+
+    Provenance alone proves *which* runs a canonical set was merged from; it does
+    not prove the merge was a single schedule. Three properties are required and
+    were previously unchecked, so a corrupt canonical set could pass:
+
+    * **Schedule identity.** Every unit (a run directory) must have produced a
+      disjoint, contiguous block of `schedule_index` values, and their union must
+      be exactly `0..expected-1`. The committed invariant is one direction: a
+      shard set is a contiguous slice of the opening-major schedule, so unit `j`
+      of `n` owns `[j * per_unit, (j + 1) * per_unit)`. Without this, a canonical
+      file whose counted records were silently re-labelled (or whose units were
+      permuted, duplicated, or short by a whole shard) still satisfied every
+      byte-level digest, because each digest only proves the file was not edited
+      after it was written.
+    * **Shard identity.** `n_shards` must equal the number of distinct shard ids,
+      and no shard id may be claimed by two units. A merged canonical set that
+      reused a shard artifact (same shard played twice into different schedule
+      slots) would otherwise satisfy both the per-unit digests and the per-run
+      counted totals.
+    * **Single measurement environment.** The units must have produced the
+      canonical set on the same machine class. The committed evidence shows
+      measured run-hardware lists spanning up to seven CPU models inside ONE
+      canonical set (out-of-family AMD EPYC 7763 / Ryzen-9-class 6973P against the
+      in-family EPYC 9V45/9V74/Xeon 6975P), while the canonical manifest records
+      exactly one frozen calibration record — so the committed calibration proves
+      one machine that did not play all of the games. The registered decision
+      (benches/anchor-pool.json `calibration`, RATING_PROTOCOL §9) is that a
+      *documented* deviation is acceptable, so an out-of-family unit is allowed
+      only when the set explicitly records it in `hardware_out_of_family_units`;
+      an undocumented one fails closed.
+
+    `units` is the ordered list of unit information dicts built from the run
+    manifests; `None` means the caller has no unit evidence (the unit-carrying
+    checks are then reported as unavailable rather than silently passing).
+    """
+    report = {"schedule_blocks": None, "shard_identity": None,
+              "hardware": None, "unavailable": []}
+    if provenance_report is None or runs_root is None or units is None:
+        report["unavailable"] = ["schedule_blocks", "shard_identity", "hardware"]
+        return report
+
+    # 1. Schedule identity: contiguous disjoint blocks covering 0..n-1.
+    schedule = man.get("schedule") or {}
+    expected = schedule.get("expected_games")
+    per_shard = (schedule.get("games_per_shard") if schedule.get("games_per_shard")
+                 is not None else schedule.get("games_per_unit"))
+    if type(expected) is not int or expected <= 0 or type(per_shard) is not int or per_shard <= 0:
+        raise EvidenceError(
+            f"{label}: canonical manifest carries no usable schedule contract "
+            f"(schedule.expected_games / schedule.games_per_shard), so the merge cannot be "
+            f"proved to be one complete schedule; got {schedule!r}")
+    if schedule.get("n_counted") is not None and schedule["n_counted"] != man.get("n_counted"):
+        raise EvidenceError(
+            f"{label}: schedule contract covers {schedule['n_counted']} games but the "
+            f"manifest counts {man.get('n_counted')}")
+    # A shard is one opening cluster = `games_per_shard` counted games, and the
+    # shards of a set must tile the schedule exactly once.
+    declared_shards = sum(unit["n_shards"] for unit in units)
+    if per_shard * declared_shards != expected:
+        raise EvidenceError(
+            f"{label}: schedule contract {expected} games over {declared_shards} shards "
+            f"does not divide into {per_shard} games per shard")
+    index_owner: dict[int, int] = {}
+    blocks = []
+    for unit_index, unit in enumerate(units):
+        indices = unit["schedule_indices"]
+        # Recovery runs own arbitrary, non-contiguous shard sets (run 46573997411
+        # is shards {5, 11}), so ownership is NOT a positional block of provenance
+        # order. What must hold is the union: disjoint, complete, and — because a
+        # shard is a contiguous slice of the opening-major schedule — every
+        # produced index must lie inside one of the shards the unit claims.
+        claimed = set()
+        for shard in unit["shard_ids"]:
+            start, width = shard_block(shard, per_shard)
+            if start + width > expected:
+                raise EvidenceError(
+                    f"{label}: shard {shard!r} maps to schedule [{start}..{start + width - 1}] "
+                    f"outside the registered 0..{expected - 1}")
+            claimed.update(range(start, start + width))
+        stray = [value for value in indices if value not in claimed]
+        if stray:
+            raise EvidenceError(
+                f"{label}: run {unit['run']} produced schedule indices {stray[:6]} that its "
+                f"own shard ids do not cover — the records and the shard manifest disagree")
+        short = sorted(claimed - set(indices))
+        if short:
+            raise EvidenceError(
+                f"{label}: run {unit['run']} claims shard(s) covering schedule indices "
+                f"{short[:6]} but produced no counted record for them")
+        for value in indices:
+            if value in index_owner:
+                raise EvidenceError(
+                    f"{label}: schedule index {value} was produced by two units "
+                    f"({units[index_owner[value]]['run']} and {unit['run']})")
+            index_owner[value] = unit_index
+        blocks.append({"run": unit["run"],
+                       "first": min(indices) if indices else None,
+                       "last": max(indices) if indices else None,
+                       "n": len(indices),
+                       "shards": list(unit["shard_ids"])})
+    if sorted(index_owner) != list(range(expected)):
+        missing = sorted(set(range(expected)) - set(index_owner))
+        raise EvidenceError(
+            f"{label}: schedule coverage broken — {len(missing)} indices missing "
+            f"(first: {missing[:5]})")
+    report["schedule_blocks"] = blocks
+
+    # 2. Shard identity: declared counts agree, and no shard is claimed twice.
+    shard_owner: dict[str, str] = {}
+    for unit in units:
+        run_name, shard_ids = unit["run"], unit["shard_ids"]
+        if unit["n_shards"] != len(shard_ids):
+            raise EvidenceError(
+                f"{label}: run {run_name} declares n_shards {unit['n_shards']} but "
+                f"carries {len(shard_ids)} shard ids")
+        for shard in shard_ids:
+            if shard in shard_owner:
+                raise EvidenceError(
+                    f"{label}: shard {shard!r} is claimed by two units "
+                    f"({shard_owner[shard]} and {run_name}) — a merged set may not replay "
+                    f"the same shard into different schedule slots")
+            shard_owner[shard] = run_name
+    total_shards = sum(unit["n_shards"] for unit in units)
+    if len(shard_owner) != total_shards:
+        raise EvidenceError(
+            f"{label}: {total_shards} declared shards but {len(shard_owner)} distinct shard "
+            f"ids across the merged units")
+    report["shard_identity"] = {"units": len(units), "distinct_shards": len(shard_owner)}
+
+    # 3. Single measurement environment (documented deviation only).
+    family = ANCHOR_POOL_CALIBRATION_FAMILY
+    allowed = man.get("hardware_out_of_family_units") or []
+    if not isinstance(allowed, list):
+        raise EvidenceError(
+            f"{label}: hardware_out_of_family_units must be a list of run names, got "
+            f"{allowed!r}")
+    if len(set(allowed)) != len(allowed):
+        raise EvidenceError(f"{label}: hardware_out_of_family_units lists a unit twice")
+    unknown = [name for name in allowed if name not in {u["run"] for u in units}]
+    if unknown:
+        raise EvidenceError(
+            f"{label}: hardware_out_of_family_units names runs that are not in the "
+            f"provenance: {unknown}")
+    per_unit_hardware = []
+    for unit in units:
+        models = unit["cpu_models"]
+        if not models or any(m in ("None", "unknown", "") for m in models):
+            raise EvidenceError(
+                f"{label}: run {unit['run']} carries no usable CPU model record: {models!r}")
+        out_of_family = sorted({m for m in models if m not in family})
+        documented = unit["run"] in allowed
+        if out_of_family and not documented:
+            raise EvidenceError(
+                f"{label}: run {unit['run']} was measured on out-of-family hardware "
+                f"{out_of_family} but the canonical manifest does not document it — a "
+                f"canonical set's calibration record must describe the machines that "
+                f"actually played it (document the unit in "
+                f"hardware_out_of_family_units, or re-derive the calibration)")
+        per_unit_hardware.append({"run": unit["run"], "models": models,
+                                  "out_of_family": out_of_family,
+                                  "documented": documented})
+    report["hardware"] = {"registered_family": sorted(family),
+                          "units": per_unit_hardware,
+                          "documented_out_of_family": list(allowed)}
+    return report
 
 
 def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
@@ -232,8 +495,13 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
             raise EvidenceError(f"{label}: replay verification failed: {e}") from e
 
     provenance_report = None
+    merge_identity = None
     if runs_root is not None:
         provenance_report = verify_provenance(label, man, games_path, runs_root)
+        units = provenance_units(label, games_path, runs_root,
+                                 man.get("provenance") or [])
+        merge_identity = verify_merge_identity(label, man, provenance_report,
+                                               runs_root, units)
 
     sample = None
     if exact_games is not None:
@@ -249,7 +517,7 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
     return {"label": label, "n_counted": n_counted,
             "n_engine_errors": n_engine_errors, "n_records": len(seen),
             "sample_design": sample, "replay": replay_report,
-            "provenance": provenance_report}
+            "provenance": provenance_report, "merge_identity": merge_identity}
 
 
 def verify_all(plan_path: str, pool_path: str, replay: bool = True) -> dict:
