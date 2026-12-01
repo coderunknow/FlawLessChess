@@ -39,6 +39,7 @@ sys.path.insert(0, HERE)
 from verify_evidence import (  # noqa: E402
     ANCHOR_POOL_CALIBRATION_FAMILY,
     EvidenceError,
+    sha256_file,
     shard_block,
     verify_merge_identity,
     verify_provenance,
@@ -128,8 +129,7 @@ def build_canonical(root, games_per_shard=4, units=((0, 1), (2, 3), (4, 5)),
         })
         provenance.append({
             "run": run, "n_counted": len(records),
-            "run_games_sha256": __import__("hashlib").sha256(
-                open(os.path.join(run_dir, "games.jsonl"), "rb").read()).hexdigest(),
+            "run_games_sha256": sha256_file(os.path.join(run_dir, "games.jsonl")),
         })
         all_records.extend(records)
     write_games(os.path.join(canonical_dir, "games.jsonl"),
@@ -191,8 +191,8 @@ def main() -> int:
         records[0]["schedule_index"] = 8          # shard 2, not claimed by run-1000
         write_games(os.path.join(run_dir, "games.jsonl"), records)
         # keep provenance honest so ONLY the ownership guard can fire
-        bad["provenance"][0]["run_games_sha256"] = __import__("hashlib").sha256(
-            open(os.path.join(run_dir, "games.jsonl"), "rb").read()).hexdigest()
+        bad["provenance"][0]["run_games_sha256"] = sha256_file(
+            os.path.join(run_dir, "games.jsonl"))
         expect_error(lambda: audit(games_path, runs_root, bad),
                      "record outside the run's claimed shards is rejected",
                      needle="do not cover")
@@ -245,8 +245,7 @@ def main() -> int:
         write_json(run_man_path, run_man)
         bad = json.loads(json.dumps(man))
         bad["provenance"][2]["n_counted"] = 3
-        bad["provenance"][2]["run_games_sha256"] = __import__("hashlib").sha256(
-            open(run_games, "rb").read()).hexdigest()
+        bad["provenance"][2]["run_games_sha256"] = sha256_file(run_games)
         bad["n_counted"] = 11
         # contract restated so the arithmetic is exact (12 would not divide by a
         # short unit); the missing schedule index still has to be caught.
