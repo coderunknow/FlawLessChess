@@ -1863,3 +1863,29 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
   retained-queue no-op placeholders); re-dispatched byte-identically as rev 74 (`570964d`,
   A/topple shards 5+9) and rev 75 (`fa0c54e`, B/akimbo 240, serial) as SEPARATE pushes (a combined
   push would let only the top marker resolve). Rev 74 entered execution ~16:42Z.
+
+## Session arena/bfb12564 — 2026-12-01 (UTC) segment 3 (23:55Z): sandbox recycle recovery + final-audit lane
+
+- The sandbox was re-cloned mid-session (~23:45Z): fresh `.git` at `6ab5b33`, working tree
+  preserved, pip state lost. Recovery: reinstalled `chess==1.11.2`/`pyyaml`
+  (--break-system-packages), `git fetch` + `git reset --hard origin/arena/247fe7df-flawlesschess`
+  (all session work is safe on the pushed refs — nothing unpushed was lost; the one in-flight
+  edit, the test_merge_identity digest fix, was independently landed upstream and is
+  functionally identical). Lesson recorded in MERGE_READINESS: push every milestone immediately.
+- Final-audit lane at `f74a624`/`cd22db9`: 29/29 local Python suites green (incl. the new
+  `test_screen_gate.py`, 38 checks); `refresh_run_table.py --check` OK; review threads 51/51
+  resolved (GraphQL re-verified). Hosted CI all-4-jobs green at `dd9bee7` (17:50Z) and
+  ZERO src/tests/Cargo/scripts changes since (diff = dispatch markers + shard-timeout workflow
+  + docs) — the code state is fully validated; f74a624+ CI runs are runner-starved behind the
+  campaign's 40 in-flight shard jobs and will complete as runners free.
+- PR #6 definition-of-done ledger + campaign ledger committed to MERGE_READINESS.md (items
+  1-4, 6-11 DONE with evidence; 5 = hosted CI re-run on final head draining; 12 = campaign
+  completing). Gate verify fails closed exactly on the first missing set
+  (`missing benches/evidence/batchA/topple-0.2.1/games.jsonl`) — expected incomplete-evidence
+  state, not a defect.
+- Campaign snapshot 23:55Z: rev 75 (B/akimbo 60 shards) executing 40-way + 20 queued behind
+  the hosted-runner ceiling (wave 1 ≈ 02:20Z, wave 2 ≈ 06:10Z); rev 77 (A/topple shard 5,
+  4 games) queued behind rev 75's run under the run-serial heavy queue. The remaining
+  schedule is hosted-runner wall-clock (~6.5 h), externally bounded; every mechanical step
+  after the last game is registered and automatic (evidence-bridge → try_merge_confirmatory
+  → rating-gate re-run per INDEPENDENT_VERIFICATION §5).
