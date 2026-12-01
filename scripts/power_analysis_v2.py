@@ -399,7 +399,7 @@ def validate_exclusion_completeness(exclude: frozenset, pair_complete: dict[str,
 
 
 def verify_suite_digest(path: str, expected: str) -> None:
-    """Verify a suite file's raw bytes against its registered SHA-256 before any
+    """Verify a suite file's content against its registered SHA-256 before any
     registered hash is reported alongside its opening names.
 
     Reads in binary mode and normalizes Windows CRLF line endings to LF so the
