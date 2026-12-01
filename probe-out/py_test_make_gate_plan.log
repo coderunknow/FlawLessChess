@@ -1,4 +1,4 @@
-/home/runner/work/FlawLessChess/FlawLessChess/scripts/test_make_gate_plan.py:39: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/gate-plan-test-qra6_sji/plan-8-3.json' mode='r' encoding='UTF-8'>
+/home/runner/work/FlawLessChess/FlawLessChess/scripts/test_make_gate_plan.py:39: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/gate-plan-test-vcbiiuf5/plan-8-3.json' mode='r' encoding='UTF-8'>
   cls.new = json.load(open(cls.out))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 /home/runner/work/FlawLessChess/FlawLessChess/scripts/test_make_gate_plan.py:40: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/runner/work/FlawLessChess/FlawLessChess/benches/gate-plan.json' mode='r' encoding='UTF-8'>
@@ -6,6 +6,6 @@ ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ..........
 ----------------------------------------------------------------------
-Ran 10 tests in 0.129s
+Ran 10 tests in 0.127s
 
 OK

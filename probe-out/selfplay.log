@@ -1,6 +1,6 @@
-startpos        plies=16 term=GAME_OVER: THREEFOLD_REPETITION result=1/2-1/2 wall=2.3s
-kiwipete        plies=147 term=GAME_OVER: CHECKMATE result=1-0 wall=12.6s
-promo-race      plies=25 term=GAME_OVER: CHECKMATE result=1-0 wall=4.3s
-castle-both     plies=19 term=GAME_OVER: CHECKMATE result=1-0 wall=3.8s
+startpos        plies=150 term=GAME_OVER: CHECKMATE result=0-1 wall=12.7s
+kiwipete        plies=103 term=GAME_OVER: CHECKMATE result=1-0 wall=10.4s
+promo-race      plies=23 term=GAME_OVER: CHECKMATE result=1-0 wall=4.0s
+castle-both     plies=17 term=GAME_OVER: CHECKMATE result=1-0 wall=3.6s
 stalemate-trap  plies=0 term=GAME_OVER: STALEMATE result=1/2-1/2 wall=0.0s
-ep-setup        plies=179 term=GAME_OVER: CHECKMATE result=1-0 wall=14.2s
+ep-setup        plies=72 term=GAME_OVER: THREEFOLD_REPETITION result=1/2-1/2 wall=8.4s

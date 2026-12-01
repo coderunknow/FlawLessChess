@@ -4,19 +4,19 @@ ok   go depth 99999999999                                                   repl
 ok   go depth -1                                                            reply=bestmove e2e4          t=  0.001s rc=0 
 ok   go depth 2147483647                                                    reply=STOP->bestmove d2d4 po t=  3.000s rc=0 
 ok   go movetime 0                                                          reply=bestmove e2e4          t=  0.001s rc=0 
-ok   go movetime 1                                                          reply=bestmove e2e4 ponder d t=  0.002s rc=0 
+ok   go movetime 1                                                          reply=bestmove e2e4 ponder e t=  0.002s rc=0 
 ok   go movetime 18446744073709551615                                       reply=STOP->bestmove d2d4 po t=  3.000s rc=0 
 ok   go movetime -5                                                         reply=bestmove e2e4          t=  0.001s rc=0 
 ok   go nodes 0                                                             reply=bestmove b1a3          t=  0.001s rc=0 
 ok   go nodes 1                                                             reply=bestmove b1a3          t=  0.001s rc=0 
 ok   go nodes 18446744073709551615                                          reply=STOP->bestmove d2d4 po t=  3.000s rc=0 
 ok   go wtime 0 btime 0                                                     reply=bestmove e2e4          t=  0.001s rc=0 
-ok   go wtime 1 btime 1                                                     reply=bestmove e2e4 ponder d t=  0.002s rc=0 
+ok   go wtime 1 btime 1                                                     reply=bestmove e2e4 ponder e t=  0.002s rc=0 
 ok   go wtime 18446744073709551615 btime 18446744073709551615               reply=STOP->bestmove d2d4 po t=  3.000s rc=0 
 ok   go wtime 9223372036854775807 btime 9223372036854775807 winc 9223372036 reply=STOP->bestmove d2d4 po t=  3.000s rc=0 
-ok   go wtime 1000 btime 1000 movestogo 0                                   reply=bestmove d2d4 ponder g t=  0.701s rc=0 
+ok   go wtime 1000 btime 1000 movestogo 0                                   reply=bestmove d2d4 ponder d t=  0.701s rc=0 
 ok   go wtime 1000 btime 1000 movestogo 18446744073709551615                reply=bestmove e2e4 ponder d t=  0.002s rc=0 
-ok   go wtime 1000 btime 1000 movestogo 1                                   reply=bestmove d2d4 ponder g t=  0.701s rc=0 
+ok   go wtime 1000 btime 1000 movestogo 1                                   reply=bestmove d2d4 ponder d t=  0.701s rc=0 
 ok   go wtime -1000 btime -1000                                             reply=bestmove e2e4          t=  0.001s rc=0 
 ok   go mate 0                                                              reply=STOP->bestmove d2d4 po t=  3.000s rc=0 
 ok   go mate 1                                                              reply=STOP->bestmove d2d4 po t=  3.000s rc=0 

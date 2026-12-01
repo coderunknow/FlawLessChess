@@ -1,56 +1,56 @@
-commit c42e976f163fd40b72a0934b039e01400f17422a
-request v3 16:02:20
+commit 6cb475f91c0f60957d19dbb5daffe781edd861f5
+request v3 16:33:56
 python Python 3.12.3
 fmt rc=0 0s | 
-clippy rc=0 1s | [1m[92m    Finished[0m `release` profile [optimized] target(s) in 0.58s
-build rc=0 5s | [1m[92m    Finished[0m `release` profile [optimized] target(s) in 5.56s
-test rc=0 82s | 
-bench rc=0 101s | bench: 12 positions at depth 10 — 52972222 nodes in 100.79s (525559 nps)
+clippy rc=0 0s | [1m[92m    Finished[0m `release` profile [optimized] target(s) in 0.56s
+build rc=0 5s | [1m[92m    Finished[0m `release` profile [optimized] target(s) in 4.93s
+test rc=0 74s | 
+bench rc=0 83s | bench: 12 positions at depth 10 — 52972222 nodes in 82.39s (642923 nps)
 py_test_adjudicate_traps rc=0 0s | 16 passed, 0 failed
 py_test_aggregate_60 rc=0 0s | aggregate 60-shard synthetic: rc=0 games=120 PASS
 py_test_analyze_game_losses rc=0 0s | OK
 py_test_benchmark_request_resolver rc=0 0s | 33 checks passed, 0 failed
-py_test_calibration_contract rc=0 1s | all calibration-contract checks passed
+py_test_calibration_contract rc=0 0s | all calibration-contract checks passed
 py_test_collect_completed_shards rc=0 0s | all collect_completed_shards checks passed
-py_test_diagnose_weaknesses rc=0 26s | 57 checks passed, 0 failed
+py_test_diagnose_weaknesses rc=0 27s | 57 checks passed, 0 failed
 py_test_eval_symmetry_probe rc=0 0s | OK
 py_test_evidence_request rc=0 0s | OK
 py_test_make_batch_dispatch rc=0 0s | make_batch_dispatch recovery tests: 7/7 PASS
 py_test_make_gate_plan rc=0 0s | OK
-py_test_match rc=0 5s | 119 checks passed, 0 failed
-py_test_match_parallel rc=0 13s | 63 checks passed, 0 failed
+py_test_match rc=0 4s | 119 checks passed, 0 failed
+py_test_match_parallel rc=0 12s | 63 checks passed, 0 failed
 py_test_mate_proof_classify rc=0 0s | OK
 py_test_merge_batch_runs rc=0 0s | merge_batch_runs self-test: ALL CASES PASS
-py_test_power_analysis rc=0 0s | OK
+py_test_power_analysis rc=0 1s | OK
 py_test_probe_io rc=0 0s | OK
 py_test_rating_estimator rc=0 1s | 100 checks passed, 0 failed
 py_test_recover_download rc=0 0s | OVERALL: PASS
 py_test_reduced_sample rc=0 0s | reduced_sample: 7/7 PASS
 py_test_refresh_run_table rc=0 0s | 17 passed, 0 failed
-py_test_relative_benchmark rc=0 3s | 43 checks passed, 0 failed
+py_test_relative_benchmark rc=0 2s | 43 checks passed, 0 failed
 py_test_replay_verify rc=0 0s | all replay_verify checks passed
-py_test_run_table rc=0 1s | 121 checks passed, 0 failed
+py_test_run_table rc=1 1s | 120 checks passed, 1 failed
 py_test_windows_artifact rc=0 3s | OK
-py_test_workflow_concurrency rc=1 0s | 79 checks passed, 1 failed
-perft_startpos rc=0 5s | perft(6) = 119060324  (4.624s, 25.75M nodes/s)
-perft_random rc=0 70s | RESULT PASS
+py_test_workflow_concurrency rc=0 1s | 78 checks passed, 0 failed
+perft_startpos rc=0 4s | perft(6) = 119060324  (4.123s, 28.88M nodes/s)
+perft_random rc=0 52s | RESULT PASS
 legal_differential rc=0 2s | RESULT PASS
-fen_extremes rc=0 19s | seed=101 cases=400 oracle_valid=161 failures=0
+fen_extremes rc=0 16s | seed=101 cases=400 oracle_valid=161 failures=0
 uci_protocol rc=0 2s | 12/12 passed
-uci_malformed rc=0 7s | 37/37 OK
+uci_malformed rc=0 6s | 37/37 OK
 uci_extreme rc=0 30s | FAILURES: 0 
-uci_grammar rc=0 5s | seed=201 sessions=100 failures=0
-interleave rc=0 25s | seed=11 sessions=25 steps=300 failures=0
-pv_legality rc=0 13s | positions 120 pv lines 588 failures 0
-multipv rc=0 41s | positions 30 multipv 4 failures 0
-tt_bestmove rc=0 113s | positions 400 hash_mb 1 depth 6 failures 0 exit 0
-searchmoves rc=0 16s | positions 299 multipv 3 failures 0
-mate1 rc=0 7s | positions 120 failures 0
-negative_mate rc=0 55s | positions 12 failures 0
-clock_sweep rc=0 74s | 60/60 cases within the usable clock; failures=0
+uci_grammar rc=0 4s | seed=201 sessions=100 failures=0
+interleave rc=0 24s | seed=11 sessions=25 steps=300 failures=0
+pv_legality rc=0 11s | positions 120 pv lines 588 failures 0
+multipv rc=0 34s | positions 30 multipv 4 failures 0
+tt_bestmove rc=0 92s | positions 400 hash_mb 1 depth 6 failures 0 exit 0
+searchmoves rc=0 13s | positions 299 multipv 3 failures 0
+mate1 rc=0 5s | positions 120 failures 0
+negative_mate rc=0 47s | positions 12 failures 0
+clock_sweep rc=0 73s | 60/60 cases within the usable clock; failures=0
 time_budget rc=0 4s | 8/8 cases passed
-fullgame_ep rc=0 4s | PASS: every engine move was legal; the game reached its end under the rules or the ply cap.
-selfplay rc=0 37s | ep-setup        plies=179 term=GAME_OVER: CHECKMATE result=1-0 wall=14.2s
-resource rc=0 3s | hash= 256 MB  movetime=1000 ms  wall=  1001 ms ( 100%)  cpu= 1.00 s ( 100% of one core)  idle_rss=   5.2 MiB  peak_rss= 116.2 MiB  depth=10 nodes=509370 exit=0
-verify_evidence rc=1 1s | verify_evidence: FAIL — batch-A/topple-0.2.1: missing benches/evidence/batchA/topple-0.2.1/games.jsonl
+fullgame_ep rc=0 2s | PASS: every engine move was legal; the game reached its end under the rules or the ply cap.
+selfplay rc=0 39s | ep-setup        plies=72 term=GAME_OVER: THREEFOLD_REPETITION result=1/2-1/2 wall=8.4s
+resource rc=0 4s | hash= 256 MB  movetime=1000 ms  wall=  1001 ms ( 100%)  cpu= 1.00 s ( 100% of one core)  idle_rss=   5.1 MiB  peak_rss= 128.5 MiB  depth=10 nodes=509370 exit=0
+verify_evidence rc=1 0s | verify_evidence: FAIL — batch-A/topple-0.2.1: missing benches/evidence/batchA/topple-0.2.1/games.jsonl
 FAILS=2
