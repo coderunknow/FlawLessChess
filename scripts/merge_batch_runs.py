@@ -191,6 +191,8 @@ def main():
             die(f"counted schedule index {index} has wrong seated engine identities")
     os.makedirs(a.out, exist_ok=True)
     gp = os.path.join(a.out, "games.jsonl")
+    # newline="\n": the canonical merged file is byte-identical across
+    # platforms (LF), matching every registered merged_sha256.
     with open(gp, "w", newline="\n") as f:
         for g in all_games:
             f.write(json.dumps(g, sort_keys=True) + "\n")
