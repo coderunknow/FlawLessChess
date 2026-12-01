@@ -1,0 +1,40 @@
+{
+  "calibration": {
+    "method": "Stockfish 10 (official sf_10 tag) bench vs CCRL reference machine",
+    "ref_nodes": 3939338,
+    "ref_ms": 2054.0,
+    "runner_runs_ms": [
+      1998,
+      1984,
+      1996
+    ],
+    "runner_median_ms": 1996.0,
+    "factor_k": 1.0291,
+    "equivalent_tc_minutes_per_40_moves": 14.5764,
+    "source": "benches/anchor-pool.json calibration block (frozen 2026-11-14): SF10 bench vs the CCRL reference machine i7-4770K (3,939,338 nodes in 2054 ms), evidence anchor-verify.yml run 43597866181 job sf10-calibration (artifact sf10-calibration-43597866181). Registered decision (anchor-pool.json calibration.decision): batches play the registered 40/15 wall-clock TC with this ~3% documented deviation from the i7-4770K equivalence; the registered null controls are the experimental validation of score transferability at this TC."
+  },
+  "batch": "A",
+  "anchor": "akimbo-0.1.1",
+  "engine_sha256": "bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329",
+  "anchor_sha256": "d136b3b86a6ecea09ff9884d3252fe67fe6206183f1e182254a372dce8d9c26a",
+  "opening_suite_sha256": "2c4a54d8a16f36d597cb2378ff74c1faafc636568647a257313274bd0969fc96",
+  "time_control": {
+    "mode": "clock",
+    "period_moves": 40,
+    "period_seconds": 900.0
+  },
+  "shard_ids": [
+    "confirmatory-A-akimbo-0.1.1-11",
+    "confirmatory-A-akimbo-0.1.1-5"
+  ],
+  "n_shards": 2,
+  "n_attempts": 8,
+  "n_counted": 8,
+  "n_engine_errors": 0,
+  "n_unadjudicated": 0,
+  "hardware_cpu_model": [
+    "AMD EPYC 9V45 96-Core Processor",
+    "Intel(R) Xeon(R) 6975P-C"
+  ],
+  "merged_sha256": "46dd37306eb87d1a665115733d0e3d02255f8fd23344e0d6d14000c31647d2fe"
+}
