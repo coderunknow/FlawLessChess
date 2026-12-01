@@ -1174,3 +1174,86 @@ Result, exactly as analyzed by the committed analyzer
   A future parallel hypothesis (e.g. `--parallel-games 2` = 4 engine processes on 4 vCPUs, which
   the G2 arithmetic above predicts would pass) is NOT registered here and must go through its own
   pre-registered study before any confirmatory use.
+
+## D1 research-term amendment 2026-12-01 (king_danger: attacker-weighted king-danger model; registered before any match result)
+
+**Status at registration: design frozen; no D1 match result has been produced or examined.**
+
+**Hypothesis.** The registered `king_safety` module's danger component (attack-unit count,
+`units²/14 + 2·units`, home-rank kings only) mis-attributes king danger: it counts attackers
+not attacks, undervalues the queen (5 units vs a rook's 3), ignores defenders and king
+exposure, and scores a walking king at zero (documented: docs/DEEP_AUDIT_2026-11-29-30.md §13 —
+≈ −56 cp for a d1 king under Q+2R+2B+N fire where an independent engine reads −145..−356).
+Replacing that component with an attacker-weighted, geometry-counted, defender-subtracted model
+should improve the module block's evaluation without tactical or positional side effects.
+
+**The term (implemented, constants frozen here).** `src/eval.rs::king_danger_cp`, behind the
+opt-in research switch `FLAWLESS_MODULES=<...>,king_danger` (explicit name only; `all` is
+exactly the registered candidate-M block and never enables research terms). Model:
+
+* zone `Z` = the 3×3 block around our king, clipped to the board; `z = |Z|`;
+* attacker weight `w_p = round(PIECE_VALUE_MG[p] / 100)` pawn units (P=1, N=3, B=3, R=5, Q=9 —
+  the engine's own material constants; the king's constant is 0 and it contributes neither way);
+* geometry `a_p = popcount(attacks(p) & Z)` on the current occupancy;
+* `net = (Σ w_p·a_p over enemy pieces+pawns − Σ w_d·a_d over our pieces+pawns)⁺`;
+* `danger_cp = −(net²/(4·z) + net/2)`, added to the middlegame total in full and to the
+  endgame total at one quarter (the registered `king_safety` tapering);
+* no home-rank gate (danger follows the king);
+* when both `king_safety` and `king_danger` are enabled, the research model SUPERSEDES the
+  historical units component; the pawn-shelter component is kept. The two danger models never
+  add. With both terms off (the shipped default) the default path is byte-identical — the
+  ENGINE-7 bench signature `4ba9e3cc338dcba7` must not move (checked in CI and anchor-verify).
+
+The two constants (quadratic divisor `4·z`, linear `½`) are frozen by this registration: the
+curve is exactly 0 at `net = 0` with first marginal ½ cp per pawn-unit of net attack (unit
+analysis). No constant is fitted to any needle fixture; the known case-2 fixtures are NOT used
+for calibration or acceptance (registered rule: no fixture-fitting).
+
+**Infrastructure change (same commit).** `scripts/match.py` and `scripts/relative_benchmark.py`
+now record `flawless_modules` in their manifests (exactly like `flawless_ablate`) — without it
+a module run and a classical run from the same commit/seed/binary hash are indistinguishable.
+The benchmark request schema gains an optional per-variant `"modules"` spec (default empty),
+carried to the candidate seat as `FLAWLESS_MODULES`; the extended profile still accepts only
+the full candidate. Historical evidence is untouched (append-only).
+
+**Experimental design.** Common-opponent triangle through the pinned baseline
+`6ab5b3349264c6c0a740c433ce454f8e1fed698a` (the workflow's frozen `BASELINE_SHA`), relative
+benchmark quick protocol: fixed movetime 100 ms, `benches/openings-20.txt` (20 openings ×
+AB/BA colour-reversed pairs = 40 real UCI games per variant per request), GitHub-hosted
+ubuntu-24.04 (4 vCPU), single-threaded engines. Arms are the SAME binary under different
+module specs: `mods` = `FLAWLESS_MODULES=all` (candidate-M block), `mods-kd` =
+`FLAWLESS_MODULES=all,king_danger` (D1), plus `full` = unset (ENGINE-7 default, screening
+only). Binary hashes, module specs and seeds are recorded in every manifest.
+
+* **Screening stage (attribution-NARROW).** One request, seed **20261205**, variants
+  `full`/`mods`/`mods-kd`. Detects only gross effects (~≥15 score points at 40 games).
+  Screening may ABANDON the chain (safety stop) but can never accept.
+  Registered stop rule: if the pooled screening estimate of `mods-kd` vs `mods` is below
+  −100 Elo in point estimate, the confirmatory is not run and the candidate is classified
+  **REJECTED** (screening safety stop, recorded as such).
+* **Confirmatory stage (decides).** Three requests, seeds **20261206 / 20261207 / 20261208**,
+  variants `mods`/`mods-kd` (40 games each per seed; 120 games per arm pooled). The
+  confirmatory seeds are disjoint from the screening seed and from the registered module-block
+  acceptance seeds (20261124/25/26); no seed is ever swapped after results.
+
+**Analysis (frozen).** Per run: W/D/L, score, and the harness's opening-cluster bootstrap 95%
+CI. Pooled per arm: ΣW/ΣD/ΣL, score `s = (W + D/2)/N`. Contrast: `ΔElo = Elo(s_kd) − Elo(s_mods)`
+with `Elo(s) = −400·log10(1/s − 1)`; 95% CI on Δ from the normal approximation in score space
+(`SE = sqrt(s_kd(1−s_kd)/N_kd + s_mods(1−s_mods)/N_mods)`) mapped through the local Elo
+derivative. Every dispatched run is reported, including invalid or short runs.
+
+**Classification (exactly one).**
+
+* **ACCEPTED** iff pooled `ΔElo_point ≥ −30` (the registered non-inferiority tolerance) AND
+  all correctness suites pass on the exact candidate AND the default-path bench signature is
+  still `4ba9e3cc338dcba7`. Claim wording for ACCEPTED: "the research model is non-inferior to
+  the registered units model within the −30 Elo tolerance"; an IMPROVEMENT claim additionally
+  requires the 95% CI to exclude zero, and is reported separately from the classification.
+* **REJECTED** iff pooled `ΔElo_point < −30`, or a correctness gate fails, or the screening
+  safety stop fires.
+* **INCONCLUSIVE** otherwise (including: the confirmatory runs cannot be produced or analyzed
+  before the evidence cutoff; partial runs alone never decide).
+
+**Evidence cutoff.** 2026-12-02 03:30Z for this window. Anything unfinished at the cutoff is
+classified **INCONCLUSIVE** (dispatched-but-unlanded runs are listed); the registration stands
+unchanged for a later window. No threshold, seed, protocol, or analysis change after results.

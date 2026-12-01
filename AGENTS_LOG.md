@@ -1813,3 +1813,45 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
 - Commits: `c7a2ae3` (analyzer + salvage machinery), `dd4d22b` (doc sync).
   Campaign runs untouched (rev62 draining 54+/61; rev63 32 running; rev64 60
   queued; study/recovery/bridge/probe all queued or pending).
+
+## Session 2026-12-01 16:00-18:00Z — session branch `arena/f1367b7a-flawlesschess` (PR #6 content at `5b12711`): P1 provenance fix + D1 research term (Phase D registered follow-up)
+
+Context: this session runs on its own branch (fast-forwarded to PR #6's head `fc78670`, then
+merged through `5b12711`/`1e45be2`/`98e20ae`/`4a131ad` — the concurrent PR-branch sessions'
+work is preserved and integrated, never rewritten). The campaign (rev 71 A/akimbo-0.1.1 shard 35)
+completed and its evidence committed (`5b12711`); A/akimbo-0.1.1 is now canonical. Remaining
+gate sets: A/topple-0.2.1 (rev 72, run 46636999827) and B/akimbo-0.1.1 (rev 73, run 46636069617),
+both queued in the heavy-benchmark queue (budget raised to 64 by `98e20ae`).
+
+- **P1 evidence provenance (fixed):** `scripts/match.py` and `scripts/relative_benchmark.py`
+  recorded `flawless_ablate` but NOT `flawless_modules` — a module run and a classical run from
+  the same commit/seed/binary hash produced indistinguishable manifests (the exact ambiguity
+  the ablate recording was added to prevent). Both now record the effective module spec
+  (unset case included); `relative_benchmark.py` aggregation fails closed on mixed module specs
+  across replicates. Regression tests: `test_e2e_module_condition_recorded` (124-check suite),
+  `test_replicates_with_different_module_specs_cannot_be_combined` (46-check suite).
+- **D1 `king_danger` research term implemented (registered follow-up, DEEP_AUDIT §13):**
+  fixture-independent attacker-weighted king-danger model in `src/eval.rs::king_danger_cp` —
+  weights `round(PIECE_VALUE_MG/100)` (N=3, B=3, R=5, Q=9), geometry = distinct attacked zone
+  squares, defenders subtract at the same measure, `danger = −(net²/(4z) + net/2)`, no
+  home-rank gate. Opt-in by EXPLICIT name (`FLAWLESS_MODULES=all,king_danger`); `all` remains
+  exactly the registered candidate-M five-term block, so the accepted ENGINE-7 module build
+  stays reproducible and the default path is byte-identical (bench signature `4ba9e3cc338dcba7`
+  pinned in anchor-verify — verified by CI on this branch's head). When enabled it supersedes
+  `king_safety`'s danger units (shelter kept; the two danger models never add). Pinned unit
+  tests: geometry weights, defender subtraction, walking-king danger, supersede semantics,
+  colour symmetry, default-path historical invariance (`king_danger_default_path_is_historically_unchanged`).
+- **Benchmark request schema:** per-variant `"modules"` spec (default empty) carried to the
+  candidate seat as `FLAWLESS_MODULES`; extended profile still rejects variants; resolver suite
+  42/42 with the new accept/reject cases.
+- **D1 preregistration frozen before results** (PREREGISTRATION.md "D1 research-term amendment"):
+  screening seed 20261205 (3 variants × 40 games, quick protocol, common-opponent triangle via
+  the pinned baseline 6ab5b33), confirmatory seeds 20261206/07/08 (40 games × 2 variants each,
+  120/arm pooled), registered analysis and the exactly-once classification rules, evidence
+  cutoff 2026-12-02 03:30Z. Screening is attribution-NARROW and can only ABANDON (safety stop
+  at −100 Elo) or PROCEED; only the confirmatory classifies.
+- All 26 registered Python suites pass locally on this tree (124+46+42+100+... = full battery);
+  Rust validated by hosted CI (no cargo in this sandbox — static.rust-lang.org unreachable).
+- Dispatch plan: the screening request commit lands AFTER CI is green on the candidate; it
+  queues behind the campaign in the shared heavy queue (campaign priority preserved by
+  construction — nothing is cancelled or re-dispatched).
