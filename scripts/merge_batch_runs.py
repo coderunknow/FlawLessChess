@@ -97,7 +97,8 @@ def main():
             if "replay_of_schedule_index" not in g:
                 die(f"{r}: uncounted game without replay_of_schedule_index: {g}")
         prov = {"run": r, "n_counted": len(counted), "n_replay": len(replays),
-                "run_games_sha256": hashlib.sha256(open(gp, "rb").read()).hexdigest(),
+                "run_games_sha256": hashlib.sha256(
+                    open(gp, "rb").read().replace(b"\r\n", b"\n")).hexdigest(),
                 "manifest": man.get("merged_sha256"), "n_shards": man.get("n_shards")}
         models = man.get("hardware_cpu_model")
         if isinstance(models, str):
@@ -186,10 +187,12 @@ def main():
             die(f"counted schedule index {index} has wrong seated engine identities")
     os.makedirs(a.out, exist_ok=True)
     gp = os.path.join(a.out, "games.jsonl")
-    with open(gp, "w") as f:
+    # newline="\n": the canonical merged file is byte-identical across
+    # platforms (LF), matching every registered merged_sha256.
+    with open(gp, "w", newline="\n") as f:
         for g in all_games:
             f.write(json.dumps(g, sort_keys=True) + "\n")
-    sha = hashlib.sha256(open(gp, "rb").read()).hexdigest()
+    sha = hashlib.sha256(open(gp, "rb").read().replace(b"\r\n", b"\n")).hexdigest()
     man = dict(ident0)
     # Unit lineage: everything a downstream audit needs to prove that this
     # canonical set is ONE complete schedule measured on documented hardware.
