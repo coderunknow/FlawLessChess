@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 72,
+  "revision": 74,
   "purpose": "confirmatory",
   "sample_design": "rating-240-v1",
   "description": "240 counted games = 60 disjoint opening clusters x 2 paired repetition(s) x AB/BA; 2 of 60 shards for batch A, anchor topple-0.2.1; 40/15 wall-clock; engine SHA-256 bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329; source commit cb7242cbb9a88a17e9c1a2b11437a507733e46eb.",
