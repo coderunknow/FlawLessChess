@@ -89,7 +89,7 @@ jobs:
               # from the dev sandbox; annotations API is the only reliable channel).
               # FAIL/Traceback/Error lines FIRST — the annotation budget is capped,
               # and the raw tail can bury the one line that matters.
-              grep -E "FAIL|Traceback|Error|error:|assert" suite-out.txt | tail -7 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | sed 's/^/::error::diag: /'
+              grep -E "FAIL|Traceback|Error|error:|assert|first diff|in STATUS.md|generated:|resolved BRANCH_REF|sys.version" suite-out.txt | tail -7 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | sed 's/^/::error::diag: /'
               tail -c 2500 suite-out.txt | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | sed 's/^/::error::out: /'
               exit 1
             fi
