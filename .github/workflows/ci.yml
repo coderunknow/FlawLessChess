@@ -7,7 +7,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, arena/6d525b58-flawlesschess]
   pull_request:
   workflow_dispatch:
 
