@@ -450,6 +450,18 @@ def test_cancel_stale_marker_is_valid() -> None:
           "cancel-stale-runs.yml verifies the cancellation instead of trusting the request")
     check("failures.append" in wf.text and "sys.exit(1)" in wf.text,
           "cancel-stale-runs.yml fails closed when a requested cancellation did not take effect")
+    # Superseded SCREEN cleanup must be proved, never blind: it keeps the newest
+    # pending screen, verifies the cancellation, and leaves unverifiable commits
+    # alone. Without this, a screen is queued per push and each holds the heavy
+    # group ahead of the campaign (2026-12-01: 12 superseded screens pending).
+    check("Cancel superseded screen runs" in wf.text,
+          "cancel-stale-runs.yml cleans up superseded screen runs")
+    check("pending[:-1]" in wf.text,
+          "screen cleanup always keeps the newest pending screen (the current tree)")
+    check("screen-cleanup verify" in wf.text,
+          "screen cleanup verifies each cancellation instead of trusting it")
+    check("not available — left alone" in wf.text,
+          "screen cleanup leaves runs with unavailable commits alone")
 
 
 # ---------------------------------------------------------------------------
