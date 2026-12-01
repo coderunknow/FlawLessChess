@@ -1498,3 +1498,29 @@ For future checks, retain raw logs at a tracked repository path or state `UNAVAI
   repository path UNAVAILABLE (evidence dir outside the repository during the run); untracked
   workspace copy retained at `audit-evidence/pr5-integration-c37d75e-final/` (48 files, summary +
   per-step logs). It is not presented as hosted CI or independent-review evidence.
+
+## EV-1 — evidence verifier accepted flipped and illegal game records (2026-12-01)
+
+- **Severity:** P0 evidence integrity (mission priority 2). The estimator reads only `result`; a
+  verifier that checks only identity hashes lets a rewritten `games.jsonl` pass when its
+  `merged_sha256` is recomputed.
+- **Reproduction (before the fix, branch `arena/49051b84-flawlesschess` at `6ab5b33`):** a copy of
+  committed `benches/evidence/screening-2/topple-0.1.1/games.jsonl` with one drawn counted game
+  flipped to `1-0`, and separately with one move replaced by the illegal `a1h8`, each with
+  `merged_sha256` recomputed, was ACCEPTED by `verify_merged_evidence` (`n_counted=120`).
+  The pristine file was also accepted, so acceptance alone did not discriminate.
+- **Fix:** `scripts/replay_verify.py` replays every counted record on a fresh python-chess board
+  (legal moves, recorded `fen`, `move_count`, rules-proven result, registered ending reason,
+  clock-forfeit semantics, `counted`-flag integrity); `scripts/verify_evidence.py` calls it by
+  default (`replay=True`) and fails closed. The identity-only path survives only as an explicit
+  `replay=False` argument used by tests.
+- **After the fix:** the same tampered files are REJECTED (`replay verification failed: ...
+  replay proves 1/2-1/2`, `... 'a1h8' is illegal ...`); the pristine file is ACCEPTED. All 8
+  committed evidence sets on this branch (968 counted records) replay legally with 0 failures.
+- **Regression coverage:** `scripts/test_replay_verify.py` (31 checks, including committed-evidence
+  tamper cases); `scripts/test_rating_estimator.py::test_verify_evidence_fail_closed` now uses a
+  legal fixture game and proves recomputed-digest flips and illegal moves fail closed under replay.
+  Suite registered in `.github/workflows/ci.yml`; `rating-gate.yml` path filter updated.
+- **Status:** FIXED on this branch. Its PR #6 counterpart (`arena/247fe7df-flawlesschess`) already
+  carries an equivalent check (commit `7dabdaa`), so this fix is not a new PR-#6 finding; it closes
+  the same gap on the branch that this session tracks.

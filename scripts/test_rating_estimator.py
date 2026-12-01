@@ -341,8 +341,12 @@ def test_verify_evidence_fail_closed():
                 json.dump(man, f)
             return man
 
-        rec = [{"moves": "e2e4 e7e5", "result": "1-0", "counted": True,
-                "engine_error": False, "_shard_id": "s0", "schedule_index": 0,
+        # A LEGAL, rules-terminated game (Fool's mate). verify_evidence now replays every counted
+        # record (EV-R1), so the fixture must be a real game, not a placeholder string.
+        rec = [{"moves": ["f2f3", "e7e5", "g2g4", "d8h4"],
+                "fen": "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3",
+                "move_count": 4, "result": "0-1", "reason": "checkmate",
+                "counted": True, "engine_error": False, "_shard_id": "s0", "schedule_index": 0,
                 "replay_depth": 0}]
         eng = "e" * 64
         anc = "a" * 64
@@ -375,6 +379,34 @@ def test_verify_evidence_fail_closed():
                 check(False, "tampered games.jsonl must fail closed")
             except ve.EvidenceError:
                 check(True, "tampered games.jsonl must fail closed")
+            # EV-R1: a flipped result whose merged digest was RECOMPUTED is identity-consistent.
+            # Only the legal-move replay can reject it; the identity-only path must still accept
+            # it, which documents exactly the gap the replay closes.
+            mk_evidence(f"{td}/benches/evidence/batchA/topple-x",
+                        [dict(rec[0], result="1-0")], eng=eng, anc=anc)
+            try:
+                ve.verify_all(pl, pp)
+                check(False, "recomputed-digest result flip must fail closed under replay")
+            except ve.EvidenceError as exc:
+                check("replay verification failed" in str(exc),
+                      "recomputed-digest result flip must fail closed under replay")
+            rep_identity = ve.verify_all(pl, pp, replay=False)
+            check(rep_identity["batches"]["A"]["anchors"][0]["n_counted"] == 1,
+                  "identity-only path accepts the recomputed-digest flip (the gap replay closes)")
+            # An illegal move with a recomputed digest is rejected by replay as well.
+            mk_evidence(f"{td}/benches/evidence/batchA/topple-x",
+                        [dict(rec[0], moves=["f2f3", "e7e5", "a1h8", "d8h4"])],
+                        eng=eng, anc=anc)
+            try:
+                ve.verify_all(pl, pp)
+                check(False, "recomputed-digest illegal move must fail closed under replay")
+            except ve.EvidenceError as exc:
+                check("illegal" in str(exc),
+                      "recomputed-digest illegal move must fail closed under replay")
+            mk_evidence(f"{td}/benches/evidence/batchA/topple-x", rec, eng=eng, anc=anc)
+            check(ve.verify_all(pl, pp)["batches"]["A"]["anchors"][0]["replay"]["counted_replayed"] == 1,
+                  "restored legal evidence replays and is accepted")
+
             # Wrong suite hash in the plan -> fail closed.
             plan["batches"]["A"]["suite_sha256"] = "x" * 64
             json.dump(plan, open(pl, "w"))

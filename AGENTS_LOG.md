@@ -719,3 +719,17 @@ pushing this documentation-only commit; hosted validation is re-required on the 
 CodeRabbit's incremental check on `33cbeb3` concluded `neutral` (no new findings on the fix
 commit). The exact-head local gate was restarted on `33cbeb3` (clean tree, dirty-at-start 0) and
 will be re-run on the final head.
+
+## 2026-12-01 — PR #6 state audit and EV-1 fix (branch `arena/49051b84-flawlesschess`)
+
+Scope: verify the repository, PR #6 state, toolchain-level validation, and historical identities,
+and fix confirmed defects on this session branch. No strength claim, no campaign dispatch, no
+merge, no tag or release. Full record: `docs/audit/2026-12-01-pr6-state-and-evidence-audit.md`.
+
+- Session branch `arena/49051b84-flawlesschess` (base `6ab5b33`, main). PR #6 is on
+  `arena/247fe7df-flawlesschess` (head `dba0570` at audit time); that branch is not this session's
+  branch, so PR #6 was inspected read-only and not pushed to.
+- Mandatory Cargo commands on `6ab5b33`: `cargo fmt --check` 0, `clippy --release --all-targets
+  -D warnings` 0, `test --release --locked` 0 (178 tests), `build --release --locked` 0.
+- `scripts/final_gate.sh` on `6ab5b33`: `FAILS=0`, clean tree at end.
+- Confirmed defect and fix: EV-1 (see FAILURE_LEDGER.md).

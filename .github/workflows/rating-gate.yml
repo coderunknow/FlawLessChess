@@ -38,6 +38,8 @@ on:
       - "benches/anchor-pool.json"
       - "scripts/rating_estimator.py"
       - "scripts/verify_evidence.py"
+      - "scripts/replay_verify.py"
+      - "scripts/test_replay_verify.py"
       - "scripts/aggregate_shards.py"
       - "scripts/reduced_sample.py"
       - "scripts/make_gate_plan.py"

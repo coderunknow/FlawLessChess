@@ -14,6 +14,10 @@ preregistered gate plan (benches/gate-plan.json) and the frozen anchor pool:
     duplicate (shard_id, schedule_index, replay_depth), engine-error accounting
   * counted-game totals vs the plan's minimum
   * control evidence paths exist and carry counted games
+  * LEGAL REPLAY: every counted record replays as a legal game on a fresh python-chess board,
+    ends at its recorded fen, and its result is the outcome the rules prove (or a registered
+    clock forfeit whose clock claim is consistent) — scripts/replay_verify.py. Identity hashes
+    alone cannot catch a flipped result on a file whose merged digest was recomputed.
 
 Exit 0 only if everything verifies. Any mismatch exits non-zero with the exact
 reason. Nothing here computes a rating — the estimator recomputes from these
@@ -27,6 +31,7 @@ import json
 import os
 import sys
 from reduced_sample import SampleDesignError, validate_counted_sample
+from replay_verify import ReplayError, verify_evidence_file
 
 
 class EvidenceError(Exception):
@@ -54,7 +59,8 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
                            min_games: int, exact_games: int | None = None,
                            required_openings: int | None = None,
                            games_per_opening: int | None = None,
-                           expected_openings: list[str] | None = None) -> dict:
+                           expected_openings: list[str] | None = None,
+                           replay: bool = True) -> dict:
     if not os.path.exists(games_path):
         raise EvidenceError(f"{label}: missing {games_path}")
     if not os.path.exists(manifest_path):
@@ -121,12 +127,23 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
             )
         except (SampleDesignError, TypeError, ValueError) as e:
             raise EvidenceError(f"{label}: reduced-sample validation failed: {e}") from e
+    # Legal-move replay (EV-R1). The identity hashes above prove the bytes are the bytes the plan
+    # registered; they cannot prove the records describe LEGAL games. The estimator reads only
+    # `result`, so a flipped result on a file whose merged_sha256 was recomputed would otherwise
+    # move the rating unnoticed. `replay=False` exists only for identity-only regression tests;
+    # the gate never passes it.
+    replay_report = None
+    if replay:
+        try:
+            replay_report = verify_evidence_file(games_path, label)
+        except ReplayError as e:
+            raise EvidenceError(f"{label}: replay verification failed: {e}") from e
     return {"label": label, "n_counted": n_counted,
             "n_engine_errors": n_engine_errors, "n_records": len(seen),
-            "sample_design": sample}
+            "sample_design": sample, "replay": replay_report}
 
 
-def verify_all(plan_path: str, pool_path: str) -> dict:
+def verify_all(plan_path: str, pool_path: str, replay: bool = True) -> dict:
     plan = load_json(plan_path)
     pool = load_json(pool_path)
     if plan.get("schema") != 1:
@@ -170,7 +187,8 @@ def verify_all(plan_path: str, pool_path: str) -> dict:
                 exact_games=int(exact_games) if exact_games is not None else None,
                 required_openings=int(required_openings) if required_openings is not None else None,
                 games_per_opening=int(games_per_opening) if games_per_opening is not None else None,
-                expected_openings=expected_openings))
+                expected_openings=expected_openings,
+                replay=replay))
         report["batches"][batch] = {"anchors": per_anchor}
 
     for name, cp in plan["controls"].items():
@@ -181,7 +199,7 @@ def verify_all(plan_path: str, pool_path: str) -> dict:
         plan_entry = {"suite_sha256": cp.get("suite_sha256")}
         info = verify_merged_evidence(f"control/{name}", games_path, manifest_path,
                                       plan_entry, cp["white_sha256"], cp["black_sha256"],
-                                      int(cp.get("min_counted", 1)))
+                                      int(cp.get("min_counted", 1)), replay=replay)
         report["controls"][name] = info
     return report
 
