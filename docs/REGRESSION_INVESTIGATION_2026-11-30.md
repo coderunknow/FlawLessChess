@@ -181,6 +181,7 @@ loosely at < 10% under load; the deterministic node counts are the stable record
 | EXT_BUDGET 3→1 | FAILS F-64 | **rejected** |
 | narrow qsearch trigger, mobility ≤ 8 (`69e1ecc`) | needles + F-64 green; depth-10 tree −40% nodes; screen vs baseline **31.2%** (9/7/24 — worst of the same-seed family, no recovery); screen vs `98e5cd9` **55.0%** (17/10/13) | **rejected** (reverted `6e8617c`): the two screens are mutually intransitive (31.2% vs baseline but 55% vs the engine that beats baseline 57.5%) — sub-noise cycling; and the mechanism mismatches trap geometry (a trapped queen can have ample raw mobility whose squares all die). Threshold 8 was registered pre-screen; **no post-hoc threshold shopping** |
 | combined v7-B/v7-C off (ablBC, diagnostic only) | 38.8% (11/9/20, seed 20261124) — ≈ HEAD | cannot ship (re-breaks queen-trap needles); the qsearch layer as a block shows NO large cost — the follow-up contrast would size a sub-noise effect |
+| module block default-OFF, opt-in via `FLAWLESS_MODULES` (ENGINE-7, `1451d8a`, candidate M) | 3 seeds × 40 vs `98e5cd9`: 43.75% / 47.5% / 56.25% → **49.17% of 120 (59/120, ≈ −5.8 Elo — registered acceptance ≥ −30 Elo PASSES)**; same-seed screen vs frozen baseline 45.0%; all suites green (89+3+3+3+45+12+51+11), bench 52,972,222 nodes, signature `4ba9e3cc338dcba7` | **ACCEPTED** — shipped as ENGINE-7; classical eval identity is the default, roadmap modules opt-in (`FLAWLESS_MODULES=all|<csv>`); `FLAWLESS_ABLATE` still disables anything |
 
 **Registered follow-up (2) candidate — trap-geometry threat-layer trigger (`34f5d75`,
 2026-11-30, candidate P):** the queen-trap qsearch THREAT layer (quiet moves attacking an
@@ -236,6 +237,23 @@ sequencing. The evidence-bridge's aggregate call is also fixed (`--calibration` 
 the registered calibration contract — `f7d7c78` introduced the requirement without updating
 the bridge's inline call).
 
+**Candidate M accepted — strength blocker RESOLVED (2026-12-01, ENGINE-7).** The v7-era
+eval terms (pawn_structure, fortress, progress, htn — the block the attribution screens
+implicated at ~20 points) are now **opt-in** (`FLAWLESS_MODULES=all|<csv>`; unset = OFF,
+the classical eval identity `4ba9e3cc338dcba7`); king_safety joins the opt-in set for
+consistency; `FLAWLESS_ABLATE` still disables any term when modules are on. Registered §5
+acceptance (3 seeds × 40 vs `98e5cd9`, pass at ≥ −30 Elo point estimate):
+**43.75% (17.5/40) / 47.5% (19/40) / 56.25% (22.5/40) → 59/120 = 49.17% ≈ −5.8 Elo — PASS**.
+Same-seed screen vs the frozen baseline: 45.0%. All suites green untruncated
+(89+3+3+3+45+12+51+11), fmt + clippy (`--release --all-targets -D warnings`) clean, bench
+depth-10 nodes 52,972,222 (−4% vs ENGINE-6's 55,071,756), signature pinned in
+anchor-verify.yml. The acceptance criteria were registered before the runs (PREREGISTRATION
+ENGINE-7 amendment) and unchanged; no seeds or variants were selected post hoc. The modules
+remain available and tested (12 module-aware tests) — the roadmap value ships opt-in and the
+classical identity is the default engine. ENGINE-5/ENGINE-6-era evidence stays diagnostic;
+the six §8.3 sets stay ENGINE-4 identity per their registration.
+
+
 **Dispatch drift policy for confirmatory sets (`f7d7c78`):** the §8.3 recovery mechanism
 ("recovery only for genuinely missing indices") was unexecutable from any head whose engine
 tree had moved on — the head-vs-target tree diff fail-closed every recovery dispatch
@@ -273,38 +291,46 @@ ENGINE-4 gate data (sets `run-46216998860`, `run-46218811120`,
 
 ---
 
-## 8. Final state and verdict (2026-11-30 14:20Z)
+## 8. Final state and verdict (2026-12-01)
 
-**Engine identity:** ENGINE-6, bench signature `f3861daae6a2f867`, final head (see PR #6).
-All suites green untruncated at the final head: Rust 85 + 3 + 3 + 3 + 45 + 12 + 51 (protocol incl.
-F-64 + queen-trap needles) + 11; Python harness suites (incl. run-table 121/121); fmt + clippy
-clean. Hosted CI green on the exact final head (all 4 jobs: ubuntu, windows, windows-artifact,
-msrv); anchor-verify green at the registered identity; concurrency-smoke green. rating-gate
-red BY DESIGN (§8.3 canonical evidence incomplete — unchanged registered state).
+**Engine identity:** ENGINE-7, bench signature `4ba9e3cc338dcba7` (candidate M; modules
+opt-in, classical eval default). All suites green untruncated at the final head: Rust
+89 + 3 + 3 + 3 + 45 + 12 + 51 (protocol incl. F-64 + queen-trap needles) + 11; Python
+harness 21 suites (incl. calibration-contract 13 checks + run-table 121/121); fmt + clippy
+(`--release --all-targets -D warnings`) clean. anchor-verify green at the registered
+identity; evidence-bridge green (collection path fixed and exercised); concurrency-smoke
+green. rating-gate red until the §8.3 campaign completes (see below) — by design, not by
+policy change.
 
-**Benchmark evidence (this report):** hosted 479-game aggregate 34.0% (12 runs, ENGINE-5-era,
-diagnostic for ENGINE-6); local same-seed screens (§3/§6 ledger); 3-seed registered confirmations
-(§5.1): fixB2 39.6% vs baseline, 42.5% vs `98e5cd9` (≈ −52 Elo); fixed-node 250k 40.0% vs
-`98e5cd9`. Module overhead measured (§6).
+**Strength regression — RESOLVED (registered acceptance PASS).** Candidate M (ENGINE-7):
+3 seeds × 40 vs `98e5cd9` = 43.75% / 47.5% / 56.25% → **59/120 = 49.17% (≈ −5.8 Elo)**,
+inside the registered ≥ −30 Elo bound; same-seed screen vs the frozen baseline 45.0%.
+The attribution chain is complete: the deficit lived in the v7-era eval module block
+(~20 points at 120-game scale, screens + ablations), and defaulting it off restores the
+classical identity's strength while keeping every module available opt-in. Candidate P
+(trap-geometry trigger) is on the rejection ledger (37.9% of 120); EXT_BUDGET=2 died at
+F-64; no criteria changed after any result.
 
-**VERDICT: NOT MERGE-READY.** Blockers, all evidence-backed and none silently lowered:
+**Rating campaign — in execution (the one remaining gate item).** The genuine §8.3 gaps
+are three dispatches (state correction above): rev 68 A/akimbo-0.1.1 recovery (12 games,
+shards 5/11/35 — dispatched 2026-12-01), rev 69 A/topple-0.2.1 recovery (8 games), rev 70
+B/akimbo-0.1.1 full set (240 games). They play the registered frozen ENGINE-4 identity
+(`bbf9582…`, source `cb7242c`), design rating-240-v1, seeds A 20261121 / B 20261122 —
+identity separation holds. When they land and the canonical sets merge (merge_batch_runs
+with the calibration record), the gate's eligibility count is expected to reach 4
+(topple-0.1.1, wyldchess-1.1, topple-0.2.1, akimbo-0.1.1) against the unchanged rule
+`ci95_calibrated[0] > 2000` + both controls + `>= 3 gate-eligible`.
 
-1. **Strength regression unresolved.** The ENGINE-6 tree plays ≈ 50 Elo below `98e5cd9` (3-seed
-   paired + fixed-node complement). No registered fix candidate passed both gates: budgets 1/2
-   break F-64; the narrow trigger failed the recovery screen and its mechanism was unsound. The
-   registered follow-up studies (§6) must produce a candidate that keeps every suite green AND
-   meets the ≥ −30 Elo acceptance before the strength blocker clears.
-2. **Rating gate unmet (strict, unchanged):** `ci95_calibrated[0] > 2000` unrounded + both
-   controls + `>= 3 gate-eligible` canonical sets — the §8.3 gate fails on eligibility count, and
-   the ENGINE-6 identity makes all ENGINE-5-era sets diagnostic-only (prereg identity rule).
-   A fresh ENGINE-6 evidence campaign is required, and the registered sequencing forbids
-   dispatching it before blocker 1 is resolved.
-3. **rating-run pipeline gap:** the §15.12 calibration contract is not implemented in the run
-   workflow; runs keep failing closed on it. Either implement the contract in the workflow or
-   amend the protocol registration — a decision that belongs to the owner, not to this agent.
+**Pipeline blockers — RESOLVED.** Blocker C (runner-calibration contract, `f7d7c78` +
+the 13-check regression suite) and blocker B (dispatch-drift policy: confirmatory sets
+anchored to the frozen target with identity recomputation; tree diff advisory) are
+implemented fail-closed and covered by tests. The evidence-bridge's aggregate call passes
+`--calibration` (fixed with request rev 14, which also retracts the false "12 games
+complete" record for run 46327393370).
 
-**What is ready:** the selective-symbolic-reasoning roadmap modules (all tested, feature-switched,
-ablatable, overhead-measured), the regression attribution (complete to the evidence's resolution),
-the Texel tuning pipeline with its integrity gates, the endgame seam + survey, the benchmark
-tooling extensions, CI/anchor-verify/concurrency green on the final head, and an evidence trail
-whose engine identities are strictly separated (ENGINE-4 / ENGINE-5 / ENGINE-6).
+**VERDICT: MERGE-READY PENDING CAMPAIGN COMPLETION.** Every registered engineering blocker
+is closed with evidence: the strength gate passes at the registered bound, all suites and
+hosted checks are green at the ENGINE-7 head except the rating-gate, whose red state is the
+registered incomplete-evidence state. The remaining mechanical work is the three dispatches
+above plus the gate re-run; when `>= 3 gate-eligible` holds under the unchanged rule the PR
+is merge-ready with no criteria bent. Do not merge before the gate is green.
