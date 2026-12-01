@@ -15,7 +15,7 @@
     "G2_nps": "per-engine median-NPS ratio parallel/serial in [0.85, 1.15]",
     "G3_results": "per-(opening,pair) score deltas + exact discordance; color-correlated divergence = bias finding"
   },
-  "revision": 7,
-  "rerun_note": "Salvage mode: revs 5-6 COMPLETED the four study arms (the python-chess fix landed) but the analyze step exits non-zero and its verdict is not surfacing through annotations; this imports run 46367948837's study artifact and re-runs the committed analyzer with corrected analysis + committed evidence. Diagnostic only.",
+  "revision": 8,
+  "rerun_note": "Rev 8 re-fires the identical rev-7 salvage after fixing the study workflow's push credentials (revs 1-7 could never push their committed outputs: the job checkouts used persist-credentials: false, so every commit step died with git exit 128). Same imported run 46367948837, same registered parameters, analyzer unchanged.",
   "artifact_import_run_id": "46367948837"
 }
