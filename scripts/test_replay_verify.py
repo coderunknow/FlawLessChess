@@ -113,6 +113,49 @@ def main() -> int:
     expect_reject(f"flipped result {base['result']}->{flipped} is rejected",
                   dict(base, result=flipped), "replay proves")
 
+    # ---- registered clock-forfeit results -------------------------------
+    # 2076 of the committed counted games end on a flag fall, which the rules
+    # oracle can never prove. The audit must accept exactly those whose clock
+    # claim is consistent and reject everything else about them.
+    def clock_record(**over):
+        board = chess.Board()
+        for uci in ("e2e4", "e7e5", "g1f3"):
+            board.push_uci(uci)
+        rec = {
+            "counted": True, "engine_error": False, "adjudicated": True,
+            "moves": [m.uci() for m in board.move_stack],
+            "move_count": len(board.move_stack), "fen": board.fen(),
+            "result": "1-0", "reason": "flag", "schedule_index": 0,
+            "opening": "fixture", "clock_ms_at_end": {"w": 4012, "b": 0},
+        }
+        rec.update(over)
+        return rec
+
+    info = expect_accept("clock forfeit by the side to move replays",
+                         clock_record())
+    assert info["termination"] == "CLOCK_FORFEIT_B", info
+    # A caught "flag" can still record a 1-10 ms remainder, because the clock is
+    # charged the measured think time after the search returns. That is a real
+    # registration shape in the committed evidence, not a defect the audit may
+    # reject on its own authority; the finding is reported instead of halting.
+    leftover = dict(clock_record(clock_ms_at_end={"w": 4012, "b": 1}))
+    expect_accept("clock forfeit with a small positive remainder is accepted",
+                  leftover)
+    # A remainder far above the millisecond-level catch window cannot be a
+    # caught flag: the game cannot have continued with a quarter second left.
+    expect_reject("clock forfeit whose flagged side still has a quarter second is rejected",
+                  clock_record(clock_ms_at_end={"w": 4012, "b": 250}),
+                  "remainder of 250 ms")
+    expect_reject("clock forfeit awarding the game to the flagged side is rejected",
+                  clock_record(result="0-1"), "means 1-0")
+    expect_reject("clock forfeit without a usable clock is rejected",
+                  clock_record(clock_ms_at_end=None), "no usable clock")
+    expect_reject("clock forfeit with a non-integer clock is rejected",
+                  clock_record(clock_ms_at_end={"w": 4012, "b": 0.5}), "not an integer")
+    expect_reject("clock forfeit claimed on a rules-decided position is rejected",
+                  dict(base, reason="flag", clock_ms_at_end={"w": 0, "b": 5000}),
+                  "already decided by the rules")
+
     # A counted record that stops one ply before the mate and claims a result
     # must be rejected: the replayed position is not terminal.
     for seed in range(1, 60):

@@ -13,6 +13,15 @@ preregistered gate plan (benches/gate-plan.json) and the frozen anchor pool:
   * game-record integrity: valid results, counted flag consistency, no
     duplicate (shard_id, schedule_index, replay_depth), engine-error accounting
   * counted-game totals vs the plan's minimum
+  * PROVENANCE: a canonical batch manifest must account for every counted game
+    it holds. Its `provenance` list must total exactly `n_counted`, each entry
+    must name the committed `run-<id>` directory it came from, that directory's
+    own `games.jsonl` digest must match the entry's recorded
+    `run_games_sha256` (so a rewritten run file cannot silently keep a stale
+    provenance entry), and no run directory may be claimed by two different
+    canonical merges of the same (batch, anchor). Without this, a canonical
+    manifest whose evidence skipped a shard was indistinguishable from a
+    complete 240-game set: both counted 240 and both hashed consistently.
   * REPLAY: every counted record replays as a legal chess game on a fresh
     python-chess board, ends at the fen it records, and its recorded `result`
     is the outcome the rules actually prove (scripts/replay_verify.py)
@@ -53,13 +62,90 @@ def load_json(path: str) -> dict:
         raise EvidenceError(f"cannot read {path}: {e}") from e
 
 
+def provenance_runs_root(games_path: str) -> str:
+    """Committed run-directory root that a canonical batch must stay traceable to.
+
+    Canonical evidence lives at `benches/evidence/batch<Y>/<anchor>/`; the raw
+    runs it was merged from live at
+    `benches/evidence/confirmatory/batch<Y>/<anchor>/run-<id>/`.
+    """
+    canonical = os.path.dirname(games_path)
+    anchor = os.path.basename(canonical)
+    batch = os.path.basename(os.path.dirname(canonical))
+    root = os.path.join(os.path.dirname(os.path.dirname(canonical)), "confirmatory", batch, anchor)
+    return root
+
+
+def verify_provenance(label: str, man: dict, games_path: str,
+                      runs_root: str | None = None) -> dict:
+    """Fail-closed provenance audit of a canonical batch manifest."""
+    provenance = man.get("provenance")
+    n_counted = man.get("n_counted")
+    if not isinstance(provenance, list) or not provenance:
+        raise EvidenceError(
+            f"{label}: canonical manifest carries no provenance list — a merged canonical "
+            f"batch must record which run-<id> directories its counted games came from")
+    total = 0
+    runs = []
+    for entry in provenance:
+        if not isinstance(entry, dict):
+            raise EvidenceError(f"{label}: provenance entry is not an object: {entry!r}")
+        run_name = entry.get("run")
+        if not isinstance(run_name, str) or not run_name.startswith("run-"):
+            raise EvidenceError(
+                f"{label}: provenance entry names no run-<id> directory: {run_name!r}")
+        if run_name in runs:
+            raise EvidenceError(f"{label}: run {run_name} appears twice in provenance")
+        runs.append(run_name)
+        entry_counted = entry.get("n_counted")
+        if type(entry_counted) is not int or entry_counted < 0:
+            raise EvidenceError(
+                f"{label}: provenance entry {run_name} has no non-negative integer n_counted")
+        total += entry_counted
+        digest = entry.get("run_games_sha256")
+        if not isinstance(digest, str) or len(digest) != 64:
+            raise EvidenceError(
+                f"{label}: provenance entry {run_name} carries no run_games_sha256 digest")
+        if runs_root is not None:
+            run_games = os.path.join(runs_root, run_name, "games.jsonl")
+            run_manifest = os.path.join(runs_root, run_name, "manifest.json")
+            if not os.path.exists(run_games):
+                raise EvidenceError(
+                    f"{label}: provenance names {run_name}, but {run_games} is not "
+                    f"committed — canonical evidence must stay traceable to its raw runs "
+                    f"(merge_batch_runs.py writes exactly this directory tree)")
+            actual = sha256_file(run_games)
+            if actual != digest:
+                raise EvidenceError(
+                    f"{label}: run {run_name} games.jsonl digest {actual} != the "
+                    f"run_games_sha256 {digest} recorded in the canonical provenance")
+            run_man = load_json(run_manifest)
+            if run_man.get("n_counted") != entry_counted:
+                raise EvidenceError(
+                    f"{label}: provenance claims {entry_counted} counted games from "
+                    f"{run_name}, but its own manifest records {run_man.get('n_counted')}")
+            if run_man.get("engine_sha256") != man.get("engine_sha256"):
+                raise EvidenceError(
+                    f"{label}: run {run_name} was produced by engine "
+                    f"{run_man.get('engine_sha256')}, not {man.get('engine_sha256')}")
+            if run_man.get("opening_suite_sha256") != man.get("opening_suite_sha256"):
+                raise EvidenceError(
+                    f"{label}: run {run_name} used a different opening suite")
+    if total != n_counted:
+        raise EvidenceError(
+            f"{label}: provenance accounts for {total} counted games but the manifest "
+            f"reports n_counted {n_counted} — the merge lost or double-counted a run")
+    return {"runs": runs, "provenance_counted": total}
+
+
 def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
                            plan_entry: dict, white_sha256: str, black_sha256: str,
                            min_games: int, exact_games: int | None = None,
                            required_openings: int | None = None,
                            games_per_opening: int | None = None,
                            expected_openings: list[str] | None = None,
-                           replay: bool = True) -> dict:
+                           replay: bool = True,
+                           runs_root: str | None = None) -> dict:
     if not os.path.exists(games_path):
         raise EvidenceError(f"{label}: missing {games_path}")
     if not os.path.exists(manifest_path):
@@ -143,6 +229,10 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
         except ReplayError as e:
             raise EvidenceError(f"{label}: replay verification failed: {e}") from e
 
+    provenance_report = None
+    if runs_root is not None:
+        provenance_report = verify_provenance(label, man, games_path, runs_root)
+
     sample = None
     if exact_games is not None:
         try:
@@ -156,7 +246,8 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
             raise EvidenceError(f"{label}: reduced-sample validation failed: {e}") from e
     return {"label": label, "n_counted": n_counted,
             "n_engine_errors": n_engine_errors, "n_records": len(seen),
-            "sample_design": sample, "replay": replay_report}
+            "sample_design": sample, "replay": replay_report,
+            "provenance": provenance_report}
 
 
 def verify_all(plan_path: str, pool_path: str, replay: bool = True) -> dict:
@@ -166,9 +257,14 @@ def verify_all(plan_path: str, pool_path: str, replay: bool = True) -> dict:
         raise EvidenceError("gate-plan schema must be 1")
     pool_by_key = {e.get("key"): e for e in pool.get("engines", [])}
     engine_sha = plan["engine_sha256"]
-    min_games = int(plan.get("min_games", 2000))
     expected_time_control = plan.get("time_control")
     exact_games = plan.get("exact_counted_games")
+    # A plan that registers an exact counted sample already pins the required
+    # size; the `min_games` default of 2000 would silently OVERRIDE a 240-game
+    # registered design (every verified set would then be rejected) and a future
+    # default change would silently lower the size requirement.
+    min_games = (int(exact_games) if exact_games is not None
+                 else int(plan.get("min_games", 2000)))
     required_openings = plan.get("required_openings")
     games_per_opening = plan.get("games_per_opening")
     report = {"engine_sha256": engine_sha, "batches": {}, "controls": {}}
@@ -203,7 +299,8 @@ def verify_all(plan_path: str, pool_path: str, replay: bool = True) -> dict:
                 exact_games=int(exact_games) if exact_games is not None else None,
                 required_openings=int(required_openings) if required_openings is not None else None,
                 games_per_opening=int(games_per_opening) if games_per_opening is not None else None,
-                expected_openings=expected_openings, replay=replay))
+                expected_openings=expected_openings, replay=replay,
+                runs_root=provenance_runs_root(f"{base}/games.jsonl")))
         report["batches"][batch] = {"anchors": per_anchor}
 
     for name, cp in plan["controls"].items():

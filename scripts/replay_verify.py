@@ -15,10 +15,14 @@ a fresh `chess.Board` and fails closed when:
   * a counted record carries no moves,
   * the final board does not match the record's recorded `fen`,
   * the record's `move_count` disagrees with the replayed move count,
-  * the recorded `result` is not the outcome the replay actually proves
-    (or a result the rules allow at the final position),
+  * the recorded `result` is not the outcome the replay actually proves,
   * a record that claims to be a decided/terminal game is not terminal on the
     replayed board, and
+  * a **clock-forfeit** record (`reason == "flag"`, a registered normal game
+    result: "flag-on-time => loss") does not carry a clock that proves the
+    claim, or its `result` does not award the game to the side that did NOT
+    flag, or the position is in fact already decided by the rules (in which
+    case the harness would have ended the game before the clock was consulted), and
   * the opening book line recorded for the game was not actually played.
 
 Why this matters: without it a corrupted, truncated, hand-edited or
@@ -50,6 +54,19 @@ except ImportError as exc:  # pragma: no cover
 
 
 TERMINAL_RESULTS = ("1-0", "0-1", "1/2-1/2")
+# Registered non-rules terminations. `scripts/match.py` ends a game on a flag
+# fall and records `reason: "flag"` with the winner being the side that did not
+# run out of time; the resulting position is by construction NOT rules-terminal,
+# so the rules oracle can never prove that result. 2076 of the 4275 counted
+# games in the committed campaign evidence end this way, so rejecting them
+# would reject half the registered sample — the honest check is to verify the
+# clock claim itself, which is done below.
+CLOCK_REASONS = ("flag",)
+# Upper bound on the remainder a CAUGHT flag can record: match.py charges the
+# measured think time after the search returns, so the flagged side can still
+# show a millisecond-level remainder. Anything at or below this window is a
+# caught flag; anything above it is a clock claim the harness cannot produce.
+FLAG_CATCH_WINDOW_MS = 100
 
 
 class ReplayError(Exception):
@@ -96,6 +113,10 @@ def replay_game(record: dict, label: str, ln: int) -> dict:
     if result not in TERMINAL_RESULTS:
         raise ReplayError(f"{where}: counted result {result!r} is not an adjudicated result")
 
+    reason = record.get("reason")
+    if reason in CLOCK_REASONS:
+        return _verify_clock_result(record, board, where, result)
+
     outcome = board.outcome(claim_draw=True)
     if outcome is None:
         # A counted (adjudicated) game must end in a position where the rules
@@ -114,9 +135,51 @@ def replay_game(record: dict, label: str, ln: int) -> dict:
     return {"plies": len(moves), "termination": outcome.termination.name}
 
 
+def _verify_clock_result(record: dict, board, where: str, result: str) -> dict:
+    """Verify a registered clock-forfeit result against the recorded clock."""
+    if board.outcome(claim_draw=True) is not None:
+        raise ReplayError(
+            f"{where}: record claims a clock forfeit but the replayed position is already "
+            f"decided by the rules ({board.fen()}); the harness ends such games before "
+            f"consulting the clock")
+    clock = record.get("clock_ms_at_end")
+    if not isinstance(clock, dict) or set(clock) != {"w", "b"}:
+        raise ReplayError(
+            f"{where}: clock-forfeit record carries no usable clock_ms_at_end: {clock!r}")
+    values = {}
+    for side in ("w", "b"):
+        value = clock[side]
+        if type(value) is not int:
+            raise ReplayError(
+                f"{where}: clock_ms_at_end[{side!r}] is not an integer: {value!r}")
+        values[side] = value
+    flagged = "w" if board.turn == chess.WHITE else "b"
+    winner = "b" if flagged == "w" else "w"
+    expected = "1-0" if winner == "w" else "0-1"
+    if result != expected:
+        raise ReplayError(
+            f"{where}: clock forfeit of side {flagged} means {expected}, but the record says "
+            f"{result}")
+    # The clock is charged the MEASURED think time after the search returns, so
+    # a caught flag can still record a millisecond-level remainder (the committed
+    # campaign evidence contains such records). Audit it, never silently accept
+    # or reject it: the registered rule is "flag-on-time => loss", and the audit
+    # may not overrule a registered adjudication on its own authority.
+    if values[flagged] > FLAG_CATCH_WINDOW_MS:
+        raise ReplayError(
+            f"{where}: record claims a clock forfeit but the side to move ({flagged}) finished "
+            f"with a remainder of {values[flagged]} ms, far above the {FLAG_CATCH_WINDOW_MS} ms "
+            f"window in which a caught flag can be recorded")
+    anomaly = f"remainder_{flagged.upper()}={values[flagged]}" if values[flagged] > 0 else None
+    return {"plies": len(board.move_stack),
+            "termination": f"CLOCK_FORFEIT_{flagged.upper()}",
+            "flag_anomaly": anomaly}
+
+
 def verify_evidence_file(games_path: str, label: str) -> dict:
     """Replay every counted record in one evidence file (fail closed)."""
     checked = 0
+    anomalies: list[str] = []
     terminations: dict[str, int] = {}
     openings: dict[str, int] = {}
     with open(games_path, encoding="utf-8") as handle:
@@ -130,6 +193,9 @@ def verify_evidence_file(games_path: str, label: str) -> dict:
             info = replay_game(record, label, ln)
             checked += 1
             terminations[info["termination"]] = terminations.get(info["termination"], 0) + 1
+            if info.get("flag_anomaly"):
+                anomalies.append(f"{info['flag_anomaly']} at schedule_index "
+                                 f"{record.get('schedule_index')}")
             opening = record.get("opening")
             openings[opening] = openings.get(opening, 0) + 1
     if checked == 0:
@@ -138,4 +204,5 @@ def verify_evidence_file(games_path: str, label: str) -> dict:
         "counted_replayed": checked,
         "terminations": dict(sorted(terminations.items())),
         "openings": len(openings),
+        "flag_remainder_anomalies": anomalies,
     }

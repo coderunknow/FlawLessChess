@@ -407,7 +407,34 @@ def test_verify_evidence_fail_closed():
     td = tempfile.mkdtemp()
     try:
         # Build a minimal committed-evidence fixture for one batch/anchor + one control.
-        def mk_evidence(base, records, suite="s" * 64, eng="e" * 64, anc="a" * 64):
+        def mk_evidence(base, records, suite="s" * 64, eng="e" * 64, anc="a" * 64,
+                        run_name="run-1", provenance=True):
+            """Write one raw run dir plus (optionally) a canonical merge of it.
+
+            The canonical manifest must now carry provenance that names a
+            committed run-<id> directory with a matching games.jsonl digest, so
+            the fixture writes exactly the tree merge_batch_runs.py writes:
+            <root>/run-1/**. `provenance=False` builds the untraceable shape the
+            audit exists to reject.
+            """
+            # Canonical evidence lives at benches/evidence/batch<Y>/<anchor>/ and
+            # its raw runs at benches/evidence/confirmatory/batch<Y>/<anchor>/.
+            anchor = os.path.basename(base)
+            batch = os.path.basename(os.path.dirname(base))
+            raw_root = os.path.join(os.path.dirname(os.path.dirname(base)),
+                                    "confirmatory", batch, anchor)
+            raw_dir = os.path.join(raw_root, run_name)
+            os.makedirs(raw_dir, exist_ok=True)
+            raw_gp = os.path.join(raw_dir, "games.jsonl")
+            with open(raw_gp, "w") as f:
+                for r in records:
+                    f.write(json.dumps(r) + "\n")
+            raw_digest = hashlib.sha256(open(raw_gp, "rb").read()).hexdigest()
+            json.dump({"engine_sha256": eng, "anchor_sha256": anc,
+                       "opening_suite_sha256": suite,
+                       "n_counted": sum(1 for r in records if r.get("counted")),
+                       "merged_sha256": raw_digest},
+                      open(os.path.join(raw_dir, "manifest.json"), "w"))
             os.makedirs(base, exist_ok=True)
             gp = os.path.join(base, "games.jsonl")
             with open(gp, "w") as f:
@@ -424,6 +451,13 @@ def test_verify_evidence_fail_closed():
                        "source": "test fixture"},
                    "n_counted": sum(1 for r in records if r.get("counted")),
                    "merged_sha256": hashlib.sha256(open(gp, "rb").read()).hexdigest()}
+            if provenance:
+                man["provenance"] = [{
+                    "run": run_name,
+                    "run_games_sha256": raw_digest,
+                    "manifest": raw_digest,
+                    "n_counted": sum(1 for r in records if r.get("counted")),
+                }]
             with open(os.path.join(base, "manifest.json"), "w") as f:
                 json.dump(man, f)
             return man
@@ -495,6 +529,39 @@ def test_verify_evidence_fail_closed():
                   "identity-only mode reproduces the pre-replay behaviour")
             mk_evidence(f"{td}/benches/evidence/batchA/topple-x", rec, eng=eng, anc=anc)
             mk_evidence(f"{td}/benches/evidence/control/pair", rec, eng=eng, anc=anc)
+            # Provenance: a canonical manifest whose counted games cannot be
+            # traced to a committed run-<id> directory fails closed. This is the
+            # shape that made a 236-game set look identical to a 240-game set.
+            mk_evidence(f"{td}/benches/evidence/batchA/topple-x", rec, eng=eng, anc=anc,
+                        provenance=False)
+            try:
+                ve.verify_all(pl, pp)
+                check(False, "canonical evidence without provenance must fail closed")
+            except ve.EvidenceError as exc:
+                check("no provenance" in str(exc),
+                      "canonical evidence without provenance must fail closed")
+            # ... and provenance that does not add up to n_counted fails closed.
+            mk_evidence(f"{td}/benches/evidence/batchA/topple-x", rec, eng=eng, anc=anc)
+            mp = f"{td}/benches/evidence/batchA/topple-x/manifest.json"
+            man = json.load(open(mp))
+            man["provenance"][0]["n_counted"] = 0
+            json.dump(man, open(mp, "w"))
+            try:
+                ve.verify_all(pl, pp)
+                check(False, "provenance that undercounts its runs must fail closed")
+            except ve.EvidenceError as exc:
+                check("provenance claims 0 counted games" in str(exc),
+                      "provenance that undercounts its runs must fail closed")
+            # ... and a rewritten raw run file (digest drift) fails closed.
+            mk_evidence(f"{td}/benches/evidence/batchA/topple-x", rec, eng=eng, anc=anc)
+            raw = f"{td}/benches/evidence/confirmatory/batchA/topple-x/run-1/games.jsonl"
+            open(raw, "a").write(json.dumps(dict(rec[0], schedule_index=9)) + "\n")
+            try:
+                ve.verify_all(pl, pp)
+                check(False, "provenance digest drift must fail closed")
+            except ve.EvidenceError as exc:
+                check("digest" in str(exc), "provenance digest drift must fail closed")
+            mk_evidence(f"{td}/benches/evidence/batchA/topple-x", rec, eng=eng, anc=anc)
             # Wrong suite hash in the plan -> fail closed.
             plan["batches"]["A"]["suite_sha256"] = "x" * 64
             json.dump(plan, open(pl, "w"))
