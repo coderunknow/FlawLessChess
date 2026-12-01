@@ -38,11 +38,14 @@ partial uploads), commits `benches/evidence/confirmatory/batch<Y>/<anchor>/run-<
 
 ## 2. When all four §8.3 sets are canonical
 
-1. Generate the registered §8.3 plan (tool refuses any other set):
-   `python3 scripts/make_gate_plan.py --replacement-8-3 --batch-anchors wowl-1.3.7 topple-0.1.1 wyldchess-1.1 topple-0.2.1 akimbo-0.1.1 --out benches/gate-plan.json`
-   (carries engine hash `bbf9582…`, suites, controls, seeds, and the registered screening
-   history verbatim from the current verified plan; only anchors + selection rule change).
-2. Validate: `python3 scripts/verify_evidence.py --plan benches/gate-plan.json --pool benches/anchor-pool.json`
+1. ~~Generate the registered §8.3 plan~~ **Done early (2026-12-01, commit following the
+   runbook): the §8.3 plan is already committed** — the transform is deterministic (carried
+   verbatim from the verified original plan; the tool refuses any other set), independent of
+   the pending evidence, so the hosted gate re-runs (triggered by every evidence commit and by
+   the rating-run completion) and flips GREEN automatically as soon as the last canonical set
+   verifies. `verify_evidence.py` fails closed on the still-missing canonical evidence until
+   then, which is the registered incomplete-evidence state.
+2. Validate at completion: `python3 scripts/verify_evidence.py --plan benches/gate-plan.json --pool benches/anchor-pool.json`
    must print OK (all five anchors × both batches canonical, 240 counted games each, hashes ok).
 3. Dry-run the estimator exactly as rating-gate.yml does (build /tmp/gate-args.txt from the plan
    with the workflow's heredoc, then `python3 scripts/rating_estimator.py gate $(tr '\n' ' ' < /tmp/gate-args.txt)`).
