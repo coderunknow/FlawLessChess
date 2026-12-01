@@ -613,3 +613,22 @@ cherry-picked or modified. The audit found:
   strictly above 2,000 against a defined anchor pool and time control; nothing here measures that).
 - Fresh independent review at the final head SHA: not performed in this session.
 - PR #2 (open, draft, conflicting): NOT merged, NOT cherry-picked, NOT touched.
+
+### Current session (2026-12-01, PR #6 continuation — campaign recovery executing)
+
+**V1 absolute rating gate: UNKNOWN / NOT MET (campaign executing).** The §8.3 replacement sets
+are in flight on hosted runners, all serial per the registered study verdict: rev 71
+A/akimbo-0.1.1 shard 35 (run 46635890642, executing), rev 73 B/akimbo-0.1.1 full set (run
+46636069617, queued), rev 72 A/topple-0.2.1 shards 5+9 (run 46636999827, queued). Committed
+evidence state: batchA/akimbo-0.1.1 = 228 + 8 = 236/240 (run-46218811120 + bridge-collected
+run-46573997411), batchA/topple-0.2.1 = 232/240, batchB/topple-0.2.1 = 240 canonical,
+topple-0.1.1 and wyldchess-1.1 both batches 240 canonical. The rating-gate remains red by
+design until all four §8.3 sets are canonical and the estimator gate re-runs.
+
+Session highlights (details in MERGE_READINESS.md 2026-12-01 checkpoint): parallel-games
+study completed with registered G2-FAIL verdict (confirmatory stays serial; study evidence
+committed); evidence-bridge fail-closed reasons now surface as annotations with a marker
+preflight validator + adversarial suite; eval-symmetry probe fixed for decided positions
+(engine verified correct); ENGINE-7 bench signature `4ba9e3cc338dcba7` re-verified at the
+session head; full local validation battery green (217 Rust tests + 22 Python suites + all
+UCI/search/fuzz/perft probes). No merge, tag, or release performed.
