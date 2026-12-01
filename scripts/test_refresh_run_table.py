@@ -160,6 +160,20 @@ def test_branch_ref_resolves_on_any_checkout_of_the_history() -> None:
     resolved = mod._resolve_branch_ref()
     check(verifiable(resolved), f"the default resolution is a real commit ({resolved!r})")
 
+    def src_of(rev: str):
+        proc = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{tree}}:src"],
+            cwd=REPO_ROOT, capture_output=True, text=True, timeout=120,
+        )
+        return proc.stdout.strip() if proc.returncode == 0 else None
+
+    # Self-consistency pin (run 46693156405): the claims must describe the
+    # `src/` tree of THIS checkout — never of another branch that happens to
+    # resolve in a full clone (e.g. the live PR branch on a session-branch CI).
+    if src_of("HEAD") is not None:
+        check(src_of(resolved) == src_of("HEAD"),
+              f"the resolved ref describes this checkout's src/ tree ({resolved!r})")
+
     mod.BRANCH = "arena/this-branch-does-not-exist-anywhere"
     try:
         fallback = mod._resolve_branch_ref()

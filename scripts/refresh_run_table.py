@@ -45,11 +45,16 @@ def _resolve_branch_ref() -> str:
     the usual spellings before failing. The table must be reproducible on CI,
     not only on a developer clone with the branch checked out.
 
-    Fallbacks also cover every other checkout of the same history: a session or
-    feature branch (and `main` after the PR merges) has none of the registered
-    branch spellings, but its `HEAD` first-parent chain is the same chain the
-    table was generated from. The registered name is still preferred whenever
-    it resolves, so the registered environments are byte-unchanged.
+    Self-consistency rule (2026-12-01): the generated claims must describe the
+    `src/` tree of the checkout the STATUS.md block lives in. A full CI clone
+    also carries the live PR branch, and preferring that name blindly made the
+    tool generate claims about a *different* branch's history — on a session
+    branch CI it reported `389f199` while the checked-out tree was `7aa2f99`
+    (windows/ubuntu run 46693156405). A candidate is therefore accepted only
+    when its `src/` tree equals HEAD's `src/` tree; among the matching
+    candidates the historical preference order is kept (the registered PR
+    environments resolve byte-identically), and `HEAD` is the self-consistent
+    fallback for every other checkout of the chain.
     """
 
     def ok(rev: str) -> bool:
@@ -62,13 +67,26 @@ def _resolve_branch_ref() -> str:
         )
         return proc.returncode == 0
 
-    for cand in (BRANCH, f"origin/{BRANCH}", f"refs/remotes/origin/{BRANCH}"):
+    def src_of(rev: str) -> str | None:
+        proc = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{tree}}:src"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        return proc.stdout.strip() if proc.returncode == 0 else None
+
+    head_src = src_of("HEAD")
+    candidates = (BRANCH, f"origin/{BRANCH}", f"refs/remotes/origin/{BRANCH}",
+                  "HEAD^2", "HEAD")
+    if head_src is not None:
+        for cand in candidates:
+            if ok(cand) and src_of(cand) == head_src:
+                return cand
+    for cand in candidates:  # no tree constraint readable: keep historic order
         if ok(cand):
             return cand
-    if ok("HEAD^2"):  # pull_request merge commit: second parent = branch tip
-        return "HEAD^2"
-    if ok("HEAD"):  # any other checkout of the same history (session branch, main)
-        return "HEAD"
     return BRANCH  # let git() fail with its usual diagnostic
 
 
