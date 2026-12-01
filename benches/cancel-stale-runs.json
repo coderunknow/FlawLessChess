@@ -53,5 +53,6 @@
       "head_sha": "fc78670cd58c9dd1dc9b7fdb08cfa5a014a1228c",
       "label": "no-op queue placeholder (review-disposition docs commit)"
     }
-  ]
+  ],
+  "retry_2026_12_01c": "Second pass, 2026-12-01 ~16:00Z. The first two runs (46685548818, 46685562887) reported SUCCESS having cancelled nothing: every listed run is held by the heavy-benchmark RETAINED queue and GitHub reports those as status 'pending' (with 0 jobs and concluded=null), while the tool only cancelled status == 'queued' and printed 'skip' for everything else. Verified live for every entry: status=pending, jobs=0, head_sha matching. The tool now (a) requests cancellation for 'pending' as well as 'queued', (b) reads every requested run back and fails closed if it is still pending/queued/in_progress, and (c) prints the cancelled/skipped sets. Regression coverage added to scripts/test_workflow_concurrency.py (130 checks). No entry, head_sha or safety rule changes: in_progress is still a hard error and the in-flight rev-71 work is not listed."
 }

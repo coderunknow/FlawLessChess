@@ -439,6 +439,17 @@ def test_cancel_stale_marker_is_valid() -> None:
           "cancel-stale-runs.yml keeps the deliberate top-commit gate")
     check("in_progress" in wf.text,
           "cancel-stale-runs.yml refuses to touch an in_progress run")
+    # A run held by the retained heavy queue reports `pending`, not `queued`
+    # (verified live on 46636999827 / 46636069617: status "pending", 0 jobs).
+    # Treating only `queued` as cancellable made the tool report success while
+    # cancelling nothing, so the campaign stayed wedged.
+    check('status == "pending"' in wf.text,
+          "cancel-stale-runs.yml acts on runs the retained queue holds as 'pending'")
+    check("still {after} after a successful cancel request" in wf.text
+          or "still \" , after" in wf.text or "after a successful cancel request" in wf.text,
+          "cancel-stale-runs.yml verifies the cancellation instead of trusting the request")
+    check("failures.append" in wf.text and "sys.exit(1)" in wf.text,
+          "cancel-stale-runs.yml fails closed when a requested cancellation did not take effect")
 
 
 def main() -> int:
