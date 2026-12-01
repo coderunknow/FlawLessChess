@@ -38,7 +38,9 @@ def sha256_file(path: str) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
+            # CRLF-normalized (platform-independent) like verify_evidence.sha256_file:
+            # a Windows checkout may CRLF-ify committed LF files (core.autocrlf).
+            h.update(chunk.replace(b"\r\n", b"\n"))
     return h.hexdigest()
 
 

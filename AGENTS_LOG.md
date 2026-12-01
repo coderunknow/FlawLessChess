@@ -1813,3 +1813,53 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
 - Commits: `c7a2ae3` (analyzer + salvage machinery), `dd4d22b` (doc sync).
   Campaign runs untouched (rev62 draining 54+/61; rev63 32 running; rev64 60
   queued; study/recovery/bridge/probe all queued or pending).
+
+## Session arena/bfb12564 — 2026-12-01 (UTC) segment 2: king_danger module, digest migration, PR reconciliation
+
+- REPLAY-AUDIT P0 closed earlier this session (`e559ddf`, integrated at `7183ac1`): opening-book
+  line check + counted-record contradiction rejects (engine_error/error_side/adjudicated=False)
+  layered on the parallel line's reason/clock + uncounted-hiding fixes. Corpus: 7,319 counted
+  records / 47 files / 0 failures; test_replay_verify + test_rating_estimator green.
+- **king_danger module (`51d06ae`)** — registered candidate N (PREREGISTRATION entry written BEFORE
+  any screening). Attacker-weighted, geometry-based king-zone danger: per-zone-square coverage at
+  the classical king-attack units [pawn 1, N/B 2, R 3, Q 5, K-def 1] (the same weights
+  `king_safety` already uses), minus same-scale defenders, floor 0, priced at TEMPO (12 cp)/unit,
+  mg full / eg quarter. Module bit `1<<8`, `FLAWLESS_MODULES=king_danger|all`, DEFAULT OFF (the
+  ENGINE-7 bench pin `4ba9e3cc338dcba7` must hold — verified green by anchor-verify/ci). Tests on
+  independent positions only (never the trap fixtures): default-off silence, start-position zero,
+  attacker monotonicity with exact formula pins, defender relief, mirror symmetry, heavy-assault
+  pin (Q+2R+2B+N vs bare d1 king = 27 net units). Classification: **INCONCLUSIVE (screening
+  pending)** — no strength claim; screening plan preregistered (quick 40 / extended 240, seeds
+  20261202/20261203, accept ≥ +5 Elo vs default-off & suites green / reject ≤ −20 / else
+  INCONCLUSIVE). `docs/ABLATIONS.md` brought current (htn/king_safety/FLAWLESS_MODULES rows were
+  missing).
+- **`docs/ARCHITECTURE_STATUS_2026-12-01.md`** — mandate §C honesty pass: KPK not implemented
+  (registered future work, needs ≥20-position battery before any use); Syzygy = fail-closed
+  root-only seam, NO format reader ("seam", never "tablebase support"); SMP single-threaded by
+  design (Threads capped at 1); NNUE = Evaluator trait seam only, classical HCE remains the only
+  evaluator and fallback.
+- **Digest migration completed (`271c9ec`)** — da40f0e made `verify_evidence.sha256_file`
+  CRLF-safe; the same latent windows bug remained in `power_analysis_v2.verify_suite_digest`
+  (windows CI failure: the test's two hashers disagreed on the temp file's line endings) and in
+  `sha256_file` of collect_completed_shards / aggregate_shards / make_gate_plan /
+  make_batch_dispatch / power_analysis. All LF-normalize now; registered digests unchanged (LF
+  content); binary digests (windows_artifact, engine freezes) deliberately untouched. 28/28 local
+  suites green.
+- **rustfmt discipline**: hand-formatted Rust must match rustfmt's macro-arg compaction
+  (`assert_eq!` keeps the message on its own line but merges short expr args onto shared lines —
+  `389f199`/`fb52308`); the annotations channel (`gh api .../check-runs/<id>/annotations`) is the
+  only reliable CI log from here (blob logs EOF).
+- **Run-table note mechanics** (`refresh_run_table.py`): the "last `src/` change on this branch"
+  note regenerates from `BRANCH_REF` (prefers a local `arena/247fe7df-flawlesschess` branch, then
+  the remote-tracking ref, then `HEAD^2`). A stale remote-tracking ref silently generates the
+  wrong note (this caused the 6110d58 CI failure) — ALWAYS `git fetch
+  origin refs/heads/arena/247fe7df-flawlesschess:refs/remotes/origin/arena/247fe7df-flawlesschess`
+  before `refresh_run_table.py --write/--check`.
+- PR description reconciled to the implementation (candidate N row, campaign state rev 71 done /
+  rev 74 in execution / rev 75 queued, architecture honesty, 28 suites). `gh pr edit` is broken
+  (Projects-classic GraphQL deprecation kills the mutation with exit 1) — use
+  `gh api -X PATCH repos/coderunknow/FlawLessChess/pulls/6 -F body=@file` instead.
+- Campaign observation: rev 72/73 runs were cancelled 16:01Z in the queue-wedge cleanup (10
+  retained-queue no-op placeholders); re-dispatched byte-identically as rev 74 (`570964d`,
+  A/topple shards 5+9) and rev 75 (`fa0c54e`, B/akimbo 240, serial) as SEPARATE pushes (a combined
+  push would let only the top marker resolve). Rev 74 entered execution ~16:42Z.
