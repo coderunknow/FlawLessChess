@@ -1511,3 +1511,11 @@ For future checks, retain raw logs at a tracked repository path or state `UNAVAI
   `benches/cancel-stale-runs.json`.
 - Consequence: the gate cannot pass until those shards finish and their evidence is committed. No threshold, seed or
   sample size was changed.
+
+## 2026-12-02 — Local toolchain loss (mandate phase)
+
+- Symptom: `cargo: command not found`. `/home/user/.toolchain` and `target/` absent; `/tmp/logs` reset.
+- Cause: sandbox rebuilt; the toolchain was not persisted, and `static.rust-lang.org` is unreachable from the sandbox.
+- Attempted: PyPI `rustc-bin` 1.100.1 (no `librustc_driver`, cannot run), `rustc-bin` 1.100.0.post3 (same), npm
+  `rustc` 1.74 (a JS wrapper, not a compiler). None usable. No compile was run in this phase.
+- Consequence: no local compile, test, clippy, or bench evidence in this phase. Hosted CI is the verification path.

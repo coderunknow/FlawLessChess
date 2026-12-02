@@ -2269,3 +2269,19 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
 - Default bench after the outpost revert and mate-band port: signature `4ba9e3cc338dcba7`, 52,972,222 nodes (equal to `62fb30e`).
 - Not done in this entry: hosted CI on the exact head, the rating campaign (pending runs), the diagnosis of the
   campaign's missing evidence, the ENGINE-4/5/7 reconciliation, and legacy PR closure. See DESIGN_LOG.md 2026-12-02.
+
+## 2026-12-02 — ENGINE-8 mandate phase: partial progress and environment limits
+
+- Local Rust toolchain unavailable in this sandbox. `/home/user/.toolchain` (Rust 1.99.0) was absent; `static.rust-lang.org`
+  is unreachable. A PyPI wheel (`rustc-bin` 1.100.1, sha256 in `/tmp/backup-prepr10/rustc-bin-wheel.sha256`) ships `cargo`
+  and `rustc` but omits `librustc_driver`, so it cannot compile. Removed. No `cargo fmt/clippy/test/bench` ran in this
+  phase. Hosted CI on the exact head is the compile and test oracle for this phase.
+- Python venv recreated (`chess` 1.11.2, `pyyaml`). All `.github/workflows/*.yml` parse (`yaml.safe_load`).
+- Source edits (uncompiled, uncommitted at the time of this entry; patch in `/tmp/backup-prepr10/mandate-wip-0811.patch`):
+  1. `src/search.rs` quiescence: `queen_flight_mode` now also requires a legal move that departs from an attacked queen
+     square (Codex P2 on PR #10). Three regression tests added (`queen_flight_mode_needs_a_legal_flight`,
+     `queen_flight_mode_keeps_a_surviving_flight`, `queen_flight_mode_keeps_captures_when_no_flight_exists`).
+  2. `src/eval.rs` outpost: enemy pawn-push blocker test uses all occupancy (`pos.occ_all`), not own pieces only
+     (ENGINE-8; PR #9 finding (e)). Regression test `outpost_blocked_by_enemy_piece_is_an_outpost`.
+- Not yet done: move-ordering band redesign (§5.3), the ENGINE-8 identity and bench signature, the `anchor-verify`
+  `WANT_SIG` update, and all hosted gates. Test expectations were reasoned by hand and are unverified until CI runs.

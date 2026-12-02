@@ -749,3 +749,14 @@ At depth 7 on 92 deterministic random legal positions (seed 2112026), F-65 pre-r
 - **Confirmatory parallelism (PR #9 finding (a)).** `rating-run.yml` no longer enables `--parallel-games` for confirmatory
   shards unless `benches/diagnostics/match-parallel-validation/run-46367948837/analysis.json` records
   `verdict_accept_parallel: true`. That verdict is `false` (G2 failed, NPS ratio 0.48–0.65).
+
+## 2026-12-02 — ENGINE-8 scope (mandate phase; supersedes the "owner decision required" notes above for these two items)
+
+- Scope decision: the outpost enemy-blocker fix and the quiescence empty-queen-flight fix change default behaviour, so
+  they are carried under a NEW engine identity, ENGINE-8, not under ENGINE-7. ENGINE-7 (`4ba9e3cc338dcba7`) stays the
+  identity of its own records. ENGINE-8's identity is to be read from hosted CI output, not asserted in advance.
+- Quiescence: `queen_flight_mode` requires a legal flight from an attacked queen. Stand-pat is disabled only when a flight
+  exists, so a node with no flight scores its static evaluation instead of returning the alpha bound.
+- Outpost: the straight-push blocker test uses all occupancy. Candidate O is unaffected and remains default OFF, REJECTED.
+- Pending: move-ordering band redesign (§5.3), `WANT_SIG` update in `anchor-verify.yml`, and ENGINE-8 registration in
+  PREREGISTRATION.md (append-only, parent ENGINE-7).
