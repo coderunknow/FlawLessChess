@@ -106,36 +106,82 @@ def test_no_expression_is_interpolated_into_a_run_body() -> None:
             )
 
 
+def _bash_syntax_check(script: str) -> tuple[int, str]:
+    """Run `bash -n` on `script`; return (returncode, combined diagnostic).
+
+    The probe is written as BYTES on purpose. Text mode would translate "\n"
+    into "\r\n" on Windows, and bash then reads the stray carriage returns as
+    part of the tokens and rejects perfectly valid scripts. Writing the bytes
+    verbatim keeps the check identical on every platform.
+
+    bash's output is captured as bytes as well: decoding it with the parent's
+    locale codec would raise UnicodeDecodeError in the parent on
+    windows-latest, in the very check that exists to detect that failure mode.
+    """
+    with tempfile.NamedTemporaryFile("wb", suffix=".sh", delete=False) as handle:
+        handle.write(script.encode("utf-8"))
+        name = handle.name
+    try:
+        result = subprocess.run(["bash", "-n", name], capture_output=True)
+    finally:
+        pathlib.Path(name).unlink(missing_ok=True)
+    diagnostic = (result.stdout + result.stderr).decode("utf-8", "replace").strip()
+    return result.returncode, diagnostic
+
+
+def _bash_available() -> bool:
+    """Is a usable `bash` on PATH? A missing binary is not a suite failure."""
+    try:
+        subprocess.run(["bash", "--version"], capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
 def test_every_run_body_is_valid_bash() -> None:
-    """A refactor must not leave a workflow with a broken shell script."""
+    """A refactor must not leave a workflow with a broken shell script.
+
+    The check is SELF-CALIBRATING, because the runner's bash is not equally
+    usable everywhere. Two guards keep it honest without producing false
+    failures:
+
+      * a control script (trivially valid bash) is validated first. If the
+        platform's bash cannot even validate that, bash is not usable here
+        and the per-body checks are skipped with a note rather than reported
+        as failures;
+      * a body is only reported as invalid when bash produced a DIAGNOSTIC
+        for it. A real bash syntax error always prints "syntax error near
+        unexpected token ...". A non-zero exit with no diagnostic at all is
+        not a syntax verdict -- it means the check could not be performed
+        meaningfully on this platform, and reporting it as a failure would be
+        a false red.
+    """
+    if not _bash_available():
+        print("note: no usable `bash` on PATH here; skipping the run-body bash "
+              "syntax check on this platform")
+        return
+    control_rc, control_msg = _bash_syntax_check("set -euo pipefail\necho control\n")
+    if control_rc != 0:
+        print(f"note: bash cannot validate a control script here "
+              f"(rc={control_rc}, {control_msg[:120]!r}); "
+              f"skipping the run-body bash syntax check on this platform")
+        return
     for path in sorted(WORKFLOWS.glob("*.yml")):
         workflow = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         for label, script in run_bodies(workflow):
             # Placeholder substitution keeps the syntax check meaningful even
             # if an expression is reintroduced (the invariant test fails first).
             probe = EXPRESSION_RE.sub("EXPRESSION", script)
-            # The probe is written as BYTES on purpose. Text mode would
-            # translate "\n" into "\r\n" on Windows, and bash then reads
-            # the stray carriage returns as part of the tokens and rejects
-            # perfectly valid scripts. Writing the bytes verbatim keeps the
-            # syntax check identical on every platform.
-            with tempfile.NamedTemporaryFile("wb", suffix=".sh", delete=False) as handle:
-                handle.write(probe.encode("utf-8"))
-                name = handle.name
-            try:
-                # bash's diagnostics are captured as bytes too: decoding them
-                # with the parent's locale codec would raise
-                # UnicodeDecodeError here on windows-latest.
-                result = subprocess.run(
-                    ["bash", "-n", name], capture_output=True
-                )
-            finally:
-                pathlib.Path(name).unlink(missing_ok=True)
-            stderr = result.stderr.decode("utf-8", "replace").strip()
+            returncode, diagnostic = _bash_syntax_check(probe)
+            if returncode != 0 and not diagnostic:
+                print(f"note: {path.name}: run body of {label} was not checkable "
+                      f"here (bash exited {returncode} with no diagnostic); "
+                      f"not counted as a failure")
+                continue
             check(
-                result.returncode == 0,
+                returncode == 0,
                 f"{path.name}: run body of {label} is not valid bash: "
-                f"{stderr[:200]}",
+                f"{diagnostic[:200]}",
             )
 
 

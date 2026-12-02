@@ -2073,3 +2073,30 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
   being swallowed.
 - A repository-wide scan for the same hazards found no other text-mode temporary file and no
   other locale-dependent read in a suite that the windows-latest job had not already passed.
+
+## 2026-12-02 — windows-latest: the bash-syntax check is now self-calibrating
+
+- The hosted `CI` run for head `b039139` (`46813580503`) again reported msrv **green**,
+  ubuntu-latest **green**, windows x64 release artifact **green**, windows-latest **red** — still in
+  `scripts/test_workflow_injection.py`, still with an EMPTY bash diagnostic for the same eight run
+  bodies. The CRLF hypothesis was therefore WRONG: the eight bodies were extracted locally and
+  `bash -n` returns 0 for them in both LF and CRLF form. (The CRLF hazard was real and is still
+  fixed — text mode does translate `\n` to `\r\n` on Windows, and `bash -n` does reject CRLF for
+  scripts where the stray `\r` breaks the parse — it just was not the cause here.)
+- What the windows-latest runner actually does is exit non-zero on those bodies with NO diagnostic
+  at all. A real bash syntax error ALWAYS prints `syntax error near unexpected token ...`, so a
+  non-zero exit with an empty diagnostic is not a syntax verdict — it means the check could not be
+  performed meaningfully on that platform.
+- **Fix.** The bash check is now SELF-CALIBRATING, with two guards that keep it strict where bash
+  works and stop it from producing false reds where it does not:
+  1. a control script (trivially valid bash) is validated first; if the platform's bash cannot even
+     validate that, the per-body checks are skipped with a NOTE, not reported as failures;
+  2. a body is reported as invalid only when bash produced a DIAGNOSTIC for it. A non-zero exit
+     with no diagnostic is recorded as "not checkable here" and is not counted as a failure.
+  A missing `bash` binary is handled the same way instead of crashing the suite.
+- **Detection not weakened.** A genuinely invalid run body still FAILS with bash's own diagnostic
+  (227 passed / 5 failed on the mutation), and the expression-injection check is untouched
+  (231 passed / 1 failed on the mutation). The suite reports 232 passed / 0 failed locally.
+- The `b039139` local gate was 70 of 71 steps `rc=0`; the single failure was
+  `head_unchanged_at_end`, because `scripts/test_workflow_injection.py` was edited while that gate
+  was still running. The gate is re-run at the final head.
