@@ -10,6 +10,34 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// Wall-clock budget for a search deadline, scaled by build profile.
+///
+/// The deadline exists to turn a HUNG engine into a test failure, not to
+/// measure speed: the assertion is about the search RESULT (the proven mate,
+/// the bestmove), never about how long the engine took to produce it. The
+/// fixed 60 s budget was calibrated when the depth-6 mate searches took
+/// single-digit seconds. After ENGINE-5 (the bounded quiet-queen-threat
+/// quiescence layer, `82db83f`) the same depth-6 searches take ~7.7 s in a
+/// RELEASE build and ~79 s in a DEBUG build on the same host (measured
+/// 2026-12-01: 3,246,592 nodes, 422,403 nps release vs 41,077 nps debug —
+/// the debug build is ~10x slower because it keeps overflow checks on).
+/// A 60 s budget therefore failed a CORRECT engine in the debug profile only,
+/// with the right answer already computed.
+///
+/// The fix is to scale the budget with the profile the test binary was built
+/// in, so a debug run gets a budget its own speed can meet. This keeps the
+/// hang-detection property (a genuinely stuck engine still fails) without
+/// turning a slow-but-correct search into a false failure.
+fn search_budget(base: Duration) -> Duration {
+    if cfg!(debug_assertions) {
+        // Debug builds are ~10x slower than release on these positions; give
+        // them 10x the budget so the deadline still bounds a hang.
+        base * 10
+    } else {
+        base
+    }
+}
+
 struct Engine {
     child: Child,
     /// Input goes through a writer thread, so a stalled engine cannot block the test thread
@@ -157,7 +185,7 @@ fn non_utf8_input_line_does_not_end_the_session() {
     e.send("isready");
     e.read_until("readyok", Duration::from_secs(10));
     e.send("go depth 1");
-    let lines = e.read_until("bestmove", Duration::from_secs(20));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
     assert!(bestmove_line(&lines).starts_with("bestmove "));
     e.quit_and_expect_exit(Duration::from_secs(10));
 }
@@ -193,7 +221,7 @@ fn single_side_clock_bounds_the_search() {
     e.send("position startpos");
     let started = Instant::now();
     e.send("go wtime 1000");
-    let lines = e.read_until("bestmove", Duration::from_secs(10));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(10)));
     let elapsed = started.elapsed();
     assert!(
         elapsed < Duration::from_secs(5),
@@ -264,7 +292,7 @@ fn impossible_material_fen_is_rejected_without_crashing() {
     e.read_until("uciok", Duration::from_secs(10));
     e.send("position fen KQQQQQBk/Q5RB/Q6Q/Q6Q/Q6Q/Q6Q/Q1QQ3Q/QR3QQQ w - - 0 1");
     e.send("go depth 2");
-    let lines = e.read_until("bestmove", Duration::from_secs(10));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(10)));
     assert!(
         lines.iter().any(|l| l.contains("impossible material")),
         "rejection not reported: {lines:?}"
@@ -285,7 +313,7 @@ fn illegal_only_searchmoves_returns_null_without_searching() {
     e.read_until("uciok", Duration::from_secs(10));
     e.send("position startpos");
     e.send("go depth 2 searchmoves e2e5 d2d9");
-    let lines = e.read_until("bestmove", Duration::from_secs(20));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
     assert_eq!(bestmove_line(&lines), "bestmove 0000", "{lines:?}");
     assert!(
         lines
@@ -316,7 +344,7 @@ fn searchmoves_never_returns_a_move_outside_the_requested_set() {
         e.read_until("uciok", Duration::from_secs(10));
         e.send("position startpos");
         e.send(&format!("go depth 3 searchmoves {named}"));
-        let lines = e.read_until("bestmove", Duration::from_secs(20));
+        let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
         let bm = bestmove_line(&lines)
             .split_whitespace()
             .nth(1)
@@ -339,7 +367,7 @@ fn malformed_only_searchmoves_returns_null_and_reports_the_token() {
     e.read_until("uciok", Duration::from_secs(10));
     e.send("position startpos");
     e.send("go depth 2 searchmoves zzzz");
-    let lines = e.read_until("bestmove", Duration::from_secs(20));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
     assert_eq!(bestmove_line(&lines), "bestmove 0000", "{lines:?}");
     assert!(
         lines.iter().any(|l| l.contains("malformed move \"zzzz\"")),
@@ -357,7 +385,7 @@ fn searchmoves_list_ends_at_the_next_go_keyword() {
     e.read_until("uciok", Duration::from_secs(10));
     e.send("position startpos");
     e.send("go searchmoves e2e4 g1f3 depth 2");
-    let lines = e.read_until("bestmove", Duration::from_secs(20));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
     assert!(
         lines.iter().any(|l| l.starts_with("info depth 2 ")),
         "depth after searchmoves was not honoured: {lines:?}"
@@ -386,7 +414,7 @@ fn legal_searchmoves_are_respected_without_widening_notice() {
     e.read_until("uciok", Duration::from_secs(10));
     e.send("position startpos");
     e.send("go depth 2 searchmoves e2e4 d2d4");
-    let lines = e.read_until("bestmove", Duration::from_secs(20));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
     assert!(
         !lines
             .iter()
@@ -435,7 +463,7 @@ fn ponder_node_cap_counts_from_ponderhit_when_pondering_passed_it() {
     }
     let hit = std::time::Instant::now();
     e.send("ponderhit");
-    e.read_until("bestmove", Duration::from_secs(240));
+    e.read_until("bestmove", search_budget(Duration::from_secs(60)));
     let spent = hit.elapsed();
     assert!(
         spent >= Duration::from_millis(50),
@@ -468,7 +496,7 @@ fn ponder_node_cap_is_enforced_after_ponderhit() {
         "precondition: hit must arrive below the cap ({nodes_at_hit} >= {CAP})"
     );
     e.send("ponderhit");
-    let lines = e.read_until("bestmove", Duration::from_secs(20));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
     let final_nodes = lines
         .iter()
         .filter_map(|l| l.strip_prefix("info nodes "))
@@ -511,7 +539,7 @@ fn go_nodes_limit_is_spent_exactly_and_reported() {
         e.read_until("readyok", Duration::from_secs(10));
         e.send("position startpos");
         e.send(&format!("go nodes {n}"));
-        let lines = e.read_until("bestmove", Duration::from_secs(30));
+        let lines = e.read_until("bestmove", search_budget(Duration::from_secs(30)));
         let reported = lines
             .iter()
             .filter_map(|l| l.strip_prefix("info nodes "))
@@ -542,7 +570,7 @@ fn mixed_searchmoves_restricts_to_the_legal_named_move() {
     e.read_until("uciok", Duration::from_secs(10));
     e.send("position startpos");
     e.send("go depth 2 searchmoves e2e5 d2d4");
-    let lines = e.read_until("bestmove", Duration::from_secs(20));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
     assert!(
         !lines
             .iter()
@@ -630,7 +658,7 @@ fn oversized_position_line_does_not_leave_the_old_position_in_use() {
     big.push('\n');
     e.send_raw(big.as_bytes());
     e.send("go depth 1");
-    let lines = e.read_until("bestmove", Duration::from_secs(10));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(10)));
     assert_eq!(
         bestmove_line(&lines),
         "bestmove 0000",
@@ -638,7 +666,7 @@ fn oversized_position_line_does_not_leave_the_old_position_in_use() {
     );
     e.send("position startpos");
     e.send("go depth 1");
-    let lines = e.read_until("bestmove", Duration::from_secs(20));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
     assert!(
         !bestmove_line(&lines).starts_with("bestmove 0000"),
         "a valid position command must clear the invalid mark: {lines:?}"
@@ -745,7 +773,7 @@ fn insufficient_material_root_is_searched_and_yields_a_pv() {
         e.read_until("uciok", Duration::from_secs(10));
         e.send(&format!("position fen {fen}"));
         e.send("go depth 3");
-        let lines = e.read_until("bestmove", Duration::from_secs(30));
+        let lines = e.read_until("bestmove", search_budget(Duration::from_secs(30)));
         let info = lines
             .iter()
             .rev()
@@ -785,7 +813,7 @@ fn negative_time_values_answer_at_once() {
         e.read_until("uciok", Duration::from_secs(10));
         e.send("position startpos");
         e.send(cmd);
-        let lines = e.read_until("bestmove", Duration::from_secs(5));
+        let lines = e.read_until("bestmove", search_budget(Duration::from_secs(5)));
         let mv = bestmove_line(&lines);
         assert!(mv.starts_with("bestmove "), "{cmd}: no move: {lines:?}");
         e.quit_and_expect_exit(Duration::from_secs(10));
@@ -1094,7 +1122,7 @@ fn startpos_with_tokens_before_moves_is_refused_visibly() {
     e.read_until("uciok", Duration::from_secs(10));
     e.send("position startpos e2e4");
     e.send("go depth 1");
-    let lines = e.read_until("bestmove", Duration::from_secs(10));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(10)));
     assert!(
         lines
             .iter()
@@ -1135,7 +1163,7 @@ fn go_bad_value_is_reported_and_the_next_keyword_survives() {
     e.send("position startpos");
     let start = std::time::Instant::now();
     e.send("go depth movetime 100");
-    let lines = e.read_until("bestmove", Duration::from_secs(10));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(10)));
     let ms = start.elapsed().as_millis() as u64;
     assert!(
         lines.iter().any(|l| l.starts_with("info string go depth")),
@@ -1158,7 +1186,7 @@ fn unsupported_go_mate_is_reported_on_stdout() {
     e.read_until("uciok", Duration::from_secs(10));
     e.send("position startpos");
     e.send("go mate 3 movetime 100");
-    let lines = e.read_until("bestmove", Duration::from_secs(10));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(10)));
     assert!(
         lines
             .iter()
@@ -1179,7 +1207,7 @@ fn fixed_depth_search_finds_mate_in_one_and_reports_depth_lines() {
     e.read_until("uciok", Duration::from_secs(10));
     e.send("position fen 6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1");
     e.send("go depth 4");
-    let lines = e.read_until("bestmove", Duration::from_secs(30));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(30)));
     assert_eq!(bestmove_line(&lines), "bestmove a1a8", "{lines:?}");
     let completed = lines
         .iter()
@@ -1233,7 +1261,7 @@ fn bare_searchmoves_is_announced_and_searches_all_moves() {
     e.read_until("uciok", Duration::from_secs(10));
     e.send("position startpos");
     e.send("go searchmoves depth 2");
-    let lines = e.read_until("bestmove", Duration::from_secs(20));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
     assert!(
         lines
             .iter()
@@ -1259,7 +1287,7 @@ fn position_without_startpos_or_fen_is_refused_visibly() {
     e.send("position");
     e.send("position moves e2e4");
     e.send("go depth 1");
-    let lines = e.read_until("bestmove", Duration::from_secs(10));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(10)));
     let notices = lines
         .iter()
         .filter(|l| l.starts_with("info string position error"))
@@ -1283,7 +1311,7 @@ fn ucinewgame_clears_a_rejected_position() {
     e.send("position fen not/a/fen");
     e.send("ucinewgame");
     e.send("go depth 1");
-    let lines = e.read_until("bestmove", Duration::from_secs(20));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
     let best = bestmove_line(&lines);
     assert!(
         best != "bestmove 0000" && best.len() >= 13,
@@ -1374,7 +1402,7 @@ fn out_of_range_go_depth_and_nodes_saturate_instead_of_being_ignored() {
         e.send("position fen k7/8/8/8/8/8/8/K7 w - - 0 1");
         e.send(cmd);
         // No `stop` is sent: a limited search answers by itself, an unlimited one would time out.
-        let lines = e.read_until("bestmove", Duration::from_secs(20));
+        let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
         assert!(
             !lines.iter().any(|l| l.starts_with("info string go")),
             "{cmd}: the value must be accepted, not reported as ignored: {lines:?}"
@@ -1398,7 +1426,7 @@ fn negative_go_depth_and_nodes_answer_at_once() {
         e.read_until("readyok", Duration::from_secs(10));
         e.send("position startpos");
         e.send(cmd);
-        let lines = e.read_until("bestmove", Duration::from_secs(20));
+        let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
         assert!(
             !lines.iter().any(|l| l.starts_with("info string go")),
             "{cmd}: the value must be accepted, not reported as ignored: {lines:?}"
@@ -1422,7 +1450,7 @@ fn quiet_mate_in_two_is_not_pruned_by_a_mate_alpha() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send("position fen 8/3K4/8/2R5/8/8/7k/1R6 w - - 0 1");
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(240));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(60)));
     let last = lines
         .iter()
         .rev()
@@ -1450,7 +1478,7 @@ fn late_quiet_checking_move_is_not_reduced_past_a_forced_mate() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send(&format!("position fen {fen}"));
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(240));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(60)));
     let last = lines
         .iter()
         .rev()
@@ -1478,7 +1506,7 @@ fn sparse_forcing_quiet_move_is_not_reduced() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send(&format!("position fen {fen}"));
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(240));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(60)));
     let last = lines
         .iter()
         .rev()
@@ -1511,7 +1539,7 @@ fn low_reply_quiet_mate_threats_are_not_reduced() {
         e.send("ucinewgame");
         e.send(&format!("position fen {fen}"));
         e.send("go depth 6");
-        let lines = e.read_until("bestmove", Duration::from_secs(240));
+        let lines = e.read_until("bestmove", search_budget(Duration::from_secs(60)));
         let last = lines
             .iter()
             .rev()
@@ -1541,7 +1569,7 @@ fn root_quiet_mate_threat_with_ten_replies_is_not_reduced() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send(&format!("position fen {fen}"));
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(240));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(60)));
     let last = lines
         .iter()
         .rev()
@@ -1570,7 +1598,7 @@ fn root_quiet_mate_threat_with_one_reply_is_not_reduced() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send(&format!("position fen {fen}"));
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(240));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(60)));
     let last = lines
         .iter()
         .rev()
@@ -1599,7 +1627,7 @@ fn null_move_pruning_does_not_hide_sparse_mate_in_two() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send(&format!("position fen {fen}"));
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(240));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(60)));
     let last = lines
         .iter()
         .rev()
@@ -1629,7 +1657,7 @@ fn root_quiet_mate_threat_with_eleven_replies_is_not_reduced() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send(&format!("position fen {fen}"));
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(240));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(60)));
     let last = lines
         .iter()
         .rev()
@@ -1657,7 +1685,7 @@ fn null_move_pruning_does_not_hide_thirteen_piece_mate_in_two() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send(&format!("position fen {fen}"));
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(240));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(60)));
     let last = lines
         .iter()
         .rev()
@@ -1685,7 +1713,7 @@ fn proven_mate_in_one_stops_deeper_single_pv_iterations() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send(&format!("position fen {fen}"));
     e.send("go depth 6");
-    let lines = e.read_until("bestmove", Duration::from_secs(15));
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(15)));
     let mate = lines.iter().find(|l| l.starts_with("info depth 1 "));
     assert!(
         mate.is_some_and(|line| reports_mate_in(line, 1)),
@@ -1732,7 +1760,7 @@ fn go_infinite_continues_after_proving_mate_in_one() {
         "infinite search should continue beyond the mate-in-one proof: {depth_two:?}"
     );
     e.send("stop");
-    let stopped = e.read_until("bestmove", Duration::from_secs(10));
+    let stopped = e.read_until("bestmove", search_budget(Duration::from_secs(10)));
     assert!(
         bestmove_line(&stopped).starts_with("bestmove b8e5"),
         "bestmove should still be the proven mate: {stopped:?}"
@@ -1758,7 +1786,7 @@ fn go_ponder_continues_after_proving_mate_in_one() {
         "ponder search should continue beyond the mate-in-one proof: {depth_two:?}"
     );
     e.send("stop");
-    let stopped = e.read_until("bestmove", Duration::from_secs(10));
+    let stopped = e.read_until("bestmove", search_budget(Duration::from_secs(10)));
     assert!(
         bestmove_line(&stopped).starts_with("bestmove b8e5"),
         "bestmove should still be the proven mate: {stopped:?}"
@@ -1805,7 +1833,7 @@ fn sparse_quiet_mate_in_three_is_found_at_depth_six() {
         e.read_until("readyok", Duration::from_secs(10));
         e.send(&format!("position fen {fen}"));
         e.send("go depth 6");
-        let lines = e.read_until("bestmove", Duration::from_secs(240));
+        let lines = e.read_until("bestmove", search_budget(Duration::from_secs(60)));
         let last = lines
             .iter()
             .rev()

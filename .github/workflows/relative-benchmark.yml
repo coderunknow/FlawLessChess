@@ -163,6 +163,7 @@ jobs:
           if [ "$EVENT_NAME" = "push" ]; then
             python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json
+          import re
           req = json.load(open("benches/benchmark-request.json"))
           if req.get("schema") != 1:
               raise SystemExit("benchmark-request schema must be 1")
@@ -176,6 +177,16 @@ jobs:
                   raise SystemExit("every variant needs a name")
               variant.setdefault("ablate", "")
               variant.setdefault("modules", "")
+              # The variant name becomes a directory name, an artifact name and
+              # part of a shell argument; the ablation spec becomes an
+              # environment variable. Both are untrusted marker values and are
+              # validated here, fail closed, before they can reach a command.
+              name = variant["name"]
+              if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", name):
+                  raise SystemExit(f"invalid variant name: {name!r}")
+              ablate = variant["ablate"]
+              if not isinstance(ablate, str) or not re.fullmatch(r"[a-z0-9, _-]{0,128}", ablate):
+                  raise SystemExit(f"invalid variant ablation spec: {ablate!r}")
               mspec = variant["modules"].strip()
               allowed = {"pawn_structure", "fortress", "progress", "htn", "king_safety", "king_danger"}
               if mspec not in ("", "all"):
@@ -186,6 +197,9 @@ jobs:
           suites = req.get("opening_suites") or ["benches/openings-20.txt"]
           if not isinstance(suites, list) or not suites:
               raise SystemExit("opening_suites must be a non-empty list")
+          for suite in suites:
+              if not isinstance(suite, str) or not re.fullmatch(r"benches/[A-Za-z0-9._/-]{1,120}\.txt", suite):
+                  raise SystemExit(f"invalid opening suite path: {suite!r}")
           if profile == "extended":
               # The extended job runs the full candidate and nothing else: it does not consume
               # the variants, and it does not consume the suites. A request that asks for
@@ -243,6 +257,11 @@ jobs:
       FLAWLESS_MODULES: ${{ matrix.variant.modules }}
       QUICK_SUITES: ${{ needs.request.outputs.suites }}
       QUICK_PROFILE: ${{ needs.request.outputs.profile }}
+      # The variant name reaches shell arguments and an artifact name. It is
+      # validated in the request job (safe pattern) and passed to the shell
+      # through this environment variable only — never interpolated into a
+      # `run:` body.
+      VARIANT_NAME: ${{ matrix.variant.name }}
     steps:
       - name: Check out exact candidate PR head
         uses: actions/checkout@v4
@@ -302,7 +321,7 @@ jobs:
             --seed "$QUICK_SEED" \
             --candidate-sha "$CANDIDATE_SHA" \
             --baseline-sha "$BASELINE_SHA" \
-            --out "benchmark-output/quick-${GITHUB_RUN_ID}-${{ matrix.variant.name }}"
+            --out "benchmark-output/quick-${GITHUB_RUN_ID}-${VARIANT_NAME}"
 
       - name: Publish the benchmark summary (job summary and pull request comment)
         if: always()
@@ -314,8 +333,8 @@ jobs:
           HEAD_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
         run: |
           python scripts/publish_benchmark_summary.py \
-            --summary "benchmark-output/quick-${GITHUB_RUN_ID}-${{ matrix.variant.name }}/summary.json" \
-            --title "Relative engine benchmark — quick profile, variant ${{ matrix.variant.name }} (seed ${QUICK_SEED})"
+            --summary "benchmark-output/quick-${GITHUB_RUN_ID}-${VARIANT_NAME}/summary.json" \
+            --title "Relative engine benchmark — quick profile, variant ${VARIANT_NAME} (seed ${QUICK_SEED})"
 
       - name: Preserve raw games, PGN, suite and summaries
         if: always()

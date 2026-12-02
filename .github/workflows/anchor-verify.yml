@@ -131,22 +131,30 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # The anchor key reaches a shell argument and several paths. It is a
+          # static matrix literal today, but it is passed to the shell through
+          # this environment variable only — never interpolated into a `run:`
+          # body — so a future matrix change cannot become a command.
+          ANCHOR_KEY: ${{ matrix.anchor }}
         run: |
           set +e
-          bash scripts/anchor_build.sh "${{ matrix.anchor }}" /tmp/anchor > /tmp/anchor.json 2> /tmp/anchor.err
+          case "$ANCHOR_KEY" in
+            ''|*[!A-Za-z0-9._-]*) echo "::error::invalid anchor key" >&2; exit 1 ;;
+          esac
+          bash scripts/anchor_build.sh "$ANCHOR_KEY" /tmp/anchor > /tmp/anchor.json 2> /tmp/anchor.err
           RC=$?
           {
-            echo "=== anchor-verify ${{ matrix.anchor }} rc=$RC ($(date -u +%Y-%m-%dT%H:%M:%SZ)) ==="
+            echo "=== anchor-verify $ANCHOR_KEY rc=$RC ($(date -u +%Y-%m-%dT%H:%M:%SZ)) ==="
             echo "--- stdout:"
             cat /tmp/anchor.json
             echo "--- stderr:"
             cat /tmp/anchor.err
             echo "--- src dir:"
-            ls -la /tmp/anchor/${{ matrix.anchor }}.src 2>/dev/null | head -12
+            ls -la "/tmp/anchor/$ANCHOR_KEY.src" 2>/dev/null | head -12
             echo "--- toolchain:"
             cat /tmp/toolchain.txt
             echo "--- build log tail:"
-            tail -3 /tmp/anchor/${{ matrix.anchor }}.build.log 2>/dev/null
+            tail -3 "/tmp/anchor/$ANCHOR_KEY.build.log" 2>/dev/null
           } > /tmp/annotation.txt
           python3 - <<'PY'
           text = open("/tmp/annotation.txt").read()
@@ -158,12 +166,12 @@ jobs:
           if [ "$RC" -ne 0 ]; then echo "::error::anchor_build.sh failed rc=$RC"; exit "$RC"; fi
           # License presence is a hard requirement (fail closed).
           shopt -s nullglob
-          lic=(/tmp/anchor/${{ matrix.anchor }}.src/LICENSE* /tmp/anchor/${{ matrix.anchor }}.src/COPYING* /tmp/anchor/${{ matrix.anchor }}.src/Copying* /tmp/anchor/${{ matrix.anchor }}.src/license*)
+          lic=("/tmp/anchor/$ANCHOR_KEY.src"/LICENSE* "/tmp/anchor/$ANCHOR_KEY.src"/COPYING* "/tmp/anchor/$ANCHOR_KEY.src"/Copying* "/tmp/anchor/$ANCHOR_KEY.src"/license*)
           [ ${#lic[@]} -gt 0 ] || { echo "::error::no LICENSE file in anchor source"; exit 6; }
           shopt -u nullglob
           # Stable path for the built binary (used by the artifact upload).
           python3 -c "import json,sys; print(json.load(open('/tmp/anchor.json'))['binary'])" > /tmp/binpath
-          cp "/tmp/anchor/${{ matrix.anchor }}.src/$(cat /tmp/binpath)" /tmp/anchor-binary
+          cp "/tmp/anchor/$ANCHOR_KEY.src/$(cat /tmp/binpath)" /tmp/anchor-binary
 
       - name: Upload evidence
         uses: actions/upload-artifact@v4

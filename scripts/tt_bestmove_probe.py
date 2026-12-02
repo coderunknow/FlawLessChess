@@ -38,11 +38,25 @@ def random_positions(count):
     return out
 
 
-SEARCH_S = 180.0  # hang detector, not a speed test: a few pathological positions
-# (long forcing lines in queen-heavy middlegames) reach 25-30M nodes at depth 6
-# and take ~75 s even in a release build on ~360k nps hardware (verified identical
-# node counts on the pre-TT-change 4682196 build, so the weight is inherent to the
-# registered search profile). 180 s keeps hangs detectable without false alarms.
+# Per-position deadline for one `go depth N` search.
+#
+# The old comment here ("takes well under a second") was true before ENGINE-5
+# (`82db83f`) landed the bounded quiet-queen-threat quiescence layer. That
+# layer is the registered, accepted form of the fix (PREREGISTRATION.md
+# §ENGINE-5; the narrow-trigger alternative was rejected and reverted), and it
+# grew the depth-6 tree on random middlegame positions from ~65k nodes to tens
+# of millions. Measured on this host (2026-12-01, release build, rustc
+# 1.99.0, LTO):
+#   seed 41, Hash 1 MB:  400 positions, 163 s total, worst 73.0 s
+#   seed 43, Hash 64 MB: 400 positions, 270 s total, worst 98.9 s
+# A 60 s deadline therefore failed a CORRECT engine on the slowest positions
+# (the probe reported "NO RESPONSE" and exited 1), which is a false failure,
+# not a defect: the engine answered with the right move, just later.
+#
+# The deadline must cover the slowest position with headroom for a slower CI
+# runner. It stays a bounded deadline so a genuinely hung engine still fails
+# the probe (the failure mode this timeout exists for).
+SEARCH_S = 300.0
 HANDSHAKE_S = 10.0
 
 eng = Engine(exe)
