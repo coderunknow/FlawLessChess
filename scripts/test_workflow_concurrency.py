@@ -825,6 +825,31 @@ def test_cancel_marker_builder_preserves_the_live_dispatch() -> None:
           "the keep-set is independent of the order the queue is listed in")
 
 
+def test_shard_job_timeout_covers_the_measured_worst_case() -> None:
+    """The shard job timeout must exceed the measured worst-case shard.
+
+    This number has been raised twice for the same reason and then had to be
+    re-argued: 4 sequential 40/15 games on a shared hosted runner measured up to
+    ~5h for the slowest opening clusters, so the original 350-minute job timeout
+    killed a complete-but-unfinished 4-game set TWICE (dispatch revision 74 at
+    22:29Z 2026-12-01, and earlier), and the slots were never counted. A job
+    timeout is scheduling mechanics -- it changes no seed, slot, suite, engine
+    or game byte -- but when it is too small it silently destroys hours of
+    measurement, which is why it is pinned here rather than left to drift.
+
+    Measured 2026-12-02: shards started at 01:33-02:03Z were still running at
+    06:57Z (>= 4h54m) with the job limit at 600 minutes.
+    """
+    wf = Workflow(WORKFLOWS / "rating-run.yml")
+    shard = wf.jobs().get("shard") or {}
+    limit = shard.get("timeout-minutes")
+    check(isinstance(limit, int) and limit >= 480,
+          f"rating-run shard job timeout is {limit!r} minutes; the measured worst case is "
+          f"~5h per 4-game shard, and 350 minutes killed a complete set twice")
+    check((shard.get("strategy") or {}).get("fail-fast") is False,
+          "rating-run shard matrix keeps fail-fast: false so one slow shard cannot cancel the rest")
+
+
 def test_top_commit_gates_key_on_the_checked_out_commit() -> None:
     """Every campaign/dispatch gate must examine the commit that was checked out.
 
@@ -918,6 +943,7 @@ def main() -> int:
     test_cancel_stale_gate_fails_closed_and_is_not_a_range()
     test_dispatch_gate_refuses_a_recovery_that_cannot_complete_the_set()
     test_cancel_marker_builder_preserves_the_live_dispatch()
+    test_shard_job_timeout_covers_the_measured_worst_case()
     test_top_commit_gates_key_on_the_checked_out_commit()
     test_workflows_have_no_duplicate_yaml_keys()
     print(f"\n{PASS} checks passed, {FAIL} failed")
