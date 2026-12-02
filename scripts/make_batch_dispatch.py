@@ -15,6 +15,8 @@ import os
 import re
 import sys
 
+import job_plan
+
 # Sample designs eligible for confirmatory dispatch. Each design fixes its registered suites,
 # its opening-cluster count and its paired repetitions per opening (one repetition = 2 games,
 # AB/BA). The power assessment selects the design (PREREGISTRATION.md decision rule); this
@@ -372,7 +374,19 @@ def main() -> int:
         "run_evidence": True,
         "power_assessment": args.power_assessment,
         "power_assessment_sha256": sha256_file(args.power_assessment),
+        # Execution partition (review P2): each job plays at most this many counted
+        # games, derived from the harness by scripts/job_plan.py. The rating-run gate
+        # recomputes and must match these values exactly.
+        "games_per_job": job_plan.games_per_job(),
+        "job_timeout_minutes": job_plan.JOB_TIMEOUT_MINUTES,
     }
+    try:
+        jobs = job_plan.plan_jobs(
+            {index: missing_by_shard[index] for index in indices},
+            dispatch["games_per_job"])
+    except ValueError as exc:
+        die(f"execution plan refused: {exc}")
+    dispatch["job_count"] = len(jobs)
     with open(args.out, "w", encoding="utf-8") as handle:
         json.dump(dispatch, handle, indent=2)
         handle.write("\n")

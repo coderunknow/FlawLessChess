@@ -2,11 +2,10 @@
 # (docs/RATING_PROTOCOL.md §9). Expensive execution is NEVER triggered by an
 # ordinary push.
 #
-# Dispatch mechanisms (both deliberate):
-#   1. Pre-merge / current: edit `benches/dispatch.json` (the marker file) and
-#      push. The pull_request paths filter below fires ONLY on that file, and
-#      the resolve job validates the dispatch schema before any engine runs.
-#   2. Post-merge: `gh workflow run rating-run.yml -f ...` (workflow_dispatch).
+# Dispatch mechanism: `workflow_dispatch` ONLY (deliberate, 2026-12-02). The
+# pull_request trigger was removed (commit 9fc987c) so that no push can start a
+# campaign. The resolve job still validates the dispatch schema, the frozen
+# identity and the execution plan before any engine runs.
 #
 # One workflow run fans out `shard_indices` deterministic shards (matrix), each
 # job playing its contiguous slice of the frozen schedule (opening-major,
@@ -25,7 +24,7 @@
 # the shared runner pool (2026-11-29 incident: two 60-shard campaigns held every
 # runner and starved CI). queue: max retains pending dispatches instead of
 # letting a newer run replace them; no run is ever cancelled. The shard matrix
-# caps fan-out at HEAVY_BUDGET (16) aggregate jobs; fail-fast stays false so
+# caps fan-out at HEAVY_BUDGET (64) aggregate jobs; fail-fast stays false so
 # partial evidence and recovery survive. Scheduling never changes shards,
 # games, seeds, thresholds or evidence shape.
 
@@ -92,7 +91,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       config: ${{ steps.res.outputs.config }}
-      indices: ${{ steps.res.outputs.indices }}
+      jobs: ${{ steps.res.outputs.jobs }}
       run: ${{ steps.res.outputs.run }}
     steps:
       - uses: actions/checkout@v4
@@ -162,7 +161,7 @@ jobs:
                   out = os.environ["GITHUB_OUTPUT"]
                   with open(out, "a") as f:
                       f.write(f"run={run}\n")
-                      f.write("indices=[]\n")
+                      f.write("jobs=[]\n")
                       f.write("config={}\n")
                   sys.exit(0)
               if not diff.stdout.strip():
@@ -171,7 +170,7 @@ jobs:
                   out = os.environ["GITHUB_OUTPUT"]
                   with open(out, "a") as f:
                       f.write(f"run={run}\n")
-                      f.write("indices=[]\n")
+                      f.write("jobs=[]\n")
                       f.write("config={}\n")
                   sys.exit(0)
 
@@ -446,32 +445,65 @@ jobs:
 
           cfg["resolved_target_commit"] = target
           cfg["resolved_engine_sha256"] = eng
+
+          # --- execution partition (review P2; scripts/job_plan.py) ---
+          # Each job plays at most `games_per_job` counted games, derived from the
+          # harness (300-move cap, 40/15 add-policy clock) so that the worst case
+          # fits the hosted 360-minute job limit. Confirmatory dispatches must carry
+          # exactly the derived values; anything else fails closed.
+          sys.path.insert(0, "scripts")
+          import job_plan
+          if job_plan.JOB_TIMEOUT_MINUTES > job_plan.HOSTED_JOB_LIMIT_MINUTES:
+              fail("shard job timeout exceeds the hosted 360-minute limit")
+          per_job = job_plan.games_per_job()
+          schedule_len = job_plan.count_openings(suite) * 2 * reps
+          if purpose == "confirmatory":
+              if cfg.get("games_per_job") != per_job:
+                  fail(f"games_per_job {cfg.get('games_per_job')!r} != derived {per_job}; regenerate the dispatch")
+              if cfg.get("job_timeout_minutes") != job_plan.JOB_TIMEOUT_MINUTES:
+                  fail("job_timeout_minutes differs from the derived shard timeout")
+          try:
+              jobs = job_plan.plan_for_dispatch(cfg, schedule_len=schedule_len, per_job=per_job)
+          except ValueError as exc:
+              fail(f"execution plan refused: {exc}")
+          if purpose == "confirmatory" and cfg.get("job_count") != len(jobs):
+              fail(f"job_count {cfg.get('job_count')!r} != planned {len(jobs)}")
+          cfg["job_count"] = len(jobs)
+          matrix_jobs = [{"job": j["job"], "shard_index": j["shard_index"],
+                          "slots": ",".join(str(x) for x in j["schedule_indices"])}
+                         for j in jobs]
+
+          # --- validation provenance (review P1; scripts/parallel_policy.py) ---
+          # Decided HERE, from this workflow's own checkout and a pinned digest,
+          # never from the frozen target that the shard job checks out.
+          from parallel_policy import decide as parallel_decide
+          cfg["parallel_policy"] = parallel_decide(purpose)
+          print(f"parallel policy: {cfg['parallel_policy']}")
+
           with open("/tmp/resolved-config.json", "w") as f:
               json.dump(cfg, f, indent=2)
           print(f"resolved: purpose={purpose} batch={batch} anchor={anchor} "
-                f"shards={indices} of {count} reps={reps} tc={cfg['tc']} target={target}")
+                f"shards={indices} of {count} jobs={len(jobs)} reps={reps} tc={cfg['tc']} target={target}")
 
           out = os.environ["GITHUB_OUTPUT"]
           with open(out, "a") as f:
               f.write(f"run={run}\n")
-              f.write(f"indices={json.dumps(indices)}\n")
+              f.write(f"jobs={json.dumps(matrix_jobs)}\n")
               f.write(f"config={json.dumps(cfg)}\n")
           PY
 
   shard:
-    name: ${{ fromJson(needs.resolve.outputs.config).purpose }}-${{ fromJson(needs.resolve.outputs.config).batch }}-${{ fromJson(needs.resolve.outputs.config).anchor_id }}-shard${{ matrix.shard_index }}
+    name: ${{ fromJson(needs.resolve.outputs.config).purpose }}-${{ fromJson(needs.resolve.outputs.config).batch }}-${{ fromJson(needs.resolve.outputs.config).anchor_id }}-job${{ matrix.job }}
     needs: resolve
     if: needs.resolve.outputs.run == 'true' || needs.resolve.outputs.run == ''
     runs-on: ubuntu-24.04
-    # Shard jobs play 4 sequential games at 40/15 wall-clock. The slowest
-    # observed set (A/topple-0.2.1 schedule slots 20-23) needs more than
-    # 350 minutes and was killed by this job timeout twice (2026-12-01
-    # 22:29Z, dispatch revision 74 execution run 46686639799; the slots
-    # were never counted). The job timeout is scheduling mechanics, not
-    # measurement identity: it does not touch seeds, slots, suites, the
-    # frozen target or game bytes. 600 minutes covers 4 games x ~2h
-    # worst-case wall-clock with headroom.
-    timeout-minutes: 600
+    # Each job plays ONE counted game at 40/15. scripts/job_plan.py derives
+    # games_per_job = 1 from the harness: worst case 246 min per game, usable 300
+    # min inside the 360-minute hosted limit. Four sequential games per job could
+    # not fit that limit: observed runs of four exceeded 350 minutes and were killed
+    # twice (2026-12-01, run 46686639799). The timeout is scheduling mechanics:
+    # seeds, slots, suites, colour pairs and game bytes are unchanged.
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       # Heavy-workload budget (docs/WORKFLOW_CONCURRENCY.md): cap aggregate
@@ -482,7 +514,7 @@ jobs:
       # runner level and start as slots free, never cancelled.
       max-parallel: 64
       matrix:
-        shard_index: ${{ fromJson(needs.resolve.outputs.indices) }}
+        include: ${{ fromJson(needs.resolve.outputs.jobs) }}
     steps:
       - name: Checkout frozen commit
         uses: actions/checkout@v4
@@ -610,15 +642,28 @@ jobs:
       - name: Run tournament shard (match.py)
         env:
           CFG: ${{ needs.resolve.outputs.config }}
-          MATRIX_I: ${{ matrix.shard_index }}
+          MATRIX_SHARD: ${{ matrix.shard_index }}
+          MATRIX_JOB: ${{ matrix.job }}
+          MATRIX_SLOTS: ${{ matrix.slots }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import json, os, subprocess, sys
 
           c = json.loads(os.environ["CFG"])
-          i = os.environ["MATRIX_I"]
-          out = f"benches/rating-{c['batch']}/{c['anchor_id']}/shard-{i}"
+          shard = os.environ["MATRIX_SHARD"]
+          job = os.environ["MATRIX_JOB"]
+          slot_text = os.environ["MATRIX_SLOTS"]
+          # Values come from the resolve job's validated plan; re-check the shape here.
+          if not (shard.isdigit() and job.isdigit()):
+              sys.exit("::error::invalid shard or job index")
+          if not slot_text or not all(part.isdigit() for part in slot_text.split(",")):
+              sys.exit("::error::invalid schedule slot list")
+          slots = slot_text.split(",")
+
+          # One job = one exact slice of the frozen schedule (--schedule-indices), so
+          # every counted slot appears in exactly one job's output directory.
+          out = f"benches/rating-{c['batch']}/{c['anchor_id']}/shard-{job}"
 
           def cmd_for(slot_value):
               # Seat engines under their canonical identifier: pool keys
@@ -644,39 +689,33 @@ jobs:
               "--openings", c["opening_suite"],
               "--repetitions", str(c["repetitions"]),
               "--batch-id", c["batch"],
-              "--shard-index", i,
+              "--shard-index", shard,
               "--shard-count", str(c["shard_count"]),
-              "--shard-id", f"{c['purpose']}-{c['batch']}-{c['anchor_id']}-{i}",
+              "--shard-id", f"{c['purpose']}-{c['batch']}-{c['anchor_id']}-{job}",
               "--anchor-json", "benches/anchor-pool.json",
               "--out", out,
+              "--schedule-indices", *slots,
           ]
-          selected_slots = c.get("schedule_indices_by_shard", {}).get(str(i))
-          if selected_slots is not None:
-              cmd.extend(["--schedule-indices", *[str(slot) for slot in selected_slots]])
-          # Parallel game execution (operational amendment 2026-11-29): play up
-          # to 4 concurrent games per shard to use the runner's vCPUs, ONLY when
-          # the checked-out harness supports --parallel-games (frozen trees older
-          # than the feature keep their byte-identical serial behaviour) and only
-          # within the verified CPU budget — never oversubscribe: games x
-          # threads_per_engine must fit the runner's vCPU count.
-          # Confirmatory evidence is NEVER played in parallel while the registered validation
-          # verdict is negative (analysis.json verdict_accept_parallel=false: G2 failed, the
-          # parallel/serial NPS ratios were 0.48-0.65). The verdict is read from the committed
-          # record, so the gate cannot be flipped by editing this workflow alone.
-          parallel_verdict = json.load(open("benches/diagnostics/match-parallel-validation/run-46367948837/analysis.json")).get("verdict_accept_parallel") is True
-          parallel_allowed = c["purpose"] != "confirmatory" or parallel_verdict
-          if parallel_allowed and "--parallel-games" in open("scripts/match.py").read():
-              try:
-                  nproc = len(os.sched_getaffinity(0))
-              except AttributeError:
-                  nproc = os.cpu_count() or 1
-              par = max(1, min(4, nproc // 1))
+          # Parallel game execution (operational amendment 2026-11-29). The decision
+          # comes from the resolve job (scripts/parallel_policy.py), which reads the
+          # pinned validation record from THIS workflow's checkout. The frozen target
+          # cannot enable it. Confirmatory evidence is always serial. Each job plays
+          # one counted game under the derived plan, so this is normally serial too.
+          policy = c.get("parallel_policy") or {}
+          try:
+              nproc = len(os.sched_getaffinity(0))
+          except AttributeError:
+              nproc = os.cpu_count() or 1
+          par = 1
+          if policy.get("allowed") is True and nproc >= 2:
+              par = max(1, min(int(policy.get("max_games", 1)), nproc))
+          if par > 1 and "--parallel-games" in open("scripts/match.py").read():
               cmd.extend(["--parallel-games", str(par),
                           "--assume-engine-threads", "1",
                           "--cpu-budget", str(nproc)])
               print(f"parallel games: {par} (cpu budget {nproc}, engine threads/game 1)", flush=True)
           else:
-              print("parallel games: serial (checked-out harness predates --parallel-games)", flush=True)
+              print(f"parallel games: serial (policy: {policy.get('reason', 'absent')})", flush=True)
           print("invoking:", " ".join(cmd), flush=True)
           with open("/tmp/match-stderr.txt", "w") as errf:
               rc = subprocess.call(cmd, stderr=errf)
@@ -709,9 +748,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rating-${{ fromJson(needs.resolve.outputs.config).purpose }}-${{ fromJson(needs.resolve.outputs.config).batch }}-${{ fromJson(needs.resolve.outputs.config).anchor_id }}-shard${{ matrix.shard_index }}-${{ github.run_id }}
+          name: rating-${{ fromJson(needs.resolve.outputs.config).purpose }}-${{ fromJson(needs.resolve.outputs.config).batch }}-${{ fromJson(needs.resolve.outputs.config).anchor_id }}-job${{ matrix.job }}-${{ github.run_id }}
           path: |
-            benches/rating-${{ fromJson(needs.resolve.outputs.config).batch }}/${{ fromJson(needs.resolve.outputs.config).anchor_id }}/shard-${{ matrix.shard_index }}/
+            benches/rating-${{ fromJson(needs.resolve.outputs.config).batch }}/${{ fromJson(needs.resolve.outputs.config).anchor_id }}/shard-${{ matrix.job }}/
             runner-hardware.txt
             runner-hardware-end.txt
             runner-hardware-pre-shard.txt
@@ -777,7 +816,7 @@ jobs:
           if c["purpose"] != "confirmatory" and c["shard_indices"] != list(range(c["shard_count"])):
               print("partial screening/control dispatch; preserving only hosted shard artifacts")
               sys.exit(0)
-          if c["purpose"] != "confirmatory" and int(os.environ["COMPLETED_SHARDS"]) != len(c["shard_indices"]):
+          if c["purpose"] != "confirmatory" and int(os.environ["COMPLETED_SHARDS"]) != c["job_count"]:
               print("incomplete screening/control dispatch; refusing to commit a partial canonical evidence set")
               sys.exit(0)
           pool = json.load(open("benches/anchor-pool.json"))

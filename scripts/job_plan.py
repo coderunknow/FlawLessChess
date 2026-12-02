@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Execution partition for rating-run shard jobs (review P2, 2026-12-02).
+
+The hosted runner allows at most 360 minutes per job. The previous dispatch put
+four sequential counted games into one job with `timeout-minutes: 600`, which is
+not honoured on hosted runners, so a slow slot could be killed. This module
+derives how many counted games fit in one job from the harness itself, so the
+limit is a property of the code and not of a hand-tuned number.
+
+Derivation (every constant below is pinned by scripts/test_job_plan.py against
+scripts/match.py, so a harness change cannot silently invalidate the budget):
+
+* Clock policy `add` (match.py ClockTC, default): each side starts with one
+  period and is granted one more period at every `period_moves` boundary. A side
+  makes at most `max_moves` moves (match.py stops when fullmove > max_moves), so
+  its total granted time is `period_seconds * (1 + max_moves // period_moves)`.
+* A counted game is bounded by both sides' full granted time, plus the runner's
+  flag-response slack (match.py `response_timeout = left + 60 s`) and a margin
+  for per-move overhead.
+
+Observed timing (committed 40/15 evidence, 7,335 games): mean ~48 min, p95 ~90
+min, longest 228.5 min. The worst-case bound above is about 246 min, so one
+counted game per job is the only size that is guaranteed to fit.
+
+A replay (match.py --max-replays-per-game, default 1) plays a second attempt in
+the same job. A job killed mid-replay leaves `in_progress` metadata, which the
+collectors never accept, so its slot is simply missing and recovered by a
+recovery dispatch. Exact-once evidence is preserved; the cost is time, recorded
+in the failure ledger.
+"""
+from __future__ import annotations
+
+import math
+
+# GitHub-hosted job execution limit (minutes). Shard jobs must not exceed it.
+HOSTED_JOB_LIMIT_MINUTES = 360
+# Time reserved per job for checkout, toolchain, build, anchor acquisition and
+# evidence upload. Generous on purpose: an overrun is recoverable, a kill is not.
+SETUP_OVERHEAD_MINUTES = 60
+# Shard jobs run at this timeout (<= the hosted limit).
+JOB_TIMEOUT_MINUTES = HOSTED_JOB_LIMIT_MINUTES
+# A workflow matrix may hold at most this many jobs.
+MATRIX_JOB_LIMIT = 256
+
+# match.py defaults and the 40/15 clock (rating-run never overrides them).
+HARNESS_MAX_MOVES = 300
+CLOCK_PERIOD_MOVES = 40
+CLOCK_PERIOD_SECONDS = 900
+CLOCK_POLICY = "add"
+FLAG_RESPONSE_SLACK_SECONDS = 60
+GAME_MARGIN_SECONDS = 300
+
+
+def side_budget_seconds(max_moves: int = HARNESS_MAX_MOVES,
+                        period_moves: int = CLOCK_PERIOD_MOVES,
+                        period_seconds: int = CLOCK_PERIOD_SECONDS) -> int:
+    """Total clock a single side can be granted under the `add` policy."""
+    if max_moves < 1 or period_moves < 1 or period_seconds < 1:
+        raise ValueError("harness constants must be positive")
+    return period_seconds * (1 + max_moves // period_moves)
+
+
+def worst_case_game_seconds(max_moves: int = HARNESS_MAX_MOVES) -> int:
+    """Upper bound on one counted game's wall-clock (both sides use full time)."""
+    return (2 * side_budget_seconds(max_moves) + FLAG_RESPONSE_SLACK_SECONDS
+            + GAME_MARGIN_SECONDS)
+
+
+def worst_case_game_minutes(max_moves: int = HARNESS_MAX_MOVES) -> float:
+    return worst_case_game_seconds(max_moves) / 60.0
+
+
+def games_per_job(job_timeout_minutes: int = JOB_TIMEOUT_MINUTES,
+                  setup_minutes: int = SETUP_OVERHEAD_MINUTES,
+                  max_moves: int = HARNESS_MAX_MOVES) -> int:
+    """Largest number of counted games whose worst case fits in one job.
+
+    Raises when even a single game cannot fit, so an impossible timeout fails
+    closed instead of producing a partition that is silently killed.
+    """
+    if job_timeout_minutes > HOSTED_JOB_LIMIT_MINUTES:
+        raise ValueError(f"job timeout {job_timeout_minutes} min exceeds the hosted limit "
+                         f"{HOSTED_JOB_LIMIT_MINUTES} min")
+    usable = job_timeout_minutes - setup_minutes
+    per_game = worst_case_game_minutes(max_moves)
+    n = math.floor(usable / per_game)
+    if n < 1:
+        raise ValueError(f"one counted game needs up to {per_game:.1f} min; usable job time is "
+                         f"{usable} min")
+    return n
+
+
+def plan_jobs(slots_by_shard: dict[int, list[int]], per_job: int) -> list[dict]:
+    """Split each shard's frozen schedule slots into jobs of at most `per_job` games.
+
+    Deterministic: shards ascending, slots ascending, job sequence = position.
+    Every slot appears in exactly one job; duplicates are rejected.
+    """
+    if per_job < 1:
+        raise ValueError("games per job must be >= 1")
+    jobs: list[dict] = []
+    seen: set[int] = set()
+    for shard in sorted(slots_by_shard):
+        slots = sorted(slots_by_shard[shard])
+        if len(set(slots)) != len(slots):
+            raise ValueError(f"shard {shard} lists a schedule slot twice")
+        for slot in slots:
+            if slot in seen:
+                raise ValueError(f"schedule slot {slot} is planned twice")
+            seen.add(slot)
+        for start in range(0, len(slots), per_job):
+            chunk = slots[start:start + per_job]
+            jobs.append({"job": len(jobs), "shard_index": shard, "schedule_indices": chunk})
+    if len(jobs) > MATRIX_JOB_LIMIT:
+        raise ValueError(f"{len(jobs)} jobs exceed the workflow matrix limit {MATRIX_JOB_LIMIT}; "
+                         "split the campaign across dispatches")
+    return jobs
+
+
+def slice_for_shard(schedule_len: int, shard_count: int, shard_index: int) -> list[int]:
+    """The harness's own shard slice (match.py: lo = i*n//C, hi = (i+1)*n//C)."""
+    lo = shard_index * schedule_len // shard_count
+    hi = (shard_index + 1) * schedule_len // shard_count
+    return list(range(lo, hi))
+
+
+def count_openings(path: str) -> int:
+    """Count opening lines exactly as match.py load_openings does."""
+    count = 0
+    with open(path, encoding="utf-8") as handle:
+        for raw in handle:
+            raw = raw.strip()
+            if not raw or raw.startswith("#"):
+                continue
+            count += 1
+    return count
+
+
+def plan_for_dispatch(cfg: dict, *, schedule_len: int, per_job: int) -> list[dict]:
+    """Jobs for a dispatch: the explicit recovery map when present, else the full slices."""
+    shards = cfg.get("shard_indices") or []
+    count = cfg.get("shard_count")
+    explicit = cfg.get("schedule_indices_by_shard")
+    if explicit is not None:
+        slots = {int(k): list(v) for k, v in explicit.items()}
+        if set(slots) != set(shards):
+            raise ValueError("schedule_indices_by_shard keys must equal shard_indices")
+    else:
+        if not isinstance(count, int) or count <= 0:
+            raise ValueError("shard_count is required to derive shard slices")
+        slots = {int(s): slice_for_shard(schedule_len, count, int(s)) for s in shards}
+    return plan_jobs(slots, per_job)
