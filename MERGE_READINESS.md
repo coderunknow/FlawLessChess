@@ -406,16 +406,17 @@ re-run at the final head after the campaign closes.
 Policy unchanged: an item is checked ONLY with verifiable evidence. HEAD at last
 update: `ede5831`. PR stays OPEN and UNMERGED.
 
-**2026-12-01 ~23:58Z addendum.** Row 5 was previously attributed to runner-pool
-saturation by in-flight campaign shards. Measurement disproved that: nothing in
-the repository has been assigned a runner since 18:22:57Z, including plain
-`ubuntu-latest` CI jobs that belong to no concurrency group, and the campaign's
-own shard jobs are among the never-assigned. The row now records the actual
-observation and points at `docs/ACTIONS_HALT_2026-12-01.md`. Row 3's suite count
-was stale (28) and is now 31, which is what `ls scripts/test_*.py` reports and
-what the local run passes. Neither change moves any item from passed to failed
-or the reverse; row 5 remains unproven, and it cannot be proven while execution
-is halted.
+**2026-12-01 ~23:58Z addendum — CORRECTED 2026-12-02 00:02Z.** An earlier
+version of this addendum claimed nothing had been assigned a runner since
+18:22:57Z and that the campaign was blocked. That was wrong: rev 75's 60 shards
+were running at 22:29Z and rev 74 had executed at 16:39Z. The error came from
+reading `status=`-filtered run lists (the parameter is ignored on this repo, so
+every value returns the same two runs) and from treating an empty `runner_name`
+on a transitioning run as proof of no assignment. Both mistakes and the
+retraction are recorded in `docs/ACTIONS_HALT_2026-12-01.md`. What stands: row
+3's suite count is 31, not the stale 28. Row 5 remains unproven until the CI
+runs actually finish on the final head — unproven, but for the ordinary reason
+that it is queued, not because anything is broken.
 
 ## Definition-of-done ledger
 
@@ -425,7 +426,7 @@ is halted.
 | 2 | In-scope changes implemented or justified | **DONE** | candidate M ACCEPTED (`1451d8a`, ENGINE-7 `4ba9e3cc338dcba7`); candidate N `king_danger` shipped default-OFF (`51d06ae`+fmt), preregistered before screening, classification INCONCLUSIVE (no claim); queen-flight/quiet-queen-threat qsearch retained per adjudication; trap-geometry narrowing on the rejection ledger |
 | 3 | Regression tests for every repaired defect | **DONE** | 31/31 Python suites green at `ede5831` (replay-verify, verify-seating, merge-identity, refresh-run-table, screen-gate, audit-terminations, …); `test_merge_identity.py` digest sites platform-matched to the verifier; king_danger unit tests (formula pins, monotonicity, relief, mirror) on independent positions |
 | 4 | Mandatory validation suites run | **DONE (code state)** | `cargo fmt/clippy/test/build` green on hosted CI at `dd9bee7` (ubuntu+windows+msrv+artifact; zero src/tests/Cargo/scripts changes dd9bee7→f74a624 — diff is dispatch markers + one workflow timeout + docs); all 31 Python suites green locally at `ede5831`; `refresh_run_table.py --check` OK |
-| 5 | Hosted CI green on the exact FINAL head | **BLOCKED (external: no runner assignment)** | At 23:58Z the repository had **0** runs `in_progress` and **100 of 100** newest runs `queued`/`pending`; the `CI` run at 22:34Z reports all four jobs `queued` with an **empty `runner_name`** and `started_at` equal to their creation time, on `ubuntu-latest` *and* `windows-latest`, for a workflow with no concurrency group. This is not runner-pool saturation by campaign shards: those shard jobs are themselves never assigned, and nothing has executed since 18:22:57Z. See `docs/ACTIONS_HALT_2026-12-01.md`. The `status=` query parameter is ignored on this repo (every value returns the same two runs), so probes must use the unfiltered list. Code is identical to the all-green `dd9bee7` apart from dispatch markers, one workflow timeout, docs, CI tooling and tests |
+| 5 | Hosted CI green on the exact FINAL head | **PENDING (in queue, runners active)** | Runners ARE being assigned: rev 75 (run `46686668405`) has 24 shards `in_progress` at 00:02Z, and rev 74 (run `46686639799`) executed at 16:39Z. The `CI` runs for the current tip sit behind the concurrency groups and will be produced once the running work drains. The earlier "no runner assignment" reading in this row was a measurement artefact and is retracted in `docs/ACTIONS_HALT_2026-12-01.md`: the `status=` query parameter is ignored by this repo's API and `runner_name` is empty on run objects that are still transitioning, so only an `in_progress` run's job list is meaningful. Not yet produced, therefore not yet claimed |
 | 6 | Review findings resolved | **DONE** | 51/51 GraphQL review threads resolved (re-verified 23:52Z); 19 dispositioned threads in `docs/REVIEW_DISPOSITION_2026-12-01.md` |
 | 7 | Historical identities intact | **DONE** | ENGINE-7 bench pin `4ba9e3cc338dcba7` unchanged by the default-off `king_danger` term (anchor-verify holds); ENGINE-4 campaign identity (`bbf9582…`/`cb7242c`) + recorded hashes untouched; no rebase/force-push on shared history |
 | 8 | Experimental claims honest | **DONE** | candidate ledger in `PREREGISTRATION.md` (P REJECTED / M ACCEPTED / N INCONCLUSIVE-screening-pending); no inconclusive result presented as improvement |
