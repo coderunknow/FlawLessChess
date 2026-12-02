@@ -25,11 +25,28 @@ from pathlib import Path
 API_ROOT = "https://api.github.com"
 
 
+def _mask(value: object) -> str:
+    """Render a module mask: an empty mask means "the default configuration"."""
+    text = "" if value is None else str(value)
+    return f"`{text}`" if text else "`(none: default configuration)`"
+
+
+def _digest(value: object) -> str:
+    """Render a binary digest; an absent digest is stated, not hidden."""
+    text = "" if value is None else str(value)
+    return f"`{text[:12]}`" if text else "`(not recorded)`"
+
+
 def render(summary: dict, title: str) -> str:
     elo = summary.get("relative_elo", {})
     score = summary.get("score", {})
     wdl = summary.get("wdl", {})
     display = elo.get("display") or ["?", "?"]
+    baseline_mode = summary.get("baseline_mode") or "pinned"
+    # The published comment has to say WHICH comparison was measured: the module
+    # masks of the two sides, the baseline mode and reference, and the digests of
+    # the two binaries. Without them a reader cannot tell a paired module A/B run
+    # from a commit-to-commit comparison.
     lines = [
         f"## {title}",
         "",
@@ -40,6 +57,12 @@ def render(summary: dict, title: str) -> str:
         "(opening-clustered 95% CI; not official and not absolute)",
         f"- **Candidate commit:** `{str(summary.get('candidate_commit'))[:12]}`",
         f"- **Baseline commit:** `{str(summary.get('baseline_commit'))[:12]}`",
+        f"- **Baseline mode:** `{baseline_mode}`; "
+        f"baseline reference `{str(summary.get('baseline_reference'))[:12]}`",
+        f"- **Module masks:** candidate {_mask(summary.get('candidate_modules'))}, "
+        f"baseline {_mask(summary.get('baseline_modules'))}",
+        f"- **Binaries (sha256):** candidate {_digest(summary.get('candidate_binary_sha256'))}, "
+        f"baseline {_digest(summary.get('baseline_binary_sha256'))}",
         f"- **Opening clusters:** {summary.get('opening_clusters')}; "
         f"elapsed {summary.get('elapsed_seconds', 0):.1f}s",
         "- **Interpretation:** screening evidence only. An inconclusive or positive "

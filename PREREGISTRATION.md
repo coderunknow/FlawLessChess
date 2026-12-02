@@ -1238,3 +1238,150 @@ trap-fixture needle set.
 | P (trap-geometry search narrowing) | REJECTED (~-71 Elo screening) | rejection ledger; rejection recorded 2026-11-30 |
 | M (fen-binding + compact qsearch + v7 modules default-off) | ACCEPTED (59/120 games, 49.17%, ~-5.8 Elo vs `98e5cd9`; threshold >= -30) | ENGINE-7 amendment above; identity `4ba9e3cc338dcba7` |
 | N (`king_danger` module, default OFF) | INCONCLUSIVE (screening pending) | this entry |
+
+## Candidate O — `king_attack` module (attacker-material-weighted king-sphere pressure; registered 2026-12-01 before any screening result)
+
+Recorded 2026-12-01, append-only, BEFORE any build of this candidate was screened or
+adjudicated. This entry is a SECOND, independent formulation of the same registered weakness
+(candidate N above): it is registered as its own candidate because its model, its scale and its
+screening plan differ from N's. N is not modified, superseded or withdrawn by this entry; the two
+candidates are screened separately and each gets exactly one classification.
+
+**Hypothesis (from the documented weakness, not from fixtures).** DEEP_AUDIT §13 records the
+missing king-attack danger attribution: the classical `king_safety` term charges a fixed
+per-piece contact count (2 for a knight/bishop, 3 for a rook) for any enemy piece that touches
+the 3x3 block around the king, and only on the home rank, so it cannot see how much of the king's
+neighbourhood a heavy attacker really presses. Hypothesis: a term that weights each attacker by
+its MATERIAL value, measures the real (block-aware) attack pressure on a wider 5x5 sphere around
+the king, and responds quadratically to that pressure, prices exposed-king positions materially
+better than the classical term.
+
+**Design (fixture-independent; no fixture-fitting).**
+* Sphere = the squares within Chebyshev distance 2 of the friendly king (5x5, clipped to the
+  board), wherever the king stands (unlike the home-rank shield).
+* Attack sets are the REAL magic-bitboard attack sets of the engine's own move generator
+  (blockers respected), for pawns, knights, bishops, rooks and queens of the enemy. The enemy
+  king is never an attacker.
+* `hits` = the number of the king's sphere squares that the attacker bears on. A blocked slider
+  contributes only the squares it can really see.
+* `units = sum over enemy attackers of (PIECE_VALUE_MG[attacker] x hits)` — the ATTACKER'S
+  MATERIAL VALUE is the weight (no new hand-fitted piece weights; the engine's own middlegame
+  values are used).
+* The KING'S OWN SQUARE is part of the sphere: an attacker that bears on the king's square bears
+  on the king.
+* Response = QUADRATIC: `danger = -(units^2 / DANGER_DIVISOR)`, so the penalty compounds with
+  the number and the weight of the attackers.
+* `DANGER_DIVISOR` is DECLARED, never fitted: it is derived from two in-tree constants by the
+  stated design target "one enemy queen bearing on THREE squares of the king's neighbourhood is
+  worth FIVE tempos" — `units = 3 * 900 = 2700`, `2700^2 / D = 5 * 12 = 60`, hence
+  `DANGER_DIVISOR = 121_500`. No constant in this term was tuned against a position fixture
+  (registered rule: no fixture-fitting). The scale puts a heavy multi-attacker assault in the same
+  band as the classical `king_safety` score (tens of centipawns) and a queen loose next to the
+  king at a few hundred centipawns.
+* Taper like the other king terms: full in mg, one quarter in eg.
+* Delivery: new module term `king_attack` (`FLAWLESS_MODULES=king_attack` or `all`), DEFAULT
+  OFF, bit `1 << 9`, implemented in `src/king_attack.rs` and wired through `src/ablation.rs`,
+  `src/eval.rs` and `src/main.rs`. With the mask off the default eval path is unchanged; the
+  ENGINE-7 identity is preserved — the release bench on this commit still reports signature
+  `4ba9e3cc338dcba7` and 52,972,222 nodes.
+
+**Relation to candidate N (recorded so the two cannot be confused).** N (`king_danger`) counts the
+enemy's pressed 3x3 king ZONE squares at the classical king-attack UNIT scale, subtracts
+same-scale defenders, floors at zero and prices one tempo per unit (linear). O (`king_attack`)
+counts the enemy's pressed 5x5 king SPHERE squares, weights each attacker by its material value,
+subtracts nothing and responds quadratically. They are different quantities with different
+scales; O does not change, weaken or re-tune N, and N is not evidence for O.
+
+**Validation already done before screening (independent positions only).** Unit tests in
+`src/king_attack.rs` and `src/eval.rs`: the sphere is the clipped 5x5 block, no attackers means
+no danger, formula pins on the exact centipawn values (rook 18 cp, queen 60 cp = five tempos,
+queen next to the king 240 cp), attacker weighting (same geometry, queen > rook), blocker
+awareness (a blocked rook contributes nothing), the quadratic/super-linear response under two
+attackers, colour-mirror symmetry, and an exposed king off the home rank. None of these FENs
+come from the trap-fixture needle set.
+
+**Screening plan (NOT yet run; run before any strength claim).**
+* Stage 1 — local/hosted quick profile (`relative-benchmark`, quick protocol, 40 games, seed
+  20261204): candidate = the candidate commit with `FLAWLESS_MODULES=king_attack`, baseline =
+  the SAME commit default-off. Proceed to stage 2 iff the point estimate >= 50%.
+* Stage 2 — extended profile (240 games, seed 20261205): ACCEPT iff point estimate >= +5 Elo vs
+  default-off AND all correctness suites green on the candidate commit; REJECT iff <= -20 Elo;
+  otherwise INCONCLUSIVE. Tactical and positional side effects: all queen-trap needles, mate
+  proofs, F-64, eval-symmetry probe must stay green with the module ON (diagnostic re-runs of the
+  needle set are allowed as non-registered diagnostics; needle outcomes are NOT the acceptance
+  gate).
+* **Paired A/B mechanism (registered).** The candidate and the baseline are the SAME binary in
+  two configurations: the harness hands `FLAWLESS_MODULES=king_attack` to the CANDIDATE engine
+  process and an empty module mask to the BASELINE engine process
+  (`scripts/relative_benchmark.py --candidate-modules/--baseline-modules`, carried per engine
+  process by `scripts/match.py --white-env/--black-env`). The baseline therefore plays the
+  default-off evaluation of the identical binary, so the comparison isolates the module and
+  nothing else. The run manifest records the two masks (`candidate_modules`,
+  `baseline_modules`, and `engine_env`/`flawless_modules` in the batch manifest), and the
+  aggregation step REFUSES to pool replicates whose module masks differ — exactly as it refuses
+  to pool differing ablation masks — so a module-on run can never be silently merged with a
+  module-off run.
+* Candidate hash: binary SHA-256 and bench signature to be frozen at screening dispatch (the
+  workflow's `freeze` convention); the source commit is the one landing this entry together with
+  `src/king_attack.rs`, `src/ablation.rs`, `src/eval.rs` and `src/main.rs`.
+* Classification: **INCONCLUSIVE (screening pending)** at registration — recorded in the
+  candidate ledger; this candidate makes NO strength claim until stage 1/2 run. Exactly one
+  classification will be issued when screening completes.
+
+**Candidate ledger (append-only).**
+| candidate | verdict | evidence |
+|---|---|---|
+| P (trap-geometry search narrowing) | REJECTED (~-71 Elo screening) | rejection ledger; rejection recorded 2026-11-30 |
+| M (fen-binding + compact qsearch + v7 modules default-off) | ACCEPTED (59/120 games, 49.17%, ~-5.8 Elo vs `98e5cd9`; threshold >= -30) | ENGINE-7 amendment above; identity `4ba9e3cc338dcba7` |
+| N (`king_danger` module, default OFF) | INCONCLUSIVE (screening pending) | candidate N entry above |
+| O (`king_attack` module, default OFF) | REJECTED (stage-1 screen 2026-12-02: 13.5/40 = 33.75%, ≈ −117 Elo; the registered stage-1 continuation threshold (point estimate ≥ 50%) was NOT met, so the registered stage 2 was not run) | `docs/CANDIDATE_O_SCREENING_2026-12-02.md`; evidence `benches/diagnostics/candidate-o-stage1-2026-12-02/` + `benches/diagnostics/candidate-o-null-control-2026-12-02/` |
+
+
+## Candidate O — screening result (recorded 2026-12-02, after the registered stage-1 screen)
+
+Append-only record. The registration above is NOT modified: the design, the scale, the
+validation and the screening plan were fixed before the screen ran, and nothing below
+changes them.
+
+**What was run.** The registered stage 1: the `relative-benchmark` quick profile (20
+openings from `benches/openings-20.txt`, 40 games, seed `20261204`, fixed UCI movetime
+100 ms), with the candidate = the candidate commit `3f4ee5366a67ef42a40701036cf3587424ef6299`
+(built binary SHA-256 `3106bf907ed59edd5edc62ba9c44be509a2d0c0ea8008edbddc9038f5f48cb53`)
+running with `FLAWLESS_MODULES=king_attack`, and the baseline = **the same binary** with an
+empty module mask (`baseline_mode = same-commit`). The run was local, which the registered
+plan allows ("local/hosted"), because the heavy benchmark queue was occupied by the
+confirmatory §8.3 campaign.
+
+**Result.** 13.5/40 = **33.75%** (W/D/L 11/5/24; 95% opening-cluster bootstrap CI 21.25% …
+47.50%; relative Elo −117.2, CI −227.6 … −17.4). The run is structurally valid (40 counted,
+adjudicated games, no validation errors).
+
+**The registered stage-1 continuation threshold (point estimate ≥ 50%) was NOT met**, so the
+registered stage 2 was **not** run. The only route to an acceptance is stage 2, so no
+acceptance is possible for candidate O.
+
+**The null control (the audit's own interpretation rule).** `docs/ABLATIONS.md` requires a
+term's measured effect to be large compared with the profile's own run-to-run spread on an
+UNCHANGED engine. That spread was measured directly: the identical binary, the identical
+configuration (module off on both sides), the same 20 openings and the same seed, played
+against itself → **52.5%** (21.0/40; 95% CI 38.75% … 65.00%; relative Elo +17.4, CI −79.5 …
++107.5). The control's interval is ±~90 Elo wide on an engine that did not change, and it
+overlaps the screen's interval. The screen therefore does **not** support the module being
+an improvement, and it does **not** establish a calibrated negative contribution either.
+
+**Fixed-movetime caveat.** The quick profile plays fixed movetime, so the module's extra
+evaluation work costs the module-ON candidate nodes per second (measured with the same
+binary and machine; see the note for the numbers). Part of the measured deficit is that
+speed handicap, not the module's evaluation quality.
+
+**Classification: REJECTED** (recorded in the ledger above). It is a screening verdict on
+the candidate — the registered continuation threshold failed and the point estimate (−117
+Elo) is in the range the audit has used before to reject a candidate at screening
+(candidate P, ≈ −71 Elo over 3 × 40 games, likewise noted as "sub-noise apart at 120
+games"). It is **not** a claim that the module makes the engine weaker, and it is not a
+calibrated measurement of the term's contribution.
+
+**What is unchanged.** The module stays in the tree, default OFF, with its registered scale
+and its unit tests; the ENGINE-7 identity (`4ba9e3cc338dcba7`) is untouched. A different
+sample, a fixed-node time control or a host-side referee would be a **new** candidate with
+its own preregistration, not a re-run of this one.

@@ -40,13 +40,14 @@ FLAWLESS_ABLATE=space,outpost,typo ./target/release/flawless uci
 | `htn`         | The fault-based heuristic threat-net nudges are never applied.           | `src/search.rs`     |
 | `king_safety` | The attack-unit king-safety score contributes nothing to the score.      | `src/eval.rs`       |
 | `king_danger` | The attacker-weighted king-zone danger term contributes nothing.         | `src/eval.rs`       |
+| `king_attack` | The attacker-material-weighted king-sphere danger term contributes nothing. | `src/king_attack.rs` |
 
 Unknown or empty names are ignored: a typo can never silently disable a different term. The
 shipped default (variable unset) disables nothing.
 
 ## Modules (`FLAWLESS_MODULES`)
 
-Five evaluation/search refinements ship **opt-in** behind `FLAWLESS_MODULES` (accepted values:
+Seven evaluation/search refinements ship **opt-in** behind `FLAWLESS_MODULES` (accepted values:
 comma-separated term names or `all`; see `src/ablation.rs` `MODULE_TERMS`):
 
 | Module term   | Effect when enabled                                                      | Location            |
@@ -57,6 +58,7 @@ comma-separated term names or `all`; see `src/ablation.rs` `MODULE_TERMS`):
 | `htn`         | The heuristic threat-net move nudges are applied (depth ≥ 6).            | `src/search.rs`     |
 | `king_safety` | The attack-unit king-safety score is applied (mg full, eg quarter).      | `src/eval.rs`       |
 | `king_danger` | The attacker-weighted, geometry-based king-zone danger term is applied (mg full, eg quarter; one tempo per attack unit). | `src/eval.rs` |
+| `king_attack` | The attacker-material-weighted pressure on the clipped 5x5 sphere around the king is applied (mg full, eg quarter; quadratic response). | `src/king_attack.rs` |
 
 Default OFF: with `FLAWLESS_MODULES` unset no module term contributes, and the default
 evaluation/search behaviour (the ENGINE-7 identity) is preserved bit-for-bit. `FLAWLESS_ABLATE`
@@ -136,8 +138,72 @@ The aggregation step refuses to combine replicates whose masks differ, so a full
 ablated run can never be pooled into one summary by accident. An unset mask and a mask of `""`
 mean the same thing: no term is switched off.
 
+The **module** mask (`FLAWLESS_MODULES`) is part of the evidence record in the same way, and one
+step further: it can differ *between the two engines of a single match*, because the paired A/B
+screen runs ONE binary in two configurations (a module on for the candidate, off for the
+baseline).
+
+* `scripts/match.py` accepts `--white-env KEY=VALUE` / `--black-env KEY=VALUE` and hands the
+  overrides to the spawned engine process only. The batch manifest records `engine_env` and the
+  effective `flawless_modules` of each side.
+* `scripts/relative_benchmark.py` accepts `--candidate-modules` / `--baseline-modules` and records
+  them as `candidate_modules` / `baseline_modules` in the run manifest.
+* The aggregation step refuses to combine replicates whose module masks differ, so a module-on run
+  can never be pooled with a module-off run.
+
+## The paired same-commit baseline (`baseline_mode: "same-commit"`)
+
+A module term cannot be measured against the **pinned** baseline. The pinned reference commit
+`6ab5b33` predates the module switch altogether — it has no `src/ablation.rs` at all — so a
+"candidate with the module on versus the pinned baseline" comparison measures the module **plus
+every other difference between the two commits**. It is a commit-to-commit comparison, not a
+module measurement.
+
+The paired same-commit baseline measures the module alone: the baseline **is the candidate's own
+binary**, started a second time in a second configuration. The two engine processes are the same
+executable; the only thing that differs between them is the module mask each one was handed.
+
+```jsonc
+// benches/benchmark-request.json
+{
+  "schema": 1,
+  "profile": "screen",
+  "seed": 20261202,
+  "baseline_mode": "same-commit",
+  "variants": [
+    {
+      "name": "full",
+      "ablate": "",
+      "modules": "king_attack",   // the CANDIDATE process
+      "baseline_modules": ""      // the BASELINE process (the same binary, module off)
+    }
+  ],
+  "opening_suites": ["benches/openings-20.txt"]
+}
+```
+
+The workflow builds the candidate once, hands `--baseline-mode same-commit` to
+`scripts/relative_benchmark.py`, and lets the harness start the same binary twice. The rules
+that make the comparison honest are enforced, not documented-and-hoped-for:
+
+* the resolver refuses a same-commit request with more than one variant, with an ablation
+  variant, or with two identical module masks (identical masks would measure nothing);
+* the harness refuses a same-commit run whose baseline is a *different* executable: the baseline
+  must be the same file, or a copy with an identical SHA-256 digest;
+* the baseline commit and the baseline reference of a same-commit run are the candidate commit,
+  and the baseline's ablation mask is pinned to the empty mask while the candidate keeps the
+  ablation it was asked for;
+* the aggregation refuses to pool a pinned replicate with a same-commit replicate: they measure
+  different things and must never become one number.
+
+The published summary names the configuration that was measured — the baseline mode, the
+baseline reference, the module mask of each side and the digest of each binary — so a reader of
+the comment can tell a paired module A/B run from a commit-to-commit comparison without opening
+the artifact.
+
 ## Source
 
 * `src/ablation.rs` — the switch, the mask, and its unit tests.
 * `src/eval.rs` — the `space` and `outpost` terms consult the mask.
+* `src/king_attack.rs` — the `king_attack` module term (attacker-material weighted king-sphere pressure).
 * `src/search.rs` — the counter-move heuristic consults the mask.

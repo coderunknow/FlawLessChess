@@ -44,7 +44,7 @@ import sys
 import threading
 import time
 from collections import Counter, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import chess
 import chess.pgn
@@ -61,6 +61,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 class EngineSpec:
     name: str
     cmd: list[str]
+    # Per-engine environment overrides handed to the spawned process. The paired A/B
+    # screen needs the SAME binary to play two different evaluation configurations
+    # (a module switched on for one side and off for the other), so the switch has to
+    # travel with the engine process, not with the whole batch.
+    env: dict[str, str] = field(default_factory=dict)
 
 
 class UciEngine:
@@ -72,12 +77,19 @@ class UciEngine:
         threads: int | None = None,
     ):
         self.spec = spec
+        # A per-engine override is applied on top of the inherited environment, so the
+        # engine keeps every other variable of the runner and only the named ones change.
+        child_env = None
+        if spec.env:
+            child_env = os.environ.copy()
+            child_env.update(spec.env)
         self.proc = subprocess.Popen(
             spec.cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             bufsize=0,
+            env=child_env,
         )
         self.engine_error_events: list[str] = []
         self._buf = b""
@@ -234,6 +246,24 @@ class ClockTC:
             f"({'fresh period added to remaining time' if self.policy == 'add' else 'clock reset to period at boundary'})",
             "ponder": False,
         }
+
+
+def parse_env_overrides(items: list[str]) -> dict[str, str]:
+    """Parse repeated ``KEY=VALUE`` engine-environment overrides.
+
+    A malformed entry is a hard error: a silently dropped override would run the
+    engine in a configuration the manifest does not describe.
+    """
+    out: dict[str, str] = {}
+    for raw in items:
+        if "=" not in raw:
+            raise ValueError(f"environment override must be KEY=VALUE, got {raw!r}")
+        key, _, value = raw.partition("=")
+        key = key.strip()
+        if not key:
+            raise ValueError(f"environment override has an empty key: {raw!r}")
+        out[key] = value
+    return out
 
 
 def parse_tc(spec: str, inc_seconds: float, policy: str) -> ClockTC:
@@ -810,6 +840,11 @@ def main() -> int:
     ap.add_argument("--white-artifact", default="",
                     help="os.pathsep-separated extra files hashed into the WHITE artifact "
                          "(e.g. WASM a wrapper loads dynamically)")
+    ap.add_argument("--white-env", action="append", default=[], metavar="KEY=VALUE",
+                    help="environment override for the WHITE engine process (repeatable); "\
+                         "used by the paired A/B screen to switch a module on for one side only")
+    ap.add_argument("--black-env", action="append", default=[], metavar="KEY=VALUE",
+                    help="environment override for the BLACK engine process (repeatable)")
     ap.add_argument("--black-artifact", default="",
                     help="os.pathsep-separated extra files hashed into the BLACK artifact")
     args = ap.parse_args()
@@ -903,14 +938,17 @@ def main() -> int:
             f"(never overwriting or mixing a batch; if it is an empty crash remnant, remove it explicitly)"
         )
 
+    white_env = parse_env_overrides(args.white_env)
+    black_env = parse_env_overrides(args.black_env)
+
     white = UciEngine(
-        EngineSpec(args.white_name, args.white_cmd.split()),
+        EngineSpec(args.white_name, args.white_cmd.split(), env=white_env),
         hash_mb=args.hash,
         skill=args.skill_white,
         threads=args.threads,
     )
     black = UciEngine(
-        EngineSpec(args.black_name, args.black_cmd.split()),
+        EngineSpec(args.black_name, args.black_cmd.split(), env=black_env),
         hash_mb=args.hash,
         skill=args.skill_black,
         threads=args.threads,
@@ -979,6 +1017,14 @@ def main() -> int:
         # record identifies its own ablation condition: without it, an ablated run and a full run
         # from the same commit and seed would produce indistinguishable manifests.
         "flawless_ablate": os.environ.get("FLAWLESS_ABLATE", ""),
+        # The per-engine environment overrides are part of the identity of the measured
+        # batch: the paired A/B screen runs ONE binary in two configurations, so without
+        # this record the two sides of the comparison are indistinguishable in the file.
+        "engine_env": {"white": white_env, "black": black_env},
+        "flawless_modules": {
+            "white": white_env.get("FLAWLESS_MODULES", os.environ.get("FLAWLESS_MODULES", "")),
+            "black": black_env.get("FLAWLESS_MODULES", os.environ.get("FLAWLESS_MODULES", "")),
+        },
         "anchor_pool": anchor_pool,
         "color_pairs": "AB/BA alternating per (opening, repetition) (exact color reversal)",
         "adjudication": "FIDE termination via python-chess outcome(claim_draw=True) (50-move/3-fold "
@@ -1019,19 +1065,21 @@ def main() -> int:
                 w_name, b_name = args.white_name, args.black_name
                 w_cmd, b_cmd = args.white_cmd, args.black_cmd
                 w_skill, b_skill = args.skill_white, args.skill_black
+                w_env, b_env = white_env, black_env
             else:
                 w_name, b_name = args.black_name, args.white_name
                 w_cmd, b_cmd = args.black_cmd, args.white_cmd
                 w_skill, b_skill = args.skill_black, args.skill_white
+                w_env, b_env = black_env, white_env
             opening = (entry["opening"], openings[entry["opening_index"]][1])
             w = UciEngine(
-                EngineSpec(w_name, w_cmd.split()),
+                EngineSpec(w_name, w_cmd.split(), env=w_env),
                 hash_mb=args.hash,
                 skill=w_skill,
                 threads=args.threads,
             )
             b = UciEngine(
-                EngineSpec(b_name, b_cmd.split()),
+                EngineSpec(b_name, b_cmd.split(), env=b_env),
                 hash_mb=args.hash,
                 skill=b_skill,
                 threads=args.threads,

@@ -1916,6 +1916,79 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
   same slots and endanger the campaign completion. The modules input is live; the Candidate N
   classification stays INCONCLUSIVE (screening pending) until a future dispatch runs it.
 
+## 2026-12-02 — king_attack lane (Candidate O: implementation, the paired same-commit baseline, stage-1 screening)
+
+- Session context: the sandbox was recycled twice mid-session (branch pointer reset to
+  `6ab5b33`, `/tmp` and the out-of-workspace toolchain/venv wiped). Recovery both times =
+  backup the new files → `git reset --hard origin/arena/dec85c0e-flawlesschess` →
+  rebuild the toolchain (npm `@toolchain-bin` 1.99.0 components) and the venv
+  (`chess==1.11.2`, PyYAML). The registered candidate's release binary was rebuilt at its
+  commit and reproduces the recorded digest exactly
+  (`3106bf907ed59edd5edc62ba9c44be509a2d0c0ea8008edbddc9038f5f48cb53`), so the screening
+  evidence's provenance is re-verifiable, not merely asserted.
+- Delivered (two commits, PR #8 against `arena/247fe7df-flawlesschess`): the Candidate O
+  implementation (`src/king_attack.rs`, `src/ablation.rs` bit `1 << 9`, `src/eval.rs`,
+  `src/main.rs`; default OFF, ENGINE-7 identity preserved) and the PAIRED SAME-COMMIT
+  BASELINE the registered screening plan needs: the baseline is the candidate's own binary
+  started in a second configuration, so the module mask is the ONLY difference between the
+  two engine processes. The pinned reference commit `6ab5b33` predates the module switch
+  (no `src/ablation.rs`), so it cannot isolate a module — it measures the module plus every
+  other difference between two commits.
+- Harness/tooling: `--baseline-mode {pinned,same-commit}` with a fail-closed identity check
+  (same candidate commit, same binary digest, two different module masks); the baseline's
+  ablation mask pinned to empty while the candidate keeps its own; the baseline mode, the
+  baseline reference, both module masks and both binary digests recorded in the manifest and
+  the summary; the aggregation refuses to pool a pinned replicate with a same-commit
+  replicate; the published comment names the measured configuration; the workflow builds and
+  runs the candidate binary against itself in same-commit mode (no pinned source tree).
+- Screening: the registered stage 1 was run LOCALLY (the registered plan allows
+  "local/hosted"; the heavy queue was occupied by the §8.3 campaign): 13.5/40 = 33.75%,
+  ≈ −117 Elo (95% CI −227.6 … −17.4). The registered continuation threshold (point estimate
+  ≥ 50%) was NOT met → the registered stage 2 was not run → **Candidate O is REJECTED** at
+  stage 1 (ledger updated; registration untouched). The audit's own interpretation rule was
+  honoured by measuring the profile's null control directly (`scripts/null_control.py`:
+  identical binary, identical configuration, same openings, same seed): 52.5%, ±~90 Elo
+  wide on an UNCHANGED engine, overlapping the screen's interval — so this is a screening
+  verdict on the candidate, not a calibrated measurement of the term's contribution, and
+  NOT a claim that the module makes the engine weaker. The fixed-movetime speed cost of the
+  module is recorded as a caveat. Evidence: `benches/diagnostics/candidate-o-stage1-2026-12-02/`
+  and `benches/diagnostics/candidate-o-null-control-2026-12-02/`; full note
+  `docs/CANDIDATE_O_SCREENING_2026-12-02.md`.
+- Local validation at the tip: `cargo fmt`/`clippy -D warnings` clean, `cargo test --release`
+  242 green, bench signature `4ba9e3cc338dcba7`, the whole CI Python harness green.
+
+## 2026-12-02 — king_attack lane: hosted Windows CI defect in the paired same-commit harness (fixed)
+
+- Defect (hosted run `46779618786`, job `windows-latest`): `scripts/test_relative_benchmark.py`
+  died with `OSError: [WinError 193] %1 is not a valid Win32 application`, and the parent
+  then died with `json.decoder.JSONDecodeError` while reading the match manager's manifest.
+  Cause: the suite's stub engine was a `#!python` file marked executable, and the harness
+  starts an engine as `<path> uci`. POSIX honours the shebang; Windows does not —
+  `CreateProcess` needs an executable image, and `subprocess.Popen` only goes through
+  `COMSPEC` when `shell=True` (the match manager hands it a token list, so it never does).
+  A `.cmd` wrapper was tried and REJECTED as a dead end: the harness still hands the wrapper
+  to `CreateProcess`, so the wrapper is exactly as unlaunchable as the script it wrapped.
+- Fix: the engine command is now built by ONE function, `relative_benchmark.engine_command`,
+  used by the screen (`scripts/relative_benchmark.py`) and by the null control
+  (`scripts/null_control.py`). A native binary is still started directly as `<binary> uci`; a
+  PYTHON engine is started as `<interpreter> <script> uci` — the shape `scripts/test_match.py`
+  already uses and that passes on windows-latest. No shell is involved, so nothing is
+  re-parsed by `cmd.exe` and no quoting is needed. The command stays a whitespace-free token
+  list (match.py splits it on whitespace), and a path containing whitespace is refused with an
+  explicit message instead of a mangled command line.
+- Second, smaller defect in the same path: the match manager reserves `meta.json` BEFORE it
+  starts any engine, so a match that dies during engine startup leaves an EMPTY manifest. The
+  harness parsed it blindly and crashed with a JSON decode error, which hid the real cause. It
+  now reports a missing/empty/corrupt manifest as a VALIDATION ERROR and still writes the
+  run's own summary — the harness fails closed, with a legible reason.
+- Regression coverage (`scripts/test_relative_benchmark.py`: 104 checks, up from 88): the
+  interpreter-prefixed command shape is asserted on EVERY platform, so the POSIX run checks
+  exactly the command shape the Windows runner needs; a native binary is still started
+  directly; a whitespace path is refused; the truncated-manifest handling is unit-tested.
+  `scripts/test_null_control.py` (13 checks) inherits the same helper.
+- Local validation at the tip: all 34 CI Python suites green; the Rust gates are unchanged
+  (no `src/` change). The hosted verdict for this exact head is still to be read.
+
 ## 2026-12-02 — verification lane segment 3 (01:15Z): endgame hazard note + campaign watch
 
 Cross-session observation worth carrying into the endgame: the evidence-bridge collection of
@@ -1937,3 +2010,65 @@ Verified this session (local, f74a624 -> 9bd5e9b): engine rebuilt (rustc 1.100.1
 merge self-tests incl. the production recovery shape (case 10) pass. Hosted: rev 75 (run
 46686668405) executing (40-way runner ceiling; shards completing ~2h25m each; 2 done at 00:57Z).
 Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase with 885078d.
+
+## 2026-12-02 — king_attack lane: the stacked PR became CONFLICTING, so no hosted CI could exist
+
+- Symptom: after the Windows fix, pushing the branch produced NO `pull_request` run at
+  all (repeated branch/SHA/recent-run queries over ~3 minutes, and
+  `commits/<sha>/check-runs` showed only a skipped CodeRabbit). The cause was not the
+  push: PR #8 had become CONFLICTING against its base `arena/247fe7df-flawlesschess`
+  (the campaign branch), which had moved on. GitHub creates no merge ref for a
+  conflicting PR, and a `pull_request` workflow needs that merge ref — so a conflicting
+  PR gets no CI at all. `gh workflow run ci.yml` is not available either: the GitHub
+  App integration has no `actions: write` (HTTP 403 on the dispatch endpoint).
+- Fix: the base was folded INTO this branch (`1a07a12`), so the PR is mergeable again
+  and GitHub creates `refs/pull/8/merge` = "Merge <tip> into <base>". The base has not
+  touched `src/` or `Cargo.*` since the merge base, so the engine binary is unchanged
+  (ENGINE-7 signature `4ba9e3cc338dcba7`, 52,972,222 nodes) and the Candidate O
+  evidence stays reproducible from this branch; the Candidate O engine commit keeps its
+  SHA (`3f4ee53`), which a rebase would have destroyed.
+- The two conflicts were both append-only files and were resolved by UNION, never by
+  dropping a side's record: the `ci.yml` Python suite list is the union of both sides
+  (36 suites — this branch's `test_null_control.py` and `test_publish_benchmark_summary.py`
+  plus the base's `test_recovery_dispatch.py`), and `AGENTS_LOG.md` keeps both sides'
+  entries verbatim.
+- The hosted runner told us WHICH branch the run table is about, and the first guess on
+  this session was wrong: the CI annotation of the failed run reads `resolved
+  BRANCH_REF: origin/arena/247fe7df-flawlesschess -> fbb38809291a724dac0bdc86ab52d945b5ed7585`.
+  A `fetch-depth: 0` pull-request checkout fetches EVERY branch, so the runner resolves
+  the table to the CAMPAIGN branch — not to the pull request's head — and the generated
+  block is the campaign branch's block (`fb52308`), exactly what the base branch's own
+  STATUS.md carries. This branch's STATUS.md must therefore carry that same generated
+  block, and it now does (byte-identical to the base's). The wrong guess was caught by
+  the hosted run, not by the local check: the local check had been made to "agree" by
+  DELETING the local `origin/arena/247fe7df-flawlesschess` remote-tracking ref, which
+  the runner does have. That ref is restored, and the local check now passes against
+  the same value the runner computes.
+- The merge commit keeps the conventional parent order (this branch's tip first, the
+  campaign base second). It is chosen so that EVERY way `scripts/refresh_run_table.py`
+  can resolve "the branch" lands on the same boundary: the runner's
+  `origin/arena/247fe7df-flawlesschess` (the campaign branch, `fb52308`), and the
+  script's `HEAD^2` fallback — which, with this order, is the campaign base as well.
+- Local validation at the merged tip: `cargo fmt`/`clippy -D warnings` clean,
+  `cargo test --release --locked` green (239 + 3 doc tests), bench signature
+  `4ba9e3cc338dcba7`, and ALL 36 CI Python suites green (the relative-benchmark suite
+  104/104, the null control 13/13, the run table 121/121).
+- Hosted: the exact head now has a `pull_request` CI run (see the run id in the final
+  report). The verdict for this head is read from that run only — the old-head run
+  `46779618786` is NOT reused as a gate.
+
+## 2026-12-02 — king_attack lane: hosted CI GREEN on the exact head
+
+- Hosted verdict: run `46816830500` (event `pull_request`, head_sha
+  `4c89f4c5d86475d10899a92a363e4720ef36431b` = this branch's exact tip) completed
+  GREEN — `ubuntu-latest` success, `windows-latest` success, `windows x64 release
+  artifact` success, `msrv (rust 1.80)` success. The `windows-latest` job is exactly
+  the one that failed with `OSError: [WinError 193] %1 is not a valid Win32
+  application` in the old-head run `46779618786`; it now passes, so the
+  interpreter-prefixed launch is verified on a real Windows runner and not only
+  argued from the POSIX run. The old-head run is NOT reused as a gate.
+- The repository-wide `cancel-stale` workflow also reported a red check on this head.
+  Its finding is not about this branch's code: it is "screen-cleanup: run 46813698909
+  still pending after a successful cancel request", and that run is the CAMPAIGN
+  branch's queued screen run, which has since finished as `cancelled`. It is a
+  repository-hygiene check over all branches, not a gate on this change.

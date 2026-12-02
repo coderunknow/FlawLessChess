@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import random
+import shutil
 import sys
 import tempfile
 from argparse import Namespace
@@ -438,6 +440,467 @@ def test_candidate_env_identity_records_both_switches() -> None:
                 _os.environ[k] = v
 
 
+def test_replicates_with_different_module_masks_cannot_be_combined() -> None:
+    """The module mask is part of the run identity, exactly like the ablation mask.
+
+    The paired A/B screen runs ONE binary in two configurations, so a pooled
+    summary that mixes two module masks would be meaningless. The aggregation
+    must refuse the mix instead of quietly producing a number.
+    """
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "runs"
+        suite_lines = random_legal_opening_lines(100, 59)
+        for run_no in range(1, 4):
+            run = root / f"replicate-{run_no}"
+            match = run / "match"
+            match.mkdir(parents=True)
+            rb.write_openings(run / "openings.used.txt", suite_lines, 20261124 + run_no)
+            games: list[dict] = []
+            for index, (name, _moves) in enumerate(suite_lines):
+                pair = make_pair(name, "1-0", "1/2-1/2")
+                for row in pair:
+                    row["schedule_index"] = index * 2 + (0 if row["color_pair"] == "AB" else 1)
+                games.extend(pair)
+            (match / "games.jsonl").write_text(
+                "".join(json.dumps(row) + "\n" for row in games), encoding="utf-8"
+            )
+            (run / "summary.json").write_text(json.dumps({"valid": True}), encoding="utf-8")
+            manifest = {
+                "kind": "relative_engine_match",
+                "profile": "extended",
+                "status": "completed",
+                "seed": 20261124 + run_no,
+                "candidate_commit": "candidate-sha",
+                "baseline_commit": "baseline-sha",
+                "candidate_binary": {"sha256": "c" * 64},
+                "baseline_binary": {"sha256": "b" * 64},
+                "opening_suites": [{"path": "suite.txt", "sha256": "a" * 64}],
+                "opening_order_file": "openings.used.txt",
+                "opening_order_sha256": rb.sha256_file(run / "openings.used.txt"),
+                "flawless_ablate": "",
+                "candidate_modules": "king_attack" if run_no != 2 else "",
+                "baseline_modules": "",
+                "elapsed_seconds": 1.0,
+            }
+            (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        out = Path(td) / "aggregate-mixed-modules"
+        code = rb.aggregate_runs(Namespace(runs_root=str(root), out=str(out), bootstrap_seed=75))
+        result = json.loads((out / "aggregate-summary.json").read_text(encoding="utf-8"))
+        check(code != 0, "replicates under different module masks cannot be combined")
+        check(not result["valid"], "mixed module masks invalidate the aggregate")
+        check(any("module masks differ" in e for e in result["validation_errors"]),
+              "the mixed module mask is reported as a validation error")
+
+
+# ---------------------------------------------------------------------------
+# The paired same-commit comparison: ONE binary, TWO configurations.
+#
+# The stub engine below is a real UCI engine (python-chess based) that records the
+# environment it was started with. It is what makes the per-side isolation
+# testable end to end: the candidate process and the baseline process are the
+# SAME executable, so the only thing that can tell them apart is the
+# environment each one was handed.
+# ---------------------------------------------------------------------------
+
+STUB_ENGINE = r'''
+import os
+import sys
+
+import chess
+
+LOG = os.environ.get("STUB_ENV_LOG", "")
+if LOG:
+    with open(LOG, "a") as fh:
+        fh.write("modules=%s|ablate=%s\n" % (
+            os.environ.get("FLAWLESS_MODULES", ""),
+            os.environ.get("FLAWLESS_ABLATE", ""),
+        ))
+
+board = chess.Board()
+print("id name stub", flush=True)
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        break
+    parts = line.split()
+    if not parts:
+        continue
+    cmd = parts[0]
+    if cmd == "uci":
+        print("uciok", flush=True)
+    elif cmd == "isready":
+        print("readyok", flush=True)
+    elif cmd == "setoption":
+        pass
+    elif cmd == "ucinewgame":
+        board = chess.Board()
+    elif cmd == "position":
+        board = chess.Board()
+        if "moves" in parts:
+            for token in parts[parts.index("moves") + 1:]:
+                board.push_uci(token)
+    elif cmd == "go":
+        moves = list(board.legal_moves)
+        if not moves:
+            print("bestmove 0000", flush=True)
+            continue
+        pick = None
+        for move in moves:
+            board.push(move)
+            mated = board.is_checkmate()
+            board.pop()
+            if mated:
+                pick = move
+                break
+        if pick is None:
+            pick = moves[0]
+        print("bestmove " + pick.uci(), flush=True)
+    elif cmd == "quit":
+        break
+'''
+
+
+def write_stub_engine(path: Path) -> Path:
+    """Write the stub engine as a Python script and return its path.
+
+    The stub is a `.py` file, so the harness starts it THROUGH THE INTERPRETER
+    (`relative_benchmark.engine_command`): Windows has no shebang support and
+    `CreateProcess` needs an executable image, so it rejects a script with
+    "%1 is not a valid Win32 application" (hosted run 46779618786). The shebang
+    line is kept so the file also runs directly on POSIX.
+    """
+    script = path if path.suffix == ".py" else path.with_suffix(".py")
+    script.write_text(f"#!{sys.executable}\n" + STUB_ENGINE, encoding="utf-8")
+    script.chmod(0o755)
+    return script
+
+
+def test_a_python_engine_is_started_through_the_interpreter() -> None:
+    """The harness must be able to START the stub engine on EVERY platform.
+
+    Windows has no shebang support and `CreateProcess` needs an executable image, so
+    a `.py` engine has to be started as `<interpreter> <script> uci`. The command is
+    a whitespace-free token list, because `scripts/match.py` splits it on whitespace.
+    The rule is platform-INDEPENDENT on purpose: then this POSIX run checks exactly
+    the command shape the Windows runner needs.
+    """
+    with tempfile.TemporaryDirectory() as td:
+        stub = write_stub_engine(Path(td) / "stub_engine.py")
+        command = rb.engine_command(stub)
+        tokens = command.split()
+        check(tokens[0] == sys.executable,
+              "a python engine is started through the current interpreter")
+        check(tokens[1] == str(stub), "the script is the interpreter's first argument")
+        check(tokens[-1] == "uci", "the engine command ends with the uci argument")
+        check(len(tokens) == 3, f"the engine command carries no extra token ({command!r})")
+        check(all(not any(ch.isspace() for ch in token) for token in tokens),
+              "every token of the engine command is whitespace-free")
+
+
+def test_a_native_binary_is_started_directly() -> None:
+    """A real engine binary is not wrapped in anything: it is started as it is."""
+    binary = Path("target") / "release" / "flawless"
+    check(rb.engine_command(binary) == f"{binary} uci",
+          "a native binary is started directly, without an interpreter in front")
+
+
+def test_an_engine_path_with_whitespace_is_refused() -> None:
+    """`match.py` splits the command on whitespace, so a spaced path cannot be run."""
+    try:
+        rb.engine_command(Path("/opt/engines/has space/flawless"))
+    except SystemExit as exc:
+        check("whitespace" in str(exc),
+              "the harness refuses an engine path that contains whitespace")
+    else:
+        check(False, "the harness refuses an engine path that contains whitespace")
+
+
+def test_a_truncated_match_manifest_is_a_validation_error_not_a_crash() -> None:
+    """A match that dies during engine startup leaves an EMPTY manifest behind.
+
+    Parsing it blindly raises a JSON decode error and hides the real cause, so the
+    harness has to report it as a validation error and keep going.
+    """
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        errors: list[str] = []
+        missing = rb._read_match_manifest(tmp / "meta.json", errors)
+        check(missing == {}, "a missing match manifest is reported, not raised")
+        check(any("missing" in e for e in errors),
+              "the missing match manifest becomes a validation error")
+        empty = tmp / "empty.json"
+        empty.write_text("", encoding="utf-8")
+        errors = []
+        parsed = rb._read_match_manifest(empty, errors)
+        check(parsed == {}, "an empty match manifest is reported, not raised")
+        check(any("empty" in e for e in errors),
+              "the empty match manifest becomes a validation error")
+        broken = tmp / "broken.json"
+        broken.write_text("{not json", encoding="utf-8")
+        errors = []
+        parsed = rb._read_match_manifest(broken, errors)
+        check(parsed == {}, "a corrupt match manifest is reported, not raised")
+        check(any("not valid JSON" in e for e in errors),
+              "the corrupt match manifest becomes a validation error")
+
+
+def _is_mate(board: chess.Board, move: chess.Move) -> bool:
+    board.push(move)
+    mated = board.is_checkmate()
+    board.pop()
+    return mated
+
+
+def mate_in_one_openings(count: int, seed: int) -> list[tuple[str, list[str]]]:
+    """Openings that leave the side to move with a mate in one, so every game ends at once."""
+    rng = random.Random(seed)
+    found: list[tuple[str, list[str]]] = []
+    seen: set[tuple] = set()
+    while len(found) < count:
+        board = chess.Board()
+        moves: list[str] = []
+        for _ in range(200):
+            legal = list(board.legal_moves)
+            if not legal:
+                break
+            move = rng.choice(legal)
+            board.push(move)
+            moves.append(move.uci())
+            if board.is_game_over(claim_draw=True):
+                break
+            if any(_is_mate(board, candidate) for candidate in board.legal_moves):
+                key = (board.board_fen(), board.turn, board.castling_rights, board.ep_square)
+                if key not in seen:
+                    seen.add(key)
+                    found.append((f"Stub opening {len(found):03d}", list(moves)))
+                break
+    if len(found) < count:
+        raise AssertionError(f"only found {len(found)} mate-in-one openings, wanted {count}")
+    return found
+
+
+def test_the_same_commit_baseline_identity_is_validated() -> None:
+    """The same-commit baseline is the candidate's own binary, and nothing else."""
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        binary = tmp / "flawless"
+        binary.write_bytes(b"candidate binary\n")
+        copy = tmp / "flawless-copy"
+        copy.write_bytes(b"candidate binary\n")
+        other = tmp / "flawless-other"
+        other.write_bytes(b"a different binary\n")
+        sha = "a" * 40
+
+        def identity(mode: str, candidate_sha, baseline_sha, cand: Path, base: Path,
+                     candidate_modules: str = "king_attack", baseline_modules: str = "") -> dict:
+            return rb.resolve_baseline_identity(
+                mode, candidate_sha, baseline_sha, cand, base, candidate_modules, baseline_modules
+            )
+
+        def refused(**kwargs) -> bool:
+            try:
+                identity(**kwargs)
+            except SystemExit:
+                return True
+            return False
+
+        check(refused(mode="nonsense", candidate_sha=sha, baseline_sha=sha, cand=binary, base=binary),
+              "an unknown baseline mode is refused")
+
+        # The pinned baseline is the frozen reference commit and nothing else.
+        pinned = identity("pinned", sha, rb.PINNED_BASELINE_SHA, binary, other)
+        check(pinned["baseline_mode"] == "pinned", "the pinned mode is recorded as pinned")
+        check(pinned["baseline_reference"] == rb.PINNED_BASELINE_SHA,
+              "the pinned baseline reference is the frozen commit")
+        check(pinned["baseline_commit"] == rb.PINNED_BASELINE_SHA,
+              "the pinned baseline commit is the frozen commit")
+        check(refused(mode="pinned", candidate_sha=sha, baseline_sha=sha, cand=binary, base=binary),
+              "the pinned mode refuses a baseline commit that is not the frozen reference")
+
+        # The same-commit baseline needs the candidate commit, and it IS that commit.
+        check(refused(mode="same-commit", candidate_sha=None, baseline_sha=None, cand=binary, base=binary),
+              "the same-commit mode refuses a run without a candidate commit")
+        check(refused(mode="same-commit", candidate_sha=sha, baseline_sha="b" * 40,
+                      cand=binary, base=binary),
+              "the same-commit mode refuses a baseline commit that is not the candidate commit")
+        check(refused(mode="same-commit", candidate_sha=sha, baseline_sha=rb.PINNED_BASELINE_SHA,
+                      cand=binary, base=binary),
+              "the same-commit mode refuses an accidental pinned-baseline commit")
+
+        # Two identical module masks would measure nothing.
+        check(refused(mode="same-commit", candidate_sha=sha, baseline_sha=sha, cand=binary, base=binary,
+                      candidate_modules="king_attack", baseline_modules="king_attack"),
+              "the same-commit mode refuses two identical module masks")
+        check(refused(mode="same-commit", candidate_sha=sha, baseline_sha=sha, cand=binary, base=binary,
+                      candidate_modules="", baseline_modules=""),
+              "the same-commit mode refuses two empty module masks")
+
+        # The baseline must be the candidate's own binary: the same file, or a copy
+        # with an identical digest. A different executable is refused.
+        check(refused(mode="same-commit", candidate_sha=sha, baseline_sha=sha, cand=binary, base=other),
+              "the same-commit mode refuses a baseline binary with a different digest")
+        same_file = identity("same-commit", sha, sha, binary, binary)
+        check(same_file["baseline_commit"] == sha and same_file["baseline_reference"] == sha,
+              "the same-commit baseline commit and reference are the candidate commit")
+        copy_identity = identity("same-commit", sha, sha, binary, copy)
+        check(copy_identity["baseline_mode"] == "same-commit",
+              "a byte-identical copy of the candidate binary is accepted as the baseline")
+
+
+def test_the_module_environment_isolates_the_two_sides() -> None:
+    """The module mask and the ablation mask travel with the ENGINE PROCESS."""
+    pinned = rb.module_env_args("pinned", "king_attack", "", "space")
+    check("--white-env" in pinned and "--black-env" in pinned,
+          "the per-engine environment overrides are always handed to the match manager")
+    check("FLAWLESS_MODULES=king_attack" in pinned,
+          "the candidate module mask is handed to the white engine process")
+    check("FLAWLESS_MODULES=" in pinned,
+          "the baseline module mask is handed to the black engine process")
+    check(not any(item.startswith("FLAWLESS_ABLATE") for item in pinned),
+          "the pinned baseline is never given an ablation mask: it predates the switch")
+
+    same = rb.module_env_args("same-commit", "king_attack", "", "space")
+    check("FLAWLESS_ABLATE=space" in same,
+          "the same-commit candidate keeps the ablation it was asked for")
+    check("FLAWLESS_ABLATE=" in same,
+          "the same-commit baseline is pinned to the empty ablation mask")
+
+
+def test_a_same_commit_run_pairs_one_binary_in_two_configurations() -> None:
+    """End to end: the candidate and the baseline are the SAME executable.
+
+    The manifest and the summary have to record that, and the two engine
+    processes have to be started with different environments. Otherwise the
+    saved evidence cannot be told apart from a pinned-baseline run.
+    """
+    if shutil.which("rustc") is None:
+        print("SKIP: the same-commit end-to-end run needs the Rust toolchain on PATH")
+        return
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        stub = write_stub_engine(tmp / "stub_engine.py")
+        openings = mate_in_one_openings(2, 4242)
+        suite = tmp / "openings.txt"
+        suite.write_text(
+            "".join(f"{name}|{' '.join(moves)}\n" for name, moves in openings), encoding="utf-8"
+        )
+        log = tmp / "engine-env.log"
+        saved_counts = dict(rb.PROFILE_OPENING_COUNTS)
+        saved_env = {key: os.environ.get(key) for key in ("STUB_ENV_LOG", "FLAWLESS_ABLATE")}
+        os.environ["STUB_ENV_LOG"] = str(log)
+        # The candidate is asked to run with an ablation; the baseline must not inherit it.
+        os.environ["FLAWLESS_ABLATE"] = "space"
+        # Two openings keep the end-to-end run short: the harness itself is exercised,
+        # not the sample size (the sample size is checked by the opening-count tests).
+        rb.PROFILE_OPENING_COUNTS["quick"] = len(openings)
+        out = tmp / "run"
+        try:
+            code = rb.run_benchmark(Namespace(
+                profile="quick",
+                candidate=str(stub),
+                baseline=str(stub),
+                opening_suite=[str(suite)],
+                seed=99,
+                out=str(out),
+                candidate_sha="a" * 40,
+                baseline_sha="a" * 40,
+                baseline_mode="same-commit",
+                candidate_modules="king_attack",
+                baseline_modules="",
+            ))
+        finally:
+            rb.PROFILE_OPENING_COUNTS.clear()
+            rb.PROFILE_OPENING_COUNTS.update(saved_counts)
+            for key, value in saved_env.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+        manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+        summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+        check(code == 0, f"the same-commit run completes ({summary.get('validation_errors')})")
+        check(manifest["baseline_mode"] == "same-commit", "the manifest records the baseline mode")
+        check(manifest["baseline_commit"] == "a" * 40,
+              "the manifest records the candidate commit as the baseline commit")
+        check(manifest["baseline_reference"] == "a" * 40,
+              "the manifest records the candidate commit as the baseline reference")
+        check(manifest["candidate_modules"] == "king_attack",
+              "the manifest records the candidate module mask")
+        check(manifest["baseline_modules"] == "", "the manifest records the baseline module mask")
+        check(manifest["flawless_ablate"] == "space",
+              "the manifest records the candidate ablation mask")
+        check(manifest["baseline_ablate"] == "",
+              "the manifest records the baseline ablation mask as empty")
+        check(manifest["candidate_binary"]["sha256"] == manifest["baseline_binary"]["sha256"],
+              "the manifest records one binary on both sides")
+        check(summary["baseline_mode"] == "same-commit", "the summary records the baseline mode")
+        check(summary["candidate_modules"] == "king_attack" and summary["baseline_modules"] == "",
+              "the summary records both module masks")
+        seen = {line.strip() for line in log.read_text(encoding="utf-8").splitlines() if line.strip()}
+        check(seen == {"modules=king_attack|ablate=space", "modules=|ablate="},
+              f"the two engine processes got the two configurations ({sorted(seen)})")
+        # The match manager records the command it was given. The stub is a script,
+        # so the recorded command has to name the interpreter FIRST: that is the
+        # shape the Windows runner needs (a script is not an executable image there).
+        match_meta = json.loads((out / "match" / "meta.json").read_text(encoding="utf-8"))
+        recorded = match_meta["white_cmd"].split()
+        check(recorded[0] == sys.executable,
+              "the match manager was told to start the stub through the interpreter")
+        check(recorded[1] == str(Path(stub).resolve()),
+              "the recorded command names the stub script itself")
+        check(recorded[-1] == "uci", "the recorded command ends with the uci argument")
+
+
+def test_replicates_with_different_baseline_modes_cannot_be_combined() -> None:
+    """A pinned replicate and a same-commit replicate measure different things."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "runs"
+        suite_lines = random_legal_opening_lines(100, 61)
+        for run_no in range(1, 4):
+            run = root / f"replicate-{run_no}"
+            match = run / "match"
+            match.mkdir(parents=True)
+            rb.write_openings(run / "openings.used.txt", suite_lines, 20261124 + run_no)
+            games: list[dict] = []
+            for index, (name, _moves) in enumerate(suite_lines):
+                pair = make_pair(name, "1-0", "1/2-1/2")
+                for row in pair:
+                    row["schedule_index"] = index * 2 + (0 if row["color_pair"] == "AB" else 1)
+                games.extend(pair)
+            (match / "games.jsonl").write_text(
+                "".join(json.dumps(row) + "\n" for row in games), encoding="utf-8"
+            )
+            (run / "summary.json").write_text(json.dumps({"valid": True}), encoding="utf-8")
+            manifest = {
+                "kind": "relative_engine_match",
+                "profile": "extended",
+                "status": "completed",
+                "seed": 20261124 + run_no,
+                "candidate_commit": "candidate-sha",
+                "baseline_commit": "candidate-sha" if run_no != 2 else "baseline-sha",
+                "candidate_binary": {"sha256": "c" * 64},
+                "baseline_binary": {"sha256": "c" * 64 if run_no != 2 else "b" * 64},
+                "opening_suites": [{"path": "suite.txt", "sha256": "a" * 64}],
+                "opening_order_file": "openings.used.txt",
+                "opening_order_sha256": rb.sha256_file(run / "openings.used.txt"),
+                "flawless_ablate": "",
+                "candidate_modules": "king_attack",
+                "baseline_modules": "",
+                "baseline_mode": "same-commit" if run_no != 2 else "pinned",
+                "elapsed_seconds": 1.0,
+            }
+            (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        out = Path(td) / "aggregate-mixed-modes"
+        code = rb.aggregate_runs(Namespace(runs_root=str(root), out=str(out), bootstrap_seed=77))
+        result = json.loads((out / "aggregate-summary.json").read_text(encoding="utf-8"))
+        check(code != 0, "a pinned replicate and a same-commit replicate cannot be pooled")
+        check(not result["valid"], "mixed baseline modes invalidate the aggregate")
+        check(any("baseline modes differ" in e for e in result["validation_errors"]),
+              "the mixed baseline mode is reported as a validation error")
+
+
 def main() -> int:
     test_openings_are_verified_and_shuffle_reproducible()
     test_color_pairing_and_wdl_summary()
@@ -450,6 +913,15 @@ def main() -> int:
     test_missing_opening_order_digest_is_rejected()
     test_replicates_with_different_ablation_masks_cannot_be_combined()
     test_candidate_env_identity_records_both_switches()
+    test_replicates_with_different_module_masks_cannot_be_combined()
+    test_the_same_commit_baseline_identity_is_validated()
+    test_the_module_environment_isolates_the_two_sides()
+    test_a_python_engine_is_started_through_the_interpreter()
+    test_a_native_binary_is_started_directly()
+    test_an_engine_path_with_whitespace_is_refused()
+    test_a_truncated_match_manifest_is_a_validation_error_not_a_crash()
+    test_a_same_commit_run_pairs_one_binary_in_two_configurations()
+    test_replicates_with_different_baseline_modes_cannot_be_combined()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
 

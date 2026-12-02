@@ -17,7 +17,7 @@
 use std::sync::OnceLock;
 
 /// Term names understood by the switch. Keep in sync with `docs/ABLATIONS.md`.
-pub const TERMS: [&str; 9] = [
+pub const TERMS: [&str; 10] = [
     "space",
     "counter_move",
     "outpost",
@@ -27,6 +27,7 @@ pub const TERMS: [&str; 9] = [
     "htn",
     "king_safety",
     "king_danger",
+    "king_attack",
 ];
 
 /// Mask bit for the `space` evaluation term.
@@ -53,6 +54,10 @@ pub const KING_SAFETY: u32 = 1 << 7;
 /// geometry-based king-zone danger; ROADMAP follow-up to the known king-attack
 /// attribution weakness, see PREREGISTRATION.md).
 pub const KING_DANGER: u32 = 1 << 8;
+/// Mask bit for the `king_attack` evaluation term (attacker-material-weighted
+/// pressure on the 5x5 sphere around the king; ROADMAP follow-up to the known
+/// king-attack attribution weakness, see PREREGISTRATION.md).
+pub const KING_ATTACK: u32 = 1 << 9;
 
 /// Maps a term name to its mask bit. Unknown names map to `0`, i.e. they disable nothing.
 pub fn term_bit(name: &str) -> u32 {
@@ -66,6 +71,7 @@ pub fn term_bit(name: &str) -> u32 {
         "htn" => HTN,
         "king_safety" => KING_SAFETY,
         "king_danger" => KING_DANGER,
+        "king_attack" => KING_ATTACK,
         _ => 0,
     }
 }
@@ -131,13 +137,14 @@ pub fn is_disabled(bit: u32) -> bool {
 /// remain fully shipped — code, tests, switches, ablation and overhead
 /// measurements — as opt-in features; the classical terms (space,
 /// counter_move, outpost) stay enabled by default as before.
-pub const MODULE_TERMS: [&str; 6] = [
+pub const MODULE_TERMS: [&str; 7] = [
     "pawn_structure",
     "fortress",
     "progress",
     "htn",
     "king_safety",
     "king_danger",
+    "king_attack",
 ];
 
 fn module_bit(name: &str) -> u32 {
@@ -256,7 +263,7 @@ mod tests {
         // "all" is expanded by module_mask() (the env reader); the helper parses lists. */
         assert_eq!(
             MODULE_TERMS.iter().fold(0u32, |acc, t| acc | term_bit(t)),
-            PAWN_STRUCTURE | FORTRESS | PROGRESS | HTN | KING_SAFETY | KING_DANGER
+            PAWN_STRUCTURE | FORTRESS | PROGRESS | HTN | KING_SAFETY | KING_DANGER | KING_ATTACK
         );
         assert_eq!(
             mask_from_spec_with("htn,king_safety", &MODULE_TERMS),
@@ -304,6 +311,20 @@ mod tests {
         assert_ne!(COUNTER_MOVE, OUTPOST);
         assert_eq!(term_bit("nonexistent"), 0);
         assert_eq!(term_bit("space"), SPACE);
+    }
+
+    /// The three king terms are separate switches with separate bits: the
+    /// classical `king_safety` attack-unit score, the `king_danger` zone-square
+    /// unit count and the `king_attack` attacker-material weighted sphere
+    /// pressure.
+    #[test]
+    fn king_terms_have_distinct_bits() {
+        assert_ne!(KING_SAFETY, KING_DANGER);
+        assert_ne!(KING_SAFETY, KING_ATTACK);
+        assert_ne!(KING_DANGER, KING_ATTACK);
+        assert_eq!(term_bit("king_attack"), KING_ATTACK);
+        assert_eq!(parse_spec("king_attack"), vec!["king_attack"]);
+        assert_eq!(parse_spec("king_safety,king_attack").len(), 2);
     }
 
     #[test]
