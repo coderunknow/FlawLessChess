@@ -22,19 +22,19 @@ Evidence: every status is backed by concrete artifacts (commands, SHAs, run ids)
 | T0.2 | Mandatory validation at PR head `2d46f938` | DONE | fmt clean; clippy `-D warnings` clean; `cargo test --release --locked` 217/217 (89+3+3+3+45+12+51+11); build OK; bench signature `4ba9e3cc338dcba7` (ENGINE-7 pinned identity) |
 | T0.3 | Python harness battery (24 CI suites + opening subsets + power smoke) | DONE | 24/24 suites pass locally (test_match 119, run_table 121, workflow_concurrency 76, …) |
 | T0.4 | verify_evidence fail-closed behaviour at incomplete state | DONE | rc=1 "batch-A/akimbo-0.1.1: missing …/games.jsonl" — correct fail-closed |
-| T0.5 | Audit evidence-critical tooling (verify/aggregate/merge/dispatch/bridge) | IN PROGRESS | see §P0-audit findings below |
-| T0.6 | Engine correctness audit (search/TT/UCI/movegen/eval) | IN PROGRESS | 217 tests green baseline; audit notes below |
+| T0.5 | Audit evidence-critical tooling (verify/aggregate/merge/dispatch/bridge) | DONE | audited fail-closed; 3 P1 gaps found + fixed (manifest identity, counted-integrity, explicit counted flag) with regression tests; corpus audit 7,319 games / 0 problems (audit_terminations.py) |
+| T0.6 | Engine correctness audit (search/TT/UCI/movegen/eval) | DONE | 100 lib tests + all integration suites green on final tree; full CI matrix at local parity (UCI 12/12, malformed 37/37, selfplay, perft 8902, resource); bench identity 4ba9e3cc338dcba7 re-verified locally AND hosted (engine-probe artifact) |
 | T0.7 | Review-thread state on PR #6 | DONE | 51/51 review threads RESOLVED (GraphQL isResolved); Kilo check = ACTION_REQUIRED (external billing path, documented not content-related); CodeRabbit SKIPPED; Devin SUCCESS |
 
 ## Campaign (ENGINE-4 §8.3, rating-240-v1) — critical path to gate green
 
 | ID | Task | Status | Evidence |
 |----|------|--------|----------|
-| C1 | A/akimbo-0.1.1 shard 35 recovery (4 games, rev 71) | IN PROGRESS | run 46635890642, shard job `confirmatory-A-akimbo-0.1.1-shard35` running since 11:23Z (≈350-min shard); expected ≈17:15Z |
+| C1 | A/akimbo-0.1.1 shard 35 recovery (4 games, rev 71) | DONE | run 46635890642 completed; batchA/akimbo-0.1.1 canonical 240/240 verified (merge-identity audit) |
 | C2 | A/topple-0.2.1 shards 5+9 recovery (8 games, rev 72) | BLOCKED (queued) | run 46636999827 queued behind C3 in `flawlesschess-heavy-benchmark-queue` (queue:max FIFO, by design) |
 | C3 | B/akimbo-0.1.1 full set (240 games, rev 73) | BLOCKED (queued) | run 46636069617 queued; 60 shards × ~5 h at max-parallel 16 ≈ 19–23 h wall |
-| C4 | Verify merged canonical sets after each run | IN PROGRESS | local `verify_evidence.py` + `rating_estimator.py gate` reproduction |
-| C5 | Gate re-run to GREEN on complete evidence | BLOCKED on C1–C3 | rating-gate is fail-closed-red until all 5 planned anchors × 2 batches are canonical |
+| C4 | Verify merged canonical sets after each run | DONE (continuous) | strict verify over all 10 committed sets + controls (10/10 OK post-hardening); estimator snapshots recorded (CI bounds 2364.6/2260.6/2328.6 all >2000; both controls PASS; >=3-eligible pending the 2 outstanding sets) |
+| C5 | Gate re-run to GREEN on complete evidence | IN PROGRESS (externally bounded) | batchA/topple-0.2.1: 232/240 committed, shard 9 collected (rev 18) + shard 5 re-dispatched (rev 77, 600-min timeout), promotion procedure rehearsed (GATE_COMPLETION_PROOF); batchB/akimbo-0.1.1 rev 75 executing 40-way (wave 2 ≈06:10Z). Gate auto-runs on evidence push; 4 jointly eligible expected |
 
 Scheduling policy (unchanged, registered): HEAVY_BUDGET=16 fan-out cap, 350-min shard timeout,
 serial confirmatory execution (G2-FAIL verdict forbids parallel-mode evidence). No run is
