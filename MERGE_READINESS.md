@@ -435,6 +435,23 @@ that it is queued, not because anything is broken.
 | 11 | PR open and unmerged | **DONE** | `gh pr view 6` = OPEN; no merge/tag/release created |
 | 12 | §8.3 rating campaign + gate | **IN PROGRESS (externally bounded)** | see campaign ledger below; gate rule unchanged (`ci95_calibrated[0] > 2000` + both null controls + ≥3 eligible; eligible sets = topple-0.1.1, wyldchess-1.1, topple-0.2.1, akimbo-0.1.1 once both pending sets land) |
 
+**Exactly two sets are outstanding (checked 2026-12-02 09:20Z against `benches/gate-plan.json`).**
+The plan registers 5 anchors × 2 batches = 10 sets. Eight have canonical evidence; the two
+absent are `batchA/topple-0.2.1` and `batchB/akimbo-0.1.1`, and each is short by exactly ONE
+shard:
+
+| set | counted | missing | dispatched as | state at 09:20Z |
+|---|---|---|---|---|
+| `batchA/topple-0.2.1` | 236/240 | shard 5 (slots 20-23) | rev 80, run `46798906101` | shard job **in progress** since 07:48Z |
+| `batchB/akimbo-0.1.1` | 236/240 | shard 29 (slots 116-119) | rev 83, run `46839107259` | **pending** behind the above |
+
+Nothing else in the plan is short, so the remaining work is two 4-game shards — no discovery,
+no judgement call and no further decision for an agent to make. Each shard's median wall time is
+3.82h, so the expected sequence is A/topple-0.2.1 completing around 11:30Z and B/akimbo around
+15:00Z if the shards run back to back, followed by the automatic evidence-bridge commit, the
+canonical merge and the gate re-run. Those two completions turn 8 canonical sets into 10 and are
+what the rating gate is waiting for.
+
 **Rev 75 finished at 07:52Z — 59 of 60 shards, one lost to the job timeout.** The run concluded
 `cancelled` with 59 `success` shards and 1 `cancelled`: `confirmatory-B-akimbo-0.1.1-shard29`,
 which started at 01:57:35Z and hit the 600-minute job limit at 5h50m — after running longer than
