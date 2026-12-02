@@ -789,8 +789,10 @@ def test_a_same_commit_run_pairs_one_binary_in_two_configurations() -> None:
         saved_counts = dict(rb.PROFILE_OPENING_COUNTS)
         saved_env = {key: os.environ.get(key) for key in ("STUB_ENV_LOG", "FLAWLESS_ABLATE")}
         os.environ["STUB_ENV_LOG"] = str(log)
-        # The candidate is asked to run with an ablation; the baseline must not inherit it.
-        os.environ["FLAWLESS_ABLATE"] = "space"
+        # A same-commit comparison carries NO ablation: the baseline is pinned to the empty
+        # ablation mask, so an ablated candidate would differ from it in more than the module
+        # (refused by run_benchmark; see test_same_commit_refuses_an_ablated_candidate).
+        os.environ["FLAWLESS_ABLATE"] = ""
         # Two openings keep the end-to-end run short: the harness itself is exercised,
         # not the sample size (the sample size is checked by the opening-count tests).
         rb.PROFILE_OPENING_COUNTS["quick"] = len(openings)
@@ -828,8 +830,8 @@ def test_a_same_commit_run_pairs_one_binary_in_two_configurations() -> None:
         check(manifest["candidate_modules"] == "king_attack",
               "the manifest records the candidate module mask")
         check(manifest["baseline_modules"] == "", "the manifest records the baseline module mask")
-        check(manifest["flawless_ablate"] == "space",
-              "the manifest records the candidate ablation mask")
+        check(manifest["flawless_ablate"] == "",
+              "the manifest records the candidate ablation mask as empty")
         check(manifest["baseline_ablate"] == "",
               "the manifest records the baseline ablation mask as empty")
         check(manifest["candidate_binary"]["sha256"] == manifest["baseline_binary"]["sha256"],
@@ -838,7 +840,7 @@ def test_a_same_commit_run_pairs_one_binary_in_two_configurations() -> None:
         check(summary["candidate_modules"] == "king_attack" and summary["baseline_modules"] == "",
               "the summary records both module masks")
         seen = {line.strip() for line in log.read_text(encoding="utf-8").splitlines() if line.strip()}
-        check(seen == {"modules=king_attack|ablate=space", "modules=|ablate="},
+        check(seen == {"modules=king_attack|ablate=", "modules=|ablate="},
               f"the two engine processes got the two configurations ({sorted(seen)})")
         # The match manager records the command it was given. The stub is a script,
         # so the recorded command has to name the interpreter FIRST: that is the
@@ -901,6 +903,78 @@ def test_replicates_with_different_baseline_modes_cannot_be_combined() -> None:
               "the mixed baseline mode is reported as a validation error")
 
 
+def test_same_commit_refuses_an_ablated_candidate() -> None:
+    """An ablated same-commit candidate is refused before any engine is started.
+
+    The baseline is pinned to the empty ablation mask in this mode, so a non-empty
+    FLAWLESS_ABLATE would change the ablation AND the module between the two sides.
+    """
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        stub = write_stub_engine(tmp / "stub_engine.py")
+        openings = mate_in_one_openings(1, 77)
+        suite = tmp / "openings.txt"
+        suite.write_text("".join(f"{n}|{' '.join(m)}\n" for n, m in openings), encoding="utf-8")
+        saved_counts = dict(rb.PROFILE_OPENING_COUNTS)
+        saved_env = os.environ.get("FLAWLESS_ABLATE")
+        os.environ["FLAWLESS_ABLATE"] = "space"
+        rb.PROFILE_OPENING_COUNTS["quick"] = len(openings)
+        refused = False
+        try:
+            rb.run_benchmark(Namespace(
+                profile="quick", candidate=str(stub), baseline=str(stub),
+                opening_suite=[str(suite)], seed=7, out=str(tmp / "run"),
+                candidate_sha="a" * 40, baseline_sha="a" * 40,
+                baseline_mode="same-commit", candidate_modules="king_attack",
+                baseline_modules="",
+            ))
+        except SystemExit as exc:
+            refused = "refuses a non-empty FLAWLESS_ABLATE" in str(exc)
+        finally:
+            rb.PROFILE_OPENING_COUNTS.clear()
+            rb.PROFILE_OPENING_COUNTS.update(saved_counts)
+            if saved_env is None:
+                os.environ.pop("FLAWLESS_ABLATE", None)
+            else:
+                os.environ["FLAWLESS_ABLATE"] = saved_env
+        check(refused, "the same-commit run with an ablated candidate is refused")
+        check(not (tmp / "run").exists(), "a refused run writes no evidence directory")
+
+
+def test_module_masks_are_compared_by_effective_configuration() -> None:
+    """`all` and its explicit expansion are ONE configuration; a typo is never a no-op."""
+    from module_spec import effective_module_terms as eff  # noqa: WPS433 (test-local import)
+
+    explicit = "pawn_structure,fortress,progress,htn,king_safety,king_danger,king_attack"
+    check(eff("all") == eff(explicit), "`all` equals its explicit expansion")
+    check(eff("") == eff("   ") == frozenset(), "empty and blank specs are the OFF configuration")
+    check(eff(" htn , htn ,") == frozenset({"htn"}), "stray separators and duplicates collapse")
+    refused = False
+    try:
+        eff("king_attack,bogus")
+    except SystemExit:
+        refused = True
+    check(refused, "an unknown module term is refused, not silently ignored")
+    same = False
+    try:
+        rb.resolve_baseline_identity(
+            "same-commit", "a" * 40, "a" * 40, Path(__file__), Path(__file__),
+            "all", explicit,
+        )
+    except SystemExit as exc:
+        same = "two different effective module configurations" in str(exc)
+    check(same, "same-commit masks that name one configuration are refused")
+    pinned_refused = False
+    try:
+        rb.resolve_baseline_identity(
+            "pinned", None, rb.PINNED_BASELINE_SHA, Path(__file__), Path(__file__),
+            "king_attack", "htn",
+        )
+    except SystemExit:
+        pinned_refused = True
+    check(pinned_refused, "the pinned baseline refuses a module mask it cannot honour")
+
+
 def main() -> int:
     test_openings_are_verified_and_shuffle_reproducible()
     test_color_pairing_and_wdl_summary()
@@ -921,6 +995,8 @@ def main() -> int:
     test_an_engine_path_with_whitespace_is_refused()
     test_a_truncated_match_manifest_is_a_validation_error_not_a_crash()
     test_a_same_commit_run_pairs_one_binary_in_two_configurations()
+    test_same_commit_refuses_an_ablated_candidate()
+    test_module_masks_are_compared_by_effective_configuration()
     test_replicates_with_different_baseline_modes_cannot_be_combined()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0

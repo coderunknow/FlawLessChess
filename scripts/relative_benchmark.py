@@ -30,6 +30,7 @@ import chess
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stats  # noqa: E402
+from module_spec import MODULE_VOCABULARY, effective_module_terms  # noqa: E402,F401
 
 CANDIDATE_NAME = "candidate"
 BASELINE_NAME = "baseline"
@@ -45,6 +46,7 @@ PROFILE_OPENING_COUNTS = {"quick": 20, "screen": 100, "extended": 100}
 # The frozen reference the baseline is pinned to, unless the run is a paired same-commit
 # comparison (see `resolve_baseline_identity`).
 PINNED_BASELINE_SHA = "6ab5b3349264c6c0a740c433ce454f8e1fed698a"
+
 
 
 def candidate_env_identity() -> dict[str, str]:
@@ -431,6 +433,13 @@ def resolve_baseline_identity(
     if baseline_mode == "pinned":
         if baseline_sha and baseline_sha != PINNED_BASELINE_SHA:
             raise SystemExit(f"benchmark baseline SHA is not the frozen reference: {baseline_sha}")
+        # The frozen reference predates the module switch and ignores FLAWLESS_MODULES, so a
+        # non-empty baseline mask would be recorded as if it had been applied. Refuse it.
+        if effective_module_terms(baseline_modules):
+            raise SystemExit(
+                "the pinned baseline predates the module switch and cannot take a module mask "
+                f"(got {baseline_modules!r})"
+            )
         return {
             "baseline_mode": baseline_mode,
             "baseline_commit": baseline_sha,
@@ -445,11 +454,13 @@ def resolve_baseline_identity(
             "the same-commit baseline must be the candidate commit "
             f"({candidate_sha}), not {baseline_sha}"
         )
-    if candidate_modules == baseline_modules:
+    # Compare the EFFECTIVE configurations, not the spellings: `all` and its explicit
+    # expansion are the same configuration, and an unknown term is refused, not ignored.
+    if effective_module_terms(candidate_modules) == effective_module_terms(baseline_modules):
         raise SystemExit(
-            "the same-commit comparison needs two different module masks "
+            "the same-commit comparison needs two different effective module configurations "
             f"(candidate {candidate_modules!r}, baseline {baseline_modules!r}); "
-            "identical masks would measure nothing"
+            "identical configurations would measure nothing"
         )
     # The baseline must be the candidate's own binary: the same file, or a different
     # file with an identical digest. Either way the two engine processes are the same
@@ -481,6 +492,17 @@ def run_benchmark(args: argparse.Namespace) -> int:
         if args.baseline_modules is None
         else args.baseline_modules
     )
+    # Validate BOTH masks before anything is started (unknown terms are refused).
+    candidate_terms = effective_module_terms(candidate_modules)
+    baseline_terms = effective_module_terms(baseline_modules)
+    if args.baseline_mode == "same-commit" and os.environ.get("FLAWLESS_ABLATE", "").strip():
+        # The same-commit baseline is pinned to the empty ablation mask, so a non-empty
+        # ablation would change the candidate's ABLATION as well as its module mask and the
+        # comparison could no longer isolate the module.
+        raise SystemExit(
+            "the same-commit comparison refuses a non-empty FLAWLESS_ABLATE: the baseline is "
+            "pinned to the empty ablation mask, so the two sides would differ in more than the module"
+        )
     out = Path(args.out).resolve()
     if out.exists():
         raise SystemExit(f"refusing to overwrite existing benchmark evidence directory: {out}")
@@ -591,6 +613,9 @@ def run_benchmark(args: argparse.Namespace) -> int:
         # comparison are indistinguishable in the saved evidence.
         "candidate_modules": candidate_modules,
         "baseline_modules": baseline_modules,
+        # The EFFECTIVE configurations the two processes enable (the record of what ran).
+        "candidate_effective_modules": sorted(candidate_terms),
+        "baseline_effective_modules": sorted(baseline_terms),
         "per_side_modules_applies_to": "candidate and baseline processes, per side",
         "statistics": {
             "bootstrap_replicates": BOOTSTRAP_REPLICATES,

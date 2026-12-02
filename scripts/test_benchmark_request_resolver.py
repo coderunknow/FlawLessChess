@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -103,6 +104,10 @@ def resolve(request: dict) -> tuple[int, str, str]:
         (Path(td) / "benches" / "benchmark-request.json").write_text(
             json.dumps(request), encoding="utf-8"
         )
+        # The job runs from the repository root, where the resolver finds its shared helper under
+        # scripts/ (`sys.path.insert(0, "scripts")`). The temp directory must reproduce that layout.
+        (Path(td) / "scripts").mkdir()
+        shutil.copy2(REPO_ROOT / "scripts" / "module_spec.py", Path(td) / "scripts" / "module_spec.py")
         proc = subprocess.run(
             [sys.executable, "-c", code], capture_output=True, text=True, cwd=td
         )

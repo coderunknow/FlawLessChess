@@ -37,8 +37,15 @@ def main() -> int:
     parser.add_argument("--opening-suite", action="append", required=True)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--out", required=True)
-    parser.add_argument("--modules", default="", help="module mask handed to BOTH engines")
+    parser.add_argument(
+        "--modules",
+        default="",
+        help="FLAWLESS_MODULES value handed EXPLICITLY to BOTH engine processes "
+             "(default: the empty mask, i.e. the OFF/OFF control)",
+    )
     args = parser.parse_args()
+    # Validate the mask (an unknown term is refused, never silently ignored).
+    module_terms = rb.effective_module_terms(args.modules)
 
     out = Path(args.out).resolve()
     if out.exists():
@@ -73,9 +80,17 @@ def main() -> int:
         "--max-replays-per-game", "0",
         "--batch-id", f"null-control-seed-{args.seed}",
     ]
-    if args.modules:
-        cmd += ["--white-env", f"FLAWLESS_MODULES={args.modules}",
-                "--black-env", f"FLAWLESS_MODULES={args.modules}"]
+    # The configuration of BOTH engine processes is pinned explicitly, whatever the runner
+    # inherited. An unset or empty override would let an inherited FLAWLESS_MODULES (or
+    # FLAWLESS_ABLATE) reach the engines while the summary recorded empty masks. The
+    # environment is set to the empty value on purpose: match.py applies overrides on top
+    # of the inherited environment, so an empty value clears the variable for that process.
+    cmd += [
+        "--white-env", f"FLAWLESS_MODULES={args.modules}",
+        "--black-env", f"FLAWLESS_MODULES={args.modules}",
+        "--white-env", "FLAWLESS_ABLATE=",
+        "--black-env", "FLAWLESS_ABLATE=",
+    ]
     started = time.monotonic()
     completed = subprocess.run(cmd, cwd=ROOT, check=False)
     elapsed = time.monotonic() - started
@@ -88,6 +103,11 @@ def main() -> int:
     summary["seed"] = args.seed
     summary["candidate_modules"] = args.modules
     summary["baseline_modules"] = args.modules
+    # The effective configuration both processes were pinned to (the record of what ran).
+    summary["candidate_effective_modules"] = sorted(module_terms)
+    summary["baseline_effective_modules"] = sorted(module_terms)
+    summary["candidate_flawless_ablate"] = ""
+    summary["baseline_flawless_ablate"] = ""
     summary["elapsed_seconds"] = round(elapsed, 3)
     summary["match_exit_code"] = completed.returncode
     summary["binary_sha256"] = rb.sha256_file(binary)
@@ -95,7 +115,14 @@ def main() -> int:
     summary["opening_order_sha256"] = rb.sha256_file(used)
     rb.write_json(out / "summary.json", summary)
     rb.print_summary(summary)
-    return 0 if completed.returncode == 0 else 1
+    # Fail closed: a noise floor that is not valid evidence must not look like success to a
+    # shell caller (an unadjudicated game at --max-moves makes the summary invalid).
+    if completed.returncode != 0:
+        return 1
+    if not summary.get("valid"):
+        print("null control INVALID: the summary reports validation errors", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

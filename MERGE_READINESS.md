@@ -418,6 +418,67 @@ retraction are recorded in `docs/ACTIONS_HALT_2026-12-01.md`. What stands: row
 runs actually finish on the final head — unproven, but for the ordinary reason
 that it is queued, not because anything is broken.
 
+**2026-12-02 ~00:20Z addendum — reconciliation onto the upstream PR #6 tip.** The
+local work was reconciled onto the upstream head with a THREE-WAY merge (the
+earlier wholesale rebase was aborted on broad add/add conflicts): upstream tip
+`570dad0` on branch `arena/247fe7df-flawlesschess` (note: the PR #6 head branch
+is NOT `pr6`), local delta 9 files / +601 −60, local tip `ec59000`.
+
+* **Row 3's suite count is 35, not 32.** Upstream registers 33; the reconciled
+  `ci.yml` registers the UNION of upstream's 33 and the two local suites
+  (`test_workflow_injection.py`, `test_probe_deadlines.py`) — one list does not
+  replace the other.
+* **Full local gate `FAILS=0`** at the EXACT pushed head `a928732` / tree
+  `b8f21e7`, **71/71 steps `rc=0`, gate exit 0**: fmt, strict Clippy (release +
+  debug), release/debug builds and test suites, all 35 Python suites, the
+  perft/legal/search differentials, the UCI protocol/malformed/extreme-args/
+  grammar probes, the interleave/resource/FEN extremes probes, BOTH `tt_bestmove`
+  probes (400 positions each, 0 failures), the searchmoves/PV-legality/mate-1/
+  multipv/negative-mate probes, the clock sweep, time-budget, the three
+  self-play clock probes, both full-game en-passant/castling/promotion probes,
+  and `head_unchanged_at_end` (clean). Release binary SHA-256 `2e6fe779…6588d12`
+  — byte-identical to the registered binary, so the merge changed no engine
+  behaviour.
+* The deadline work is CALIBRATION, not a performance fix and not a replacement
+  for ENGINE-5 (`82db83f`), which remains the registered and accepted semantic
+  correction; ENGINE-5's substantially larger tree is NOT solved by a timeout.
+  The local probe deadline is a bounded 300 s with the measured worst cases
+  (73.0 s seed 41, 98.9 s seed 43) recorded beside it; the local Rust search
+  waits are profile-scaled, and upstream's independent flat 240 s raise
+  (`822a3ea`) is preserved in the history.
+* Row 5 (hosted CI green on the exact final head) is **still PENDING**, and the
+  hosted evidence is recorded PER HEAD because the runs are per-commit:
+  * head `40e6da4` — run `46784375019`: **msrv green, ubuntu-latest green,
+    windows x64 release artifact green, windows-latest FAILED**. The failure
+  is in `scripts/test_ci_encoding.py`, a suite UPSTREAM added in `315cd93` whose
+  empirical half asserted a **Linux-specific** property (that the encoding-
+  sensitive suites must FAIL without UTF-8 mode under `LC_ALL=C`). On windows-
+  latest the locale codec is cp1252, which renders the em-dashes as mojibake
+  instead of raising, so the suites legitimately pass there and the assertion
+  failed. Upstream's CI had not completed a run since 2026-12-01T17:50:50Z, so
+  that suite had never executed on a runner; it fails identically on upstream's
+    own branch and is not caused by this branch. The fix asserts the platform-
+    independent properties (the flag pins stdout to UTF-8; the sensitive suites
+    pass with it and emit valid UTF-8) and keeps upstream's "must FAIL" requirement
+    exactly where the default codec is ASCII-only. A/B under a simulated
+    windows-latest codec environment reproduces the real failure exactly for
+    upstream's file (9 passed / 4 failed, the same four checks) and passes 15/15
+    for the fixed file.
+  * head `1331dd7` and later — no `pull_request` run has been created yet. The
+    push carrying the fix produced check suites from other apps but no GitHub
+    Actions suite, and the `synchronize`/`reopened` activity types have not
+    produced runs either; run creation for the repository as a whole paused in
+    the same window, so this is a GitHub-side eventing condition, not a defect
+    in this branch. PR #9 is healthy (`mergeable_state: clean`).
+  * The full local gate was re-run at the head carrying the fix (`1331dd7`,
+    tree `f991037`): **71/71 steps `rc=0`, `FAILS=0`, gate exit 0**, tree clean,
+    release binary SHA-256 `2e6fe779…6588d12` (unchanged, byte-identical to the
+    registered binary).
+* PR **#9** is open from `arena/1175a2a2-flawlesschess` into upstream's
+  `arena/247fe7df-flawlesschess` branch, so its diff is exactly the local
+  reconciliation rather than a copy of PR #6's content. Nothing is merged,
+  tagged, released, or published.
+
 ## Definition-of-done ledger
 
 | # | item | state | evidence |

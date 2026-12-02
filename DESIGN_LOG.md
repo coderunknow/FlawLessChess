@@ -716,3 +716,36 @@ All required hosted code/build checks passed on final audit head `2456223f5daf60
 ## 2026-11-23 12:55 UTC — deeper F-66 A/B holdout
 
 At depth 7 on 92 deterministic random legal positions (seed 2112026), F-65 pre-reuse and F-66 matched exact bestmove, score, and node count for every position; total nodes 5,581,590 each, both exits 0. No strength inference.
+
+## 2026-12-02 — Unified integration: mate-band port, default-behaviour audit (branch arena/3661c211-flawlesschess)
+
+- **Mate band (PR #2 `32ad8ab`, ported).** `eval::MAX_PLY = 128` and `eval::MATE_BOUND = MATE_SCORE - MAX_PLY`
+  replace the separate `MATE_SCORE - 100` constants in `search.rs`, `tt.rs` and `uci.rs::format_score`. A mate
+  100–128 plies from the root was outside the old band: the TT stored it root-relative and the UCI layer printed
+  `cp`. Regressions: `tests/mate_distance.rs` (8 tests, #2's file; `probe` calls adapted to the current
+  `probe(key, ply, halfmove)` signature with `halfmove = 0`, assertions unchanged). Pre-fix band is rejected by the
+  compile-time assertion `the mate band is narrower than the reachable mate range`.
+- **Progress gain orientation (PR #9 finding (d), default OFF module).** `progress` reads the PST through
+  `worst_placed_piece`'s side-normalised square (`sq ^ 56` for Black); the gain now uses the same mirror. Regression:
+  `progress_gain_uses_the_black_orientation` (fails on the raw-square code, passes on the fix). `progress` is
+  `FLAWLESS_MODULES`-gated, so the default engine is unaffected.
+- **Outpost blocker (PR #9 finding (e)) — NOT PORTED, owner decision required.** The outpost term is default ON.
+  The defect is real: a pawn push blocked by an ENEMY piece is treated as open, so the outpost bonus is withheld.
+  The fix changes default evaluation: 12-position bench nodes moved 52,972,222 → 55,078,114 (same best-move
+  signature). A default-behaviour change is a new engine identity and would invalidate the registered ENGINE-7
+  campaign evidence, so it was reverted in this branch. Proposed follow-up: ENGINE-8 under a new preregistered
+  hypothesis.
+- **Move-ordering bands (PR #2 `61dd642`) — NOT PORTED, owner decision required.** Main's quiet band is
+  `50_000 + history` with `history ∈ [0, 100_000]` (`search.rs` history clamp), i.e. `[50_000, 150_000]`. That overlaps
+  promotions (100_000+), sound captures (110_000+), and killers (80_000/90_000). Losing captures also take the
+  promotion bonus. Fixing the layout changes default move ordering, the same identity issue as above.
+- **Default-behaviour check.** After the revert and the mate-band port, the default bench reproduces `62fb30e` exactly:
+  signature `4ba9e3cc338dcba7`, 52,972,222 nodes. Note that the signature is an FNV over FEN, depth and root best move
+  only; it does not cover scores or node counts, so the node count is recorded as the stronger check.
+- **Engine-side #8 defects.** `null_control.py` pins both engines' `FLAWLESS_MODULES` and `FLAWLESS_ABLATE` explicitly and
+  fails closed on an invalid summary. `relative_benchmark.py` and the relative-benchmark workflow compare EFFECTIVE module
+  configurations (`scripts/module_spec.py`) and reject an unknown term and a non-empty baseline mask in pinned mode.
+  Same-commit runs refuse a non-empty `FLAWLESS_ABLATE`.
+- **Confirmatory parallelism (PR #9 finding (a)).** `rating-run.yml` no longer enables `--parallel-games` for confirmatory
+  shards unless `benches/diagnostics/match-parallel-validation/run-46367948837/analysis.json` records
+  `verdict_accept_parallel: true`. That verdict is `false` (G2 failed, NPS ratio 0.48–0.65).

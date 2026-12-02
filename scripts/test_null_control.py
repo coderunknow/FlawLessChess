@@ -16,6 +16,7 @@ Run: python3 scripts/test_null_control.py   (needs python-chess; no pytest requi
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -89,6 +90,59 @@ def test_the_null_control_measures_one_binary_against_itself() -> None:
         check(code2 != 0, "the control refuses to overwrite an existing evidence directory")
 
 
+def test_the_control_pins_off_off_whatever_the_runner_inherits() -> None:
+    """Both engines run the OFF/OFF configuration even if the runner exports module/ablation switches.
+
+    The parent process carries FLAWLESS_MODULES and FLAWLESS_ABLATE; the stub engine logs what
+    each engine process actually received. Every process must see the empty configuration.
+    """
+    saved = {k: os.environ.get(k) for k in ("FLAWLESS_MODULES", "FLAWLESS_ABLATE", "STUB_ENV_LOG")}
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        stub = write_stub_engine(tmp / "stub_engine.py")
+        openings = mate_in_one_openings(1, 911)
+        suite = tmp / "openings.txt"
+        suite.write_text(f"{openings[0][0]}|{' '.join(openings[0][1])}\n", encoding="utf-8")
+        log = tmp / "engine-env.log"
+        os.environ["FLAWLESS_MODULES"] = "king_attack,htn"
+        os.environ["FLAWLESS_ABLATE"] = "space"
+        os.environ["STUB_ENV_LOG"] = str(log)
+        try:
+            code, tail = run_control(stub, suite, 515, tmp / "control")
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+        check(code == 0, f"the control completes under inherited switches ({tail.strip()[-120:]})")
+        seen = {line.strip() for line in log.read_text(encoding="utf-8").splitlines() if line.strip()}
+        check(seen == {"modules=|ablate="},
+              f"both engine processes run the OFF/OFF configuration ({sorted(seen)})")
+        summary = json.loads((tmp / "control" / "summary.json").read_text(encoding="utf-8"))
+        check(summary["candidate_effective_modules"] == [] and summary["baseline_effective_modules"] == [],
+              "the summary records the effective (empty) module configuration of both sides")
+        check(summary["candidate_flawless_ablate"] == "" and summary["baseline_flawless_ablate"] == "",
+              "the summary records the empty ablation mask of both sides")
+
+
+def test_an_unknown_module_term_is_refused() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        stub = write_stub_engine(tmp / "stub_engine.py")
+        suite = tmp / "openings.txt"
+        suite.write_text("", encoding="utf-8")
+        proc = subprocess.run(
+            [sys.executable, str(HERE / "null_control.py"), "--binary", str(stub),
+             "--opening-suite", str(suite), "--seed", "1", "--out", str(tmp / "c"),
+             "--modules", "bogus"],
+            capture_output=True, text=True, timeout=120,
+        )
+        check(proc.returncode != 0 and not (tmp / "c").exists(),
+              "an unknown module term is refused before any directory is written")
+
+
+
 def test_the_control_is_usable_as_a_library() -> None:
     check(hasattr(null_control, "main"), "the control exposes a main() entry point")
     check(callable(null_control.main), "the control's main() is callable")
@@ -96,6 +150,8 @@ def test_the_control_is_usable_as_a_library() -> None:
 
 def main() -> int:
     test_the_null_control_measures_one_binary_against_itself()
+    test_the_control_pins_off_off_whatever_the_runner_inherits()
+    test_an_unknown_module_term_is_refused()
     test_the_control_is_usable_as_a_library()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0

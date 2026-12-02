@@ -493,9 +493,18 @@ jobs:
           ref: ${{ fromJson(needs.resolve.outputs.config).resolved_target_commit }}
 
       - name: Verify checkout is the frozen commit
+        env:
+          # The frozen target commit reaches the shell through an environment
+          # variable only. The resolve job validated it as 7..40 hex digits
+          # before it was published; the shell re-checks it here.
+          FROZEN_TARGET: ${{ fromJson(needs.resolve.outputs.config).resolved_target_commit }}
         run: |
+          set -euo pipefail
+          case "$FROZEN_TARGET" in
+            *[!0-9a-f]*) echo "::error::invalid frozen target commit" >&2; exit 1 ;;
+          esac
           got=$(git rev-parse HEAD)
-          want="${{ fromJson(needs.resolve.outputs.config).resolved_target_commit }}"
+          want="$FROZEN_TARGET"
           [ "$got" = "$want" ] || { echo "checkout $got != frozen $want"; exit 1; }
 
       - name: Record runner hardware and software (calibration data)
@@ -653,7 +662,13 @@ jobs:
           # than the feature keep their byte-identical serial behaviour) and only
           # within the verified CPU budget — never oversubscribe: games x
           # threads_per_engine must fit the runner's vCPU count.
-          if "--parallel-games" in open("scripts/match.py").read():
+          # Confirmatory evidence is NEVER played in parallel while the registered validation
+          # verdict is negative (analysis.json verdict_accept_parallel=false: G2 failed, the
+          # parallel/serial NPS ratios were 0.48-0.65). The verdict is read from the committed
+          # record, so the gate cannot be flipped by editing this workflow alone.
+          parallel_verdict = json.load(open("benches/diagnostics/match-parallel-validation/run-46367948837/analysis.json")).get("verdict_accept_parallel") is True
+          parallel_allowed = c["purpose"] != "confirmatory" or parallel_verdict
+          if parallel_allowed and "--parallel-games" in open("scripts/match.py").read():
               try:
                   nproc = len(os.sched_getaffinity(0))
               except AttributeError:
@@ -737,10 +752,14 @@ jobs:
       - name: Download this run's shard artifacts
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
+          case "$RUN_ID" in
+            ''|*[!0-9]*) echo "::error::invalid run id" >&2; exit 1 ;;
+          esac
           mkdir -p /tmp/shards
-          gh run download "${{ github.run_id }}" -D /tmp/shards
+          gh run download "$RUN_ID" -D /tmp/shards
           mkdir -p /tmp/shards-complete
           N=$(python3 scripts/collect_completed_shards.py --source /tmp/shards --out /tmp/shards-complete)
           echo "fully completed shard artifacts: $N"
@@ -826,8 +845,21 @@ jobs:
       - name: Commit raw evidence to the branch
         env:
           BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          # The commit message is built from these environment variables only.
+          # The resolve job validated purpose/batch/anchor_id against closed
+          # value sets before publishing them; the shell re-checks the pattern
+          # so a malformed value can never reach the commit message.
+          EVIDENCE_PURPOSE: ${{ fromJson(needs.resolve.outputs.config).purpose }}
+          EVIDENCE_BATCH: ${{ fromJson(needs.resolve.outputs.config).batch }}
+          EVIDENCE_ANCHOR: ${{ fromJson(needs.resolve.outputs.config).anchor_id }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
+          for v in "$EVIDENCE_PURPOSE" "$EVIDENCE_BATCH" "$EVIDENCE_ANCHOR" "$RUN_ID"; do
+            case "$v" in
+              ''|*[!A-Za-z0-9._-]*) echo "::error::invalid evidence commit field: $v" >&2; exit 1 ;;
+            esac
+          done
           git config user.name "flawless-evidence-bot"
           git config user.email "flawless-evidence-bot@users.noreply.github.com"
           # SAFEGUARD: evidence pushes are only ever allowed to the PR's arena
@@ -840,7 +872,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "no new evidence to commit"; exit 0
           fi
-          git commit -m "evidence: raw per-game results (${{ fromJson(needs.resolve.outputs.config).purpose }} ${{ fromJson(needs.resolve.outputs.config).batch }} ${{ fromJson(needs.resolve.outputs.config).anchor_id }}, run ${{ github.run_id }})"
+          git commit -m "evidence: raw per-game results ($EVIDENCE_PURPOSE $EVIDENCE_BATCH $EVIDENCE_ANCHOR, run $RUN_ID)"
           # NOTE: actions/checkout with ref=<head sha> leaves this job in
           # DETACHED HEAD state — "git push origin $BRANCH" is a refspec that
           # matches no local branch and fails with "src refspec ... does not

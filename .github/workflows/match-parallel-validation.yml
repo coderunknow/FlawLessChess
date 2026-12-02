@@ -79,6 +79,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # The dispatch gate diffs HEAD~1..HEAD; it needs the parent commit.
+          fetch-depth: 0
           persist-credentials: false
       - id: r
         env:
@@ -90,6 +92,17 @@ jobs:
           import_run_id="${IN_IMPORT}"
           if [ "$EVENT_NAME" = "push" ] && [ -f benches/diagnostics/match-parallel-validation-request.json ]; then
             import_run_id=$(python3 -c "import json;print(json.load(open('benches/diagnostics/match-parallel-validation-request.json')).get('artifact_import_run_id') or '')")
+          fi
+          # The imported run id is UNTRUSTED text: it arrives either as a
+          # workflow_dispatch input or as a value of the committed marker file.
+          # It is later used as a shell argument, as a directory name and inside
+          # a commit message, so it is validated HERE, fail closed, before it
+          # can reach any of them. A GitHub run id is decimal; nothing else is
+          # accepted. The value is passed on through an environment variable
+          # only — never interpolated into a `run:` body.
+          if [ -n "$import_run_id" ] && ! printf '%s' "$import_run_id" | grep -Eq '^[0-9]{1,20}$'; then
+            echo "::error::invalid artifact_import_run_id: expected 1..20 decimal digits" >&2
+            exit 2
           fi
           if [ -n "$import_run_id" ]; then mode=salvage; fi
           # Deliberate-dispatch gate (same discipline as rating-run/evidence-bridge):
@@ -107,7 +120,7 @@ jobs:
             fi
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          echo "import_run_id=$import_run_id" >> "$GITHUB_OUTPUT"
+          printf 'import_run_id=%s\n' "$import_run_id" >> "$GITHUB_OUTPUT"
           echo "resolved: mode=$mode import_run_id=$import_run_id"
 
   study:
@@ -409,15 +422,24 @@ jobs:
           echo "::notice title=salvaged study gates::verdict_accept_parallel=$verdict"
 
       - name: Commit salvaged study evidence
+        env:
+          IMPORT_RUN_ID: ${{ needs.resolve.outputs.import_run_id }}
         run: |
+          set -euo pipefail
+          # Defence in depth: the resolve job already validated this value, but
+          # the salvage job is the one that builds a path and a commit message
+          # out of it, so it re-checks before using it.
+          case "$IMPORT_RUN_ID" in
+            ''|*[!0-9]*) echo "::error::invalid imported run id" >&2; exit 1 ;;
+          esac
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          DEST="benches/diagnostics/match-parallel-validation/run-${{ needs.resolve.outputs.import_run_id }}"
+          DEST="benches/diagnostics/match-parallel-validation/run-$IMPORT_RUN_ID"
           mkdir -p "$DEST"
           cp -r /tmp/study-root/. "$DEST/"
-          echo "Salvaged from run ${{ needs.resolve.outputs.import_run_id }} artifact; analysis re-run with scripts/analyze_match_parallel_study.py (corrected color-aware scoring, fail-closed G2)." >> "$DEST/SALVAGE_NOTE.md"
+          echo "Salvaged from run $IMPORT_RUN_ID artifact; analysis re-run with scripts/analyze_match_parallel_study.py (corrected color-aware scoring, fail-closed G2)." >> "$DEST/SALVAGE_NOTE.md"
           git add "$DEST"
-          git commit -m "diagnostics: salvage study artifact of run ${{ needs.resolve.outputs.import_run_id }} + corrected analysis" || echo "nothing to commit"
+          git commit -m "diagnostics: salvage study artifact of run $IMPORT_RUN_ID + corrected analysis" || echo "nothing to commit"
           COMMIT_SHA=$(git rev-parse HEAD)
           git fetch origin "$GITHUB_REF_NAME"
           git checkout -B salvage-commit "origin/$GITHUB_REF_NAME"

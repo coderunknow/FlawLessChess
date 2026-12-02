@@ -7,6 +7,7 @@
 //!   clock context in which it was searched, including clocks reached through extensions and
 //!   quiescence; the position's repetition/Zobrist hash remains clock-independent.
 
+use crate::eval::MATE_BOUND;
 use crate::types::Move;
 
 pub const BOUND_NONE: u8 = 0;
@@ -79,8 +80,6 @@ impl std::fmt::Display for TableAllocError {
         write!(f, "could not reserve {} bytes", self.bytes)
     }
 }
-
-const MATE_BOUND: i32 = crate::eval::MATE_SCORE - 100;
 
 /// Largest power of two that is at most `n` (`n` must be at least 1).
 fn prev_power_of_two(n: usize) -> usize {

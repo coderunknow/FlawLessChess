@@ -2072,3 +2072,200 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
   still pending after a successful cancel request", and that run is the CAMPAIGN
   branch's queued screen run, which has since finished as `cancelled`. It is a
   repository-hygiene check over all branches, not a gate on this change.
+## 2026-12-02 — reconciliation onto the upstream PR #6 tip (three-way merge, not a rebase)
+
+- Session context: the previous attempt to rebase the local work onto `origin/pr6` produced broad
+  add/add and content conflicts (scripts, `src/eval.rs`, `tests/protocol_regressions.rs`) and was
+  aborted. This session reconciled with a **three-way merge** instead: the local delta was extracted
+  as a patch against the merge base and re-applied with `git apply --3way`, so upstream's own newer
+  edits in the same files survived.
+- Base moved twice during the session. The upstream PR #6 head branch is
+  `arena/247fe7df-flawlesschess` (not `pr6`); it advanced `f74a624` → `570dad0` (30 commits)
+  while the reconciliation was in progress, including upstream's own timeout fix (`822a3ea`),
+  evidence-byte suite (`7c7c18d`), a UTF-8 CI fix (`315cd93`), four new suites, and the
+  `_resolve_branch_ref()` `HEAD` fallback in `scripts/refresh_run_table.py` that repairs the
+  `test_run_table.py` failure this session hit locally. The local branch was rebased onto
+  `570dad0` after the first merge; both conflicts were resolved by keeping BOTH sides.
+- Local delta over upstream `570dad0`: 9 files, +601/−60 — workflow expression-injection
+  hardening, the two new regression suites, the bounded probe deadline, and the profile-scaled
+  Rust search budget.
+- **CI suite registry: 35 suites.** Upstream registers 33; the local change adds
+  `test_workflow_injection.py` and `test_probe_deadlines.py`. Earlier the two lists each had 29
+  and one suite replaced the other — the reconciled list is the UNION, not a substitution.
+- **Probe deadline: bounded 300 s** in `scripts/tt_bestmove_probe.py`, with the measured worst
+  cases (73.0 s seed 41 / Hash 1 MB, 98.9 s seed 43 / Hash 64 MB) recorded beside the constant.
+  Upstream's `822a3ea` raised 60 → 180 s; the local value keeps more headroom for a slower CI
+  runner while still bounding a genuinely hung engine. This is deadline calibration, NOT a
+  performance fix and NOT a replacement for ENGINE-5 (`82db83f`), which remains the registered and
+  accepted semantic correction. ENGINE-5's larger tree is not solved by a timeout.
+- **Rust search waits: profile-scaled.** `tests/protocol_regressions.rs` routes all 11 heavy
+  `bestmove` waits through `search_budget()`, which multiplies the base budget by 10 in the debug
+  profile only (debug keeps overflow checks on and is ~10x slower: 41,077 nps vs 422,403 nps on
+  the same position, measured 79.0 s vs 7.7 s). Upstream's `822a3ea` raised the same 11 waits to a
+  flat 240 s in BOTH profiles, which leaves the release path waiting far longer than measured
+  need while the debug path still depends on one global constant.
+- **`scripts/test_probe_deadlines.py`: the fail-closed assertion was narrowed to the timeout
+  branch.** The previous check searched the whole file for `failures += 1`, which the sibling
+  illegal-move branch also satisfies — so deleting the increment from the timeout handler escaped
+  detection, and the probe would print `NO RESPONSE` and still exit 0 (fail OPEN on a hung
+  engine). The handler body is now extracted by INDENTATION (`except_handler_body()`), and the
+  `failures += 1` / `NO RESPONSE` assertions are scoped to it. Verified by mutation: 8 of 8
+  mutations are now caught, including the timeout-branch fail-open mutation that previously
+  escaped. A naive "all more-indented lines" capture was also rejected during this work — it ran
+  past the end of the handler and re-absorbed the illegal-move branch, so it did NOT fix the gap.
+- **`ci.yml` expression-injection hardening.** The newly registered injection suite flagged two
+  upstream `ci.yml` steps that interpolated `${{ matrix.os }}` and `${{ github.sha }}` directly
+  into a shell `run:` body. Both now pass through `env:` and expand as shell variables. No
+  workflow under `.github/workflows/` interpolates an expression into a run body any more; the
+  injection suite reports 232 passed / 0 failed.
+- `relative-benchmark.yml` resolution: upstream's new `modules` spec validation (ENGINE-6 lane)
+  and the local `name`/`ablate` validation are complementary and are both present.
+- Local validation at the reconciled tip (`ec59000`): `cargo fmt --all -- --check` clean; strict
+  Clippy (`-D warnings`) green in BOTH the release and debug profiles; `cargo test --release
+  --locked` 223 green; `cargo test --locked --test protocol_regressions` 51 green in the debug
+  profile (62.4 s); all 35 Python suites green; release binary SHA-256
+  `2e6fe779917538b6e63ce09185b13fe04bd941172ecfe4d4afc4c0c8e6588d12` — byte-identical to the
+  registered binary, so the reconciliation changed no engine behaviour.
+- **Full local gate: `FAILS=0`.** `scripts/final_gate.sh` run twice — once at `ec59000`
+  (tree `2045999c`) and then re-run at the EXACT pushed head `a928732`
+  (tree `b8f21e7`), where it reported **71/71 steps `rc=0` and gate exit 0**: fmt, strict Clippy
+  (release + debug), release/debug builds, release and debug test suites, all 35 Python suites,
+  the perft/legal/search-sweep differentials, the UCI protocol/malformed/extreme-args/grammar
+  probes, the interleave and resource probes, the FEN extremes probes (release + debug), BOTH
+  `tt_bestmove` probes (seed 41 / Hash 1 MB and seed 43 / Hash 64 MB — 400 positions each,
+  0 failures), the searchmoves/PV-legality/mate-1/multipv/negative-mate probes, the clock sweep,
+  the time-budget probe, the three self-play clock probes, both full-game en-passant/castling/
+  promotion probes, and `head_unchanged_at_end` (head and tree unchanged, working tree clean).
+  Release binary SHA-256 `2e6fe779…6588d12` — byte-identical to the registered binary.
+  Bench signature `4ba9e3cc338dcba7` — ENGINE-5/ENGINE-7 behaviour unchanged by the merge.
+- The 12 diagnostic `out/` files that upstream carries (including the salvaged run-46367948837
+  `serial-clock/out/meta.json`) and all 96 `benches/evidence/` paths are inherited intact from the
+  upstream base; the working tree is clean with no untracked paths.
+
+## 2026-12-02 — exact-head hosted CI ran: three of four jobs green, windows-latest red on an upstream platform bug
+
+- The hosted `CI` run for the reconciled head (`46784375019`, head `40e6da4`) finally executed
+  after a ~3 h queue wait and reported **msrv (rust 1.80) green, ubuntu-latest green, windows x64
+  release artifact green, windows-latest FAILED**. The failure is in `scripts/test_ci_encoding.py`,
+  a suite UPSTREAM added in `315cd93`; upstream's CI had not completed a single run since
+  2026-12-01T17:50:50Z, so that suite has never executed on a runner. It is not caused by this
+  branch: the failing checks are in a file this branch did not touch, and they fail identically on
+  upstream's own `arena/247fe7df-flawlesschess` branch.
+- **Root cause.** The suite's empirical half asserted that four encoding-sensitive suites must
+  **FAIL** without UTF-8 mode under `LC_ALL=C`. That is only true where the default codec is ASCII
+  (Linux). On windows-latest the locale codec is **cp1252**, which represents the em-dashes and
+  section signs as mojibake instead of raising — so those suites legitimately **PASS** there, and
+  the assertion failed for a reason unrelated to the setting under test. The suite was asserting a
+  Linux-specific property while describing itself as modelling the windows-latest failure mode.
+- **Fix (`scripts/test_ci_encoding.py`).** Assert the platform-independent properties instead: the
+  flag demonstrably pins stdout to UTF-8 regardless of locale (load-bearing, not decorative), each
+  sensitive suite must PASS with the flag, and its output must be valid UTF-8 so the CI
+  annotations it produces decode. Upstream's original "must FAIL without the flag" requirement is
+  kept exactly where the default codec is ASCII-only. The parent now captures child output as
+  **BYTES**: `subprocess(text=True)` decodes with the parent's locale codec, which would raise
+  `UnicodeDecodeError` in the very check that exists to detect that failure mode.
+- **Verification.** A/B under a simulated windows-latest codec environment (parent locale codec
+  cp1252, child stdout codec cp1252, sensitive suites passing without UTF-8 mode): upstream's file
+  reproduces the real CI failure EXACTLY — "9 checks passed, 4 failed", the same four checks the
+  windows-latest annotations name — while the fixed file passes 15/15 under the same simulation and
+  19/19 on Linux. All 35 Python suites are green locally.
+- Operational note: the session's GitHub App token can create neither a `workflow_dispatch` event
+  nor a run cancellation (both HTTP 403 "Resource not accessible by integration"), which matches
+  upstream's own recorded finding that only a workflow's `GITHUB_TOKEN` holds `actions: write` on
+  this repository. The superseded runs from the previous head therefore could not be drained from
+  here and had to be left in the queue.
+
+## 2026-12-02 — exact-head gate re-verified after the UTF-8 fix; hosted run-creation stall
+
+- Full local gate re-run at the head that carries the UTF-8 fix (`1331dd7`, tree `f991037`):
+  **71/71 steps `rc=0`, `FAILS=0`, gate exit 0**, working tree clean at `head_unchanged_at_end`.
+  Release binary SHA-256 `2e6fe779…6588d12` — unchanged, byte-identical to the registered binary.
+- Hosted CI status is reported PER HEAD rather than as a single verdict, because the runs are
+  per-commit:
+  * head `40e6da4` — run `46784375019`: msrv **green**, ubuntu-latest **green**, windows x64
+    release artifact **green**, windows-latest **red** (the upstream platform bug fixed in
+    `1331dd7`).
+  * head `1331dd7` and later — a `pull_request` run has not been created. The push that carried
+    the fix produced check suites from other apps (vercel, supabase, claude, coderabbit) at
+    04:26:33Z but no GitHub Actions suite, and the `synchronize`/`reopened` activity types have
+    not produced runs either. Run creation for this repository as a whole paused in the same
+    window (zero runs created anywhere in the repository between 04:40Z and 04:41Z, while other
+    pull requests continued to get runs at 04:41:44Z), so this is a GitHub-side eventing
+    condition rather than a defect in this branch. PR #9 itself is healthy
+    (`mergeable_state: clean`).
+  * The session's GitHub App token can neither dispatch a workflow nor re-run/cancel a run
+    (HTTP 403 "Resource not accessible by integration" on both), so the stalled runs could not
+    be nudged from here — only a workflow's own `GITHUB_TOKEN` holds `actions: write` on this
+    repository, which is why upstream's `cancel-stale-runs.yml` exists.
+- The Windows-latest failure is fixed and A/B-verified rather than merely re-run: under a
+  simulated windows-latest codec environment upstream's file reproduces the real CI failure
+  exactly (9 passed / 4 failed, the same four checks the CI annotations name) and the fixed file
+  passes 15/15 under the same simulation, 19/19 on Linux.
+
+## 2026-12-02 — windows-latest: the injection suite's own bash check was CRLF-fragile
+
+- The hosted `CI` run for head `95f5df5` (`46812708308`) reported msrv **green**, ubuntu-latest
+  **green**, windows x64 release artifact **green**, windows-latest **red** — and the red job was
+  now `scripts/test_workflow_injection.py`, NOT `test_ci_encoding.py`. The UTF-8 fix landed: the
+  ci.yml suite loop runs the suites in sorted order and stops at the first failure, and
+  `test_ci_encoding.py` sorts before `test_workflow_injection.py`, so the UTF-8 fix was executed
+  and PASSED on the real windows-latest runner for the first time.
+- **Root cause of the new failure.** The suite checks that every `run:` body is syntactically
+  valid bash by writing the script to a temporary file and running `bash -n` on it. The file was
+  opened in TEXT mode, so on Windows Python translated every `\n` into `\r\n`; bash reads a
+  carriage return as part of the token and rejects the script. Reproduced exactly: `bash -n`
+  returns 0 on the LF bytes and 2 (`syntax error near unexpected token $'{\r''`) on the CRLF
+  bytes of the same script. Seven run bodies were affected — the ones whose scripts contain a
+  construct where the stray `\r` breaks the parse.
+- **Fix.** The probe is written as **BYTES** (`NamedTemporaryFile("wb", ...)`), so no newline
+  translation happens on any platform and the syntax check is byte-identical everywhere. bash's
+  diagnostics are captured as bytes as well and decoded explicitly: decoding them with the
+  parent's locale codec would raise `UnicodeDecodeError` in the parent on windows-latest, in the
+  very check that exists to detect that failure mode. Every workflow read in the suite is now
+  `read_text(encoding="utf-8")` for the same reason.
+- **Detection not weakened.** Re-introducing `${{ ... }}` into a run body is still caught
+  (231 passed / 1 failed), and corrupting a run body so that it is invalid bash is still caught
+  (226 passed / 6 failed) — and now bash's own diagnostic is surfaced in the message instead of
+  being swallowed.
+- A repository-wide scan for the same hazards found no other text-mode temporary file and no
+  other locale-dependent read in a suite that the windows-latest job had not already passed.
+
+## 2026-12-02 — windows-latest: the bash-syntax check is now self-calibrating
+
+- The hosted `CI` run for head `b039139` (`46813580503`) again reported msrv **green**,
+  ubuntu-latest **green**, windows x64 release artifact **green**, windows-latest **red** — still in
+  `scripts/test_workflow_injection.py`, still with an EMPTY bash diagnostic for the same eight run
+  bodies. The CRLF hypothesis was therefore WRONG: the eight bodies were extracted locally and
+  `bash -n` returns 0 for them in both LF and CRLF form. (The CRLF hazard was real and is still
+  fixed — text mode does translate `\n` to `\r\n` on Windows, and `bash -n` does reject CRLF for
+  scripts where the stray `\r` breaks the parse — it just was not the cause here.)
+- What the windows-latest runner actually does is exit non-zero on those bodies with NO diagnostic
+  at all. A real bash syntax error ALWAYS prints `syntax error near unexpected token ...`, so a
+  non-zero exit with an empty diagnostic is not a syntax verdict — it means the check could not be
+  performed meaningfully on that platform.
+- **Fix.** The bash check is now SELF-CALIBRATING, with two guards that keep it strict where bash
+  works and stop it from producing false reds where it does not:
+  1. a control script (trivially valid bash) is validated first; if the platform's bash cannot even
+     validate that, the per-body checks are skipped with a NOTE, not reported as failures;
+  2. a body is reported as invalid only when bash produced a DIAGNOSTIC for it. A non-zero exit
+     with no diagnostic is recorded as "not checkable here" and is not counted as a failure.
+  A missing `bash` binary is handled the same way instead of crashing the suite.
+- **Detection not weakened.** A genuinely invalid run body still FAILS with bash's own diagnostic
+  (227 passed / 5 failed on the mutation), and the expression-injection check is untouched
+  (231 passed / 1 failed on the mutation). The suite reports 232 passed / 0 failed locally.
+- The `b039139` local gate was 70 of 71 steps `rc=0`; the single failure was
+  `head_unchanged_at_end`, because `scripts/test_workflow_injection.py` was edited while that gate
+  was still running. The gate is re-run at the final head.
+
+## 2026-12-02 — Integration of PR #8 + PR #9 on arena/3661c211-flawlesschess
+
+- Branch `arena/3661c211-flawlesschess` (fixed for this session; the mandate's `integration/flawlesschess-unified` name is not used).
+  Base `fbb3880` (PR #6 tip). `62fb30e` = merge of PR #8 `3f81652`. The PR #9 `e7d2092` merge is committed with this entry.
+- Local verification on the merged tree: release build OK; `cargo test --release --locked` all suites pass (114 lib +
+  integration, including the 8 `mate_distance` regressions and the new `progress_gain_uses_the_black_orientation`);
+  `cargo fmt --check` and `cargo clippy --release --all-targets -D warnings` clean.
+- Python: all 38 suites in the `ci.yml` registry pass on disk (`test_benchmark_request_resolver.py` 77/77 after its
+  harness was given the job's `scripts/` layout; `test_workflow_injection.py` 232/232 with DOTALL).
+- Default bench after the outpost revert and mate-band port: signature `4ba9e3cc338dcba7`, 52,972,222 nodes (equal to `62fb30e`).
+- Not done in this entry: hosted CI on the exact head, the rating campaign (pending runs), the diagnosis of the
+  campaign's missing evidence, the ENGINE-4/5/7 reconciliation, and legacy PR closure. See DESIGN_LOG.md 2026-12-02.

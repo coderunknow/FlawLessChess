@@ -8,7 +8,7 @@
 //! once per `go`. `stop` / `ponderhit` act on the running search through shared, cheap
 //! primitives (`AtomicBool` + `Arc<Mutex<SearchLimits>>`).
 
-use crate::eval::MATE_SCORE;
+use crate::eval::{MATE_BOUND, MATE_SCORE};
 use crate::movegen::generate_legal;
 use crate::position::Position;
 use crate::search::{SearchLimits, SearchProgress, SearchResult, Searcher};
@@ -1050,13 +1050,16 @@ fn nps_of(nodes: u64, elapsed_ms: u64) -> u64 {
     nodes.saturating_mul(1000) / elapsed_ms.max(1)
 }
 
-fn format_score(score: i32) -> String {
+/// The UCI score string for a search score: `mate N` inside the mate band, else `cp N`.
+pub fn format_score(score: i32) -> String {
     // Scores at/above MATE_SCORE are forced-mate scores; anything beyond MATE_SCORE
     // (or far below) is clamped — it cannot represent a real position evaluation.
-    if score >= MATE_SCORE - 100 {
+    // The mate band is the shared `eval::MATE_BOUND` (MATE_SCORE - MAX_PLY): every mate the
+    // search can reach is inside it, so a long mate is reported as `mate N`, never as `cp`.
+    if score >= MATE_BOUND {
         let d = ((MATE_SCORE - score + 1) / 2).max(0);
         format!("mate {d}")
-    } else if score <= -(MATE_SCORE - 100) {
+    } else if score <= -MATE_BOUND {
         let d = ((MATE_SCORE + score + 1) / 2).max(0);
         format!("mate -{d}")
     } else {

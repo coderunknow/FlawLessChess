@@ -45,8 +45,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-pub const MAX_PLY: i32 = 128;
-const MATE_BOUND: i32 = MATE_SCORE - 100;
+use crate::eval::MATE_BOUND;
+pub use crate::eval::MAX_PLY;
 #[allow(dead_code)]
 const SOFT_GROWTH_FACTOR: u64 = 6;
 
@@ -342,7 +342,15 @@ impl<'a> Searcher<'a> {
         // never a pruning or eval effect.
         if let Some((wsq, wptype)) = self.progress_piece {
             if m.from == wsq && m.promo == PROMO_NONE {
-                let gain = crate::eval::pst_gain_mg(wptype, m.from, m.to);
+                // `worst_placed_piece` reads the table through the side-normalised square
+                // (sq ^ 56 for Black). The gain must use the same orientation: the PST is
+                // White-oriented, so a Black move read at raw squares scored the wrong way round.
+                let (nfrom, nto) = if us == WHITE {
+                    (m.from, m.to)
+                } else {
+                    (m.from ^ 56, m.to ^ 56)
+                };
+                let gain = crate::eval::pst_gain_mg(wptype, nfrom, nto);
                 quiet += (gain * 2).clamp(0, 1_500);
             }
         }
@@ -2316,6 +2324,39 @@ mod progress_tests {
         assert_eq!(ptype, crate::types::KNIGHT);
         let gain = crate::eval::pst_gain_mg(crate::types::KNIGHT, 0, 18); // a1 -> c3
         assert!(gain > 0, "relocating toward the centre improves the PST");
+    }
+
+    /// The progress gain is read in the side's own orientation. The PST is White-oriented and
+    /// `worst_placed_piece` normalises Black squares with `sq ^ 56`, so the gain for a Black move
+    /// must use the same mirror. Reading raw squares flipped the sign for these moves: a retreat
+    /// was rewarded and an improvement was not. The two cases below are sign-flipped by the raw
+    /// lookup (correct gain -5 / +5, raw gain +5 / -5), so the test fails against that code.
+    #[test]
+    fn progress_gain_uses_the_black_orientation() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
+        let (_drop, mut s) = searcher();
+        // A Black knight is the only non-king piece, so it is the worst-placed piece.
+        let retreat_pos = Position::from_fen("4k3/8/8/8/8/8/1n6/4K3 b - - 0 1").expect("fen");
+        let retreat = Move::from_uci("b2d1").expect("parse");
+        s.progress_piece = Some((9, crate::types::KNIGHT));
+        let with_tracking = s.move_order_score(&retreat_pos, retreat, None, 0, None);
+        s.progress_piece = None;
+        let without = s.move_order_score(&retreat_pos, retreat, None, 0, None);
+        assert_eq!(
+            with_tracking, without,
+            "b2->d1 moves the Black knight to a worse square: it must earn no progress bonus"
+        );
+
+        let improve_pos = Position::from_fen("4k3/8/8/8/8/8/8/3nK3 b - - 0 1").expect("fen");
+        let improve = Move::from_uci("d1b2").expect("parse");
+        s.progress_piece = Some((3, crate::types::KNIGHT));
+        let with_tracking = s.move_order_score(&improve_pos, improve, None, 0, None);
+        s.progress_piece = None;
+        let without = s.move_order_score(&improve_pos, improve, None, 0, None);
+        assert!(
+            with_tracking > without,
+            "d1->b2 improves the Black knight: it must earn the progress bonus ({with_tracking} vs {without})"
+        );
     }
 
     /// Progress ordering bonus: moving the worst-placed piece to a better

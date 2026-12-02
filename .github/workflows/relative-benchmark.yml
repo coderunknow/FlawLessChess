@@ -77,6 +77,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # The screen gate inspects the PARENT of the top commit (`sha~1`). A depth-1
+          # checkout cannot resolve it, and an unreadable diff would skip a real code change.
+          fetch-depth: 0
           persist-credentials: false
       - id: gate
         name: Deliberate-screen gate (does this commit change what the screen measures?)
@@ -177,6 +180,10 @@ jobs:
           if [ "$EVENT_NAME" = "push" ]; then
             python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json
+          import re
+          import sys
+          sys.path.insert(0, "scripts")
+          from module_spec import effective_module_terms
           req = json.load(open("benches/benchmark-request.json"))
           if req.get("schema") != 1:
               raise SystemExit("benchmark-request schema must be 1")
@@ -195,13 +202,27 @@ jobs:
               # on for one side, off for the other).
               variant.setdefault("modules", "")
               variant.setdefault("baseline_modules", "")
-              mspec = variant["modules"].strip()
+              # The variant name becomes a directory name, an artifact name and
+              # part of a shell argument; the ablation spec becomes an
+              # environment variable. Both are untrusted marker values and are
+              # validated here, fail closed, before they can reach a command.
+              name = variant["name"]
+              if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", name):
+                  raise SystemExit(f"invalid variant name: {name!r}")
+              ablate = variant["ablate"]
+              if not isinstance(ablate, str) or not re.fullmatch(r"[a-z0-9, _-]{0,128}", ablate):
+                  raise SystemExit(f"invalid variant ablation spec: {ablate!r}")
               allowed = {"pawn_structure", "fortress", "progress", "htn", "king_safety", "king_danger", "king_attack"}
-              if mspec not in ("", "all"):
-                  names = [n.strip() for n in mspec.split(",") if n.strip()]
-                  unknown = [n for n in names if n not in allowed]
-                  if unknown or not names:
-                      raise SystemExit(f"unknown module term(s): {unknown!r}")
+              # BOTH engine masks are validated: an unknown term is silently ignored by the
+              # engine, so an unvalidated baseline mask could run a configuration the manifest
+              # does not describe.
+              for field in ("modules", "baseline_modules"):
+                  mspec = variant[field].strip()
+                  if mspec not in ("", "all"):
+                      names = [n.strip() for n in mspec.split(",") if n.strip()]
+                      unknown = [n for n in names if n not in allowed]
+                      if unknown or not names:
+                          raise SystemExit(f"unknown {field} term(s): {unknown!r}")
           # How the baseline is obtained. "pinned" (the default) compares against the
           # frozen pre-PR reference commit. "same-commit" compares the candidate binary
           # against ITSELF in a second configuration: the only difference between the
@@ -220,13 +241,20 @@ jobs:
                   raise SystemExit(
                       "the same-commit baseline does not support ablation variants"
                   )
-              if variant.get("modules", "") == variant.get("baseline_modules", ""):
+              # Compare EFFECTIVE configurations: `all` and its explicit expansion are the same
+              # configuration, and an unknown term is refused (effective_module_terms fails closed).
+              if effective_module_terms(variant.get("modules", "")) == effective_module_terms(
+                  variant.get("baseline_modules", "")
+              ):
                   raise SystemExit(
-                      "the same-commit baseline needs two different module masks"
+                      "the same-commit baseline needs two different module masks (effective configurations)"
                   )
           suites = req.get("opening_suites") or ["benches/openings-20.txt"]
           if not isinstance(suites, list) or not suites:
               raise SystemExit("opening_suites must be a non-empty list")
+          for suite in suites:
+              if not isinstance(suite, str) or not re.fullmatch(r"benches/[A-Za-z0-9._/-]{1,120}\.txt", suite):
+                  raise SystemExit(f"invalid opening suite path: {suite!r}")
           if profile == "extended":
               # The extended job runs the full candidate and nothing else: it does not consume
               # the variants, and it does not consume the suites. A request that asks for
@@ -247,10 +275,11 @@ jobs:
                       "ablation variants"
                   )
               if baseline_mode == "same-commit" and (
-                  variants[0].get("modules", "") == variants[0].get("baseline_modules", "")
+                  effective_module_terms(variants[0].get("modules", ""))
+                  == effective_module_terms(variants[0].get("baseline_modules", ""))
               ):
                   raise SystemExit(
-                      "the extended profile needs two different module masks"
+                      "the extended profile needs two different effective module configurations"
                   )
               if suites != ["benches/rating-openings-100-batchA.txt", "benches/rating-openings-100-batchB.txt"]:
                   raise SystemExit(
@@ -310,6 +339,13 @@ jobs:
       # How the baseline is obtained: "pinned" is the frozen pre-PR reference commit,
       # "same-commit" is the CANDIDATE's own binary (the paired A/B comparison).
       BASELINE_MODE: ${{ needs.request.outputs.baseline_mode }}
+      # The variant name and the per-engine module masks reach shell arguments and an
+      # artifact name. They are validated in the request job (safe patterns) and passed
+      # to the shell through these environment variables only, never interpolated into
+      # a `run:` body.
+      VARIANT_NAME: ${{ matrix.variant.name }}
+      CANDIDATE_MODULES: ${{ matrix.variant.modules }}
+      BASELINE_MODULES: ${{ matrix.variant.baseline_modules }}
     steps:
       - name: Check out exact candidate PR head
         uses: actions/checkout@v4
@@ -392,9 +428,9 @@ jobs:
             --candidate-sha "$CANDIDATE_SHA" \
             --baseline-sha "$baseline_sha" \
             --baseline-mode "$BASELINE_MODE" \
-            --candidate-modules "${{ matrix.variant.modules }}" \
-            --baseline-modules "${{ matrix.variant.baseline_modules }}" \
-            --out "benchmark-output/quick-${GITHUB_RUN_ID}-${{ matrix.variant.name }}"
+            --candidate-modules "$CANDIDATE_MODULES" \
+            --baseline-modules "$BASELINE_MODULES" \
+            --out "benchmark-output/quick-${GITHUB_RUN_ID}-${VARIANT_NAME}"
 
       - name: Publish the benchmark summary (job summary and pull request comment)
         if: always()
@@ -406,8 +442,8 @@ jobs:
           HEAD_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
         run: |
           python scripts/publish_benchmark_summary.py \
-            --summary "benchmark-output/quick-${GITHUB_RUN_ID}-${{ matrix.variant.name }}/summary.json" \
-            --title "Relative engine benchmark — quick profile, variant ${{ matrix.variant.name }} (seed ${QUICK_SEED})"
+            --summary "benchmark-output/quick-${GITHUB_RUN_ID}-${VARIANT_NAME}/summary.json" \
+            --title "Relative engine benchmark — quick profile, variant ${VARIANT_NAME} (seed ${QUICK_SEED})"
 
       - name: Preserve raw games, PGN, suite and summaries
         if: always()

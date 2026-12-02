@@ -1498,3 +1498,16 @@ For future checks, retain raw logs at a tracked repository path or state `UNAVAI
   repository path UNAVAILABLE (evidence dir outside the repository during the run); untracked
   workspace copy retained at `audit-evidence/pr5-integration-c37d75e-final/` (48 files, summary +
   per-step logs). It is not presented as hosted CI or independent-review evidence.
+
+### Rating-gate failure on fbb3880 (46813698728) and e7d2092 (46816734532) — diagnosed 2026-12-02
+
+- Failing step: `Verify committed evidence against the preregistered plan (fail closed)`, which runs
+  `scripts/verify_evidence.py --plan benches/gate-plan.json --pool benches/anchor-pool.json`.
+- Reproduced locally: `verify_evidence: FAIL — batch-A/topple-0.2.1: missing benches/evidence/batchA/topple-0.2.1/games.jsonl`.
+- Committed evidence versus plan: 8 of 10 anchor-batch files are present at 240 counted games. Missing:
+  Batch A `topple-0.2.1` and Batch B `akimbo-0.1.1`. The controls are present.
+- Cause: the campaign is incomplete, not a code defect. Registered run 46813698761 (rating-run, `fbb3880`, shard 5,
+  slots 20–23) and other rating-runs are still pending in the queue. They are NOT cancelled and are NOT in
+  `benches/cancel-stale-runs.json`.
+- Consequence: the gate cannot pass until those shards finish and their evidence is committed. No threshold, seed or
+  sample size was changed.
