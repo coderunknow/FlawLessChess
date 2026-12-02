@@ -2438,7 +2438,10 @@ mod progress_tests {
         s.history[WHITE][4 * 64 + 3] = 100_000;
         let sc = s.move_order_score(&pos, capture, None, 0, None);
         let sq = s.move_order_score(&pos, quiet, None, 0, None);
-        assert!(sc > sq, "winning capture {sc} must outrank maximal-history quiet {sq}");
+        assert!(
+            sc > sq,
+            "winning capture {sc} must outrank maximal-history quiet {sq}"
+        );
     }
 
     /// ENGINE-8 band regression: a losing capture that is also the counter move must not
@@ -2455,7 +2458,10 @@ mod progress_tests {
         s.counters[WHITE][prev.from as usize * 64 + prev.to as usize] = Some(capture);
         let sc = s.move_order_score(&pos, capture, None, 0, Some(prev));
         let sq = s.move_order_score(&pos, quiet, None, 0, Some(prev));
-        assert!(sc < sq, "losing counter capture {sc} must rank below quiet {sq}");
+        assert!(
+            sc < sq,
+            "losing counter capture {sc} must rank below quiet {sq}"
+        );
     }
 
     /// Progress ordering bonus: moving the worst-placed piece to a better
