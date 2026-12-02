@@ -77,16 +77,21 @@ def _resolve_branch_ref() -> str:
         )
         return proc.stdout.strip() if proc.returncode == 0 else None
 
-    # Self-consistency rule (2026-12-01, run 46693156405): the generated claims
-    # must describe the `src/` tree of the checkout the STATUS.md block lives
-    # in. A full CI clone also carries the live PR branch; preferring that name
-    # blindly made the tool generate claims about a *different* branch's
-    # history. A candidate is accepted only when its `src/` tree equals HEAD's
-    # `src/` tree; among matching candidates the historical preference order is
-    # kept (registered PR environments resolve byte-identically).
+    # Self-consistency + stability rules (2026-12-01, runs 46693156405 +
+    # a9edb19's flip): the generated claims must describe the `src/` tree of the
+    # checkout the STATUS.md block lives in, and must not move when some OTHER
+    # branch with the same `src/` tree moves. (a) A candidate is accepted only
+    # when its `src/` tree equals HEAD's `src/` tree. (b) The checkout itself
+    # wins over named refs: `HEAD^2` of a pull_request merge commit (the branch
+    # tip — never the transient synthetic merge), then `HEAD` (a session branch
+    # or `main`, whose own merge commits are persisted, so the claim stays
+    # stable when the registered branch keeps moving underneath), and only then
+    # the registered spellings as fallbacks for detached/shallow checkouts. On
+    # the registered PR environments HEAD^2 *is* the branch tip, so the output
+    # is byte-identical there.
     head_src = src_of("HEAD")
-    candidates = (BRANCH, f"origin/{BRANCH}", f"refs/remotes/origin/{BRANCH}",
-                  f"refs/pr/{BRANCH}", "HEAD^2", "HEAD")
+    candidates = ("HEAD^2", "HEAD", BRANCH, f"origin/{BRANCH}",
+                  f"refs/remotes/origin/{BRANCH}", f"refs/pr/{BRANCH}")
     if head_src is not None:
         for cand in candidates:
             if ok(cand) and src_of(cand) == head_src:

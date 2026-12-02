@@ -141,9 +141,11 @@ def test_branch_ref_resolves_on_any_checkout_of_the_history() -> None:
     a session/feature branch (and would on `main` after the PR merges), where
     neither `arena/247fe7df-flawlesschess` nor `origin/...` exists — `--check`
     then died with `unknown revision` before it could validate anything. The
-    resolver must fall back to `HEAD` (same first-parent chain) so the table is
-    reproducible on any checkout of the same history; the registered name still
-    wins whenever it resolves.
+    resolver must fall back to `HEAD` so the table is reproducible on any
+    checkout of the same history. Stability pin (a9edb19): the checkout itself
+    (`HEAD^2` of a merge, else `HEAD`) wins over named spellings whenever its
+    `src/` tree matches, so the claim cannot flip when another branch carrying
+    the same `src/` tree moves underneath.
     """
     import subprocess
 
