@@ -233,3 +233,33 @@ the Windows fixes landed after it (`da40f0e`, `c4b1f34`, `cd80bc7`, `77b5266`,
 statement about position in the queue, not about whether runners exist. This
 record does not upgrade those fixes to verified; it only stops claiming they
 were untestable.
+
+## 7. Re-deriving the `king_danger` formula pins without a Rust toolchain
+
+`51d06ae` added the `king_danger` eval module (default OFF). Its correctness is
+asserted by five `#[test]` fns in `src/eval.rs` that pin exact centipawn values.
+This sandbox cannot run them (`cargo` unavailable), so they were re-derived
+independently instead: the rule documented in the code comment was implemented
+from scratch with python-chess — 3x3 zone around the king, `KING_ATTACK_UNIT`
+weights `[P,N,B,R,Q,K] = [1,2,2,3,5,1]` per zone square covered, enemy attackers
+minus friendly defenders floored at zero, times `KING_DANGER_UNIT_CP = TEMPO =
+12` — and compared to what the tests assert.
+
+| pin | test asserts | independently re-derived |
+| --- | --- | --- |
+| `king_danger_counts_attackers_monotonically` (Q only) | `-5*TEMPO` | `-60` = `-5*12` |
+| … (Q+R) | `-11*TEMPO` | `-132` = `-11*12` |
+| `king_danger_defense_relief_at_same_scale` (Q+R, R defends) | `-5*TEMPO` | `-60` |
+| `king_danger_heavy_assault_formula_pin` | `-27*TEMPO` | `-324` = `-27*12` |
+| `king_danger_is_zero_in_the_start_position` | `0` | `0` |
+| `king_danger_is_mirror_symmetric` | `bw == -bb` | `-60 == -(-60)` |
+
+6/6 reproduce. This checks the *arithmetic and the documented rule*; it does not
+execute the Rust, so it cannot catch a code/comment divergence inside
+`eval_color` (a term computed but never added to `mg`, a wrong `ubase`,
+`king_found` mishandled). Those remain covered only by hosted CI, which is
+queued. Two errors made while doing this are recorded because they are easy to
+repeat: comparing units to a negated cp count (a sign slip that reads as five
+mismatches), and computing `eval_color(WHITE).king_danger` when the test pins
+`breakdown().king_danger = w.king_danger - b.king_danger`. Both were caught by
+re-reading the code under test, which is exactly what the hosted tests do.
