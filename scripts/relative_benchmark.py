@@ -74,6 +74,67 @@ def write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8")
 
 
+def engine_command(binary: Path) -> str:
+    """The command the match manager starts one engine with.
+
+    `scripts/match.py` splits its `--white-cmd` / `--black-cmd` strings on
+    whitespace, so a command is a whitespace-free token list — the same shape the
+    match manager's own usage examples show (`node <script>`).
+
+    A NATIVE BINARY is started directly. A PYTHON SCRIPT cannot be: Windows has no
+    shebang support and `CreateProcess` needs an executable image, so it answers
+    "%1 is not a valid Win32 application" (hosted run 46779618786). Such an engine
+    is therefore started through the CURRENT INTERPRETER, with the script as its
+    first argument. No shell is involved: nothing is re-parsed by `cmd.exe`, so no
+    quoting is needed and no argument can be injected.
+    """
+    tokens: list[str] = []
+    if binary.suffix == ".py":
+        if not sys.executable:
+            raise SystemExit(
+                f"cannot start the python engine {binary}: this interpreter has no executable path"
+            )
+        tokens.append(sys.executable)
+    tokens.append(str(binary))
+    tokens.append("uci")
+    for token in tokens:
+        if any(ch.isspace() for ch in token):
+            raise SystemExit(
+                "match.py command parsing does not support whitespace in engine paths: "
+                f"{token!r}"
+            )
+    return " ".join(tokens)
+
+
+def _read_match_manifest(path: Path, validation_errors: list[str]) -> dict:
+    """Read the match manager's manifest, failing CLOSED on a truncated one.
+
+    The match manager reserves `meta.json` BEFORE it starts any engine, so a match
+    that dies during engine startup leaves an EMPTY manifest behind. Parsing that
+    blindly raises a JSON decode error and hides the real cause (the engine that
+    could not be started), so an unreadable manifest is reported as a validation
+    error instead.
+    """
+    if not path.is_file():
+        validation_errors.append(f"match manager manifest is missing: {path}")
+        return {}
+    raw = path.read_text(encoding="utf-8")
+    if not raw.strip():
+        validation_errors.append(
+            "match manager manifest is empty (the match died before it could finish)"
+        )
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        validation_errors.append(f"match manager manifest is not valid JSON: {exc}")
+        return {}
+    if not isinstance(parsed, dict):
+        validation_errors.append("match manager manifest is not a JSON object")
+        return {}
+    return parsed
+
+
 def load_opening_suites(paths: list[Path]) -> list[tuple[str, list[str]]]:
     """Load and legally validate each committed ``name|uci moves`` opening line."""
     openings: list[tuple[str, list[str]]] = []
@@ -436,10 +497,13 @@ def run_benchmark(args: argparse.Namespace) -> int:
     candidate = Path(args.candidate).resolve()
     baseline = Path(args.baseline).resolve()
     for label, binary in (("candidate", candidate), ("baseline", baseline)):
-        if not binary.is_file() or not os.access(binary, os.X_OK):
+        if not binary.is_file():
+            raise SystemExit(f"{label} binary is missing: {binary}")
+        # A Python script is started through the interpreter (see `engine_command`),
+        # so the executable bit does not apply to it; a native binary has to be
+        # executable itself.
+        if binary.suffix != ".py" and not os.access(binary, os.X_OK):
             raise SystemExit(f"{label} binary is missing or not executable: {binary}")
-        if any(ch.isspace() for ch in str(binary)):
-            raise SystemExit(f"match.py command parsing does not support whitespace in binary paths: {binary}")
 
     baseline_sha = args.baseline_sha or os.environ.get("BASELINE_SHA")
     candidate_sha = args.candidate_sha or os.environ.get("CANDIDATE_SHA")
@@ -545,9 +609,9 @@ def run_benchmark(args: argparse.Namespace) -> int:
     match_cmd = [
         sys.executable,
         str(match_py),
-        "--white-cmd", f"{candidate} uci",
+        "--white-cmd", engine_command(candidate),
         "--white-name", CANDIDATE_NAME,
-        "--black-cmd", f"{baseline} uci",
+        "--black-cmd", engine_command(baseline),
         "--black-name", BASELINE_NAME,
         "--white-artifact", str(candidate),
         "--black-artifact", str(baseline),
@@ -574,7 +638,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
     records = load_jsonl([games_path]) if games_path.is_file() else []
     validation_errors = validate_run_records(records, [name for name, _moves in ordered])
     match_manifest_path = match_out / "meta.json"
-    match_manifest = json.loads(match_manifest_path.read_text()) if match_manifest_path.is_file() else {}
+    match_manifest = _read_match_manifest(match_manifest_path, validation_errors)
     if match_manifest.get("completion_status") != "completed":
         validation_errors.append(
             f"match manager completion_status={match_manifest.get('completion_status')!r}"

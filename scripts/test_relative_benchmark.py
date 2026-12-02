@@ -562,10 +562,87 @@ while True:
 
 
 def write_stub_engine(path: Path) -> Path:
-    """Write the stub engine as an executable file (the harness runs it as `<path> uci`)."""
-    path.write_text(f"#!{sys.executable}\n" + STUB_ENGINE, encoding="utf-8")
-    path.chmod(0o755)
-    return path
+    """Write the stub engine as a Python script and return its path.
+
+    The stub is a `.py` file, so the harness starts it THROUGH THE INTERPRETER
+    (`relative_benchmark.engine_command`): Windows has no shebang support and
+    `CreateProcess` needs an executable image, so it rejects a script with
+    "%1 is not a valid Win32 application" (hosted run 46779618786). The shebang
+    line is kept so the file also runs directly on POSIX.
+    """
+    script = path if path.suffix == ".py" else path.with_suffix(".py")
+    script.write_text(f"#!{sys.executable}\n" + STUB_ENGINE, encoding="utf-8")
+    script.chmod(0o755)
+    return script
+
+
+def test_a_python_engine_is_started_through_the_interpreter() -> None:
+    """The harness must be able to START the stub engine on EVERY platform.
+
+    Windows has no shebang support and `CreateProcess` needs an executable image, so
+    a `.py` engine has to be started as `<interpreter> <script> uci`. The command is
+    a whitespace-free token list, because `scripts/match.py` splits it on whitespace.
+    The rule is platform-INDEPENDENT on purpose: then this POSIX run checks exactly
+    the command shape the Windows runner needs.
+    """
+    with tempfile.TemporaryDirectory() as td:
+        stub = write_stub_engine(Path(td) / "stub_engine.py")
+        command = rb.engine_command(stub)
+        tokens = command.split()
+        check(tokens[0] == sys.executable,
+              "a python engine is started through the current interpreter")
+        check(tokens[1] == str(stub), "the script is the interpreter's first argument")
+        check(tokens[-1] == "uci", "the engine command ends with the uci argument")
+        check(len(tokens) == 3, f"the engine command carries no extra token ({command!r})")
+        check(all(not any(ch.isspace() for ch in token) for token in tokens),
+              "every token of the engine command is whitespace-free")
+
+
+def test_a_native_binary_is_started_directly() -> None:
+    """A real engine binary is not wrapped in anything: it is started as it is."""
+    binary = Path("target") / "release" / "flawless"
+    check(rb.engine_command(binary) == f"{binary} uci",
+          "a native binary is started directly, without an interpreter in front")
+
+
+def test_an_engine_path_with_whitespace_is_refused() -> None:
+    """`match.py` splits the command on whitespace, so a spaced path cannot be run."""
+    try:
+        rb.engine_command(Path("/opt/engines/has space/flawless"))
+    except SystemExit as exc:
+        check("whitespace" in str(exc),
+              "the harness refuses an engine path that contains whitespace")
+    else:
+        check(False, "the harness refuses an engine path that contains whitespace")
+
+
+def test_a_truncated_match_manifest_is_a_validation_error_not_a_crash() -> None:
+    """A match that dies during engine startup leaves an EMPTY manifest behind.
+
+    Parsing it blindly raises a JSON decode error and hides the real cause, so the
+    harness has to report it as a validation error and keep going.
+    """
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        errors: list[str] = []
+        missing = rb._read_match_manifest(tmp / "meta.json", errors)
+        check(missing == {}, "a missing match manifest is reported, not raised")
+        check(any("missing" in e for e in errors),
+              "the missing match manifest becomes a validation error")
+        empty = tmp / "empty.json"
+        empty.write_text("", encoding="utf-8")
+        errors = []
+        parsed = rb._read_match_manifest(empty, errors)
+        check(parsed == {}, "an empty match manifest is reported, not raised")
+        check(any("empty" in e for e in errors),
+              "the empty match manifest becomes a validation error")
+        broken = tmp / "broken.json"
+        broken.write_text("{not json", encoding="utf-8")
+        errors = []
+        parsed = rb._read_match_manifest(broken, errors)
+        check(parsed == {}, "a corrupt match manifest is reported, not raised")
+        check(any("not valid JSON" in e for e in errors),
+              "the corrupt match manifest becomes a validation error")
 
 
 def _is_mate(board: chess.Board, move: chess.Move) -> bool:
@@ -763,6 +840,16 @@ def test_a_same_commit_run_pairs_one_binary_in_two_configurations() -> None:
         seen = {line.strip() for line in log.read_text(encoding="utf-8").splitlines() if line.strip()}
         check(seen == {"modules=king_attack|ablate=space", "modules=|ablate="},
               f"the two engine processes got the two configurations ({sorted(seen)})")
+        # The match manager records the command it was given. The stub is a script,
+        # so the recorded command has to name the interpreter FIRST: that is the
+        # shape the Windows runner needs (a script is not an executable image there).
+        match_meta = json.loads((out / "match" / "meta.json").read_text(encoding="utf-8"))
+        recorded = match_meta["white_cmd"].split()
+        check(recorded[0] == sys.executable,
+              "the match manager was told to start the stub through the interpreter")
+        check(recorded[1] == str(Path(stub).resolve()),
+              "the recorded command names the stub script itself")
+        check(recorded[-1] == "uci", "the recorded command ends with the uci argument")
 
 
 def test_replicates_with_different_baseline_modes_cannot_be_combined() -> None:
@@ -829,6 +916,10 @@ def main() -> int:
     test_replicates_with_different_module_masks_cannot_be_combined()
     test_the_same_commit_baseline_identity_is_validated()
     test_the_module_environment_isolates_the_two_sides()
+    test_a_python_engine_is_started_through_the_interpreter()
+    test_a_native_binary_is_started_directly()
+    test_an_engine_path_with_whitespace_is_refused()
+    test_a_truncated_match_manifest_is_a_validation_error_not_a_crash()
     test_a_same_commit_run_pairs_one_binary_in_two_configurations()
     test_replicates_with_different_baseline_modes_cannot_be_combined()
     print(f"\n{PASS} checks passed, {FAIL} failed")

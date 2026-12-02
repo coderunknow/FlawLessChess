@@ -1956,3 +1956,35 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
   `docs/CANDIDATE_O_SCREENING_2026-12-02.md`.
 - Local validation at the tip: `cargo fmt`/`clippy -D warnings` clean, `cargo test --release`
   242 green, bench signature `4ba9e3cc338dcba7`, the whole CI Python harness green.
+
+## 2026-12-02 — king_attack lane: hosted Windows CI defect in the paired same-commit harness (fixed)
+
+- Defect (hosted run `46779618786`, job `windows-latest`): `scripts/test_relative_benchmark.py`
+  died with `OSError: [WinError 193] %1 is not a valid Win32 application`, and the parent
+  then died with `json.decoder.JSONDecodeError` while reading the match manager's manifest.
+  Cause: the suite's stub engine was a `#!python` file marked executable, and the harness
+  starts an engine as `<path> uci`. POSIX honours the shebang; Windows does not —
+  `CreateProcess` needs an executable image, and `subprocess.Popen` only goes through
+  `COMSPEC` when `shell=True` (the match manager hands it a token list, so it never does).
+  A `.cmd` wrapper was tried and REJECTED as a dead end: the harness still hands the wrapper
+  to `CreateProcess`, so the wrapper is exactly as unlaunchable as the script it wrapped.
+- Fix: the engine command is now built by ONE function, `relative_benchmark.engine_command`,
+  used by the screen (`scripts/relative_benchmark.py`) and by the null control
+  (`scripts/null_control.py`). A native binary is still started directly as `<binary> uci`; a
+  PYTHON engine is started as `<interpreter> <script> uci` — the shape `scripts/test_match.py`
+  already uses and that passes on windows-latest. No shell is involved, so nothing is
+  re-parsed by `cmd.exe` and no quoting is needed. The command stays a whitespace-free token
+  list (match.py splits it on whitespace), and a path containing whitespace is refused with an
+  explicit message instead of a mangled command line.
+- Second, smaller defect in the same path: the match manager reserves `meta.json` BEFORE it
+  starts any engine, so a match that dies during engine startup leaves an EMPTY manifest. The
+  harness parsed it blindly and crashed with a JSON decode error, which hid the real cause. It
+  now reports a missing/empty/corrupt manifest as a VALIDATION ERROR and still writes the
+  run's own summary — the harness fails closed, with a legible reason.
+- Regression coverage (`scripts/test_relative_benchmark.py`: 104 checks, up from 88): the
+  interpreter-prefixed command shape is asserted on EVERY platform, so the POSIX run checks
+  exactly the command shape the Windows runner needs; a native binary is still started
+  directly; a whitespace path is refused; the truncated-manifest handling is unit-tested.
+  `scripts/test_null_control.py` (13 checks) inherits the same helper.
+- Local validation at the tip: all 34 CI Python suites green; the Rust gates are unchanged
+  (no `src/` change). The hosted verdict for this exact head is still to be read.

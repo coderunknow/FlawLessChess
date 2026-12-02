@@ -56,9 +56,9 @@ def main() -> int:
     cmd = [
         sys.executable,
         str(HERE / "match.py"),
-        "--white-cmd", f"{binary} uci",
+        "--white-cmd", rb.engine_command(binary),
         "--white-name", rb.CANDIDATE_NAME,
-        "--black-cmd", f"{binary} uci",
+        "--black-cmd", rb.engine_command(binary),
         "--black-name", rb.BASELINE_NAME,
         "--white-artifact", str(binary),
         "--black-artifact", str(binary),
