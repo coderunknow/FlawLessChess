@@ -178,3 +178,83 @@ Items 4 and 7 are the blockers for a MERGE-READY verdict. Item 4 needs owner act
 session.
 
 _Update rule: append a dated addendum when a state here changes. Do not rewrite the verified facts above._
+
+## 11. Final-head audit (supersedes §1 and §10 for head and verdict)
+
+This section replaces the head and verdict in §1 and §10. Those sections are kept as the record of their date.
+
+### 11.1 Acceptance matrix
+
+**Labelled reconstruction, not verbatim.** The mandate's 11 execution items were not recovered word for word. The rows
+below are rebuilt from the decisions recorded in the session. Status uses only: DONE (verified in the repo or hosted),
+PENDING (not yet resolved), NOT RUN (not executed), or OPEN (owner action or decision).
+
+| ID | Item (reconstructed) | Status | Evidence |
+|---|---|---|---|
+| M1 | Review finding: ablation race (`PRRT_kwDOVgPdlM6-kogr`) | DONE | `a984e0c`; reproducer `override_is_not_visible_to_other_threads` failed on the old code (mask 1016, expected 0) and passes now; replied and resolved |
+| M2 | Review finding: Windows `.exe` hash (`PRRT_kwDOVgPdlM6-lCiw`) | DONE (artifact unverified) | `45cc937`; hosted 46876523314 on `45cc937`: all four jobs success. Artifact contents not verified (download blob EOF); replied and resolved |
+| M3 | Review finding: cancel verification (`PRRT_kwDOVgPdlM6-l4Du`, found in this audit) | DONE | `633057d`; replied and resolved |
+| M4 | rating-run P1/P2 (timeout, provenance) and job-partition consumers | DONE | `aede696`; collector per-game support `4f9b5ac`; `aggregate_shards.py`, `try_merge_confirmatory.py`, `rating_estimator.py` checked, no change needed (§11.3) |
+| M5 | Workflow security, concurrency and triggers audit | DONE with one stated gap | §11.4. Masking removed `7aec91a`, `349bc6a`. Gap: first-party `actions/*` are pinned to major tags, not commit SHAs |
+| M6 | ENGINE-8 re-audit and bench signature | DONE | `cb367fdefc74746e` on the final code (33,956,679 nodes); `WANT_SIG` matches |
+| M7 | Advisory quick relative benchmark (diagnostic only) | PENDING / NOT RUN | `46868510958` (`62e29d5`, seed 20261206) pending in the heavy queue since 11:10:12Z. Not cancelled. Not a gate. No result claimed |
+| M8 | ENGINE-4 reconciliation | DONE as reconciliation | §4 corrected (`e2a543f`). Gate FAIL on canonical evidence, as recorded. Not a PR #10 merge requirement. No campaign dispatched or cancelled |
+| M9 | Documentation rewrite | DONE, PR body PENDING | `78b57e5`, `99c57e3`, addenda in STATUS, MERGE_READINESS, MISSION_CHECKPOINT, AGENTS_LOG, DESIGN_LOG, FAILURE_LEDGER. PR title and body are rewritten after the final hosted run |
+| M10 | Fresh independent review of the final diff | NOT INDEPENDENT | No subagent tool exists in this session. A direct self-review was done (§11.5) and is labelled as such. It is not an independent review |
+| M11 | Legacy PR closure, PR #7 excluded | PENDING | Ledger done (`docs/LEGACY_PR_LEDGER_2026-12-02.md`). Closure waits for the final hosted run. PR #7 excluded from release history |
+| M-CI | Final hosted CI on the exact final head | PENDING | Recorded in the PR #10 description for the verified head (§11.6) |
+| M-BP | Branch-protection audit | OPEN (owner action) | §6. Unreadable for this token (403). No change made |
+| M-NS | No merge, tag, release, or published artifact; PR stays open | DONE | PR #10 open and unmerged; no tag, release, or package |
+
+### 11.2 Review findings
+
+Three review threads were open at the start of this audit. A fourth finding, not in the earlier record, came from
+the new head: `l4Du` (cancel verification). All three are replied to and resolved. The §4 table correction is in
+`e2a543f`. The ledger counts and the B/akimbo partial are in `docs/LEGACY_PR_LEDGER_2026-12-02.md`.
+
+### 11.3 Partition consumers
+
+* `collect_completed_shards.py`: **defect found and fixed** (`4f9b5ac`). It used the matrix job number as the shard index.
+  The declared `shard_index` is now authoritative. Several per-game jobs for one shard are accepted only with disjoint
+  declared schedule slots. Negative control: the old collector fails the new case with "shard indices out of range: [2]".
+* `aggregate_shards.py`: keys games by the unique per-job shard id and the `(shard, schedule_index, replay_depth)` triple.
+  No change needed.
+* `try_merge_confirmatory.py` and `rating_estimator.py`: read only the merged output. No change needed.
+
+### 11.4 Workflow audit (mechanical checks at `349bc6a`)
+
+* **Triggers, verified from the YAML.** Rating workflows have no PR trigger: `rating-run` is `workflow_dispatch` only;
+  `rating-gate` is `workflow_dispatch` plus `workflow_run` on `rating-run`; `relative-benchmark` is a push on `arena/**`
+  (filtered to the request marker) plus `workflow_dispatch`. `pull_request` remains on `anchor-research`, `anchor-verify`,
+  `concurrency-smoke`, `evidence-bridge`. None of these is a rating workflow.
+* **Concurrency.** Every group that gates rating work (`flawlesschess-heavy-benchmark-queue`, the medium and light queues)
+  is `cancel-in-progress: false`.
+* **Permissions.** Default `contents: read`. Write scopes are limited to `engine-probe` (`contents: write`, push),
+  `evidence-bridge` (`contents: write`, pull_request), `match-parallel-validation` (`contents: write`, push), and
+  `rating-run` (`contents: write` on the evidence job only). `cancel-stale-runs` has `actions: write`, on push.
+  `relative-benchmark` has `pull-requests: write`.
+* **Untrusted input in shell.** Mechanical check: no `run:` block interpolates `github.event.*`, `head_ref`, `ref_name`,
+  or `inputs.*`. Event values reach scripts only through `env:`.
+* **Failure masking, removed.** `continue-on-error` in a workflow: none remains (`7aec91a`, `349bc6a`). `|| true`: none
+  remains. `set +e`: five remaining sites (`anchor-verify` 3, `engine-probe` 1, `match-parallel-validation` 1). Each is capture-then-check: it restores `set -e` and tests the captured status, or records it and fails the job (`engine-probe`, §3 of `349bc6a`).
+* **Pinning.** Third-party actions: none. First-party `actions/checkout`, `actions/cache`, `actions/setup-python`,
+  `actions/upload-artifact` are pinned to major tags (`@v4`, `@v5`), not commit SHAs. This is a stated gap, not hidden.
+* **Known benign finding.** `anchor-verify`'s gate has overlapping `case` patterns (SC2221). The shadowed patterns are
+  skip paths, and the skip result is the same either way. Not reordered.
+
+### 11.5 Self-review of the final diff (not independent)
+
+Reviewed directly: the ablation thread-local and its release-build exclusion; the collector change and its negative
+control; the cancel poll (bounded, fail-closed); the bench step (no masking, pipefail); the engine-probe final step
+(commit path kept, job fails on test failure); the anchor-verify timing guard. No blocking defect found in this review.
+This review was done by the same agent that wrote the changes. It is not an independent review (M10).
+
+### 11.6 Verdict rule
+
+The verdict depends on hosted results for the head that carries it. A commit cannot record the result for itself, so the
+verdict is written in the PR #10 description, for the head named there. The verdict is `MERGE-READY` or `NOT MERGE-READY`
+in the mandate's format, and it lists the open items above.
+
+**Caveats that the verdict must carry:** M7 is not run and is not a gate. M10 is a self-review, not an independent one.
+M11 is pending and runs only after verification. M-BP is an owner action. ENGINE-8's absolute rating is not established.
+The rating gate is FAIL on canonical evidence and is not a PR #10 requirement.
