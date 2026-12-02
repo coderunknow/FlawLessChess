@@ -106,6 +106,25 @@ required checks include the correctness, Ubuntu, Windows and MSRV jobs, and that
 conversation-resolution are enforced. Do not weaken any setting. The existing protections are not to be changed by
 this audit.
 
+**Owner action, precisely.** The session token is an installation-style `GH_TOKEN` with no OAuth scopes. It returns
+403 on every classic protection endpoint and on GraphQL `branchProtectionRules` ("Resource not accessible by
+integration"). The owner must read the protection with a credential that has **repository administration read**
+(`administration:read`). Read-only endpoints needed:
+
+* `GET repos/coderunknow/FlawLessChess/branches/main/protection`, including `required_status_checks`,
+  `required_pull_request_reviews` (code owners, approval count, stale-review dismissal),
+  `required_conversation_resolution`, and `enforce_admins` / bypass settings.
+* `GET repos/coderunknow/FlawLessChess/actions/permissions` (Actions policy, if the owner also reviews it).
+* GraphQL `repository(owner:..., name:...) { branchProtectionRules { nodes { pattern requiresStatusChecks
+  requiredStatusCheckContexts requiresCodeOwnerReviews requiresConversationResolution isAdminEnforced } } }`.
+
+The owner should confirm that `requiredStatusCheckContexts` contains the correctness, Ubuntu, Windows and MSRV job
+names as they appear in the current `ci.yml`. It must **not** invent check names. Any missing name is reported,
+not added.
+
+**Before/after capture.** No change was made, so before and after are the same record: `main` `protected: false`,
+rulesets `[]`, classic protection unreadable (403). Nothing was removed or weakened. No token was printed or stored.
+
 ## 7. Advisory relative benchmark (diagnostic only; not a release gate)
 
 * Pre-registered in `PREREGISTRATION.md` (2026-12-02 entry) **before** the marker was pushed. Seed `20261206`, checked
@@ -121,9 +140,11 @@ this audit.
 
 ## 8. ENGINE-4 and legacy items not resolved here
 
-* Legacy PRs #2, #6, #7, #8, #9 are **not closed.** Closure requires PR #10 strictly verified and each unique change
-  accounted for. That accounting is NOT yet written as one ledger in this repository; it must exist before any closure. PR #7 remains a
-  temporary probe channel and must not enter release history.
+* Legacy PRs #2, #6, #7, #8, #9 are **not closed.** The per-commit ledger is now written in
+  `docs/LEGACY_PR_LEDGER_2026-12-02.md`. Closure still requires PR #10 strictly verified on its final head and the
+  ledger re-checked against that head. PR #7 remains a temporary probe channel and must not enter release history.
+  Unique raw evidence is recorded as preserved, not imported: the B/akimbo partial run 46686668405 (236 games) lives
+  only on the PR #6 head.
 * The `workflow_dispatch` relative-benchmark route returns 403 for this token. The push route (§7) is the only route
   used.
 
