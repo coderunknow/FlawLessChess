@@ -23,8 +23,15 @@ concurrency:
   queue: max
   cancel-in-progress: false
 
+# Triggers: push only, on the working branches, filtered to the marker. No
+# pull_request trigger. The workflow holds contents:write and collects rating-run
+# evidence, so it is part of the rating chain that the 2026-12-02 mandate defers
+# from PR-triggered execution. A pull_request run would also execute PR-head code
+# with a write token on same-repo PRs. Fork PRs need no evidence collection.
 on:
-  pull_request:
+  push:
+    branches:
+      - "arena/**"
     paths:
       - "benches/evidence-request.json"
 
