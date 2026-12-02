@@ -556,7 +556,12 @@ def elo_to_score(d: float) -> float:
 
 
 def combine_batches(ba: dict, bb: dict) -> dict:
-    v_a, v_b = ba["var_match"], bb["var_match"]
+    v_a, v_b = ba.get("var_match"), bb.get("var_match")
+    # A batch with no estimate must be rejected with the defined error. Comparing None with a number
+    # raised TypeError instead (CodeRabbit, PRRT_kwDOVgPdlM6-qCGt).
+    for name, v in (("a", v_a), ("b", v_b)):
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v):
+            raise EvidenceError(f"batch {name} has no usable match variance (got {v!r})")
     if v_a <= 0 or v_b <= 0:
         raise EvidenceError("non-positive match variance in a batch")
     lam = (1.0 / v_a) / (1.0 / v_a + 1.0 / v_b)

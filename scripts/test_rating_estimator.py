@@ -939,6 +939,26 @@ def test_self_match_seat_perspective():
     check(close(sm2["score"], 0.0), "BA-only: seat A scores the black side exactly")
 
 
+def test_combine_rejects_a_batch_without_an_estimate() -> None:
+    # CodeRabbit (PRRT_kwDOVgPdlM6-qCGt): a batch with no match variance raised TypeError. It must
+    # raise the defined EvidenceError, and a valid pair must still combine.
+    import rating_estimator as re_mod
+    good = {"var_match": 4.0, "theta": 10.0, "per_anchor": [], "eligible_anchors": []}
+    for bad in (None, float("nan"), True, "x", 0.0, -1.0):
+        ba = dict(good, var_match=bad)
+        try:
+            re_mod.combine_batches(ba, dict(good))
+            rejected = False
+        except SystemExit as exc:  # EvidenceError is a SystemExit
+            rejected = isinstance(exc, re_mod.EvidenceError)
+        check(rejected, f"a batch with var_match={bad!r} is refused with EvidenceError")
+    try:
+        re_mod.combine_batches(dict(good), dict(good))
+        check(True, "a valid pair still combines")
+    except Exception as exc:
+        check(False, f"a valid pair must still combine (got {exc!r})")
+
+
 def main():
     test_eps_conversion()
     test_gls_math()
@@ -961,6 +981,7 @@ def main():
     test_gate_full()
     test_gate_boundary_anchor_reported_not_fatal()
     test_gate_fail_closed_under_three_eligible()
+    test_combine_rejects_a_batch_without_an_estimate()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
 
