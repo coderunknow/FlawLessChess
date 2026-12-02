@@ -193,7 +193,7 @@ PENDING (not yet resolved), NOT RUN (not executed), or OPEN (owner action or dec
 |---|---|---|---|
 | M1 | Review finding: ablation race (`PRRT_kwDOVgPdlM6-kogr`) | DONE | `a984e0c`; reproducer `override_is_not_visible_to_other_threads` failed on the old code (mask 1016, expected 0) and passes now; replied and resolved |
 | M2 | Review finding: Windows `.exe` hash (`PRRT_kwDOVgPdlM6-lCiw`) | DONE (artifact unverified) | `45cc937`; hosted 46876523314 on `45cc937`: all four jobs success. Artifact contents not verified (download blob EOF); replied and resolved |
-| M3 | Review finding: cancel verification (`PRRT_kwDOVgPdlM6-l4Du`, found in this audit) | DONE | `633057d`; replied and resolved |
+| M3 | Review findings: cancel verification (`PRRT_kwDOVgPdlM6-l4Du`) and screen-cleanup polling and fail-closed (`PRRT_kwDOVgPdlM6-mcEj`) | DONE | `633057d`, `3ce59e4`; both replied to and resolved. `3ce59e4` also turned a failed cancel request from a warning into a failure |
 | M4 | rating-run P1/P2 (timeout, provenance) and job-partition consumers | DONE | `aede696`; collector per-game support `4f9b5ac`; `aggregate_shards.py`, `try_merge_confirmatory.py`, `rating_estimator.py` checked, no change needed (§11.3) |
 | M5 | Workflow security, concurrency and triggers audit | DONE with one stated gap | §11.4. Masking removed `7aec91a`, `349bc6a`. Gap: first-party `actions/*` are pinned to major tags, not commit SHAs |
 | M6 | ENGINE-8 re-audit and bench signature | DONE | `cb367fdefc74746e` on the final code (33,956,679 nodes); `WANT_SIG` matches |
@@ -202,15 +202,22 @@ PENDING (not yet resolved), NOT RUN (not executed), or OPEN (owner action or dec
 | M9 | Documentation rewrite | DONE, PR body PENDING | `78b57e5`, `99c57e3`, addenda in STATUS, MERGE_READINESS, MISSION_CHECKPOINT, AGENTS_LOG, DESIGN_LOG, FAILURE_LEDGER. PR title and body are rewritten after the final hosted run |
 | M10 | Fresh independent review of the final diff | NOT INDEPENDENT | No subagent tool exists in this session. A direct self-review was done (§11.5) and is labelled as such. It is not an independent review |
 | M11 | Legacy PR closure, PR #7 excluded | PENDING | Ledger done (`docs/LEGACY_PR_LEDGER_2026-12-02.md`). Closure waits for the final hosted run. PR #7 excluded from release history |
-| M-CI | Final hosted CI on the exact final head | PENDING | Recorded in the PR #10 description for the verified head (§11.6) |
+| M12 | Review finding: nonpositive fixed limits in the match harness (`PRRT_kwDOVgPdlM6-mqpc`) | DONE | `d573cf7`; `--movetime`, `--depth`, `--nodes` must be positive; new test fails on the old `match.py` (9/9 checks) and passes on the fix (139/139); replied and resolved |
+| M-CI | Final hosted CI on the verified head | DONE for `d573cf7` | CI `46884700150` success on all four jobs; `anchor-verify` `46884699938`, `evidence-bridge` `46884700010`, `anchor-research` `46884700099`, `concurrency-smoke` `46884700072` all success. The final docs head is verified in the PR description (§11.6) |
 | M-BP | Branch-protection audit | OPEN (owner action) | §6. Unreadable for this token (403). No change made |
 | M-NS | No merge, tag, release, or published artifact; PR stays open | DONE | PR #10 open and unmerged; no tag, release, or package |
 
 ### 11.2 Review findings
 
-Three review threads were open at the start of this audit. A fourth finding, not in the earlier record, came from
-the new head: `l4Du` (cancel verification). All three are replied to and resolved. The §4 table correction is in
-`e2a543f`. The ledger counts and the B/akimbo partial are in `docs/LEGACY_PR_LEDGER_2026-12-02.md`.
+Five review threads came from this audit and its heads. Each was checked against the code before it was accepted:
+`kogr` (ablation race), `lCiw` (Windows `.exe` hash), `l4Du` (cancel verification), `mcEj` (screen-cleanup verification,
+found by re-reading the same file after `l4Du`), and `mqpc` (nonpositive limits in `match.py`). Each is replied to and
+resolved, citing its fix commit. The current head has 12 threads in total and none unresolved. The §4 table correction
+is in `e2a543f`. The ledger counts and the B/akimbo partial are in `docs/LEGACY_PR_LEDGER_2026-12-02.md`.
+
+The `match.py` finding (`mqpc`) was a real defect in evidence recording. `--nodes 0` was accepted, sent to the engine as
+`go nodes 0`, counted as a game, and labelled `movetime` in the manifest. The new test fails on the previous file for all
+nine checks, and passes on the fix. No seed, sample size, suite or threshold was changed.
 
 ### 11.3 Partition consumers
 

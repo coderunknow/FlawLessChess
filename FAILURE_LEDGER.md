@@ -1597,3 +1597,11 @@ Each entry records the defect, its detection, and its fix commit. None of them w
   had shards 5 and 9 outstanding. The tree shows `A/akimbo` complete (240 slots) and `A/topple-0.2.1` short only in
   shard 5. Corrected in `e2a543f`. The run `46686668405` partial (236 games) is not in PR #10's tree. It exists only on
   the PR #6 head.
+
+- **Further findings after the first readiness pass (2026-12-02, append-only).**
+  - `cancel-stale-runs`, screen cleanup (`PRRT_kwDOVgPdlM6-mcEj`): `633057d` fixed the marker loop only. The screen-cleanup
+    path still read each cancelled run once, and a failed cancel request was only a warning, so the job succeeded. Fixed in
+    `3ce59e4`: both paths poll to a terminal state, and a failed cancel fails the job.
+  - `scripts/match.py` (`PRRT_kwDOVgPdlM6-mqpc`): `--nodes 0`, `--depth 0`, and negative `--movetime` were accepted. The
+    engine stops before searching, but the games were still counted, and a zero `--nodes` was labelled `movetime`. Fixed in
+    `d573cf7`: positive integers only, and an `is not None` label. The new test fails on the previous file (9/9 checks).
