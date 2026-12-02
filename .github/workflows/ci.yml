@@ -66,7 +66,20 @@ jobs:
         run: cargo clippy --release --all-targets -- -D warnings
 
       - name: Tests (release)
-        run: cargo test --release --locked
+        shell: bash
+        run: |
+          # Same test set and gate as before. On failure the failing test names and panic lines
+          # are surfaced as annotations (the Actions log host is not reachable from every
+          # sandbox). --no-fail-fast reports every failing test binary in one run; it runs the
+          # same tests and does not weaken the gate, which still fails on any failure.
+          if ! cargo test --release --locked --no-fail-fast > test-output.txt 2>&1; then
+            grep -E "panicked|FAILED|^test result|^error" test-output.txt \
+              | cut -c1-400 | head -n 80 | sed 's/^/::error::test: /'
+            sed -n '/^failures:$/,$p' test-output.txt | cut -c1-400 | head -n 80 \
+              | sed 's/^/::error::test-failures: /'
+            exit 1
+          fi
+          tail -n 3 test-output.txt
 
       - name: Python harness + estimator regression tests
         shell: bash
