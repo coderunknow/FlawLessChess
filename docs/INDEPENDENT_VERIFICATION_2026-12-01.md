@@ -210,11 +210,19 @@ gh api 'repos/.../actions/runs/46686668405/jobs?per_page=100'
 ```
 
 Forty shard jobs have been running on named runners since 22:29:54Z. **There
-is no execution halt and no absence of compute.** The true mechanism is the
-heavy-queue concurrency group (`docs/WORKFLOW_CONCURRENCY.md`): the `CI` and
-`rating-gate` runs for newer tips wait behind the campaign's shard work, and
-their *runs* sit `queued`/`pending` with zero jobs of their own — which is a
-queue, not a stall.
+is no execution halt and no absence of compute.**
+
+The mechanism for CI's wait is *runner-pool capacity*, not the concurrency
+group — a distinction worth stating because the group is the tempting
+explanation and it does not fit here. `ci.yml` deliberately carries **no
+`concurrency:` key at all** (it is the `light-ci` family,
+`docs/WORKFLOW_CONCURRENCY.md`, so lint/unit checks can never sit behind a
+campaign), yet run 46764216414 is `status=queued` with zero job objects. A
+concurrency group cannot serialise a workflow that declares none; what can is
+the shared account runner pool being fully subscribed by 40 concurrent
+heavy-leg jobs. The `.github/workflows/ci.yml` header's own words are
+"deliberately no repository-wide concurrency group here". So CI is waiting for a
+*free runner*, and the campaign is holding them legitimately.
 
 **What survives, stated precisely.** For the tips pushed while the campaign
 holds the heavy queue, the `CI` and `rating-gate` checks have not yet been
