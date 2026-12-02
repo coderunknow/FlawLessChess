@@ -160,23 +160,14 @@ pub struct Searcher<'a> {
 /// Quiet moves occupy [BAND_QUIET, BAND_QUIET + 103_500): history <= 100_000, progress <= 1_500,
 /// HTN root bias 2_000. The previous overlapping values let a maximal-history quiet move outrank
 /// a winning capture. `BAND_SPAN` bounds the SEE offset inside the capture bands.
-#[allow(dead_code)]
 const BAND_SPAN: i32 = 100_000;
-#[allow(dead_code)]
 const BAND_TT: i32 = 4_000_000;
-#[allow(dead_code)]
 const BAND_WINNING_CAPTURE: i32 = 3_000_000;
-#[allow(dead_code)]
 const BAND_QUIET_PROMOTION: i32 = 2_000_000;
-#[allow(dead_code)]
 const BAND_COUNTER: i32 = 1_900_000;
-#[allow(dead_code)]
 const BAND_KILLER_1: i32 = 1_800_000;
-#[allow(dead_code)]
 const BAND_KILLER_2: i32 = 1_700_000;
-#[allow(dead_code)]
 const BAND_QUIET: i32 = 1_000_000;
-#[allow(dead_code)]
 const BAND_LOSING_CAPTURE: i32 = 500_000;
 
 impl<'a> Searcher<'a> {
@@ -322,47 +313,43 @@ impl<'a> Searcher<'a> {
             }
         }
         let us = pos.side;
-        // Counter move: our best response to the opponent's last move. Ordered just above
-        // killers, below good captures. Switched off entirely when ablated.
+        // Captures are banded by static exchange. SEE already counts promotion gain, so a
+        // capture-promotion is scored once, here, and no separate promotion term is added.
+        // Winning or equal exchanges rank above every quiet move; losing ones rank below every
+        // quiet move (ENGINE-8 bands; see the BAND_* constants).
+        if is_capture(pos, m) {
+            let see = static_exchange_eval(pos, m);
+            return if see >= 0 {
+                BAND_WINNING_CAPTURE + see.min(BAND_SPAN - 1)
+            } else {
+                BAND_LOSING_CAPTURE + see.max(1 - BAND_SPAN)
+            };
+        }
+        if m.promo != PROMO_NONE {
+            return BAND_QUIET_PROMOTION + PIECE_VALUE_MG[promo_piece_type(m.promo)] / 4;
+        }
+        // Counter move: our best response to the opponent's last move. Quiet moves only:
+        // a capture that is someone's counter is ordered by its exchange, not by the counter.
         if (self.ablate & crate::ablation::COUNTER_MOVE) == 0 {
             if let Some(pm) = prev_move {
                 if let Some(counter) = self.counters[us][pm.from as usize * 64 + pm.to as usize] {
                     if m == counter {
-                        return 92_000;
+                        return BAND_COUNTER;
                     }
                 }
             }
         }
-        let is_cap = is_capture(pos, m);
-        if is_cap {
-            let see = static_exchange_eval(pos, m);
-            // Sound captures outrank killers; losing captures are deliberately
-            // demoted below ordinary quiet moves. Promotions retain a bonus.
-            let mut score = if see >= 0 {
-                110_000 + see.min(10_000)
-            } else {
-                40_000 + see.max(-10_000)
-            };
-            if m.promo != PROMO_NONE {
-                score += 20_000 + PIECE_VALUE_MG[promo_piece_type(m.promo)] / 4;
-            }
-            return score;
-        }
-        if m.promo != PROMO_NONE {
-            return 100_000 + PIECE_VALUE_MG[promo_piece_type(m.promo)] / 4;
-        }
         if let Some(killer) = self.killers[ply][0] {
             if m == killer {
-                return 90_000;
+                return BAND_KILLER_1;
             }
         }
         if let Some(killer) = self.killers[ply][1] {
             if m == killer {
-                return 80_000;
+                return BAND_KILLER_2;
             }
         }
-        let mut quiet = 50_000 + self.history[us][(m.from as usize) * 64 + m.to as usize];
-        let mut quiet = 50_000 + self.history[us][(m.from as usize) * 64 + m.to as usize];
+        let mut quiet = BAND_QUIET + self.history[us][(m.from as usize) * 64 + m.to as usize];
         // Positional progress (§2.3): improving our worst-placed piece is a
         // bounded ordering preference among quiet moves — below killers,
         // never a pruning or eval effect.
@@ -1177,7 +1164,16 @@ impl<'a> Searcher<'a> {
             }
             queens &= queens - 1;
         }
-        let queen_flight_mode = queen_evasion != 0 && flights_left > 0;
+        // Flight mode disables stand-pat, so it is only sound when the attacked queen can
+        // actually move: a legal move must leave one of the attacked queen squares. With no such
+        // move (every queen move is blocked, or the queen is pinned) the filtered list below
+        // could be empty and the node would return `alpha` without ever scoring the position
+        // (ENGINE-8 quiescence fix; Codex P2 on PR #10).
+        let queen_flight_mode = queen_evasion != 0
+            && flights_left > 0
+            && moves.moves[..moves.len]
+                .iter()
+                .any(|m| (queen_evasion & (1u64 << m.from)) != 0);
         // Enemy-queen quiet-threat detection (queen-trap class, v6): the trap's
         // first step is usually a QUIET move that attacks our queen (e.g. the
         // Rd8/Re7 replies in the adjudicated fall cases), which capture-only
