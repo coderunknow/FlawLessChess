@@ -1,372 +1,430 @@
 {
   "schema": 1,
-  "recorded_at": "2026-12-01",
-  "reason": "queue sweep: superseded no-op rating-run / relative-benchmark runs (top commit does not touch benches/dispatch.json under the 4682196 gate) holding the heavy-benchmark retained queue ahead of dispatch runs 46686639799 (rev 74) and 46686668405 (rev 75); head_sha values byte-verified via the API and the non-dispatch top-commit rule verified locally via git diff",
   "runs": [
     {
-      "run_id": 46761211307,
-      "head_sha": "3e82a87819c1a6d4484475c712e5baecd9b79ce3",
-      "label": "superseded dispatch screen: rating-run marker rev 76 (dispatch.json top commit) \u2014 cancelled while pending so the identical shard-5 recovery executes as dispatch rev 77 @77991dd on the widened 600-minute shard timeout; the 350-minute timeout killed this exact never-counted 4-game set twice, and a second live dispatch would re-measure slots rev 77 owns"
+      "run_id": 46693523041,
+      "head_sha": "6110d58c49957513849d8a9d3e823a890fd1d286",
+      "label": "Relative strength benchmark queued 2026-12-01T16:37:57Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46706312511,
-      "head_sha": "dd9bee7b4bd591e4d42705910f8cba7e29b300a7",
-      "label": "noise screen: top commit of dd9bee7 touches docs only \u2014 the relative-benchmark deliberate-screen gate classifies it run=false; it only holds the retained heavy queue ahead of the rev-75 campaign and the rev-77 recovery dispatch"
+      "run_id": 46694426197,
+      "head_sha": "1d3373ba96af9b6becb964db365bfc68a26949b0",
+      "label": "rating-run queued 2026-12-01T16:42:25Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46695102457,
+      "head_sha": "4a59fb5dc37f9dfdd9f41b25865c9446948ce8b1",
+      "label": "rating-run queued 2026-12-01T16:45:47Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46695102247,
+      "head_sha": "4a59fb5dc37f9dfdd9f41b25865c9446948ce8b1",
+      "label": "Relative strength benchmark queued 2026-12-01T16:45:47Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46695306555,
+      "head_sha": "c4b1f34446fc39c226baf89efbf93db8b027241a",
+      "label": "Relative strength benchmark queued 2026-12-01T16:46:47Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46695306340,
+      "head_sha": "c4b1f34446fc39c226baf89efbf93db8b027241a",
+      "label": "rating-run queued 2026-12-01T16:46:47Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46695422011,
+      "head_sha": "f950f261d4b1acc36c5ebeadbd2663ca1ced3245",
+      "label": "rating-run queued 2026-12-01T16:47:22Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46695421987,
+      "head_sha": "f950f261d4b1acc36c5ebeadbd2663ca1ced3245",
+      "label": "Relative strength benchmark queued 2026-12-01T16:47:22Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46695561895,
+      "head_sha": "ed81f4d3e93575248de0456128590b936e3ca21a",
+      "label": "rating-run queued 2026-12-01T16:48:05Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46697058259,
+      "head_sha": "cd80bc73ed5f9e9a47aa910b18d7c74620d88fac",
+      "label": "Relative strength benchmark queued 2026-12-01T16:55:37Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46697058185,
+      "head_sha": "cd80bc73ed5f9e9a47aa910b18d7c74620d88fac",
+      "label": "rating-run queued 2026-12-01T16:55:37Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46697602526,
+      "head_sha": "2b1197977c6400336f80fe318d4ebf44a9ab6623",
+      "label": "Relative strength benchmark queued 2026-12-01T16:58:23Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46697602517,
+      "head_sha": "2b1197977c6400336f80fe318d4ebf44a9ab6623",
+      "label": "rating-run queued 2026-12-01T16:58:23Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46698089564,
+      "head_sha": "4ecf55b7575a96d19ec64da31767b170d290958a",
+      "label": "rating-run queued 2026-12-01T17:00:50Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46698088684,
+      "head_sha": "4ecf55b7575a96d19ec64da31767b170d290958a",
+      "label": "Relative strength benchmark queued 2026-12-01T17:00:50Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46698251085,
+      "head_sha": "79c61dd9e4f1a3ec70b0b067b8980d54ff6f80a2",
+      "label": "rating-run queued 2026-12-01T17:01:39Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46698250807,
+      "head_sha": "79c61dd9e4f1a3ec70b0b067b8980d54ff6f80a2",
+      "label": "Relative strength benchmark queued 2026-12-01T17:01:39Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46698391111,
+      "head_sha": "ccaf517071e14b21852c154a605fb53f657cb251",
+      "label": "Relative strength benchmark queued 2026-12-01T17:02:20Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46698798710,
+      "head_sha": "e8d2e5b7147fe9073df4e6fe090c727e082c8cc8",
+      "label": "rating-run queued 2026-12-01T17:04:24Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46699846945,
+      "head_sha": "a6e36dd76ddcf16555bb95872d7305afd3b8c84f",
+      "label": "Relative strength benchmark queued 2026-12-01T17:09:42Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46699846943,
+      "head_sha": "a6e36dd76ddcf16555bb95872d7305afd3b8c84f",
+      "label": "rating-run queued 2026-12-01T17:09:42Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46700103932,
+      "head_sha": "b3f13a95ecbddd77b7e7f0fa406ff7d0782ae645",
+      "label": "Relative strength benchmark queued 2026-12-01T17:10:57Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46700103902,
+      "head_sha": "b3f13a95ecbddd77b7e7f0fa406ff7d0782ae645",
+      "label": "rating-run queued 2026-12-01T17:10:57Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46701911702,
+      "head_sha": "6d708e77494a23f28938c72c71b6d1931c6deba1",
+      "label": "Relative strength benchmark queued 2026-12-01T17:20:06Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46701911914,
+      "head_sha": "6d708e77494a23f28938c72c71b6d1931c6deba1",
+      "label": "rating-run queued 2026-12-01T17:20:07Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46702199248,
+      "head_sha": "f6970e1a50387a2a99e0fcf480c7ffc3d991c743",
+      "label": "Relative strength benchmark queued 2026-12-01T17:21:32Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46702199217,
+      "head_sha": "f6970e1a50387a2a99e0fcf480c7ffc3d991c743",
+      "label": "rating-run queued 2026-12-01T17:21:32Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46702835378,
+      "head_sha": "a6650e4ad4ef9cef0a463afbc688bc10268c6d5a",
+      "label": "rating-run queued 2026-12-01T17:24:49Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46702835103,
+      "head_sha": "a6650e4ad4ef9cef0a463afbc688bc10268c6d5a",
+      "label": "Relative strength benchmark queued 2026-12-01T17:24:49Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46704092000,
+      "head_sha": "225d9bb7ddfd9335cb57748c24f8b8b0f3bbc4ca",
+      "label": "rating-run queued 2026-12-01T17:31:14Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46704091063,
+      "head_sha": "225d9bb7ddfd9335cb57748c24f8b8b0f3bbc4ca",
+      "label": "Relative strength benchmark queued 2026-12-01T17:31:14Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
+    },
+    {
+      "run_id": 46704114217,
+      "head_sha": "2415404f5e1d0b7f6992473842d317b3765dfa98",
+      "label": "rating-run queued 2026-12-01T17:31:21Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
       "run_id": 46705098494,
       "head_sha": "4dbcaa551d7534125859d43b951e695e6a4964da",
-      "label": "noise screen: top commit of 4dbcaa5 touches docs and a script test only \u2014 the relative-benchmark deliberate-screen gate classifies it run=false; it only holds the retained heavy queue ahead of the rev-75 campaign and the rev-77 recovery dispatch"
+      "label": "Relative strength benchmark queued 2026-12-01T17:36:22Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46691385873,
-      "head_sha": "77466010b80b5f537c9f5ce38464604ba0db4374",
-      "label": "no-op relative-benchmark screen placeholder"
+      "run_id": 46705098326,
+      "head_sha": "4dbcaa551d7534125859d43b951e695e6a4964da",
+      "label": "rating-run queued 2026-12-01T17:36:22Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46691386101,
-      "head_sha": "77466010b80b5f537c9f5ce38464604ba0db4374",
-      "label": "no-op rating-run placeholder"
+      "run_id": 46706312568,
+      "head_sha": "dd9bee7b4bd591e4d42705910f8cba7e29b300a7",
+      "label": "rating-run queued 2026-12-01T17:42:38Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46691328479,
-      "head_sha": "7ab55580617c74586e4b8d76e217c1557f7b8b8c",
-      "label": "no-op rating-run placeholder"
+      "run_id": 46706312511,
+      "head_sha": "dd9bee7b4bd591e4d42705910f8cba7e29b300a7",
+      "label": "Relative strength benchmark queued 2026-12-01T17:42:38Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46691329089,
-      "head_sha": "7ab55580617c74586e4b8d76e217c1557f7b8b8c",
-      "label": "no-op relative-benchmark screen placeholder"
+      "run_id": 46761083362,
+      "head_sha": "e8d2b73fc1b27ad00cc77cdba7e9cc07a55bbafc",
+      "label": "rating-run queued 2026-12-01T22:34:02Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46690697147,
-      "head_sha": "d24fbe9ad4daf355c4f571d209e8ecc3d06b98f6",
-      "label": "no-op rating-run placeholder"
+      "run_id": 46761083218,
+      "head_sha": "e8d2b73fc1b27ad00cc77cdba7e9cc07a55bbafc",
+      "label": "Relative strength benchmark queued 2026-12-01T22:34:02Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46690697313,
-      "head_sha": "d24fbe9ad4daf355c4f571d209e8ecc3d06b98f6",
-      "label": "no-op relative-benchmark screen placeholder"
+      "run_id": 46761211307,
+      "head_sha": "3e82a87819c1a6d4484475c712e5baecd9b79ce3",
+      "label": "rating-run queued 2026-12-01T22:34:45Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46690091120,
-      "head_sha": "ca9c6d3acb1992b9b8b97ebca633a1ad20d0b4c5",
-      "label": "no-op relative-benchmark screen placeholder"
+      "run_id": 46761211115,
+      "head_sha": "3e82a87819c1a6d4484475c712e5baecd9b79ce3",
+      "label": "Relative strength benchmark queued 2026-12-01T22:34:45Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46690091150,
-      "head_sha": "ca9c6d3acb1992b9b8b97ebca633a1ad20d0b4c5",
-      "label": "no-op rating-run placeholder"
+      "run_id": 46762992051,
+      "head_sha": "77991dd289f9b5bf3aeca45606225ca164804e2d",
+      "label": "rating-run queued 2026-12-01T22:45:02Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46689874813,
-      "head_sha": "c42e976f163fd40b72a0934b039e01400f17422a",
-      "label": "no-op rating-run placeholder"
+      "run_id": 46762991534,
+      "head_sha": "77991dd289f9b5bf3aeca45606225ca164804e2d",
+      "label": "Relative strength benchmark queued 2026-12-01T22:45:02Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46689874873,
-      "head_sha": "c42e976f163fd40b72a0934b039e01400f17422a",
-      "label": "no-op relative-benchmark screen placeholder"
+      "run_id": 46763789092,
+      "head_sha": "af1b35dc6b379f5cc2aacc55e09aa7421fe66084",
+      "label": "rating-run queued 2026-12-01T22:49:46Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46689564226,
-      "head_sha": "e05533305c34df42f4efad92af136ff55480bad4",
-      "label": "no-op relative-benchmark screen placeholder"
+      "run_id": 46763788980,
+      "head_sha": "af1b35dc6b379f5cc2aacc55e09aa7421fe66084",
+      "label": "Relative strength benchmark queued 2026-12-01T22:49:46Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46689212559,
-      "head_sha": "7ce7987640aea07763395835812fad9a027a9378",
-      "label": "no-op relative-benchmark screen placeholder"
+      "run_id": 46764216460,
+      "head_sha": "f74a624d7b1777d55c43a99c51ac2f2470b1c0c9",
+      "label": "Relative strength benchmark queued 2026-12-01T22:52:17Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46688343300,
-      "head_sha": "a5038f5f776f23ca5af306c46280a449b9de6b32",
-      "label": "no-op relative-benchmark screen placeholder"
+      "run_id": 46764216350,
+      "head_sha": "f74a624d7b1777d55c43a99c51ac2f2470b1c0c9",
+      "label": "rating-run queued 2026-12-01T22:52:17Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46687260043,
-      "head_sha": "46821965c3b2005fa0278b2740e1ba7640e1ea51",
-      "label": "no-op relative-benchmark screen placeholder"
+      "run_id": 46773642066,
+      "head_sha": "1a3948c1434f614db08f6145b6170018792f50ab",
+      "label": "Relative strength benchmark queued 2026-12-01T23:51:17Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46686031347,
-      "head_sha": "759ab130864e2e8a178fd03689c48a8251000484",
-      "label": "superseded relative-benchmark screen ahead of the confirmatory dispatches (head 759ab130; superseded by a newer run of the same workflow on a newer tree; a screen is never evidence)"
+      "run_id": 46773642013,
+      "head_sha": "1a3948c1434f614db08f6145b6170018792f50ab",
+      "label": "rating-run queued 2026-12-01T23:51:17Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46685562800,
-      "head_sha": "dba05703a25589acee0c46a21478ccd73362daf0",
-      "label": "superseded relative-benchmark screen ahead of the confirmatory dispatches (head dba05703; superseded by a newer run of the same workflow on a newer tree; a screen is never evidence)"
+      "run_id": 46773700269,
+      "head_sha": "9a3acc6c48eba407d671913d00d5d35e5083089f",
+      "label": "rating-run queued 2026-12-01T23:51:40Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46685451499,
-      "head_sha": "0afa910d681f04363eb9a4847aee223ce1193e68",
-      "label": "superseded relative-benchmark screen ahead of the confirmatory dispatches (head 0afa910d; superseded by a newer run of the same workflow on a newer tree; a screen is never evidence)"
+      "run_id": 46773700245,
+      "head_sha": "9a3acc6c48eba407d671913d00d5d35e5083089f",
+      "label": "Relative strength benchmark queued 2026-12-01T23:51:40Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46685287821,
-      "head_sha": "a06a7375e67daa10f3b0e4180423bb0e26f5f1c6",
-      "label": "superseded relative-benchmark screen ahead of the confirmatory dispatches (head a06a7375; superseded by a newer run of the same workflow on a newer tree; a screen is never evidence)"
+      "run_id": 46773835305,
+      "head_sha": "28cb7972afc548b1b59951163c76325a4a289618",
+      "label": "rating-run queued 2026-12-01T23:52:32Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46685183117,
-      "head_sha": "d1d070fcbed39894d45e5a876c645aaca92b5f6c",
-      "label": "superseded relative-benchmark screen ahead of the confirmatory dispatches (head d1d070fc; superseded by a newer run of the same workflow on a newer tree; a screen is never evidence)"
+      "run_id": 46773835212,
+      "head_sha": "28cb7972afc548b1b59951163c76325a4a289618",
+      "label": "Relative strength benchmark queued 2026-12-01T23:52:32Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46684483014,
-      "head_sha": "4a131ad122bc2772f5d10c363a44a128f56b37ca",
-      "label": "superseded relative-benchmark screen ahead of the confirmatory dispatches (head 4a131ad1; superseded by a newer run of the same workflow on a newer tree; a screen is never evidence)"
+      "run_id": 46773970124,
+      "head_sha": "cd22db980e0da3024b2eed7de471ffcd1e2baa47",
+      "label": "rating-run queued 2026-12-01T23:53:27Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46683022739,
-      "head_sha": "1e45be295b7a7c928dcc76cbc7ab5e466d674a1f",
-      "label": "superseded relative-benchmark screen ahead of the confirmatory dispatches (head 1e45be29; superseded by a newer run of the same workflow on a newer tree; a screen is never evidence)"
+      "run_id": 46773969891,
+      "head_sha": "cd22db980e0da3024b2eed7de471ffcd1e2baa47",
+      "label": "Relative strength benchmark queued 2026-12-01T23:53:27Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46679656696,
-      "head_sha": "7dabdaa333b60b33a53bf6e869cf63ba0a6d55a1",
-      "label": "superseded relative-benchmark screen ahead of the confirmatory dispatches (head 7dabdaa3; superseded by a newer run of the same workflow on a newer tree; a screen is never evidence)"
+      "run_id": 46774050686,
+      "head_sha": "53b4e967729a7cb6dd79a8ee6c8f8d225b14c6c2",
+      "label": "Relative strength benchmark queued 2026-12-01T23:53:59Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46636069617,
-      "head_sha": "9c1d8a726057d530189c8256a4a3334d0f035672",
-      "label": "superseded dispatch rev 73 (B/akimbo-0.1.1 full set) \u2014 re-dispatched as rev 75 with identical registered content"
+      "run_id": 46774050367,
+      "head_sha": "53b4e967729a7cb6dd79a8ee6c8f8d225b14c6c2",
+      "label": "rating-run queued 2026-12-01T23:53:59Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46636999827,
-      "head_sha": "bdc306976ed00d30cf429157bdd682776678b49f",
-      "label": "superseded dispatch rev 72 re-dispatch (A/topple-0.2.1 recovery shards 5+9) \u2014 re-dispatched as rev 74 with identical registered content"
+      "run_id": 46774066165,
+      "head_sha": "78cb446ac589abd6cb845fd55b796de62b3bdcf7",
+      "label": "Relative strength benchmark queued 2026-12-01T23:54:06Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46638797439,
-      "head_sha": "e9f7a0eec6d8f5a469ca2c16518dce5d27857349",
-      "label": "no-op queue placeholder (top commit e9f7a0e does not touch benches/dispatch.json; resolve would exit run=false)"
+      "run_id": 46774066093,
+      "head_sha": "78cb446ac589abd6cb845fd55b796de62b3bdcf7",
+      "label": "rating-run queued 2026-12-01T23:54:06Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46640657497,
-      "head_sha": "54a9a90d0a6f5f4cf60322ad020c77f17afeff71",
-      "label": "no-op queue placeholder (docs commit)"
+      "run_id": 46774171903,
+      "head_sha": "8017c1a8c5af73541dd2796c91d5c10358d6cf1b",
+      "label": "rating-run queued 2026-12-01T23:54:47Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46640658615,
-      "head_sha": "54a9a90d0a6f5f4cf60322ad020c77f17afeff71",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+      "run_id": 46774171776,
+      "head_sha": "8017c1a8c5af73541dd2796c91d5c10358d6cf1b",
+      "label": "Relative strength benchmark queued 2026-12-01T23:54:47Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46641103741,
-      "head_sha": "5ea37d77c6a977c3d805404a531003250178ff5a",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+      "run_id": 46774724483,
+      "head_sha": "ede5831c79c230daea37d43efd01aeea967f22ef",
+      "label": "Relative strength benchmark queued 2026-12-01T23:58:30Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46641103787,
-      "head_sha": "5ea37d77c6a977c3d805404a531003250178ff5a",
-      "label": "no-op queue placeholder (docs commit)"
+      "run_id": 46774724420,
+      "head_sha": "ede5831c79c230daea37d43efd01aeea967f22ef",
+      "label": "rating-run queued 2026-12-01T23:58:30Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46643983099,
-      "head_sha": "40266d0d57263f25e127bb25fdfa2aa0cc52292f",
-      "label": "no-op queue placeholder (gate-plan commit)"
+      "run_id": 46774822056,
+      "head_sha": "e97060c9ae77d1f0a5c71dbebe627ce3bf01dc8b",
+      "label": "rating-run queued 2026-12-01T23:59:10Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46648095677,
-      "head_sha": "884adeaea42b6d9d8656f0b4b785371bbe49fc97",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+      "run_id": 46774822050,
+      "head_sha": "e97060c9ae77d1f0a5c71dbebe627ce3bf01dc8b",
+      "label": "Relative strength benchmark queued 2026-12-01T23:59:10Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46648095732,
-      "head_sha": "884adeaea42b6d9d8656f0b4b785371bbe49fc97",
-      "label": "no-op queue placeholder (runbook commit)"
+      "run_id": 46775000992,
+      "head_sha": "a4787be4737e5caab70eb90b2bc87651ee51d9ee",
+      "label": "Relative strength benchmark queued 2026-12-02T00:00:21Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46652931892,
-      "head_sha": "2d46f9383d3c5c6f00f545d14a4874da335db0b9",
-      "label": "no-op queue placeholder (gate-plan commit)"
+      "run_id": 46775000811,
+      "head_sha": "a4787be4737e5caab70eb90b2bc87651ee51d9ee",
+      "label": "rating-run queued 2026-12-02T00:00:21Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46652932044,
-      "head_sha": "2d46f9383d3c5c6f00f545d14a4874da335db0b9",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+      "run_id": 46775188920,
+      "head_sha": "2d812731879480c0e7afe831979cf305bb897fb9",
+      "label": "rating-run queued 2026-12-02T00:01:30Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46679656648,
-      "head_sha": "7dabdaa333b60b33a53bf6e869cf63ba0a6d55a1",
-      "label": "no-op queue placeholder (replay-audit commit; top commit does not touch benches/dispatch.json)"
+      "run_id": 46775188901,
+      "head_sha": "2d812731879480c0e7afe831979cf305bb897fb9",
+      "label": "Relative strength benchmark queued 2026-12-02T00:01:30Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46680221662,
-      "head_sha": "fc78670cd58c9dd1dc9b7fdb08cfa5a014a1228c",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+      "run_id": 46775213262,
+      "head_sha": "29d9fccc49a55ee0acc7240be18dad4540f6cde4",
+      "label": "rating-run queued 2026-12-02T00:01:40Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46680222812,
-      "head_sha": "fc78670cd58c9dd1dc9b7fdb08cfa5a014a1228c",
-      "label": "no-op queue placeholder (review-disposition docs commit)"
+      "run_id": 46775213260,
+      "head_sha": "29d9fccc49a55ee0acc7240be18dad4540f6cde4",
+      "label": "Relative strength benchmark queued 2026-12-02T00:01:40Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46683022779,
-      "head_sha": "1e45be295b7a7c928dcc76cbc7ab5e466d674a1f",
-      "label": "noise dispatch: top commit of 1e45be2 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+      "run_id": 46775316915,
+      "head_sha": "9bd5e9b9c2a96360f91f5ff7d5f3623831274755",
+      "label": "Relative strength benchmark queued 2026-12-02T00:02:20Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46684069359,
-      "head_sha": "5b12711de0d25721b42d15f82dd0268203a6dcaf",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+      "run_id": 46775316899,
+      "head_sha": "9bd5e9b9c2a96360f91f5ff7d5f3623831274755",
+      "label": "rating-run queued 2026-12-02T00:02:20Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46684069509,
-      "head_sha": "5b12711de0d25721b42d15f82dd0268203a6dcaf",
-      "label": "noise dispatch: top commit of 5b12711 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+      "run_id": 46775436928,
+      "head_sha": "b19a5d15a95396277ccca3acc7a0173272d64e4f",
+      "label": "Relative strength benchmark queued 2026-12-02T00:03:09Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46684104369,
-      "head_sha": "c5d4d22abc4d31c61d7ec3c49df1dbba885fe21e",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+      "run_id": 46775442634,
+      "head_sha": "315cd93e06ea31c129b8b81539a2f837224f7d8b",
+      "label": "rating-run queued 2026-12-02T00:03:11Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46684104854,
-      "head_sha": "c5d4d22abc4d31c61d7ec3c49df1dbba885fe21e",
-      "label": "noise dispatch: top commit of c5d4d22 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+      "run_id": 46775442626,
+      "head_sha": "315cd93e06ea31c129b8b81539a2f837224f7d8b",
+      "label": "Relative strength benchmark queued 2026-12-02T00:03:11Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46684482653,
-      "head_sha": "4a131ad122bc2772f5d10c363a44a128f56b37ca",
-      "label": "noise dispatch: top commit of 4a131ad does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+      "run_id": 46775463861,
+      "head_sha": "2e64afd3296ddd25e59bb65d42f26df6a40bf855",
+      "label": "rating-run queued 2026-12-02T00:03:19Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46685183067,
-      "head_sha": "d1d070fcbed39894d45e5a876c645aaca92b5f6c",
-      "label": "noise dispatch: top commit of d1d070f does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+      "run_id": 46775463822,
+      "head_sha": "2e64afd3296ddd25e59bb65d42f26df6a40bf855",
+      "label": "Relative strength benchmark queued 2026-12-02T00:03:19Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46685288087,
-      "head_sha": "a06a7375e67daa10f3b0e4180423bb0e26f5f1c6",
-      "label": "noise dispatch: top commit of a06a737 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+      "run_id": 46775490046,
+      "head_sha": "3dccc4122806d06f0ed673ad495c6a6998d9324a",
+      "label": "rating-run queued 2026-12-02T00:03:30Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46685291182,
-      "head_sha": "d68441dbd457442f1037558f62572557760ead94",
-      "label": "noise dispatch: top commit of d68441d does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+      "run_id": 46775489783,
+      "head_sha": "3dccc4122806d06f0ed673ad495c6a6998d9324a",
+      "label": "Relative strength benchmark queued 2026-12-02T00:03:30Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46685297708,
-      "head_sha": "d68441dbd457442f1037558f62572557760ead94",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+      "run_id": 46775548000,
+      "head_sha": "1a8da604f9f410a33e47dcf131a600292f0dce75",
+      "label": "Relative strength benchmark queued 2026-12-02T00:03:54Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46685385437,
-      "head_sha": "1d9839b221ad3566411a57d3fac348e0c0ef6b68",
-      "label": "noise dispatch: top commit of 1d9839b does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+      "run_id": 46775547933,
+      "head_sha": "1a8da604f9f410a33e47dcf131a600292f0dce75",
+      "label": "rating-run queued 2026-12-02T00:03:54Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46685385527,
-      "head_sha": "1d9839b221ad3566411a57d3fac348e0c0ef6b68",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
+      "run_id": 46775608880,
+      "head_sha": "114a1923cc8f012e687670c8b8c7c50df1187b13",
+      "label": "Relative strength benchmark queued 2026-12-02T00:04:19Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46685451543,
-      "head_sha": "0afa910d681f04363eb9a4847aee223ce1193e68",
-      "label": "noise dispatch: top commit of 0afa910 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+      "run_id": 46775608805,
+      "head_sha": "114a1923cc8f012e687670c8b8c7c50df1187b13",
+      "label": "rating-run queued 2026-12-02T00:04:19Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46685562791,
-      "head_sha": "dba05703a25589acee0c46a21478ccd73362daf0",
-      "label": "noise dispatch: top commit of dba0570 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
+      "run_id": 46775724875,
+      "head_sha": "6f11cf7e9e991d62af2c8030c4cc81a00fa3ce09",
+      "label": "Relative strength benchmark queued 2026-12-02T00:05:05Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     },
     {
-      "run_id": 46686031902,
-      "head_sha": "759ab130864e2e8a178fd03689c48a8251000484",
-      "label": "noise dispatch: top commit of 759ab13 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46686117999,
-      "head_sha": "7183ac1c03113745fc47d073e039bf5c4f13f037",
-      "label": "noise dispatch: top commit of 7183ac1 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46686118160,
-      "head_sha": "7183ac1c03113745fc47d073e039bf5c4f13f037",
-      "label": "superseded relative-benchmark screen (docs/evidence-era commit; the screen measures nothing changed)"
-    },
-    {
-      "run_id": 46686363006,
-      "head_sha": "51232a69b137f0d2c455b9c5681e7397d27ebdfb",
-      "label": "noise dispatch: top commit of 51232a6 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46686363146,
-      "head_sha": "51232a69b137f0d2c455b9c5681e7397d27ebdfb",
-      "label": "superseded relative-benchmark screen on the other session branch (same repo state)"
-    },
-    {
-      "run_id": 46686639757,
-      "head_sha": "570964d9b3434d883e70ebc4f1443eaa60a3d321",
-      "label": "superseded relative-benchmark screen fired by the rev-75 dispatch commit"
-    },
-    {
-      "run_id": 46686668472,
-      "head_sha": "fa0c54ed40c2ff4ad18ec979470a5660f294630f",
-      "label": "superseded relative-benchmark screen fired by the rev-75 dispatch push"
-    },
-    {
-      "run_id": 46687259794,
-      "head_sha": "46821965c3b2005fa0278b2740e1ba7640e1ea51",
-      "label": "noise dispatch: top commit of 4682196 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46687454321,
-      "head_sha": "feae6469b21bcddcf265b8ead333086d1d685fe5",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
-    },
-    {
-      "run_id": 46687454394,
-      "head_sha": "feae6469b21bcddcf265b8ead333086d1d685fe5",
-      "label": "noise dispatch: top commit of feae646 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46687496316,
-      "head_sha": "0f5fe2c69cc7e390e1b94f1f93dfe44a2254882f",
-      "label": "noise dispatch: top commit of 0f5fe2c does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46687496395,
-      "head_sha": "0f5fe2c69cc7e390e1b94f1f93dfe44a2254882f",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
-    },
-    {
-      "run_id": 46687988293,
-      "head_sha": "43353b319009fc25f9171843a9c8a7a4caa7d739",
-      "label": "superseded screen: its top commit touches only docs/evidence/scheduling paths, so the fixed deliberate-screen gate classifies it as run=false"
-    },
-    {
-      "run_id": 46687988379,
-      "head_sha": "43353b319009fc25f9171843a9c8a7a4caa7d739",
-      "label": "noise dispatch: top commit of 43353b3 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46688343605,
-      "head_sha": "a5038f5f776f23ca5af306c46280a449b9de6b32",
-      "label": "noise dispatch: top commit of a5038f5 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46689212660,
-      "head_sha": "7ce7987640aea07763395835812fad9a027a9378",
-      "label": "noise dispatch: top commit of 7ce7987 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46689564026,
-      "head_sha": "e05533305c34df42f4efad92af136ff55480bad4",
-      "label": "noise dispatch: top commit of e055333 does not touch benches/dispatch.json, so resolve would exit run=false; it only holds the retained heavy queue ahead of the real rev-74/rev-75 dispatches"
-    },
-    {
-      "run_id": 46643983132,
-      "head_sha": "40266d0d57263f25e127bb25fdfa2aa0cc52292f",
-      "label": "superseded screen (head 40266d0d) \u2014 LISTED LAST ON PURPOSE: it is in_progress (quick screen began ~16:39Z) so the tool's deliberate in_progress hard-error must fire only AFTER every live cancellation below/above has been performed; the abort is the safety rule working as designed, not a partial pass. Its 40-game quick screen completes on its own and needs no cancellation afterwards (re-runs skip it)."
+      "run_id": 46775724221,
+      "head_sha": "6f11cf7e9e991d62af2c8030c4cc81a00fa3ce09",
+      "label": "rating-run queued 2026-12-02T00:05:05Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"
     }
-  ],
-  "retry_2026_12_01c": "Second pass, 2026-12-01 ~16:00Z. The first two runs (46685548818, 46685562887) reported SUCCESS having cancelled nothing: every listed run is held by the heavy-benchmark RETAINED queue and GitHub reports those as status 'pending' (with 0 jobs and concluded=null), while the tool only cancelled status == 'queued' and printed 'skip' for everything else. Verified live for every entry: status=pending, jobs=0, head_sha matching. The tool now (a) requests cancellation for 'pending' as well as 'queued', (b) reads every requested run back and fails closed if it is still pending/queued/in_progress, and (c) prints the cancelled/skipped sets. Regression coverage added to scripts/test_workflow_concurrency.py (130 checks). No entry, head_sha or safety rule changes: in_progress is still a hard error and the in-flight rev-71 work is not listed.",
-  "screen_cleanup_2026_12_01d": "Fourth pass, 2026-12-01 ~16:10Z. The gates are fixed at 4682196 (they now diff the checked-out head sha and name the evidence/scheduling paths as skips), but the screens ALREADY queued still hold the retained heavy group ahead of the confirmatory shards (rev 74 A/topple-0.2.1 recovery and rev 75 B/akimbo-0.1.1). Every run listed here is superseded by a newer run of the same workflow on the same or newer tree, all status=pending with 0 jobs, so no games exist behind them and none has ever started. The NEWEST screen (46687260043, commit 4682196, the fix commit) is deliberately NOT listed: it is the one that exercises the fixed gate in production and proves a workflow-only top commit now skips. Resolution is unchanged: no entry that ever started is touched, in_progress is still a hard error, head_sha is asserted per entry.",
-  "noise_cleanup_2026_12_01e": "Fifth pass, 2026-12-01 ~16:20Z. The two REAL dispatches (46686639799 rev 74 A/topple-0.2.1 recovery, 46686668405 rev 75 B/akimbo-0.1.1 full set) are still pending and sit behind a stack of 20 further pending rating-run runs whose own top commit does not touch benches/dispatch.json (verified per run with git diff <sha>~1 <sha>) \u2014 so each one can only resolve to run=false and play nothing, yet each holds the retained heavy queue in front of the campaign. Those are listed here; the two real dispatches are deliberately NOT listed, and the tool's in_progress refusal, per-entry head_sha assertion and read-back verification are unchanged. Also lists 12 superseded RELATIVE-BENCHMARK screens whose top commit the fixed deliberate-screen gate classifies as run=false (same skip list, evaluated per run); their newest counterpart always stays queued.",
-  "screen_cleanup_2026_12_01f": "Sixth pass, 2026-12-01 ~16:35Z, same registered operational recovery. These Relative-strength-benchmark screens are exactly the class cancelled in the fourth pass (superseded by a newer run of the same workflow on the same or newer tree; each is status=pending with 0 jobs and none has ever started, so no games exist behind them and no evidence is lost: a screen is never evidence), but they were left out of the fifth pass's enumeration and still sit AHEAD of the two real dispatches (46686639799 rev 74 A/topple-0.2.1 recovery, 46686668405 rev 75 B/akimbo-0.1.1 full set) in the retained heavy queue \u2014 a ~20-minute quick screen each, ~3 h of delay in front of the registered campaign. The tool's safety rules are unchanged: in_progress is a hard error, each head_sha is asserted, the effect is read back, and already-cancelled entries skip. NOTE (same pass, 2026-12-01 ~16:35Z): the tool itself was dead on arrival at commit d24fbe9 \u2014 a duplicated `fetch-depth` mapping key (0 then 2) made GitHub reject the workflow with a run-level 'workflow file issue' and zero jobs, so the first attempt at this pass (runs 46691324589/46691371824/46691375040) failed before executing. The duplicate key is removed here and scripts/test_workflow_concurrency.py now parses every workflow with a duplicate-key-rejecting loader so this class of defect cannot recur silently. MERGE NOTE (~16:45Z): the seventh-pass marker merges this branch's passes (46+9 entries) with the concurrent queue-sweep pass (14 entries, 0ee3c4a) whose merge had dropped the earlier entries; the union is 69 entries, nothing deleted. Ordering is execution-safety only: the 22 live cancellations first (newest-first), the 46 already-cancelled entries (idempotent skip) next, and run 46643983132 last because it is in_progress and the tool's in_progress hard-error would otherwise abort the pass before the live cancellations. Expected outcome of this run: 22 requested cancellations, 46 skips, then a deliberate fail-closed abort on the final entry.",
-  "timeout_recovery_2026_12_01g": "Eighth pass, 2026-12-01 ~22:55Z, same registered operational recovery. Dispatch revision 74's execution run 46686639799 completed shard 9 (slots 36-39) but its shard 5 (slots 20-23, never counted) was killed by the 350-minute shard job timeout at 22:29Z; evidence-request revision 18 bridges the completed shard 9 and dispatch revision 77 (77991dd) re-dispatches shard 5 with the shard job timeout widened 350 -> 600 (scheduling mechanics only). The still-pending rating-run screen 46761211307 @3e82a87 carries the superseded revision-76 marker: letting it reach the queue front would dispatch the same 4-game set a third time under the 350-minute timeout that has never let it finish, and would double-measure slots that revision 77 owns (never re-run counted slots). The two Relative-strength-benchmark screens listed are the proved no-op class already described in passes d/e/f (top commit does not touch their dispatch trigger; each holds the retained heavy queue ahead of rev 75 and rev 77 for ~10-20 minutes). Safety rules unchanged: every entry is status=pending with 0 jobs (never started, no games exist behind them), head_sha asserted per entry, in_progress remains a hard error, every cancellation is read back. Run 46643983132 (the deliberate in_progress abort entry of the sixth pass) completed success on its own at ~22:40Z, so this pass is expected to end green with 3 cancellations and 69 idempotent skips."
+  ]
 }
