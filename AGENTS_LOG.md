@@ -2010,3 +2010,49 @@ Verified this session (local, f74a624 -> 9bd5e9b): engine rebuilt (rustc 1.100.1
 merge self-tests incl. the production recovery shape (case 10) pass. Hosted: rev 75 (run
 46686668405) executing (40-way runner ceiling; shards completing ~2h25m each; 2 done at 00:57Z).
 Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase with 885078d.
+
+## 2026-12-02 — king_attack lane: the stacked PR became CONFLICTING, so no hosted CI could exist
+
+- Symptom: after the Windows fix, pushing the branch produced NO `pull_request` run at
+  all (repeated branch/SHA/recent-run queries over ~3 minutes, and
+  `commits/<sha>/check-runs` showed only a skipped CodeRabbit). The cause was not the
+  push: PR #8 had become CONFLICTING against its base `arena/247fe7df-flawlesschess`
+  (the campaign branch), which had moved on. GitHub creates no merge ref for a
+  conflicting PR, and a `pull_request` workflow needs that merge ref — so a conflicting
+  PR gets no CI at all. `gh workflow run ci.yml` is not available either: the GitHub
+  App integration has no `actions: write` (HTTP 403 on the dispatch endpoint).
+- Fix: the base was folded INTO this branch (`1a07a12`), so the PR is mergeable again
+  and GitHub creates `refs/pull/8/merge` = "Merge <tip> into <base>". The base has not
+  touched `src/` or `Cargo.*` since the merge base, so the engine binary is unchanged
+  (ENGINE-7 signature `4ba9e3cc338dcba7`, 52,972,222 nodes) and the Candidate O
+  evidence stays reproducible from this branch; the Candidate O engine commit keeps its
+  SHA (`3f4ee53`), which a rebase would have destroyed.
+- The two conflicts were both append-only files and were resolved by UNION, never by
+  dropping a side's record: the `ci.yml` Python suite list is the union of both sides
+  (36 suites — this branch's `test_null_control.py` and `test_publish_benchmark_summary.py`
+  plus the base's `test_recovery_dispatch.py`), and `AGENTS_LOG.md` keeps both sides'
+  entries verbatim.
+- The hosted runner told us WHICH branch the run table is about, and the first guess on
+  this session was wrong: the CI annotation of the failed run reads `resolved
+  BRANCH_REF: origin/arena/247fe7df-flawlesschess -> fbb38809291a724dac0bdc86ab52d945b5ed7585`.
+  A `fetch-depth: 0` pull-request checkout fetches EVERY branch, so the runner resolves
+  the table to the CAMPAIGN branch — not to the pull request's head — and the generated
+  block is the campaign branch's block (`fb52308`), exactly what the base branch's own
+  STATUS.md carries. This branch's STATUS.md must therefore carry that same generated
+  block, and it now does (byte-identical to the base's). The wrong guess was caught by
+  the hosted run, not by the local check: the local check had been made to "agree" by
+  DELETING the local `origin/arena/247fe7df-flawlesschess` remote-tracking ref, which
+  the runner does have. That ref is restored, and the local check now passes against
+  the same value the runner computes.
+- The merge commit keeps the conventional parent order (this branch's tip first, the
+  campaign base second). It is chosen so that EVERY way `scripts/refresh_run_table.py`
+  can resolve "the branch" lands on the same boundary: the runner's
+  `origin/arena/247fe7df-flawlesschess` (the campaign branch, `fb52308`), and the
+  script's `HEAD^2` fallback — which, with this order, is the campaign base as well.
+- Local validation at the merged tip: `cargo fmt`/`clippy -D warnings` clean,
+  `cargo test --release --locked` green (239 + 3 doc tests), bench signature
+  `4ba9e3cc338dcba7`, and ALL 36 CI Python suites green (the relative-benchmark suite
+  104/104, the null control 13/13, the run table 121/121).
+- Hosted: the exact head now has a `pull_request` CI run (see the run id in the final
+  report). The verdict for this head is read from that run only — the old-head run
+  `46779618786` is NOT reused as a gate.
