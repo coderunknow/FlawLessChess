@@ -76,9 +76,13 @@ if resolve is None or stage is None or upload is None or bench is None:
 
 for label, step in (("resolve", resolve), ("staging", stage)):
     check(not step.get("continue-on-error"), f"{label} step is not masked by continue-on-error")
-# The bench is informational on Windows only, by design: its masking expression must name that.
-check(str(bench.get("continue-on-error")) == "${{ matrix.os == 'windows-latest' }}",
-      "bench masking applies to windows-latest only (ubuntu bench fails closed)")
+# The bench is fail-closed on EVERY OS (2026-12-02). An earlier revision made Windows
+# informational, which turned a mandatory check into an advisory one. Assert the absence
+# of any masking, and that the step exits on the bench's own status through pipefail.
+check("continue-on-error" not in bench,
+      "bench step has no continue-on-error on any OS (fail-closed on windows-latest too)")
+check("set -euo pipefail" in str(bench.get("run", "")),
+      "bench step runs with pipefail, so tee cannot hide a failing bench")
 
 for label, step in (("bench", bench), ("staging", stage)):
     env = step.get("env", {})

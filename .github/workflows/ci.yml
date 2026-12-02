@@ -156,25 +156,18 @@ jobs:
           echo "resolved release binary: $exe"
           echo "path=$exe" >> "$GITHUB_OUTPUT"
 
-      # Failure masking removed (2026-12-02 audit). On ubuntu the bench is the
-      # authoritative signature check and fails the job; anchor-verify pins the same
-      # signature fail-closed. On Windows it stays informational by design, but the
-      # outcome is announced rather than silently ignored.
-      - name: Bench (ubuntu fail-closed; windows informational, announced)
-        continue-on-error: ${{ matrix.os == 'windows-latest' }}
+      # Fail-closed on every OS (2026-12-02). The Windows bench was informational in an
+      # earlier revision, which turned a mandatory check into an advisory one. It passed on
+      # windows-latest in hosted run 46876523314, so the signature is stable there.
+      # `pipefail` makes the job fail on the bench's own exit code through `tee`.
+      - name: Bench (fail-closed; prints fixed-depth-10 signature)
         shell: bash
         env:
           MATRIX_OS: ${{ matrix.os }}
           EXE: ${{ steps.binary.outputs.path }}
         run: |
-          rc=0
-          "$EXE" bench | tee "bench-signature-${MATRIX_OS}.txt" || rc=$?
-          if [ "$rc" -ne 0 ]; then
-            if [ "${MATRIX_OS}" = "windows-latest" ]; then
-              echo "::warning::windows bench exited $rc (informational; ubuntu anchor-verify is authoritative)"
-            fi
-            exit "$rc"
-          fi
+          set -euo pipefail
+          "$EXE" bench | tee "bench-signature-${MATRIX_OS}.txt"
 
       - name: Stage release binary evidence (SHA-256 + commit)
         shell: bash
