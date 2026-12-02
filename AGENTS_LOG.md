@@ -2285,3 +2285,21 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
      (ENGINE-8; PR #9 finding (e)). Regression test `outpost_blocked_by_enemy_piece_is_an_outpost`.
 - Not yet done: move-ordering band redesign (§5.3), the ENGINE-8 identity and bench signature, the `anchor-verify`
   `WANT_SIG` update, and all hosted gates. Test expectations were reasoned by hand and are unverified until CI runs.
+
+## 2026-12-02 — ENGINE-8 hosted verification (mandate phase, continued)
+
+- Toolchain: still unavailable locally. All compile, fmt, clippy and test evidence below is hosted CI on the pushed heads.
+- Head `2589c60` (code head; docs-only commits follow): CI green on Ubuntu, Windows, MSRV 1.80, Windows x64 release artifact;
+  `anchor-verify` verify-flawless success with the pinned ENGINE-8 bench signature `cb367fdefc74746e` (run 46849198241);
+  anchor-research, concurrency-smoke, evidence-bridge green.
+- Defect-code check (commits e6aee02..c42db48, reverted by ca1b04c; src tree restored byte-identical to 56c3645):
+  with the pre-fix quiescence gate, pre-fix ordering bands and own-pieces-only outpost check under the new tests, CI failed
+  exactly these four: `queen_flight_mode_needs_a_legal_flight`, `winning_capture_outranks_a_maximal_history_quiet`,
+  `losing_counter_capture_stays_below_quiet_moves`, `outpost_blocked_by_enemy_piece_is_an_outpost`. The two positive
+  controls passed on both the defective and fixed code. The regression tests therefore fail on the defect.
+- Review threads on the head: 5 Codex threads. Fixed in d36f5b7 (all enemy queens scanned; bench signature unchanged) and
+  2589c60 (`.github/*` removed from the anchor skip list). Two referred to the temporary defective-code commit and are
+  answered as not applicable.
+- Not done: the manual quick relative benchmark (the integration token gets HTTP 403 on `workflow_dispatch`); the
+  rating-gate and the registered campaign (see DESIGN_LOG.md 2026-12-02 for the blockers); branch-protection read/write
+  (403); legacy PR closure (gates not passed).

@@ -1529,3 +1529,14 @@ For future checks, retain raw logs at a tracked repository path or state `UNAVAI
 - Fix: restored the STATUS.md note from `be1dc55` (a forward commit; history not rewritten). Fetched the missing ref
   locally before any further `--check`/`--write`. Rule: run the refresh tools only after
   `git fetch origin +refs/heads/arena/247fe7df-flawlesschess:refs/remotes/origin/arena/247fe7df-flawlesschess`.
+
+## 2026-12-02 — Test-side errors caught by hosted CI (mandate phase)
+
+- Illegal test FEN: the rook on h2 checked the black king on h8, so `from_fen` rejected it. Fixed by moving the rook to g2.
+  Lesson: validate every test FEN with python-chess (`is_valid()`) before pushing; it is installed in the venv.
+- rustfmt: macro arguments over ~60 columns are broken onto separate lines. Four rounds were needed. Lesson: keep new
+  asserts that short, or lay them out vertically when the arguments exceed 60 columns.
+- Blocked job logs: the Actions log blob endpoint returns EOF from this sandbox. Failing test names were recovered from
+  `::error::` annotations written by the CI steps (fmt, and now tests).
+- Integration token: `workflow_dispatch` returns HTTP 403, so manual runs (relative benchmark, rating-gate) cannot be
+  started from here.

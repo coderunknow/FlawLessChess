@@ -760,3 +760,19 @@ At depth 7 on 92 deterministic random legal positions (seed 2112026), F-65 pre-r
 - Outpost: the straight-push blocker test uses all occupancy. Candidate O is unaffected and remains default OFF, REJECTED.
 - Pending: move-ordering band redesign (§5.3), `WANT_SIG` update in `anchor-verify.yml`, and ENGINE-8 registration in
   PREREGISTRATION.md (append-only, parent ENGINE-7).
+
+## 2026-12-02 — ENGINE-8 status at the code head (supersedes the pending items above)
+
+- Identity: ENGINE-8 bench signature `cb367fdefc74746e`, verified on hosted Ubuntu (verify-flawless, run 46849198241) and
+  unchanged by the all-enemy-queens scan. It differs from ENGINE-7 `4ba9e3cc338dcba7` and from the campaign engine recorded
+  as ENGINE-4 (`bbf9582…`).
+- Consequence for the registered rating campaign: the campaign evidence in `benches/` was produced by the ENGINE-4 binary,
+  not by ENGINE-8. It cannot gate ENGINE-8. A rating-gate PASS for ENGINE-8 needs a new preregistered campaign under the
+  ENGINE-8 identity, or the owner must decide the gate applies to a different identity. This is an owner decision: no
+  seed, threshold or sample size was changed to make the gate pass.
+- Rating-gate: last known FAIL on the earlier heads (missing committed evidence for batch A `topple-0.2.1` and batch B
+  `akimbo-0.1.1`). Not rerun on the ENGINE-8 head; the integration token cannot dispatch workflows.
+- Candidate O: default OFF, REJECTED (13.5/40 = 33.75%, threshold 50%). Unchanged.
+- Verdict: NOT MERGE-READY. Blocking items are the rating campaign and gate for ENGINE-8 (owner decision), branch-protection
+  read/write (token scope), and the manual relative benchmark (token scope). Hosted correctness, MSRV, Windows, artifact
+  and anchor verification are green on the code head.
