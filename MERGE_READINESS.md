@@ -446,12 +446,28 @@ is NOT `pr6`), local delta 9 files / +601 −60, local tip `ec59000`.
   (73.0 s seed 41, 98.9 s seed 43) recorded beside it; the local Rust search
   waits are profile-scaled, and upstream's independent flat 240 s raise
   (`822a3ea`) is preserved in the history.
-* Row 5 (hosted CI green on the exact final head) is still **PENDING** for this
-  reconciled tip. The branch is pushed and PR **#9** is open against `main` from
-  `arena/1175a2a2-flawlesschess`; the `CI` run for head `a928732`
-  (`46780855892`) is **queued** behind the repository's documented runner
-  backlog, so no conclusion is drawn from it yet. Nothing is merged, tagged,
-  released, or published.
+* Row 5 (hosted CI green on the exact final head) is **still PENDING**, but it is
+  no longer PENDING because the run was queued: the hosted `CI` run for head
+  `40e6da4` (`46784375019`) executed and reported **msrv green, ubuntu-latest
+  green, windows x64 release artifact green, windows-latest FAILED**. The failure
+  is in `scripts/test_ci_encoding.py`, a suite UPSTREAM added in `315cd93` whose
+  empirical half asserted a **Linux-specific** property (that the encoding-
+  sensitive suites must FAIL without UTF-8 mode under `LC_ALL=C`). On windows-
+  latest the locale codec is cp1252, which renders the em-dashes as mojibake
+  instead of raising, so the suites legitimately pass there and the assertion
+  failed. Upstream's CI had not completed a run since 2026-12-01T17:50:50Z, so
+  that suite had never executed on a runner; it fails identically on upstream's
+  own branch and is not caused by this branch. The fix asserts the platform-
+  independent properties (the flag pins stdout to UTF-8; the sensitive suites
+  pass with it and emit valid UTF-8) and keeps upstream's "must FAIL" requirement
+  exactly where the default codec is ASCII-only. A/B under a simulated
+  windows-latest codec environment reproduces the real failure exactly for
+  upstream's file (9 passed / 4 failed, the same four checks) and passes 15/15
+  for the fixed file.
+* PR **#9** is open from `arena/1175a2a2-flawlesschess` into upstream's
+  `arena/247fe7df-flawlesschess` branch, so its diff is exactly the local
+  reconciliation rather than a copy of PR #6's content. Nothing is merged,
+  tagged, released, or published.
 
 ## Definition-of-done ledger
 

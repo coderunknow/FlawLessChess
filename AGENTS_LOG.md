@@ -1985,3 +1985,36 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
 - The 12 diagnostic `out/` files that upstream carries (including the salvaged run-46367948837
   `serial-clock/out/meta.json`) and all 96 `benches/evidence/` paths are inherited intact from the
   upstream base; the working tree is clean with no untracked paths.
+
+## 2026-12-02 — exact-head hosted CI ran: three of four jobs green, windows-latest red on an upstream platform bug
+
+- The hosted `CI` run for the reconciled head (`46784375019`, head `40e6da4`) finally executed
+  after a ~3 h queue wait and reported **msrv (rust 1.80) green, ubuntu-latest green, windows x64
+  release artifact green, windows-latest FAILED**. The failure is in `scripts/test_ci_encoding.py`,
+  a suite UPSTREAM added in `315cd93`; upstream's CI had not completed a single run since
+  2026-12-01T17:50:50Z, so that suite has never executed on a runner. It is not caused by this
+  branch: the failing checks are in a file this branch did not touch, and they fail identically on
+  upstream's own `arena/247fe7df-flawlesschess` branch.
+- **Root cause.** The suite's empirical half asserted that four encoding-sensitive suites must
+  **FAIL** without UTF-8 mode under `LC_ALL=C`. That is only true where the default codec is ASCII
+  (Linux). On windows-latest the locale codec is **cp1252**, which represents the em-dashes and
+  section signs as mojibake instead of raising — so those suites legitimately **PASS** there, and
+  the assertion failed for a reason unrelated to the setting under test. The suite was asserting a
+  Linux-specific property while describing itself as modelling the windows-latest failure mode.
+- **Fix (`scripts/test_ci_encoding.py`).** Assert the platform-independent properties instead: the
+  flag demonstrably pins stdout to UTF-8 regardless of locale (load-bearing, not decorative), each
+  sensitive suite must PASS with the flag, and its output must be valid UTF-8 so the CI
+  annotations it produces decode. Upstream's original "must FAIL without the flag" requirement is
+  kept exactly where the default codec is ASCII-only. The parent now captures child output as
+  **BYTES**: `subprocess(text=True)` decodes with the parent's locale codec, which would raise
+  `UnicodeDecodeError` in the very check that exists to detect that failure mode.
+- **Verification.** A/B under a simulated windows-latest codec environment (parent locale codec
+  cp1252, child stdout codec cp1252, sensitive suites passing without UTF-8 mode): upstream's file
+  reproduces the real CI failure EXACTLY — "9 checks passed, 4 failed", the same four checks the
+  windows-latest annotations name — while the fixed file passes 15/15 under the same simulation and
+  19/19 on Linux. All 35 Python suites are green locally.
+- Operational note: the session's GitHub App token can create neither a `workflow_dispatch` event
+  nor a run cancellation (both HTTP 403 "Resource not accessible by integration"), which matches
+  upstream's own recorded finding that only a workflow's `GITHUB_TOKEN` holds `actions: write` on
+  this repository. The superseded runs from the previous head therefore could not be drained from
+  here and had to be left in the queue.
