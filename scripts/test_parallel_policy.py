@@ -133,5 +133,19 @@ check('cfg["parallel_policy"]' in wf, "the decision is published in the dispatch
 check("parallel_policy" in run_step and "policy.get(\"allowed\") is True" in run_step,
       "the shard applies the published decision and defaults to serial")
 
+# ---------------------------------------------------------------------------
+# Line-ending protection of the pinned record (Windows hosted failure, run 46867429869).
+# A Windows checkout with core.autocrlf rewrites LF to CRLF, which changes the digest.
+# The record must carry `-text` in .gitattributes so git never converts it.
+# ---------------------------------------------------------------------------
+import subprocess  # noqa: E402
+
+_attr = subprocess.run(
+    ["git", "-C", str(ROOT), "check-attr", "text", "--", pp.VALIDATION_RECORD],
+    capture_output=True, text=True, check=False,
+)
+check(_attr.returncode == 0 and _attr.stdout.strip().endswith(": text: unset"),
+      "the pinned validation record is protected from line-ending conversion (-text)")
+
 print(f"\n{PASS} checks passed, {FAIL} failed")
 raise SystemExit(1 if FAIL else 0)

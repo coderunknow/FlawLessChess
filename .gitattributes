@@ -12,4 +12,6 @@
 # suites) are replaced by these catch-all rules; every hashed path matches one.
 /benches/evidence/** -text
 /benches/rating-openings-*.txt -text
+/benches/diagnostics/match-parallel-validation/run-46367948837/analysis.json -text
+/benches/openings-20.txt -text
 *.py linguist-detectable=false
