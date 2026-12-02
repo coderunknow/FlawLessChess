@@ -435,6 +435,26 @@ that it is queued, not because anything is broken.
 | 11 | PR open and unmerged | **DONE** | `gh pr view 6` = OPEN; no merge/tag/release created |
 | 12 | §8.3 rating campaign + gate | **IN PROGRESS (externally bounded)** | see campaign ledger below; gate rule unchanged (`ci95_calibrated[0] > 2000` + both null controls + ≥3 eligible; eligible sets = topple-0.1.1, wyldchess-1.1, topple-0.2.1, akimbo-0.1.1 once both pending sets land) |
 
+**State measured 2026-12-02 04:58Z (independent, from the API and committed bytes):**
+
+| question | answer |
+|---|---|
+| Hosted CI on the tip | **green** — run `46810488346` at `c5b45d2` (all four jobs) and the tip `01b47cc` are success |
+| `rating-gate` | fails closed on `batch-A/topple-0.2.1: missing .../games.jsonl` — registered incomplete-evidence state |
+| heavy queue depth | 15 pending for both heavy workflows combined, against a cap of 100 per group — no rejections since the drain |
+| revision 81 (A/topple-0.2.1 shard 5) | accepted, run `46810190148`, still `pending` — waiting behind rev 75 |
+| rev 75 (B/akimbo-0.1.1, 60 shards) | 41 completed success, 0 failed, **19 `in_progress`** |
+| committed evidence | 236 of 240 for `batchA/topple-0.2.1`; 48 files / 7,323 counted games audited, 0 problems |
+
+**Honest note on the ETA.** Rev 75's 19 running shards were started at **01:30–02:23Z**, so the most recent ones are
+already 2h35m into a 600-minute job; the next completions are expected within the hour, and rev-75 will conclude when
+its last shard finishes (all 60 are either done or running — nothing is queued for a runner). Revision 81 then runs a
+single 4-game shard (≈2.5h by the measured pace), its evidence is committed by the bridge, and the canonical merge plus
+the gate re-run are automatic. The earlier 05:00–06:30Z estimate for rev-75 was optimistic: no shard has completed
+since 02:23Z even though 19 have started, which is consistent with the measured ~2.4h/shard at 40/15 and not with a
+stall (their jobs are in the `match.py` step, not waiting on anything).
+
+
 ## Campaign ledger (2026-12-02 00:30Z)
 
 **Correction recorded 2026-12-02.** The earlier ledger listed shard 9 as complete and
