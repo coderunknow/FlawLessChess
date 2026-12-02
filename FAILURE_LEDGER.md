@@ -1648,3 +1648,18 @@ Each entry records the defect, its detection, and its fix commit. None of them w
 - `relative_benchmark.py` accepted an empty or missing baseline commit in pinned mode. Fixed in `acb6dc3`.
 - `cancel-stale-runs.yml` screen cleanup treated an unreadable or truncated pending list as success, and it could cancel
   a manual dispatch with the same name. Fixed in `3bcc494`.
+
+## 2026-12-02 — Open: quiet mating replies in queen-flight quiescence (CodeRabbit Major, `src/search.rs` ~L1224)
+
+- Observed in the code: in queen-flight mode `stand_pat` is disabled, and the quiescence filter keeps only captures,
+  promotions, queen flights and quiet queen-threats. A quiet move that delivers mate is not kept unless it also attacks
+  a queen. Inside quiescence such a reply can be dropped.
+- Checked, default build, `go depth 6`: 8 of 8 candidate positions (side to move with an attacked queen, and a quiet
+  mate in one) return a mating move, each independently confirmed as mate by python-chess. So the defect did not
+  reproduce at the root on these positions. This does not prove quiescence is correct. It is not a test of the
+  quiescence path.
+- Bench signature `cb367fdefc74746e` (33,956,679 nodes) is unchanged at this head. Any change to quiescence move
+  selection changes the tree and therefore the ENGINE-8 identity.
+- Decision (documented deferral): not changed in this milestone. A fix needs either a new engine identity with its own
+  preregistration, or a dated addendum that records the deferral with the evidence above. The mandate requires one of
+  those explicitly. It is an open owner decision and the PR body states it as not resolved.

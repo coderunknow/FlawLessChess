@@ -2351,3 +2351,6 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
 - CodeRabbit: a fresh review was requested with comment `7349043757`. The check was skipped by the included-review
   limit (Fair Usage), not by the file count. The bot's reply gives a 25-minute reset. Usage-based billing is an owner
   decision, so it was not used.
+- 2026-12-02 (head `ed0d0c9`): quiet-mate quiescence Major triaged as a documented deferral (FAILURE_LEDGER entry). Bench
+  `cb367fdefc74746e` / 33,956,679 nodes re-run and unchanged. UCI go-value policy pinned by a test (`acc2b2b`, fmt
+  `ed0d0c9`). Engine-probe fail-closed fix `e056472`, with `test_engine_probe_pick.sh` (5/5; old block fails 3).
