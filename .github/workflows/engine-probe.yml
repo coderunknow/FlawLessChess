@@ -90,10 +90,9 @@ jobs:
             exit 1
           fi
           sha256sum target/release/flawless | tee -a "benches/diagnostics/probe-$LABEL-build.txt"
-          set +e
-          cargo test --release --locked 2>&1 | tee "benches/diagnostics/probe-$LABEL-tests.txt" | tail -20
-          rc=${PIPESTATUS[0]}
-          set -e
+          rc=0
+          cargo test --release --locked > "benches/diagnostics/probe-$LABEL-tests.txt" 2>&1 || rc=$?
+          tail -20 "benches/diagnostics/probe-$LABEL-tests.txt"
           echo "cargo test exit code: $rc" | tee -a "benches/diagnostics/probe-$LABEL-tests.txt"
           ./target/release/flawless bench | tail -2 | tee -a "benches/diagnostics/probe-$LABEL-build.txt"
           # Test failures must not abort the probe: the diagnostic runs and its
@@ -147,7 +146,9 @@ jobs:
       - name: Fail the probe when cargo test failed
         if: always()
         run: |
-          if [ "${CARGO_TEST_RC:-0}" != 0 ]; then
-            echo "::error::cargo test failed rc=${CARGO_TEST_RC} (diagnostics committed above)"
+          # Fail closed: an unset CARGO_TEST_RC (the test step never recorded a result) is a
+          # failure, not a pass. Only an explicit 0 is success.
+          if [ "${CARGO_TEST_RC:-unset}" != "0" ]; then
+            echo "::error::cargo test result not a success: CARGO_TEST_RC=${CARGO_TEST_RC:-<unset>} (diagnostics committed above)"
             exit 1
           fi
