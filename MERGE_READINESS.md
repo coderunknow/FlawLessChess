@@ -449,6 +449,19 @@ from the committed, hash-verified per-run manifests with
 The dispatch gate now refuses any recovery that leaves a still-missing shard out, so
 this class of error cannot silently execute again (`scripts/test_workflow_concurrency.py`).
 
+**Why shard 9 is re-measured rather than collected.** Shard 9's artifact from run
+46686639799 still exists and is not expired (`rating-confirmatory-A-topple-0.2.1-shard9-46686639799`,
+id 15535458535), so collecting it remains possible in principle. It is re-measured anyway,
+for two reasons. (1) The collection never ran: all eleven `evidence-bridge` runs are
+unfinished, and the last completed one predates the revision-18 request (22:52Z), so the
+collection is queued, not rejected. (2) Collecting it *as well as* dispatching shard 9
+would create two sources for schedule slots 36-39, and `read_committed_runs` dies on
+duplicate counted indices — a permanent block on the canonical merge. Choosing one path
+is mandatory; both must not happen. Re-measuring costs no wall-clock time: revision 78
+dispatches shards 5 and 9 in the same matrix, so they run concurrently (`max-parallel: 64`)
+and finish in the same wave one shard alone would have taken. Evidence-request revision 19
+therefore carries no runs, so the old artifact can never be collected on top.
+
 | set | state | mechanism |
 |---|---|---|
 | batchA/topple-0.1.1, wyldchess-1.1, wowl-1.3.7 | canonical (240 each) | earlier recoveries, verified |
