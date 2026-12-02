@@ -134,11 +134,18 @@ jobs:
             # cherry-pick becomes empty and the push is a no-op — idempotent.
             git fetch origin "$GITHUB_REF_NAME"
             git checkout -B probe-commit "origin/$GITHUB_REF_NAME"
+            # Fail closed. A conflicted cherry-pick is a real failure: the probe output is not on the
+            # branch, so it must not succeed silently. Only an EMPTY pick (the tip already holds
+            # identical bytes) is the idempotent no-op; it is detected by there being nothing staged.
             if git cherry-pick -x "$COMMIT_SHA" >/dev/null 2>&1; then
-              git push origin "HEAD:$GITHUB_REF_NAME"
-            else
+              git push origin "HEAD:$GITHUB_REF_NAME" || { echo "::error::probe push failed"; exit 1; }
+            elif [ -f .git/CHERRY_PICK_HEAD ] && git diff --cached --quiet && git diff --quiet; then
               echo "cherry-pick produced no new commit (identical output already on tip)"
+              git cherry-pick --abort
+            else
+              echo "::error::cherry-pick of the probe output failed (conflict or error); the output is not on the branch"
               if [ -f .git/CHERRY_PICK_HEAD ]; then git cherry-pick --abort; fi
+              exit 1
             fi
           fi
 
