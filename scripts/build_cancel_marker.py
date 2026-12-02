@@ -16,8 +16,11 @@ hand — 72 entries typed one at a time. This script derives the list from the
 live queue with one rule that is stated in the output:
 
     cancel every PENDING heavy run EXCEPT the ones that must survive:
-      * the newest dispatch-shaped `rating-run` (a push whose top commit
-        touches benches/dispatch.json) — that is the campaign request itself;
+      * the OLDEST pending `rating-run` of EACH distinct dispatch record (a
+        push whose top commit touches benches/dispatch.json) — one survivor
+        per request, its fail-closed backup if an in-flight attempt dies;
+        distinct records (different batch/anchor/shards/schedule) are
+        distinct requests and never cancel one another;
       * anything `in_progress` (never a candidate: the campaign must not be
         cancelled mid-shard).
 
@@ -85,6 +88,28 @@ def is_dispatch(sha: str) -> bool:
     return DISPATCH_MARKER in files
 
 
+def dispatch_record(sha: str) -> tuple:
+    """Identity of the dispatch record a dispatch-shaped run would play.
+
+    Two dispatch-shaped runs are COPIES of one another only when the
+    benches/dispatch.json they carry is the same request: same purpose, batch,
+    anchor, shard set, per-shard schedule slots, engine hash, suite hash and
+    seed. The revision number is deliberately excluded (re-issues of the same
+    recovery bump the revision without changing the request). Distinct records
+    are distinct requests and must never cancel one another.
+    """
+    shown = subprocess.run(["git", "show", f"{sha}:{DISPATCH_MARKER}"],
+                           capture_output=True, text=True)
+    if shown.returncode != 0:
+        raise SystemExit(f"cannot read {DISPATCH_MARKER} at {sha[:12]}; refusing to classify it "
+                         f"(an unverifiable run must not be swept up)")
+    d = json.loads(shown.stdout)
+    schedule = tuple(sorted((str(k), tuple(v)) for k, v in (d.get("schedule_indices_by_shard") or {}).items()))
+    return (d.get("purpose"), d.get("batch"), d.get("anchor_id"),
+            tuple(d.get("shard_indices") or []), schedule,
+            d.get("engine_sha256"), d.get("opening_suite_sha256"), d.get("seed"))
+
+
 def plan(runs: list[dict]) -> tuple[list[dict], list[dict]]:
     """Split the queue into (cancel, keep). Order-independent and explicit."""
     keep: list[dict] = []
@@ -98,31 +123,46 @@ def plan(runs: list[dict]) -> tuple[list[dict], list[dict]]:
             continue
         candidates.append(run)
 
-    # Keep the OLDEST dispatch-shaped rating-run: the queue is FIFO, so it is
-    # the one that runs next. Sorted by created_at, never by list position.
+    # Keep the OLDEST pending dispatch-shaped rating-run OF EACH DISTINCT
+    # DISPATCH RECORD: the queue is FIFO, so the oldest copy of a record is the
+    # one that runs next for that request. Sorted by created_at, never by list
+    # position.
     #
-    # This was the newest until 2026-12-02, on the reasoning that "newest = live
-    # request". That is wrong on this branch: every push after a dispatch adds
-    # another `rating-run` whose top commit carries the SAME dispatch record
-    # (GitHub matches the whole PR diff), so revision 81 accumulated ten pending
-    # copies and "newest" kept a duplicate while the oldest — the run actually
-    # next in line — was cancelled. Keeping the oldest also drains the queue
-    # faster: the surviving run has fewer runs ahead of it.
+    # Copy semantics: every push after a dispatch adds another `rating-run`
+    # whose top commit carries the SAME dispatch record (GitHub matches the
+    # whole PR diff), so one request can accumulate many pending copies. Later
+    # copies are duplicates of a request already queued (or already in flight);
+    # the oldest copy is kept as the fail-closed backup — if the in-flight
+    # attempt dies before counting anything, the backup legitimately plays the
+    # still-missing slots, and if the attempt lands, the resolve gate refuses
+    # the backup at the door (slots already counted are never re-run).
+    #
+    # Distinct records are distinct requests (e.g. 2026-12-02: the A/topple
+    # shard-5 recovery and the B/akimbo shard-29 recovery). Keeping only one
+    # dispatch-shaped run overall — the rule until the second request arrived —
+    # cancelled the second request outright. One survivor per record.
     dispatch_runs = sorted(
         (r for r in candidates if r["name"] == "rating-run" and is_dispatch(r["head_sha"])),
         key=lambda r: (r["created_at"], r["id"]))
-    live = dispatch_runs[0] if dispatch_runs else None
-    if live is None:
+    if not dispatch_runs:
         raise SystemExit("no dispatch-shaped pending rating-run found; refusing to build a "
                          "marker that would cancel every request")
-    keep.append({**live, "why": "oldest dispatch-shaped rating-run — next in line to run"})
+    by_record: dict[tuple, list[dict]] = {}
+    for r in dispatch_runs:
+        by_record.setdefault(dispatch_record(r["head_sha"]), []).append(r)
+    live = [group[0] for group in by_record.values()]
+    live_ids = {r["id"] for r in live}
+    keep.extend({**r, "why": "oldest pending run of its dispatch record — next in line for that request"}
+                for r in live)
 
-    cancel = [r for r in candidates if r["id"] != live["id"]]
-    for run in keep:
-        if run["id"] == live["id"]:
+    cancel = [r for r in candidates if r["id"] not in live_ids]
+    for run in candidates:
+        if run["id"] in live_ids:
             continue
         if run["name"] == "rating-run" and is_dispatch(run["head_sha"]):
-            run["why"] += " (duplicate: a later copy of the same dispatch record)"
+            run["why"] = ("duplicate: a later copy of a dispatch record that is already queued "
+                          "or in flight (the resolve gate re-verifies the schedule, so a kept "
+                          "copy can never double-count)")
     return cancel, keep
 
 

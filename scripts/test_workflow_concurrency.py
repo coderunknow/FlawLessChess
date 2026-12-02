@@ -798,6 +798,23 @@ def test_cancel_marker_builder_preserves_the_live_dispatch() -> None:
     check(docs_sha is not None, "found a real non-dispatch commit to test against")
     check(bcm.is_dispatch(dispatch_sha) is True, "a dispatch.json push is classified as a dispatch")
     check(bcm.is_dispatch(docs_sha) is False, "a non-dispatch push is not classified as a dispatch")
+    # A second dispatch-shaped commit carrying a DIFFERENT dispatch record —
+    # two real requests exist in this history (2026-12-02: the A/topple shard-5
+    # recovery and the B/akimbo shard-29 recovery).
+    record1 = bcm.dispatch_record(dispatch_sha)
+    dispatch_sha2 = None
+    for line in log.splitlines():
+        sha, _, _ = line.partition(" ")
+        if sha == dispatch_sha:
+            continue
+        try:
+            if bcm.is_dispatch(sha) and bcm.dispatch_record(sha) != record1:
+                dispatch_sha2 = sha
+                break
+        except SystemExit:
+            continue
+    check(dispatch_sha2 is not None,
+          "found two dispatch-shaped commits with distinct dispatch records")
 
     # An unresolvable commit is an ERROR, never a silent sweep-up.
     raised = False
@@ -832,11 +849,37 @@ def test_cancel_marker_builder_preserves_the_live_dispatch() -> None:
     check(3 in cancel_ids, "a later copy of the same dispatch record is a duplicate, not a request")
     check(4 in kept_ids, "an in_progress run is never a cancellation candidate")
     check(4 not in cancel_ids, "a running campaign is never cancelled")
-    # Reversing the order must not change the answer: the rule is "newest
-    # dispatch", not "last row".
+    # Reversing the order must not change the answer: the rule is "oldest
+    # dispatch per record", not "last row".
     cancel_rev, keep_rev = bcm.plan(list(reversed(queue)))
     check({r["id"] for r in keep_rev} == kept_ids,
           "the keep-set is independent of the order the queue is listed in")
+
+    # Two DISTINCT dispatch records are two separate requests: the oldest copy
+    # of EACH survives (a kept copy is the fail-closed backup for its record —
+    # the resolve gate re-verifies the schedule, so it can never double-count),
+    # and only later copies of the same record are duplicates. Before
+    # 2026-12-02 the builder kept ONE dispatch-shaped run overall and cancelled
+    # the second request outright (the B/akimbo shard-29 recovery was swept up
+    # as "not a dispatch push" while a duplicate of the in-flight shard-5
+    # record was kept).
+    queue2 = [
+        fake(11, "rating-run", "pending", dispatch_sha2, "2026-12-02T10:00:00Z"),
+        fake(12, "rating-run", "pending", dispatch_sha, "2026-12-02T11:00:00Z"),
+        fake(13, "rating-run", "pending", dispatch_sha, "2026-12-02T12:00:00Z"),
+        fake(14, "rating-run", "in_progress", dispatch_sha, "2026-12-02T09:00:00Z"),
+        fake(15, "Relative strength benchmark", "pending", docs_sha, "2026-12-02T13:00:00Z"),
+    ]
+    cancel2, keep2 = bcm.plan(queue2)
+    kept2 = {r["id"] for r in keep2}
+    cancel2_ids = {r["id"] for r in cancel2}
+    check(11 in kept2, "a DISTINCT dispatch record is a separate request and always survives")
+    check(12 in kept2, "the oldest copy of the other record survives as its fail-closed backup")
+    check(14 in kept2, "an in_progress run is never a cancellation candidate")
+    check(13 in cancel2_ids, "a later copy of an already-queued record is a duplicate")
+    check(cancel2_ids == {13, 15},
+          "only later same-record copies and screens are cancelled "
+          f"(cancel={sorted(cancel2_ids)})")
 
 
 def test_shard_job_timeout_covers_the_measured_worst_case() -> None:
