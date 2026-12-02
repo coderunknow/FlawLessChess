@@ -2100,3 +2100,32 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
 - The `b039139` local gate was 70 of 71 steps `rc=0`; the single failure was
   `head_unchanged_at_end`, because `scripts/test_workflow_injection.py` was edited while that gate
   was still running. The gate is re-run at the final head.
+
+## 2026-12-02 — hosted CI GREEN on the exact head, and the local gate green at the same head
+
+- **Hosted CI: `CI` run `46816734495`, head `e7d2092e9a6717c01c54ca652b6aa4662af70a56`,
+  conclusion `success` — all four jobs green:**
+  * msrv (rust 1.80) — success (05:23:19Z → 05:23:34Z)
+  * ubuntu-latest — success (05:23:19Z → 05:30:24Z)
+  * windows-latest — **success** (05:23:19Z → 05:31:34Z) ← the job that had been red
+  * windows x64 release artifact — success (05:23:19Z → 05:26:04Z)
+
+  windows-latest runs the same 35-suite list as ubuntu-latest, so the UTF-8 fix and the
+  self-calibrating bash check are now both executed and passing on the real Windows runner.
+- **Local gate at the same head (`e7d2092`, tree `9382703`): `FAILS=0`, gate exit 0, 71/71 steps
+  `rc=0`**, working tree clean at `head_unchanged_at_end`. That includes fmt, strict Clippy
+  (release AND debug), release/debug builds and test suites, all 35 Python suites, both
+  `tt_bestmove` probes (400 positions each, 0 failures) and the rest of the probe battery.
+  Release binary SHA-256 `2e6fe779…6588d12` — byte-identical to the registered binary, so the
+  whole reconciliation changed no engine behaviour.
+- Hosted runs on the heads that preceded this one, for the record:
+  | head | run | msrv | ubuntu | windows-latest | windows artifact |
+  |---|---|---|---|---|---|
+  | `40e6da4` | `46784375019` | green | green | **red** (upstream's Linux-specific UTF-8 assertion) | green |
+  | `95f5df5` | `46812708308` | green | green | **red** (the injection suite's bash check) | green |
+  | `b039139` | `46813580503` | green | green | **red** (same bash check, empty diagnostic) | green |
+  | `e7d2092` | `46816734495` | green | green | **green** | green |
+- Not claimed: nothing is merged, tagged, released, or published. `rating-run`, `rating-gate` and
+  `Relative strength benchmark` report their 1-second `failure` with no jobs on EVERY branch of
+  this repository, including `main` and upstream's own branch — that is pre-existing upstream
+  behaviour, not a result of this work.

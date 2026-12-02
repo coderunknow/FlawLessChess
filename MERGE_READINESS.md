@@ -446,8 +446,14 @@ is NOT `pr6`), local delta 9 files / +601 −60, local tip `ec59000`.
   (73.0 s seed 41, 98.9 s seed 43) recorded beside it; the local Rust search
   waits are profile-scaled, and upstream's independent flat 240 s raise
   (`822a3ea`) is preserved in the history.
-* Row 5 (hosted CI green on the exact final head) is **still PENDING**, and the
-  hosted evidence is recorded PER HEAD because the runs are per-commit:
+* Row 5 (hosted CI green on the exact final head) is **GREEN** for the head that
+  carries all the code, `e7d2092`: run `46816734495` concluded **success** with
+  all four jobs green — msrv (rust 1.80), ubuntu-latest, **windows-latest** and
+  the windows x64 release artifact — and the full local gate at the same head
+  (`e7d2092`, tree `9382703`) reported **71/71 steps `rc=0`, `FAILS=0`, gate exit
+  0**, tree clean, release binary SHA-256 `2e6fe779…6588d12` (byte-identical to
+  the registered binary). The hosted evidence for the heads before it, recorded
+  per commit because the runs are per-commit:
   * head `40e6da4` — run `46784375019`: **msrv green, ubuntu-latest green,
     windows x64 release artifact green, windows-latest FAILED**. The failure
   is in `scripts/test_ci_encoding.py`, a suite UPSTREAM added in `315cd93` whose
@@ -464,12 +470,11 @@ is NOT `pr6`), local delta 9 files / +601 −60, local tip `ec59000`.
     windows-latest codec environment reproduces the real failure exactly for
     upstream's file (9 passed / 4 failed, the same four checks) and passes 15/15
     for the fixed file.
-  * head `1331dd7` and later — no `pull_request` run has been created yet. The
-    push carrying the fix produced check suites from other apps but no GitHub
-    Actions suite, and the `synchronize`/`reopened` activity types have not
-    produced runs either; run creation for the repository as a whole paused in
-    the same window, so this is a GitHub-side eventing condition, not a defect
-    in this branch. PR #9 is healthy (`mergeable_state: clean`).
+  * head `1331dd7` — no `pull_request` run was created for it (the push produced
+    check suites from other apps but no GitHub Actions suite, and run creation
+    for the repository as a whole paused in the same window). That was a
+    GitHub-side eventing condition, not a defect in this branch; later pushes
+    produced runs normally. PR #9 is healthy (`mergeable_state: clean`).
   * The full local gate was re-run at the head carrying the fix (`1331dd7`,
     tree `f991037`): **71/71 steps `rc=0`, `FAILS=0`, gate exit 0**, tree clean,
     release binary SHA-256 `2e6fe779…6588d12` (unchanged, byte-identical to the
