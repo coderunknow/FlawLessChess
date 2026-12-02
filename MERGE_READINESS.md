@@ -435,6 +435,20 @@ that it is queued, not because anything is broken.
 | 11 | PR open and unmerged | **DONE** | `gh pr view 6` = OPEN; no merge/tag/release created |
 | 12 | §8.3 rating campaign + gate | **IN PROGRESS (externally bounded)** | see campaign ledger below; gate rule unchanged (`ci95_calibrated[0] > 2000` + both null controls + ≥3 eligible; eligible sets = topple-0.1.1, wyldchess-1.1, topple-0.2.1, akimbo-0.1.1 once both pending sets land) |
 
+**Rev 75 finished at 07:52Z — 59 of 60 shards, one lost to the job timeout.** The run concluded
+`cancelled` with 59 `success` shards and 1 `cancelled`: `confirmatory-B-akimbo-0.1.1-shard29`,
+which started at 01:57:35Z and hit the 600-minute job limit at 5h50m — after running longer than
+every shard that did finish (median 3.82h, slowest successful 5.65h). Its artifact is excluded
+fail-closed by `completion_status`, so `batchB/akimbo-0.1.1` is short exactly shard 29 (schedule
+slots 116-119, 4 games) and needs its own recovery dispatch. That is the same failure mode that
+lost A/topple-0.2.1's shard 5 twice at the old 350-minute limit; the limit is now 720 minutes
+(`c97728e`) so the observed tail is no longer inside it, and the change is pinned by
+`test_workflow_concurrency.py` (`>= 660`, fails at 600).
+
+Nothing else in rev 75 is outstanding: 59 shards are complete, `aggregate-and-commit-evidence`
+is skipped by design (it waits for a complete declared matrix), and the missing shard is a
+recovery, not a re-run of counted slots.
+
 **State measured 2026-12-02 04:58Z (independent, from the API and committed bytes):**
 
 | question | answer |

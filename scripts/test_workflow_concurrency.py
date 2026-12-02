@@ -819,11 +819,17 @@ def test_cancel_marker_builder_preserves_the_live_dispatch() -> None:
     cancel, keep = bcm.plan(queue)
     kept_ids = {r["id"] for r in keep}
     cancel_ids = {r["id"] for r in cancel}
-    check(cancel_ids == {1, 2},
-          "the builder cancels the screen and the SUPERSEDED dispatch screen, and nothing "
-          f"else (cancel={sorted(cancel_ids)})")
-    check(3 in kept_ids, "the NEWEST dispatch-shaped rating-run is kept (it is the live request)")
-    check(3 not in cancel_ids, "the live request is never in the cancel list")
+    # The queue is FIFO, so the OLDEST dispatch run is the one that runs next.
+    # Keeping the newest was wrong in practice: every push after a dispatch adds
+    # another rating-run carrying the same dispatch record, so revision 81
+    # accumulated ten pending copies and "newest" kept a duplicate while the run
+    # actually next in line was cancelled.
+    check(2 in kept_ids, "the OLDEST dispatch-shaped rating-run is kept — it is next in line")
+    check(2 not in cancel_ids, "the run that will execute is never in the cancel list")
+    check(cancel_ids == {1, 3},
+          "the builder cancels the screen and the DUPLICATE dispatch run, and nothing else "
+          f"(cancel={sorted(cancel_ids)})")
+    check(3 in cancel_ids, "a later copy of the same dispatch record is a duplicate, not a request")
     check(4 in kept_ids, "an in_progress run is never a cancellation candidate")
     check(4 not in cancel_ids, "a running campaign is never cancelled")
     # Reversing the order must not change the answer: the rule is "newest
@@ -845,15 +851,21 @@ def test_shard_job_timeout_covers_the_measured_worst_case() -> None:
     or game byte -- but when it is too small it silently destroys hours of
     measurement, which is why it is pinned here rather than left to drift.
 
-    Measured 2026-12-02: shards started at 01:33-02:03Z were still running at
-    06:57Z (>= 4h54m) with the job limit at 600 minutes.
+    Measured from rev 75's own 60 shards (2026-12-02), which is the only real
+    distribution available: 59 succeeded with a median of 3.82h and a slowest of
+    5.65h, and shard 29 was KILLED at 5.84h by the 600-minute limit after
+    running longer than every shard that did finish. A timed-out shard is
+    discarded entirely (its artifact is excluded fail-closed), so the tail is
+    the whole risk: one slow cluster costs a full re-dispatch. The limit is now
+    720 minutes, which is above the one shard that was lost.
     """
     wf = Workflow(WORKFLOWS / "rating-run.yml")
     shard = wf.jobs().get("shard") or {}
     limit = shard.get("timeout-minutes")
-    check(isinstance(limit, int) and limit >= 480,
-          f"rating-run shard job timeout is {limit!r} minutes; the measured worst case is "
-          f"~5h per 4-game shard, and 350 minutes killed a complete set twice")
+    check(isinstance(limit, int) and limit >= 660,
+          f"rating-run shard job timeout is {limit!r} minutes; the slowest successful shard "
+          f"measured 5.65h and the 600-minute limit killed a shard at 5.84h, so the limit "
+          f"must clear the observed tail (720 = 12h) rather than sit inside it")
     check((shard.get("strategy") or {}).get("fail-fast") is False,
           "rating-run shard matrix keeps fail-fast: false so one slow shard cannot cancel the rest")
 

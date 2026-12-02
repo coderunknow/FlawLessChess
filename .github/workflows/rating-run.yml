@@ -474,7 +474,18 @@ jobs:
     # measurement identity: it does not touch seeds, slots, suites, the
     # frozen target or game bytes. 600 minutes covers 4 games x ~2h
     # worst-case wall-clock with headroom.
-    timeout-minutes: 600
+    # 720 minutes, raised from 600 on 2026-12-02 from measured data, not
+    # caution. Across rev 75's 59 successful shards (4 sequential 40/15 games
+    # each): median 3.82 h, slowest successful 5.65 h — and shard 29 was
+    # KILLED at 5.84 h by the 600-minute limit after running longer than every
+    # shard that did finish. The tail is the whole risk: a 4-game set that
+    # times out is discarded entirely (its artifact is excluded fail-closed by
+    # completion_status), so one slow cluster costs the entire shard and a
+    # re-dispatch. 720 minutes keeps ~2 h of headroom above the slowest
+    # observed shard and above the one that was lost. This is scheduling
+    # mechanics only: no seed, slot, suite, engine, target or game byte
+    # changes.
+    timeout-minutes: 720
     strategy:
       fail-fast: false
       # Heavy-workload budget (docs/WORKFLOW_CONCURRENCY.md): cap aggregate
