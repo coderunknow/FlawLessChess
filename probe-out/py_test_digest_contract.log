@@ -1,0 +1,32 @@
+ok   fixture sanity: the CRLF variant really is different bytes
+ok   the 8 provenance tools agree on lf.jsonl (1 distinct digest(s): ['2d7d604d629f'])
+ok     verify_evidence.py agrees on lf.jsonl (2d7d604d629f…)
+ok     merge_batch_runs.py agrees on lf.jsonl (2d7d604d629f…)
+ok     collect_completed_shards.py agrees on lf.jsonl (2d7d604d629f…)
+ok     aggregate_shards.py agrees on lf.jsonl (2d7d604d629f…)
+ok     make_batch_dispatch.py agrees on lf.jsonl (2d7d604d629f…)
+ok     make_gate_plan.py agrees on lf.jsonl (2d7d604d629f…)
+ok     power_analysis.py agrees on lf.jsonl (2d7d604d629f…)
+ok     match.py agrees on lf.jsonl (2d7d604d629f…)
+ok   the 8 provenance tools agree on crlf.jsonl (1 distinct digest(s): ['1afaae7074a5'])
+ok     verify_evidence.py agrees on crlf.jsonl (1afaae7074a5…)
+ok     merge_batch_runs.py agrees on crlf.jsonl (1afaae7074a5…)
+ok     collect_completed_shards.py agrees on crlf.jsonl (1afaae7074a5…)
+ok     aggregate_shards.py agrees on crlf.jsonl (1afaae7074a5…)
+ok     make_batch_dispatch.py agrees on crlf.jsonl (1afaae7074a5…)
+ok     make_gate_plan.py agrees on crlf.jsonl (1afaae7074a5…)
+ok     power_analysis.py agrees on crlf.jsonl (1afaae7074a5…)
+ok     match.py agrees on crlf.jsonl (1afaae7074a5…)
+ok   relative_benchmark.py: digest is stable across calls
+ok   texel_tune.py: digest is stable across calls
+     normalizing: []
+     raw bytes  : ['verify_evidence.py', 'merge_batch_runs.py', 'collect_completed_shards.py', 'aggregate_shards.py', 'make_batch_dispatch.py', 'make_gate_plan.py', 'power_analysis.py', 'match.py']
+ok   every provenance tool uses the SAME line-ending convention (normalizing=0, raw=8)
+ok   the evidence corpus is present
+ok   every committed games.jsonl is LF-only (CRLF: [])
+     benches/evidence/batchA/topple-0.1.1/games.jsonl: text='unspecified' eol='unspecified' (convention-dependent)
+ok   benches/evidence/batchA/topple-0.1.1/games.jsonl: not subject to line-ending conversion on checkout (text='unspecified', eol='unspecified')
+     benches/rating-openings-batchA.txt: text='unspecified' eol='unspecified' (convention-dependent)
+ok   benches/rating-openings-batchA.txt: not subject to line-ending conversion on checkout (text='unspecified', eol='unspecified')
+
+26 passed, 0 failed

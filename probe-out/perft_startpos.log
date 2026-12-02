@@ -1,2 +1,2 @@
 magic sliders active: true
-perft(6) = 119060324  (4.123s, 28.88M nodes/s)
+perft(6) = 119060324  (4.584s, 25.97M nodes/s)

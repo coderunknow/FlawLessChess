@@ -1,10 +1,10 @@
-case1 OK: merge_batch_runs: OK — 100 counted games from 2 runs -> /tmp/mergetest-756jboj1/canon (merged_sha256 a9f67c388842832b…)
+case1 OK: merge_batch_runs: OK — 100 counted games from 2 runs -> /tmp/mergetest-k614bx11/canon (merged_sha256 a9f67c388842832b…)
 case2 (dup) OK: merge_batch_runs: FAIL — duplicate schedule_index values across runs (100 games, 95 unique)
 case3 (identity) OK: merge_batch_runs: FAIL — run-2: identity differs from first run: {'batch': 'A', 'anchor': 'topple-0.1.1', 'engine_sha256': 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff', 'anchor_sha256': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'opening_suite_sha256': 'suite', 'time_control': {'mode': 'clock', 'period_moves': 40, 'period_seconds': 900.0}} vs {'batch': 'A', 'anchor': 'topple-0.1.1', 'engine_sha256': 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'anchor_sha256': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'opening_suite_sha256': 'suite', 'time_control': {'mode': 'clock', 'period_moves': 40, 'period_seconds': 900.0}}
 case4 (bytes) OK: merge_batch_runs: FAIL — run-2: manifest merged_sha256 does not match games.jsonl bytes
 case5 (gap) OK: merge_batch_runs: FAIL — schedule coverage broken: 1 missing (first: [50]), 0 out-of-range (first: []), total counted 99
 case6 (wrong opening) OK: merge_batch_runs: FAIL — schedule index 50: expected op25/AB, got op49/AB
 case7 (BA seating) OK: merge_batch_runs: FAIL — counted schedule index 51 has wrong seated engine identities
-case8 (240-shape) OK: merge_batch_runs: OK — 240 counted games from 2 runs -> /tmp/mergetest-756jboj1/canon (merged_sha256 fdb070e2b385e046…)
+case8 (240-shape) OK: merge_batch_runs: OK — 240 counted games from 2 runs -> /tmp/mergetest-k614bx11/canon (merged_sha256 fdb070e2b385e046…)
 case9 (unregistered shape) OK: merge_batch_runs: FAIL — --expected-games must be one of [100, 120, 240, 360] (registered designs)
 merge_batch_runs self-test: ALL CASES PASS

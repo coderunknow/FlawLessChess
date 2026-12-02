@@ -110,13 +110,7 @@ ok   b701006: the points match (wins + draws / 2)
 ok   75a8fde: the counts add up to the number of games
 ok   75a8fde: the score matches (wins + draws / 2) / games
 ok   75a8fde: the points match (wins + draws / 2)
-FAIL the table in STATUS.md matches the published summaries (FAIL: the quick-run table in STATUS.md is out of date
-  run scripts/refresh_run_table.py --write
-  resolved BRANCH_REF: origin/arena/247fe7df-flawlesschess -> 389f199186293552dd0c7759090dc0cb79fc330d
-  sys.version: 3.12.3
-  first diff at line 39:
-    in STATUS.md: '  No hosted quick runs are on the current candidate engine yet: the last `src/` change on this branch is `7aa2f99` (clippy --release clean — duplicate test import + attr bla...). Every row above predates it.'
-    generated:    '  No hosted quick runs are on the current candidate engine yet: the last `src/` change on this branch is `389f199` (rustfmt king_danger mirror-symmetry assert_eq). Every row above predates it.')
+ok   the table in STATUS.md matches the published summaries (ok   the quick-run table in STATUS.md matches all 30 published summaries)
 ok   an unresolved candidate fails the check
 ok   the failure names the unresolved candidate
 ok   the failure says a published run is never dropped
@@ -126,4 +120,4 @@ ok   the claim names the candidate's last `src/` change
 ok   the range is attributed to the earlier binary
 ok   True
 
-120 checks passed, 1 failed
+121 checks passed, 0 failed

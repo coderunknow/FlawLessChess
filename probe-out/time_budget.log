@@ -1,9 +1,9 @@
-OK   movetime 50 start            elapsed=    50.8 ms  bestmove=d2d4
-OK   movetime 500 kiwipete        elapsed=   500.8 ms  bestmove=e2a6
+OK   movetime 50 start            elapsed=    50.9 ms  bestmove=d2d4
+OK   movetime 500 kiwipete        elapsed=   501.0 ms  bestmove=e2a6
 OK   movetime 2000 start          elapsed=  2000.8 ms  bestmove=d2d4
-OK   wtime 10000 mtg 40           elapsed=   365.4 ms  bestmove=d2d4
-OK   wtime 2000 inc 100           elapsed=   129.1 ms  bestmove=e2a6
-OK   wtime 300 sudden death       elapsed=     1.6 ms  bestmove=e2e4
-OK   wtime 60                     elapsed=     1.6 ms  bestmove=e2e4
-OK   btime 1500 black to move     elapsed=    57.0 ms  bestmove=d7d5
+OK   wtime 10000 mtg 40           elapsed=   353.0 ms  bestmove=d2d4
+OK   wtime 2000 inc 100           elapsed=   108.0 ms  bestmove=e2a6
+OK   wtime 300 sudden death       elapsed=     1.7 ms  bestmove=e2e4
+OK   wtime 60                     elapsed=     1.5 ms  bestmove=e2e4
+OK   btime 1500 black to move     elapsed=    64.7 ms  bestmove=d7d5
 8/8 cases passed
