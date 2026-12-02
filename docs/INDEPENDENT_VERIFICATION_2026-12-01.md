@@ -210,11 +210,19 @@ gh api 'repos/.../actions/runs/46686668405/jobs?per_page=100'
 ```
 
 Forty shard jobs have been running on named runners since 22:29:54Z. **There
-is no execution halt and no absence of compute.** The true mechanism is the
-heavy-queue concurrency group (`docs/WORKFLOW_CONCURRENCY.md`): the `CI` and
-`rating-gate` runs for newer tips wait behind the campaign's shard work, and
-their *runs* sit `queued`/`pending` with zero jobs of their own — which is a
-queue, not a stall.
+is no execution halt and no absence of compute.**
+
+The mechanism for CI's wait is *runner-pool capacity*, not the concurrency
+group — a distinction worth stating because the group is the tempting
+explanation and it does not fit here. `ci.yml` deliberately carries **no
+`concurrency:` key at all** (it is the `light-ci` family,
+`docs/WORKFLOW_CONCURRENCY.md`, so lint/unit checks can never sit behind a
+campaign), yet run 46764216414 is `status=queued` with zero job objects. A
+concurrency group cannot serialise a workflow that declares none; what can is
+the shared account runner pool being fully subscribed by 40 concurrent
+heavy-leg jobs. The `.github/workflows/ci.yml` header's own words are
+"deliberately no repository-wide concurrency group here". So CI is waiting for a
+*free runner*, and the campaign is holding them legitimately.
 
 **What survives, stated precisely.** For the tips pushed while the campaign
 holds the heavy queue, the `CI` and `rating-gate` checks have not yet been
@@ -225,3 +233,70 @@ the Windows fixes landed after it (`da40f0e`, `c4b1f34`, `cd80bc7`, `77b5266`,
 statement about position in the queue, not about whether runners exist. This
 record does not upgrade those fixes to verified; it only stops claiming they
 were untestable.
+
+## 7. Re-deriving the `king_danger` formula pins without a Rust toolchain
+
+`51d06ae` added the `king_danger` eval module (default OFF). Its correctness is
+asserted by five `#[test]` fns in `src/eval.rs` that pin exact centipawn values.
+This sandbox cannot run them (`cargo` unavailable), so they were re-derived
+independently instead: the rule documented in the code comment was implemented
+from scratch with python-chess — 3x3 zone around the king, `KING_ATTACK_UNIT`
+weights `[P,N,B,R,Q,K] = [1,2,2,3,5,1]` per zone square covered, enemy attackers
+minus friendly defenders floored at zero, times `KING_DANGER_UNIT_CP = TEMPO =
+12` — and compared to what the tests assert.
+
+| pin | test asserts | independently re-derived |
+| --- | --- | --- |
+| `king_danger_counts_attackers_monotonically` (Q only) | `-5*TEMPO` | `-60` = `-5*12` |
+| … (Q+R) | `-11*TEMPO` | `-132` = `-11*12` |
+| `king_danger_defense_relief_at_same_scale` (Q+R, R defends) | `-5*TEMPO` | `-60` |
+| `king_danger_heavy_assault_formula_pin` | `-27*TEMPO` | `-324` = `-27*12` |
+| `king_danger_is_zero_in_the_start_position` | `0` | `0` |
+| `king_danger_is_mirror_symmetric` | `bw == -bb` | `-60 == -(-60)` |
+
+6/6 reproduce. This checks the *arithmetic and the documented rule*; it does not
+execute the Rust, so it cannot catch a code/comment divergence inside
+`eval_color` (a term computed but never added to `mg`, a wrong `ubase`,
+`king_found` mishandled). Those remain covered only by hosted CI, which is
+queued. Two errors made while doing this are recorded because they are easy to
+repeat: comparing units to a negated cp count (a sign slip that reads as five
+mismatches), and computing `eval_color(WHITE).king_danger` when the test pins
+`breakdown().king_danger = w.king_danger - b.king_danger`. Both were caught by
+re-reading the code under test, which is exactly what the hosted tests do.
+
+## 8. Session close — exact state at `af858c2` (2026-12-02 00:2xZ)
+
+Four commits from this session are on the branch and pushed:
+
+| commit | what it changes |
+| --- | --- |
+| `315cd93` | `PYTHONUTF8`/`PYTHONIOENCODING` on both Python-running CI jobs + `scripts/test_ci_encoding.py` (static registration check + empirical ASCII-locale proof) |
+| `5d63712` | `rating_estimator.py load_batch` accepts the `anchor:path` form its own `--games` help text advertised; help text corrected; regression test |
+| `570dad0`, `32232ae` | retraction of this session's own wrong "no hosted run" reading, and correction of the mechanism (runner-pool capacity, not the concurrency group — `ci.yml` has no `concurrency:` key at all) |
+| `af858c2` | independent re-derivation of the six `king_danger` formula pins |
+
+Verified locally on `af858c2`: **33/33** Python suites pass in the default
+locale and under `LC_ALL=C` with UTF-8 mode; **47/47** committed `games.jsonl`
+files replay clean; `derive_canonical_environment.py` reports all **8** canonical
+sets unchanged; `verify_evidence.py` passes every complete canonical set and
+stops exactly at `batchA/topple-0.2.1`; the registered gate fails closed on that
+same missing file (no estimate produced, nothing published).
+
+Still unverified, and not claimed:
+
+* **Hosted CI on any tip since `43353b3`.** Every `CI` run for a newer commit is
+  `status=queued` with zero job objects — waiting for a free runner while 40
+  heavy shard legs hold the account pool. Nothing has executed for CI since
+  16:12Z. Consequently fmt/clippy/`cargo test`/`cargo build`, the Windows matrix
+  job, and `rating-gate` are unverified for the current tree, and nine Windows
+  fixes landed after the last executed run.
+* **The rating gate result.** Blocked on 8 games (`batchA/topple-0.2.1` slots
+  20-23, 36-39) plus `batchB/akimbo-0.1.1`. Rev 78 dispatches exactly those two
+  shards; rev 75 is running the batch-B set.
+* **Whether the gate will pass when complete.** Each batch already has exactly
+  three eligible anchors (independently recomputed: θ_A = 2349.85, θ_B =
+  2267.67, `wowl-1.3.7` boundary-excluded in both); the joint set is two only
+  because each batch lacks one set. If either pending anchor lands in the
+  boundary regime the joint count stays at 2 and the gate would need a nearer
+  calibrated anchor under a fresh preregistration. Stated as a specific risk,
+  not hedged.

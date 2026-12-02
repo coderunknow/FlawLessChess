@@ -13,8 +13,10 @@
 # Hard safety rules (fail closed):
 #   1. It acts ONLY on the exact run ids listed in benches/cancel-stale-runs.json
 #      and only while the run's head_sha still matches the recorded one.
-#   2. A run that is `in_progress` is NEVER touched: encountering one is a hard
-#     error (the running campaign must not be cancelled).
+#   2. A run that is `in_progress` is NEVER touched. It is reported and left
+#     alone rather than aborting the drain: a run can start between the marker
+#     snapshot and this job waking up, and failing on that race would cancel
+#     nothing instead of everything else.
 #   3. A run whose head_sha drifted from the recorded value is a hard error.
 #   4. Already cancelled/completed runs are skipped (idempotent re-runs).
 #   5. Deliberate top-commit gate: the tool runs only when the commit that was
@@ -187,7 +189,17 @@ jobs:
                   fail(f"run {rid}: head_sha drifted: {got} != {want}")
               status = run.get("status")
               if status == "in_progress":
-                  fail(f"run {rid} is in_progress — refusing to touch a running campaign")
+                  # NEVER touched — but not fatal either. The marker is derived
+                  # from a live queue snapshot, so a run can legitimately start
+                  # between the snapshot and this job waking up (runners are
+                  # granted asynchronously). Failing here would abort the whole
+                  # drain and cancel nothing, which is how a single raced run
+                  # would block 84 others. The rule is "never touch a running
+                  # campaign", not "abort if one is running": leave it alone,
+                  # say so, and drain the rest.
+                  skipped.append((rid, status, run.get("conclusion")))
+                  print(f"run {rid}: {status} — a running campaign is never touched; left alone")
+                  continue
               if status == "pending":
                   # A run held by the heavy-benchmark RETAINED queue reports
                   # `pending`, not `queued`. The previous revision treated only

@@ -29,6 +29,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 
 try:
@@ -496,6 +497,19 @@ def test_cancel_stale_marker_is_valid() -> None:
           "cancel-stale-runs.yml verifies the cancellation instead of trusting the request")
     check("failures.append" in wf.text and "sys.exit(1)" in wf.text,
           "cancel-stale-runs.yml fails closed when a requested cancellation did not take effect")
+    # ...but a run that legitimately started must not abort the whole drain.
+    # The marker is a queue snapshot, so a running run is a race, not an error;
+    # failing on it would cancel nothing instead of everything else.
+    code = "\n".join(ln for ln in wf.text.splitlines() if not ln.lstrip().startswith("#"))
+    in_progress = code.split('if status == "in_progress":', 1)
+    check(len(in_progress) == 2,
+          "cancel-stale-runs.yml still explicitly handles an in_progress run")
+    branch = in_progress[1].split("if status == \"pending\":", 1)[0]
+    check("fail(" not in branch,
+          "a run that started is left alone rather than aborting the drain "
+          "(fail-closed must apply to unverified cancellations, not to races)")
+    check("continue" in branch,
+          "the in_progress branch continues to the remaining runs")
     # Superseded SCREEN cleanup must be proved, never blind: it keeps the newest
     # pending screen, verifies the cancellation, and leaves unverifiable commits
     # alone. Without this, a screen is queued per push and each holds the heavy
@@ -710,6 +724,83 @@ def test_dispatch_gate_refuses_a_recovery_that_cannot_complete_the_set() -> None
           f"{sorted(recomputed)} short")
 
 
+def test_cancel_marker_builder_preserves_the_live_dispatch() -> None:
+    """The drainer marker must be derived, not typed, and must keep the request.
+
+    When the retained heavy queue is full (100 pending) GitHub rejects new
+    arrivals and the run fails with zero jobs -- "Queue is full for concurrency
+    group 'flawlesschess-heavy-benchmark-queue'". That is what stopped the
+    campaign at 2026-12-02 00:06Z with 86 pending heavy runs, essentially none
+    of them able to measure anything. Draining it by hand (72 entries typed one
+    at a time) is how the marker drifted out of date in the first place, so the
+    list is now derived from the live queue by one stated rule.
+
+    The dangerous direction is cancelling the live request, so it is pinned
+    with fixtures rather than trusted: a synthetic queue must keep exactly the
+    newest dispatch-shaped rating-run, keep every in_progress run, and refuse
+    to classify a run whose head commit is not available locally.
+    """
+    import sys as _sys
+
+    _sys.path.insert(0, str(ROOT / "scripts"))
+    import build_cancel_marker as bcm
+
+    # Classify against real commits in this repository: a dispatch push, a
+    # docs-only push, and an unresolvable sha.
+    log = subprocess.run(["git", "log", "--format=%H %s", "-n", "400"],
+                         cwd=ROOT, capture_output=True, text=True).stdout
+    dispatch_sha = docs_sha = None
+    for line in log.splitlines():
+        sha, _, subject = line.partition(" ")
+        files = bcm.top_files(sha)
+        if not files:
+            continue
+        if bcm.DISPATCH_MARKER in files and dispatch_sha is None:
+            dispatch_sha = sha
+        if all(not f.startswith(("src/", "Cargo", "tests/")) for f in files) and docs_sha is None \
+                and bcm.DISPATCH_MARKER not in files:
+            docs_sha = sha
+        if dispatch_sha and docs_sha:
+            break
+    check(dispatch_sha is not None, "found a real dispatch-shaped commit to test against")
+    check(docs_sha is not None, "found a real non-dispatch commit to test against")
+    check(bcm.is_dispatch(dispatch_sha) is True, "a dispatch.json push is classified as a dispatch")
+    check(bcm.is_dispatch(docs_sha) is False, "a non-dispatch push is not classified as a dispatch")
+
+    # An unresolvable commit is an ERROR, never a silent sweep-up.
+    raised = False
+    try:
+        bcm.is_dispatch("0" * 40)
+    except SystemExit:
+        raised = True
+    check(raised, "an unresolvable head commit is an error, not a silent cancellation")
+
+    def fake(rid, name, status, sha, when):
+        return {"id": rid, "name": name, "status": status, "head_sha": sha, "created_at": when}
+
+    queue = [
+        fake(1, "Relative strength benchmark", "pending", docs_sha, "2026-12-01T10:00:00Z"),
+        fake(2, "rating-run", "pending", dispatch_sha, "2026-12-01T11:00:00Z"),
+        fake(3, "rating-run", "pending", dispatch_sha, "2026-12-01T12:00:00Z"),
+        fake(4, "rating-run", "in_progress", dispatch_sha, "2026-12-01T09:00:00Z"),
+    ]
+    cancel, keep = bcm.plan(queue)
+    kept_ids = {r["id"] for r in keep}
+    cancel_ids = {r["id"] for r in cancel}
+    check(cancel_ids == {1, 2},
+          "the builder cancels the screen and the SUPERSEDED dispatch screen, and nothing "
+          f"else (cancel={sorted(cancel_ids)})")
+    check(3 in kept_ids, "the NEWEST dispatch-shaped rating-run is kept (it is the live request)")
+    check(3 not in cancel_ids, "the live request is never in the cancel list")
+    check(4 in kept_ids, "an in_progress run is never a cancellation candidate")
+    check(4 not in cancel_ids, "a running campaign is never cancelled")
+    # Reversing the order must not change the answer: the rule is "newest
+    # dispatch", not "last row".
+    cancel_rev, keep_rev = bcm.plan(list(reversed(queue)))
+    check({r["id"] for r in keep_rev} == kept_ids,
+          "the keep-set is independent of the order the queue is listed in")
+
+
 def test_top_commit_gates_key_on_the_checked_out_commit() -> None:
     """Every campaign/dispatch gate must examine the commit that was checked out.
 
@@ -802,6 +893,7 @@ def main() -> int:
     test_cancel_stale_marker_is_valid()
     test_cancel_stale_gate_fails_closed_and_is_not_a_range()
     test_dispatch_gate_refuses_a_recovery_that_cannot_complete_the_set()
+    test_cancel_marker_builder_preserves_the_live_dispatch()
     test_top_commit_gates_key_on_the_checked_out_commit()
     test_workflows_have_no_duplicate_yaml_keys()
     print(f"\n{PASS} checks passed, {FAIL} failed")
