@@ -1563,3 +1563,37 @@ For future checks, retain raw logs at a tracked repository path or state `UNAVAI
 
 - **Measured replay rate (addendum, 2026-12-02).** In the committed evidence, 22 of 7,335 attempts are replay attempts
   (`replay_depth > 0`, about 0.3%), and 11 attempts record an engine error. The residual risk above is therefore rare.
+
+## 2026-12-02 addendum — defects found in the PR #10 final audit (append-only)
+
+Each entry records the defect, its detection, and its fix commit. None of them was discovered by hosted CI on the final head.
+
+- **Per-game job partition broke shard collection (found by reading the consumer).** The rating-run partition (`job_plan.py`)
+  puts one counted game in each job. The job's shard id ends in the matrix job number, but `collect_completed_shards.py`
+  took that trailing integer as the shard index. Per-game jobs would have been rejected as out of range or as duplicates.
+  Fixed in `4f9b5ac`: the declared `meta.json` shard_index is authoritative. Several jobs for one index are accepted only
+  with disjoint `selected_schedule_indices`. Negative control on the prior collector: "shard indices out of range: [2]".
+- **Single-read cancellation verification (review thread `l4Du`).** `cancel-stale-runs` read each cancelled run once,
+  right after a 202 response, so an accepted cancellation could fail the job. Fixed in `633057d`: bounded poll (180 s)
+  until `completed` with conclusion `cancelled`. It fails closed otherwise.
+- **Automated cancellation of two pending screen runs (incident, 2026-12-02 12:17Z).** My push `633057d` started
+  `cancel-stale-runs`, which runs on every push (`on: push`). Its screen-cleanup rule cancelled `46849719008`
+  (Relative strength benchmark, head `52f0ae1`) and `46839278949` (Relative strength benchmark, head `162ccd6`).
+  Neither was a campaign rating-run, the advisory run, or in `benches/cancel-stale-runs.json`. The advisory run
+  `46868510958` and the three campaign runs (`46839107259`, `46839278956`, `46849718798`) remained pending. The
+  cause was my failure to check that every push re-arms this workflow before pushing. From now on, every push is
+  followed by a run-state check. Nothing was changed in the workflow to hide this.
+- **Masking found by the workflow audit.** `ci.yml`: the Windows bench was `continue-on-error`, and a failing Windows
+  signature could not fail CI. Fixed in `7aec91a`, fail-closed on both OSes. `engine-probe.yml`: a failing `cargo test`
+  became a `::warning::`, and the job succeeded. Fixed in `349bc6a`. `relative-benchmark.yml`: two publish steps had
+  `continue-on-error`. Removed in `349bc6a`. Also removed: `|| true` in `anchor-verify`, `match-parallel-validation`,
+  `rating-run`, and cherry-pick cleanups. The SF10 calibration timing gained an explicit numeric check.
+- **Superseded policy.** The earlier text describing the Windows bench as "informational by design" (AGENTS_LOG,
+  FAILURE_LEDGER, MERGE_READINESS entries from 2026-12-02) is superseded by `7aec91a`. The earlier entries are kept as
+  history.
+- **Commit message correction.** The message of `633057d` says `cancel-stale-runs` is manual. That is wrong: the
+  workflow has `on: push`. The message is kept unchanged (no history rewrite). This addendum is the correction.
+- **Evidence-table correction.** The readiness record §4 claimed `A/akimbo` had shard 35 outstanding and `A/topple-0.2.1`
+  had shards 5 and 9 outstanding. The tree shows `A/akimbo` complete (240 slots) and `A/topple-0.2.1` short only in
+  shard 5. Corrected in `e2a543f`. The run `46686668405` partial (236 games) is not in PR #10's tree. It exists only on
+  the PR #6 head.

@@ -455,3 +455,14 @@ re-runs green, the PR becomes genuinely merge-ready with no further agent work.
 * Open: advisory benchmark result (pending, queued); final-head hosted CI after this document's commit; fresh
   independent review of the final diff; owner action for classic branch protection; legacy PR closure (not started).
 * Not done, by mandate: no campaign cancelled or restarted; no seed, threshold or evidence changed; no merge, tag or release.
+
+## 2026-12-02 — checkpoint after the final-head audit (append-only)
+
+- Done: review threads `kogr`, `lCiw`, `l4Du` fixed, replied and resolved. Collector per-game partition fixed. PVS
+  regression guards ported. Evidence table corrected. Legacy ledger written. Branch-protection owner action documented.
+  Workflow masking removed and bench made fail-closed. Triggers and permissions verified.
+- Not done here: legacy PR closure (waits for verification of the final head); the advisory benchmark (pending);
+  a fresh review by a separate reviewer (no subagent in this session; a direct self-review was done and is labelled as
+  such in the readiness record); branch-protection readout (403 for this token).
+- Incident: a push cancelled two pending screen runs through `cancel-stale-runs`. See FAILURE_LEDGER addendum.
+- Nothing merged, tagged, released, or published. No campaign dispatched, cancelled, or modified.

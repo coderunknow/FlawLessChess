@@ -621,3 +621,15 @@ Verdict at this checkpoint: **NOT MERGE-READY**. Full record: `docs/PR10_MERGE_R
 * Branch protection: classic endpoints return 403 to this token. Owner action is recorded in the checkpoint document.
 * Advisory relative benchmark 46868510958: pending in the heavy queue. No result or classification yet.
 * Legacy PRs #2, #6, #7, #8, #9 remain open.
+
+## 2026-12-02 addendum — final-head state (append-only; supersedes the earlier verdict text in this file)
+
+- Head progression: `45cc937` (Windows binary path, hosted 46876523314 all four jobs success) → `bafffaf` (PVS
+  regression guards) → `4f9b5ac` (collector, per-game partitions) → `e2a543f` and `78b57e5` and `99c57e3` (docs) →
+  `633057d` (cancel polling) → `7aec91a` and `349bc6a` (fail-closed bench, no-masking workflows).
+- Local verification at `349bc6a`: see AGENTS_LOG addendum. Python 41/41; fmt; clippy; `cargo test` 262/0; bench signature
+  `cb367fdefc74746e`.
+- Still open: advisory quick benchmark `46868510958` pending in the heavy queue (not cancelled, NOT RUN); branch protection
+  owner action (docs/PR10_MERGE_READINESS_2026-12-02.md §6); legacy PR closure after verification; the PR #9 outpost
+  revert decision (owner).
+- Final hosted CI on the verified head: recorded in the PR #10 description, which is the verdict record.

@@ -2319,3 +2319,17 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
   major-tag pinned. Failure masking removed from ci.yml bench and staging, and from match-parallel-validation evidence
   collection.
 - No campaign, marker, benchmark request or branch-protection change was made in this step.
+
+## 2026-12-02 — PR #10 final-head audit (append-only record)
+
+- Review threads: `kogr` (ablation race) fixed in `a984e0c`; `lCiw` (Windows .exe hash) fixed in `45cc937`; `l4Du`
+  (cancel verification) fixed in `633057d`. Each was replied to and resolved, citing its commit.
+- Added `scripts/collect_completed_shards.py` per-game job support and tests, `4f9b5ac`. Full Python suite 41/41.
+- Ported PVS regression tests from legacy PR #2 (`708d53c` defect guard), `bafffaf`. Negative control verified.
+- Corrected the §4 evidence table, `e2a543f`. Wrote the legacy ledger, `78b57e5`. Recorded the owner action for
+  branch protection, `99c57e3`.
+- Workflow masking removed, `7aec91a` and `349bc6a`. Bench fail-closed on both OSes. The test file was updated and given
+  a negative control. Other workflows: triggers and permissions verified against the YAML.
+- Caveat: `633057d`'s message calls `cancel-stale-runs` manual. It is `on: push`. See FAILURE_LEDGER addendum.
+- Verification on the code head `349bc6a`: fmt OK; clippy `-D warnings` clean; `cargo test --release --locked
+  --no-fail-fast` 262 passed, 0 failed; bench signature `cb367fdefc74746e` (33,956,679 nodes); Python 41/41.

@@ -695,3 +695,20 @@ preflight validator + adversarial suite; eval-symmetry probe fixed for decided p
 (engine verified correct); ENGINE-7 bench signature `4ba9e3cc338dcba7` re-verified at the
 session head; full local validation battery green (217 Rust tests + 23 Python suites + all
 UCI/search/fuzz/perft probes). No merge, tag, or release performed.
+
+---
+
+## 2026-12-02 addendum — current integration state (PR #10)
+
+- **Current branch for PR #10:** `arena/3661c211-flawlesschess` (base `main` = `6ab5b33`). The "Current branch" line above
+  is a historical record from 2026-11-24 and is kept as written.
+- **Status:** OPEN, not merged. Legacy PRs #2, #6, #7, #8, #9 are open and unclosed; their per-commit disposition is in
+  `docs/LEGACY_PR_LEDGER_2026-12-02.md`.
+- **Engine identity:** ENGINE-8 `cb367fdefc74746e` (bench signature verified on the final code). ENGINE-7 `4ba9e3cc338dcba7`
+  and ENGINE-4 `bbf9582…` are separate identities. The absolute rating of ENGINE-8 is not measured, and no strength
+  claim is made.
+- **Rating gate:** FAIL on canonical evidence (A/topple-0.2.1 missing shard 5; B/akimbo-0.1.1 missing from this tree). It is
+  an ENGINE-4 campaign gate and not a PR #10 merge requirement. No campaign was dispatched.
+- **Advisory benchmark:** `46868510958` pending in the heavy queue. Not run. Diagnostic only.
+- **Branch protection:** unreadable for this token (403). Owner action in the readiness record §6.
+- The generated run table above is not refreshed by this addendum. `refresh_run_table.py` hard-codes the old branch.

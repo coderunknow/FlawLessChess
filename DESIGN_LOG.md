@@ -799,3 +799,15 @@ At depth 7 on 92 deterministic random legal positions (seed 2112026), F-65 pre-r
 - The validation record `benches/diagnostics/match-parallel-validation/run-46367948837/analysis.json` carries no date
   field. The entry above dated it 2026-11-29 from the operational amendment, which the record does not state. The
   record is identified by its run id, and its verdict (`verdict_accept_parallel = false`) is what the policy uses.
+
+## 2026-12-02 addendum — job partition consumers and the no-masking policy (append-only)
+
+- Partition: one counted game per rating-run job (`job_plan.py`). The shard index comes from the declared `meta.json`
+  `shard_index`, not from the job number in the shard id. Several jobs may share one index only with disjoint declared
+  schedule slots. `aggregate_shards.py` already keys games by the unique per-job shard id and the
+  `(shard, schedule_index, replay_depth)` triple, so it needs no change. `try_merge_confirmatory.py` and
+  `rating_estimator.py` read only the merged output.
+- Masking policy: no `continue-on-error`, no `|| true`, and no warning-only test failure in any workflow. A check that is
+  not mandatory is removed or documented, not made advisory by a flag. This supersedes the earlier informational Windows
+  bench design (`7aec91a`).
+- Cancellation: a cancel request is verified by polling to a terminal state, not by one read (`633057d`).
