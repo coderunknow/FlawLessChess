@@ -144,8 +144,8 @@ When PR #6 was closed, its head was `69319b0`, not `52f0ae1` as this ledger firs
   The shard-5 slice is `run-46798906101` (slots 20–23). The run itself completed `success`.
 * Disposition: **preserved on the PR #6 branch; NOT imported into PR #10.** Importing campaign evidence is a
   separate evidence decision with its own verification, and the rating gate is not a PR #10 merge requirement.
-* Result on PR #10's tree: the gate still FAILS, now for `B/akimbo-0.1.1` only in the sense that no canonical file exists
-  in this tree. The `A/topple-0.2.1` file is absent from the PR #10 tree and present only on the legacy branch.
+* Result on PR #10's tree: the gate still FAILS for **both** pairs. `A/topple-0.2.1` is absent from this tree and present
+  only on the legacy branch. `B/akimbo-0.1.1` is absent from this tree and from the legacy branch in canonical form.
 
 Also in the PR #6 section: the earlier statement that the B/akimbo partial is the only unique raw evidence is
 incomplete. The canonical A/topple-0.2.1 file is unique to the legacy branch as well.
