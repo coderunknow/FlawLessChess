@@ -7,11 +7,13 @@ Auditor lane: session `arena/bfb12564` (this file). Companion records: `MISSION_
 ## Verdict
 
 **NOT MERGE-READY at the goal time — externally compute-blocked, with zero code or audit
-blockers.** PR #6 stays **OPEN and UNMERGED** (verified `gh pr view 6` = OPEN, MERGEABLE at
+blockers.** *(Corrected 04:30Z: the recovery figure below was stale — see the addendum at
+the end of this file. The verdict and every blocker stand; the amount of recovery work
+still outstanding was overstated by four games.)* PR #6 stays **OPEN and UNMERGED** (verified `gh pr view 6` = OPEN, MERGEABLE at
 `8e26666`). The only unmet condition is the §8.3 rating gate, whose evidence sets are still
 being played by hosted runners at a measured ~2h25m per 4-game shard; at 04:00Z 36 of 60
 rev-75 shard jobs had completed and the tail (24 jobs) was running normally. This is hosted
-wall-clock, not analysis — every remaining step (rev 78's two recovery shards, the automatic
+wall-clock, not analysis — every remaining step (revision 80's single recovery shard, the automatic
 evidence-bridge/merge commits, the automatic rating-gate re-run) is registered, proven
 end-to-end (`docs/GATE_COMPLETION_PROOF_2026-12-01.md`), and requires no further agent
 decisions.
@@ -21,7 +23,7 @@ decisions.
 | blocker | evidence at 04:00Z | ETA (measured pace) |
 |---|---|---|
 | `batchB/akimbo-0.1.1` canonical set (240 games) | rev 75 run 46686668405: **36/60 shard jobs completed success, 24 in progress**, 0 failures; jobs carry named runners and are in the `match.py` shard step | run concludes ≈ 05:00–06:30Z; its evidence job + `try_merge_confirmatory.py` then commit the canonical set automatically |
-| `batchA/topple-0.2.1` canonical set (240 = 232 base + 8 recovery) | 232/240 counted; rev 78 (run 46775436963) queues the 8 missing games (shards 5+9, slots 20–23/36–39) — verified 0-run-blocker: the 9 no-op placeholders ahead of it were cancelled fail-closed (ninth pass, `133a468`) and 0 remain | starts as soon as rev 75's run releases the heavy queue; ≈ 2.5h of shard time; canonical merge follows automatically |
+| `batchA/topple-0.2.1` canonical set (240 = 236 base+recovery + 4 recovery) | **236/240 counted**; **revision 80** (`6aecae0`) dispatches the 4 missing games (shard 5, slots 20–23) and nothing else. Shard 9's four games (slots 36–39) are **committed counted evidence** in `run-46686639799` (`shard_ids: [confirmatory-A-topple-0.2.1-9]`, `n_attempts: 4`, identity `bbf9582…`/`c5443e6…`), so re-running them would double-count and the merge would fail closed on duplicate schedule indices | starts as soon as rev 75's run releases the heavy queue; ≈ 2.5h of shard time; canonical merge follows automatically |
 | `rating-gate` green flip | `verify_evidence.py --plan benches/gate-plan.json --pool benches/anchor-pool.json` fails closed exactly on `missing benches/evidence/batchA/topple-0.2.1/games.jsonl` (recorded 23:53Z) — the registered incomplete-evidence state, not a defect | automatic on the evidence commits; rule unchanged (`ci95_calibrated[0] > 2000` + both null controls + ≥ 3 eligible → 4 expected) |
 | hosted CI re-run on the exact final head | ci.yml/anchor-verify/evidence-bridge at the recent heads are queued behind the 40 campaign jobs saturating the runner pool | completes as the pool frees; the code state is identical to the all-green `dd9bee7` (verified zero `src/`/`tests/`/`Cargo`/`scripts/` changes since) |
 
@@ -95,3 +97,26 @@ See `MERGE_READINESS.md` for the evidence-closed ledger. Summary at the deadline
 A successor session must not re-dispatch any counted slot, must not re-run the campaign, and
 must only verify the automatic chain above (the runbook §8.3 and
 `docs/GATE_COMPLETION_PROOF_2026-12-01.md` are the authoritative procedures).
+
+## Addendum 2026-12-02 04:30Z — the recovery figure was stale
+
+Two commits landed after this report was written and the report was not updated with them:
+`6acf32e` (dispatch **revision 79**, shard 5 only, because shard 9 had by then become counted
+evidence) and `6aecae0` (dispatch **revision 80**, the same dispatch re-issued after revision
+79's run was rejected by the full heavy queue).
+
+The topple-0.2.1 gap is therefore **4 games, not 8**, and the correcting dispatch is revision
+80, not 78. Revision 78's shard-9 half became unnecessary when the evidence-bridge committed
+`run-46686639799`; measuring slots 36–39 a second time would have produced two sources for the
+same four games, which `read_committed_runs` rejects as duplicate counted indices — a permanent
+block on the canonical merge rather than a second attempt.
+
+Verified independently at 04:30Z by recomputing every counted schedule slot from the committed
+run-* bytes (not by reading any document): two run directories, **236 counted of 240, no
+duplicate indices**, missing slots exactly 20–23 (shard 5), and the dispatch's shard list
+exactly `[5]`. That check is now a registered suite,
+`scripts/test_recovery_dispatch.py`, precisely so this figure cannot drift again.
+
+Nothing else in this report changes: the verdict, the other three blockers, the
+definition-of-done ledger and the ETAs all stand. The point of recording the correction is that
+a stale "8 games" would have justified measuring a shard that is already counted.
