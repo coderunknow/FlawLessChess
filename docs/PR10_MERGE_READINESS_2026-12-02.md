@@ -337,7 +337,7 @@ review of the final head.
 **Verdict: NOT MERGE-READY.** The reason is M10, the independent review of the final head. Everything else that §11.6
 requires is met for this head.
 
-Hosted results on `2cf6890` (the final head at the time of writing):
+Hosted results on `2cf6890` (the last code head; `3b53180` changes only this document):
 * CI `46911774713` success on ubuntu-latest, windows-latest, msrv 1.80 and the windows x64 release artifact.
 * `anchor-verify`, `concurrency-smoke` and `anchor-research` success on the same head.
 
@@ -362,7 +362,7 @@ Changes since §11.7, one commit each:
 
 Review state:
 * Independent review (M10): **not available.** CodeRabbit reports "Review rate limited" (included-review quota) on
-  the requests at 14:43, 14:46 and 15:19, and its 15:19 check says "manual review required for this OSS repository".
+  the four requests at 14:43, 14:46, 15:09 and 15:19 (comments 7349043757, 7349115802, 7349811779, 7350136357), and its 15:19 check says "manual review required for this OSS repository".
   No subagent is available in this session. The owner must either restore the review quota or arrange an independent
   reviewer. Until then the verdict stays NOT MERGE-READY.
 * Review threads: 13 total, 0 unresolved after PRRT_kwDOVgPdlM6-qCGt was resolved.
