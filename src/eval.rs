@@ -626,8 +626,6 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         } else {
             (2, 3, 1, -1)
         };
-        // Every one of our own pieces, used to decide whether an enemy pawn push is blocked.
-        let own_pieces = own_occ;
 
         macro_rules! outpost_piece {
             ($piece:ident, $mg:expr, $eg:expr) => {
@@ -666,13 +664,17 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
                                     safe = false;
                                     break;
                                 }
-                                // An enemy pawn two ranks in front can step forward and then
-                                // attack the piece. The push is blocked only by one of our own
-                                // pieces standing on the square it would move to.
+                                // An enemy pawn two ranks in front can push one square onto
+                                // `attack_sq` and then attack the piece. Its only route to
+                                // `attack_sq` is that straight push (a pawn cannot reach a
+                                // square on the adjacent file without capturing), and a straight
+                                // push is blocked by a piece of EITHER colour standing on the
+                                // destination. Testing only our own pieces ignored enemy
+                                // blockers and withheld the outpost bonus (ENGINE-8).
                                 let nr2 = r as i32 + 2 * attack_delta;
                                 if (0..8).contains(&nr2) {
                                     let ahead_sq = make_square(nf as u8, nr2 as u8);
-                                    let blocked = own_pieces & (1u64 << attack_sq) != 0;
+                                    let blocked = pos.occ_all & (1u64 << attack_sq) != 0;
                                     if enemy_pawns & (1u64 << ahead_sq) != 0 && !blocked {
                                         safe = false;
                                         break;
@@ -1041,6 +1043,24 @@ pub fn breakdown(pos: &Position) -> EvalBreakdown {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ENGINE-8 outpost regression. A knight on d5 is defended by a c4 pawn. The black
+    /// pawn on e7 could reach e6 and attack d5 only by pushing, and a straight push is
+    /// blocked by ANY piece on e6. A black piece on e6 must therefore neutralise the threat
+    /// and award the outpost; the defective check (own pieces only) withheld it.
+    #[test]
+    fn outpost_blocked_by_enemy_piece_is_an_outpost() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
+        // White N d5, white P c4, black P e7, black N e6 (the blocker).
+        let blocked = crate::position::Position::from_fen(
+            "k7/4p3/4n3/3N4/2P5/8/8/K7 w - - 0 1",
+        )
+        .expect("fen");
+        let open = crate::position::Position::from_fen("k7/4p3/8/3N4/2P5/8/8/K7 w - - 0 1")
+            .expect("fen");
+        assert!(breakdown(&blocked).outpost > 0, "enemy piece on e6 blocks the push");
+        assert_eq!(breakdown(&open).outpost, 0, "open e6: e7-e6 attacks d5, no outpost");
+    }
 
     /// Fortress class F1: exactly one minor per side with no pawns or heavy
     /// pieces is recognized (K+N v K+N here).
