@@ -55,13 +55,20 @@ def verify_collected(shards, expect_shard_count=None, engine_sha256=None,
     """Return human-readable problems; empty means the collected set is sound."""
     problems: list[str] = []
     indices: list[int] = []
+    parts: dict[int, list] = {}
     identity: dict[str, set] = {}
 
     for shard_id, root in shards:
         meta_path = os.path.join(root, "meta.json")
         with open(meta_path) as handle:
             meta = json.load(handle)
-        index = shard_index_of(shard_id)
+        # The declared shard_index is authoritative. The trailing integer of the
+        # shard id is the matrix JOB number under the per-game job partition
+        # (scripts/job_plan.py), so it is only a fallback for legacy artifacts.
+        if meta.get("shard_index") is not None:
+            index = int(meta["shard_index"])
+        else:
+            index = shard_index_of(shard_id)
         if index is None:
             problems.append(f"shard {shard_id!r}: cannot derive a shard index from the id")
         else:
@@ -70,6 +77,9 @@ def verify_collected(shards, expect_shard_count=None, engine_sha256=None,
                 problems.append(
                     f"shard {shard_id!r}: meta.json declares shard_id {declared!r}")
             indices.append(index)
+            sel = meta.get("selected_schedule_indices")
+            parts.setdefault(index, []).append(
+                (shard_id, None if sel is None else {int(x) for x in sel}))
         total = meta.get("shard_total") or meta.get("shard_count")
         if total is not None and expect_shard_count is not None and int(total) != int(expect_shard_count):
             problems.append(
@@ -112,8 +122,24 @@ def verify_collected(shards, expect_shard_count=None, engine_sha256=None,
         if len(values) > 1:
             problems.append(f"frozen identity mismatch across shards: {key} has {sorted(map(str, values))}")
 
-    if len(set(indices)) != len(indices):
-        problems.append(f"duplicate shard indices: {sorted(indices)}")
+    # One shard may arrive as several per-game jobs. That is sound only when every
+    # such part declares its schedule slots and the parts are pairwise disjoint,
+    # so each frozen slot is counted exactly once. Any other duplicate is an error.
+    for index, group in sorted(parts.items()):
+        if len(group) < 2:
+            continue
+        if any(sel is None for _sid, sel in group):
+            problems.append(
+                f"duplicate shard indices: index {index} appears {len(group)} times without "
+                "disjoint schedule selections on every part")
+            continue
+        seen_slots: set[int] = set()
+        for sid, sel in group:
+            overlap = seen_slots & sel
+            if overlap:
+                problems.append(
+                    f"shard index {index}: schedule slots {sorted(overlap)} appear in more than one job")
+            seen_slots |= sel
     if expect_shard_count is not None:
         missing = sorted(set(range(int(expect_shard_count))) - set(indices))
         out_of_range = sorted(i for i in indices if not 0 <= i < int(expect_shard_count))

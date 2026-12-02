@@ -151,6 +151,45 @@ def main() -> int:
         check(any("out of range" in p for p in problems),
               "a shard index beyond the registered shard count is rejected")
 
+    # Per-game job partition (scripts/job_plan.py): one shard index arrives as
+    # several jobs whose shard ids carry the JOB number, not the shard index.
+    def write_part(root, *, shard_index, job, slots):
+        shard_id = f"confirmatory-A-anchor-{job}"
+        path = write_shard(root, job, total=2, counted=len(slots))
+        meta_path = os.path.join(path, "meta.json")
+        with open(meta_path) as handle:
+            meta = json.load(handle)
+        meta.update({"shard_id": shard_id, "shard_index": shard_index,
+                     "shard_count": 2, "selected_schedule_indices": list(slots)})
+        with open(meta_path, "w") as handle:
+            json.dump(meta, handle)
+        return shard_id, path
+
+    with tempfile.TemporaryDirectory() as td:
+        # Shard 0 is split into jobs 0 and 1; shard 1 is a single job (job 2).
+        parts = [write_part(os.path.join(td, "a"), shard_index=0, job=0, slots=[0, 1]),
+                 write_part(os.path.join(td, "b"), shard_index=0, job=1, slots=[2, 3]),
+                 write_part(os.path.join(td, "c"), shard_index=1, job=2, slots=[4, 5])]
+        problems = ccs.verify_collected(parts, expect_shard_count=2)
+        check(problems == [],
+              f"disjoint per-game jobs of one shard index are accepted: {problems}")
+
+    with tempfile.TemporaryDirectory() as td:
+        parts = [write_part(os.path.join(td, "a"), shard_index=0, job=0, slots=[0, 1]),
+                 write_part(os.path.join(td, "b"), shard_index=0, job=1, slots=[1, 2]),
+                 write_part(os.path.join(td, "c"), shard_index=1, job=2, slots=[4, 5])]
+        problems = ccs.verify_collected(parts, expect_shard_count=2)
+        check(any("appear in more than one job" in p for p in problems),
+              "overlapping schedule slots across jobs are rejected")
+
+    with tempfile.TemporaryDirectory() as td:
+        # The declared shard_index wins over the trailing job number in the id.
+        parts = [write_part(os.path.join(td, "a"), shard_index=1, job=0, slots=[0, 1]),
+                 write_part(os.path.join(td, "b"), shard_index=0, job=7, slots=[2, 3])]
+        problems = ccs.verify_collected(parts, expect_shard_count=2)
+        check(problems == [],
+              "shard index comes from meta.json, not the matrix job number in the id")
+
     print("\nall collect_completed_shards checks passed")
     return 0
 
