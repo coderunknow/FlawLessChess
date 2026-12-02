@@ -878,6 +878,11 @@ def main() -> int:
     tc_modes = [m for m in (args.movetime, args.depth, args.nodes, args.tc) if m is not None]
     if len(tc_modes) != 1:
         ap.error("exactly one time-control mode required: --tc (rating) | --movetime | --depth (screening)")
+    # A zero or negative limit makes the engine stop before searching. Such games would still
+    # be counted as evidence, so every fixed limit must be a positive integer.
+    for flag, value in (("--movetime", args.movetime), ("--depth", args.depth), ("--nodes", args.nodes)):
+        if value is not None and value < 1:
+            ap.error(f"{flag} must be a positive integer (got {value}); unsearched games cannot be evidence")
 
     anchor_pool = None
     if args.anchor_json:
@@ -959,7 +964,7 @@ def main() -> int:
     meta_path = os.path.join(args.out, "meta.json")
 
     tc_desc = clock_tc.describe() if clock_tc else {
-        "mode": "depth" if args.depth else ("nodes" if args.nodes else "movetime"),
+        "mode": "depth" if args.depth is not None else ("nodes" if args.nodes is not None else "movetime"),
         "depth": args.depth, "movetime_ms": args.movetime, "nodes": args.nodes,
         "note": "screening only — never gate evidence",
     }

@@ -502,6 +502,32 @@ def test_parse_env_overrides():
         check(True, "an empty override key is a hard error")
 
 
+def test_nonpositive_limits_rejected():
+    """A zero or negative fixed limit must never reach the engine or the evidence record.
+
+    Regression for review thread PRRT_kwDOVgPdlM6-mqpc: `--nodes 0` passed the mode check and
+    the manifest recorded it as `movetime`, so unsearched games could be counted as evidence.
+    """
+    print("\n[nonpositive limits are rejected before any game is played]")
+    with tempfile.TemporaryDirectory() as td:
+        stub = write_stub(td)
+        op = os.path.join(td, "openings.txt")
+        open(op, "w").write(OPENING_BLACK_MATES + "\n")
+        for flag, value in (("--nodes", "0"), ("--depth", "0"), ("--movetime", "-5")):
+            out = os.path.join(td, f"out{flag.strip('-')}{value.strip('-')}")
+            proc = subprocess.run(
+                [sys.executable, os.path.join(HERE, "match.py"),
+                 "--white-cmd", f"{sys.executable} {stub} mate",
+                 "--black-cmd", f"{sys.executable} {stub} mate",
+                 "--openings", op, "--out", out, "--games", "1", flag, value],
+                capture_output=True, text=True, timeout=120)
+            check(proc.returncode != 0, f"{flag} {value} is refused (rc={proc.returncode})")
+            check("must be a positive integer" in proc.stderr,
+                  f"{flag} {value} gives the positive-integer message")
+            check(not os.path.exists(os.path.join(out, "games.jsonl")),
+                  f"{flag} {value} records no game")
+
+
 def main():
     test_parse_tc()
     test_game_clock()
@@ -516,6 +542,7 @@ def main():
     test_e2e_exact_schedule_index_recovery()
     test_parse_env_overrides()
     test_e2e_per_engine_env_override()
+    test_nonpositive_limits_rejected()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
 
