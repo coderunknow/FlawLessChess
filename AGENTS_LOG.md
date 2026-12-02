@@ -2056,3 +2056,19 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
 - Hosted: the exact head now has a `pull_request` CI run (see the run id in the final
   report). The verdict for this head is read from that run only — the old-head run
   `46779618786` is NOT reused as a gate.
+
+## 2026-12-02 — king_attack lane: hosted CI GREEN on the exact head
+
+- Hosted verdict: run `46816830500` (event `pull_request`, head_sha
+  `4c89f4c5d86475d10899a92a363e4720ef36431b` = this branch's exact tip) completed
+  GREEN — `ubuntu-latest` success, `windows-latest` success, `windows x64 release
+  artifact` success, `msrv (rust 1.80)` success. The `windows-latest` job is exactly
+  the one that failed with `OSError: [WinError 193] %1 is not a valid Win32
+  application` in the old-head run `46779618786`; it now passes, so the
+  interpreter-prefixed launch is verified on a real Windows runner and not only
+  argued from the POSIX run. The old-head run is NOT reused as a gate.
+- The repository-wide `cancel-stale` workflow also reported a red check on this head.
+  Its finding is not about this branch's code: it is "screen-cleanup: run 46813698909
+  still pending after a successful cancel request", and that run is the CAMPAIGN
+  branch's queued screen run, which has since finished as `cancelled`. It is a
+  repository-hygiene check over all branches, not a gate on this change.
