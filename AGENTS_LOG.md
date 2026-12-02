@@ -2045,3 +2045,31 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
   simulated windows-latest codec environment upstream's file reproduces the real CI failure
   exactly (9 passed / 4 failed, the same four checks the CI annotations name) and the fixed file
   passes 15/15 under the same simulation, 19/19 on Linux.
+
+## 2026-12-02 — windows-latest: the injection suite's own bash check was CRLF-fragile
+
+- The hosted `CI` run for head `95f5df5` (`46812708308`) reported msrv **green**, ubuntu-latest
+  **green**, windows x64 release artifact **green**, windows-latest **red** — and the red job was
+  now `scripts/test_workflow_injection.py`, NOT `test_ci_encoding.py`. The UTF-8 fix landed: the
+  ci.yml suite loop runs the suites in sorted order and stops at the first failure, and
+  `test_ci_encoding.py` sorts before `test_workflow_injection.py`, so the UTF-8 fix was executed
+  and PASSED on the real windows-latest runner for the first time.
+- **Root cause of the new failure.** The suite checks that every `run:` body is syntactically
+  valid bash by writing the script to a temporary file and running `bash -n` on it. The file was
+  opened in TEXT mode, so on Windows Python translated every `\n` into `\r\n`; bash reads a
+  carriage return as part of the token and rejects the script. Reproduced exactly: `bash -n`
+  returns 0 on the LF bytes and 2 (`syntax error near unexpected token $'{\r''`) on the CRLF
+  bytes of the same script. Seven run bodies were affected — the ones whose scripts contain a
+  construct where the stray `\r` breaks the parse.
+- **Fix.** The probe is written as **BYTES** (`NamedTemporaryFile("wb", ...)`), so no newline
+  translation happens on any platform and the syntax check is byte-identical everywhere. bash's
+  diagnostics are captured as bytes as well and decoded explicitly: decoding them with the
+  parent's locale codec would raise `UnicodeDecodeError` in the parent on windows-latest, in the
+  very check that exists to detect that failure mode. Every workflow read in the suite is now
+  `read_text(encoding="utf-8")` for the same reason.
+- **Detection not weakened.** Re-introducing `${{ ... }}` into a run body is still caught
+  (231 passed / 1 failed), and corrupting a run body so that it is invalid bash is still caught
+  (226 passed / 6 failed) — and now bash's own diagnostic is surfaced in the message instead of
+  being swallowed.
+- A repository-wide scan for the same hazards found no other text-mode temporary file and no
+  other locale-dependent read in a suite that the windows-latest job had not already passed.

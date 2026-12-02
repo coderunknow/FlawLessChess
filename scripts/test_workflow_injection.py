@@ -96,7 +96,7 @@ def run_bodies(workflow: dict) -> list[tuple[str, str]]:
 def test_no_expression_is_interpolated_into_a_run_body() -> None:
     """The core invariant: `run:` bodies contain no `${{ ... }}`."""
     for path in sorted(WORKFLOWS.glob("*.yml")):
-        workflow = yaml.safe_load(path.read_text()) or {}
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         for label, script in run_bodies(workflow):
             hits = EXPRESSION_RE.findall(script)
             check(
@@ -109,24 +109,33 @@ def test_no_expression_is_interpolated_into_a_run_body() -> None:
 def test_every_run_body_is_valid_bash() -> None:
     """A refactor must not leave a workflow with a broken shell script."""
     for path in sorted(WORKFLOWS.glob("*.yml")):
-        workflow = yaml.safe_load(path.read_text()) or {}
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         for label, script in run_bodies(workflow):
             # Placeholder substitution keeps the syntax check meaningful even
             # if an expression is reintroduced (the invariant test fails first).
             probe = EXPRESSION_RE.sub("EXPRESSION", script)
-            with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as handle:
-                handle.write(probe)
+            # The probe is written as BYTES on purpose. Text mode would
+            # translate "\n" into "\r\n" on Windows, and bash then reads
+            # the stray carriage returns as part of the tokens and rejects
+            # perfectly valid scripts. Writing the bytes verbatim keeps the
+            # syntax check identical on every platform.
+            with tempfile.NamedTemporaryFile("wb", suffix=".sh", delete=False) as handle:
+                handle.write(probe.encode("utf-8"))
                 name = handle.name
             try:
+                # bash's diagnostics are captured as bytes too: decoding them
+                # with the parent's locale codec would raise
+                # UnicodeDecodeError here on windows-latest.
                 result = subprocess.run(
-                    ["bash", "-n", name], capture_output=True, text=True
+                    ["bash", "-n", name], capture_output=True
                 )
             finally:
                 pathlib.Path(name).unlink(missing_ok=True)
+            stderr = result.stderr.decode("utf-8", "replace").strip()
             check(
                 result.returncode == 0,
                 f"{path.name}: run body of {label} is not valid bash: "
-                f"{result.stderr.strip()[:200]}",
+                f"{stderr[:200]}",
             )
 
 
@@ -139,7 +148,7 @@ def test_untrusted_inputs_are_validated_before_use() -> None:
     * `relative-benchmark.yml`: the marker file's `variants[].name` and
       `variants[].ablate` must be pattern-checked before they are published.
     """
-    mpv = (WORKFLOWS / "match-parallel-validation.yml").read_text()
+    mpv = (WORKFLOWS / "match-parallel-validation.yml").read_text(encoding="utf-8")
     check(
         "artifact_import_run_id" in mpv and "grep -Eq '^[0-9]{1,20}$'" in mpv,
         "match-parallel-validation.yml: artifact_import_run_id is not validated "
@@ -155,7 +164,7 @@ def test_untrusted_inputs_are_validated_before_use() -> None:
         "shell through the sanctioned `env:` channel",
     )
 
-    rel = (WORKFLOWS / "relative-benchmark.yml").read_text()
+    rel = (WORKFLOWS / "relative-benchmark.yml").read_text(encoding="utf-8")
     check(
         "invalid variant name" in rel,
         "relative-benchmark.yml: marker variant names are not validated",
@@ -175,7 +184,7 @@ def test_workflows_parse_and_declare_a_concurrency_policy() -> None:
     """Every workflow parses, and no workflow lost its concurrency class."""
     for path in sorted(WORKFLOWS.glob("*.yml")):
         try:
-            yaml.safe_load(path.read_text())
+            yaml.safe_load(path.read_text(encoding="utf-8"))
             ok = True
             err = ""
         except yaml.YAMLError as exc:  # pragma: no cover - defensive
@@ -183,7 +192,7 @@ def test_workflows_parse_and_declare_a_concurrency_policy() -> None:
             err = str(exc)
         check(ok, f"{path.name}: does not parse as YAML: {err[:200]}")
         markers = re.findall(
-            r"^#\s*concurrency-policy:\s*([a-z-]+)\s*$", path.read_text(), re.MULTILINE
+            r"^#\s*concurrency-policy:\s*([a-z-]+)\s*$", path.read_text(encoding="utf-8"), re.MULTILINE
         )
         check(
             len(markers) == 1,
