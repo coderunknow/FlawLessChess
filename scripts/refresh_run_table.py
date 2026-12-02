@@ -270,15 +270,47 @@ def last_src_change() -> str | None:
     )
     if proc.returncode != 0 or not proc.stdout.strip():
         return None
-    return proc.stdout.strip()
+    for commit in proc.stdout.split():
+        if introduces_tree(commit, src_tree(commit) or ""):
+            return commit
+    return None
+
+
+def parents_of(commit: str) -> list[str]:
+    proc = subprocess.run(
+        ["git", "log", "-1", "--format=%P", commit],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    return proc.stdout.split() if proc.returncode == 0 else []
+
+
+def introduces_tree(commit: str, tree: str) -> bool:
+    """True when `commit` is the commit that *produced* `tree`, not a carrier.
+
+    A merge that brings an already-existing `src/` tree in through one parent
+    (e.g. syncing the session branch with the PR branch) appears in a
+    `--full-history` path walk but did not introduce the tree. Counting it as
+    "the last src/ change" made the claim flip with the checkout shape: a merge
+    tip resolved through `HEAD^2` reported the true introducer while its child
+    commit reported the merge itself (seen live at a9edb19: 'fb52308' vs
+    '96187ab' for the same tree). Only introducers count, so every resolution
+    order converges on the same answer.
+    """
+    if src_tree(commit) != tree:
+        return False
+    return all(src_tree(parent) != tree for parent in parents_of(commit))
 
 
 def boundary_for_tree(tree: str) -> str | None:
     """The newest commit that touched `src/` and produced exactly this `src/` tree.
 
     Every same-tree group of runs runs the binary built from one `src/` tree; that tree's
-    boundary commit is the last `src/` change that produced it (the newest, when the tree was
-    introduced more than once).
+    boundary commit is the last `src/` change that produced it (the newest introducer, when
+    the tree was introduced more than once; carriers of the tree through merges are not
+    introductions — see `introduces_tree`).
     """
     proc = subprocess.run(
         ["git", "log", "--full-history", "--format=%H", BRANCH_REF, "--", "src/"],
@@ -290,7 +322,7 @@ def boundary_for_tree(tree: str) -> str | None:
     if proc.returncode != 0:
         return None
     for commit in proc.stdout.split():
-        if src_tree(commit) == tree:
+        if introduces_tree(commit, tree):
             return commit
     return None
 
