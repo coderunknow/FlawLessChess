@@ -728,20 +728,28 @@ def test_dispatch_gate_refuses_a_recovery_that_cannot_complete_the_set() -> None
                                      read_suite)
     dispatch = _json.loads((ROOT / "benches" / "dispatch.json").read_text(encoding="utf-8"))
     indices = dispatch.get("shard_indices") or []
+    # The live block is anchor-generic: the coverage invariant is "a recovery
+    # dispatch covers every still-missing shard of ITS OWN target set", and the
+    # campaign can have more than one short set at a time (2026-12-02: A/topple
+    # shard 5 replaying while B/akimbo shard 29 awaited re-dispatch). A hardcoded
+    # anchor would pin the test to one world exactly like the hardcoded `missing`
+    # snapshot this block exists to prevent; the dispatch's own batch/anchor is
+    # the authoritative target, matching the rating-run gate (which recomputes
+    # `read_committed_runs` from `batch{batch}/{anchor}` of the dispatch itself).
     design = DESIGNS["rating-240-v1"]
-    suite_path, suite_sha = design["suites"]["A"]
+    suite_path, suite_sha = design["suites"][dispatch["batch"]]
     opening_names = read_suite(suite_path, suite_sha, design["clusters"])
-    anchor_sha = load_anchor_sha(str(ROOT / "benches" / "anchor-pool.json"), "topple-0.2.1")
+    anchor_sha = load_anchor_sha(str(ROOT / "benches" / "anchor-pool.json"), dispatch["anchor_id"])
     live_missing = read_committed_runs(
-        str(ROOT / "benches" / "evidence" / "confirmatory" / "batchA" / "topple-0.2.1"),
-        batch="A", anchor="topple-0.2.1", engine_sha=dispatch["engine_sha256"],
+        str(ROOT / "benches" / "evidence" / "confirmatory" / f"batch{dispatch['batch']}" / dispatch["anchor_id"]),
+        batch=dispatch["batch"], anchor=dispatch["anchor_id"], engine_sha=dispatch["engine_sha256"],
         anchor_sha=anchor_sha, suite_sha=suite_sha, opening_names=opening_names,
         clusters=design["clusters"], repetitions=design["repetitions"])
     recomputed = uncovered_recovery_shards(indices, live_missing)
     check(recomputed == {},
           f"committed dispatch.json (revision {dispatch.get('revision')}) covers every "
-          f"still-missing shard of A/topple-0.2.1 — it now dispatches {indices}, leaving "
-          f"{sorted(recomputed)} short")
+          f"still-missing shard of {dispatch['batch']}/{dispatch['anchor_id']} — it now dispatches "
+          f"{indices}, leaving {sorted(recomputed)} short")
     # The pure rule still refuses the revision-77/78 shapes against the live
     # world: a dispatch that omits any still-short shard is refused with names.
     check(uncovered_recovery_shards([i for i in range(60) if i not in (5, 9)], missing)
