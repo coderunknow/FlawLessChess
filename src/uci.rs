@@ -1183,7 +1183,10 @@ mod tests {
         // Move counts: a negative or non-numeric count is refused, never saturated.
         assert_eq!(parse_count_saturating("-5"), None);
         assert_eq!(parse_count_saturating(""), None);
-        assert_eq!(parse_count_saturating("99999999999999999999999"), Some(u64::MAX));
+        assert_eq!(
+            parse_count_saturating("99999999999999999999999"),
+            Some(u64::MAX)
+        );
     }
 
     #[test]
