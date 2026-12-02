@@ -188,17 +188,40 @@ load-bearing by running four encoding-sensitive suites both ways under
 as utf-8 — locale decoding failed … windows-latest"), fixed at the root instead
 of one call site at a time.
 
-**Not verified, and why.** No hosted run executed this session: from 18:22Z
-onward GitHub assigned no runner to any job on any label
-(`docs/ACTIONS_HALT_2026-12-01.md`). Reconirmed independently at 00:04Z on the
-unfiltered run list — `in_progress=0`, `completed=0`, 100 of 100 runs
-`queued`/`pending` — and at job level, where `runner_name` is the empty string
-for `ubuntu-latest` and `windows-latest` alike, including a fresh push-back
-liveness probe. Consequently, for **any** commit after `43353b3`:
-fmt/clippy/`cargo test`/`cargo build`, the Windows matrix job, and the
-`rating-gate` check remain **unverified**, and the last four-job green CI
-(`46687988364`, all four jobs pass) describes `43353b3`, not the tip. The later
-Windows fixes (`da40f0e`, `c4b1f34`, `cd80bc7`, `77b5266`, `40d2c0f`, `0fc24a7`,
-`8a3d210`, `3437320`, `4eb0c6e`) are therefore *static* fixes — correct by
-inspection and locally reproducible in an equivalent locale, but not executed on
-windows-latest. This record does not upgrade them to verified.
+**Correction to this addendum's own first draft (2026-12-02 00:25Z).** The
+draft above claimed "no hosted run executed this session" and reproduced an
+"empty `runner_name` therefore nothing is running" reading. **That was wrong**,
+the same way `docs/ACTIONS_HALT_2026-12-01.md` was wrong, and for the same two
+reasons that note now records a retraction for:
+
+* the `status=` query parameter is ignored by this repository's API — every
+  value returns the same two runs — so a filtered "0 in progress" is not a
+  measurement; and
+* `runner_name` is not populated in the jobs list for a run whose *run* object
+  is still transitioning. A job list is only meaningful when fetched for a run
+  whose status is `in_progress`.
+
+Re-measured correctly at 00:2xZ by fetching jobs for an `in_progress` run:
+
+```
+gh api 'repos/.../actions/runs/46686668405/jobs?per_page=100'
+  total=61   completed=1   in_progress=40   queued=20
+  confirmatory-B-akimbo-0.1.1-shard0  runner=[GitHub Actions 1000031219] started=22:29:54Z
+```
+
+Forty shard jobs have been running on named runners since 22:29:54Z. **There
+is no execution halt and no absence of compute.** The true mechanism is the
+heavy-queue concurrency group (`docs/WORKFLOW_CONCURRENCY.md`): the `CI` and
+`rating-gate` runs for newer tips wait behind the campaign's shard work, and
+their *runs* sit `queued`/`pending` with zero jobs of their own — which is a
+queue, not a stall.
+
+**What survives, stated precisely.** For the tips pushed while the campaign
+holds the heavy queue, the `CI` and `rating-gate` checks have not yet been
+produced; the last four-job green CI (`46687988364`) describes `43353b3`, and
+the Windows fixes landed after it (`da40f0e`, `c4b1f34`, `cd80bc7`, `77b5266`,
+`40d2c0f`, `0fc24a7`, `8a3d210`, `3437320`, `4eb0c6e`) are therefore
+*locally reproducible but not yet executed on windows-latest*. That is a
+statement about position in the queue, not about whether runners exist. This
+record does not upgrade those fixes to verified; it only stops claiming they
+were untestable.
