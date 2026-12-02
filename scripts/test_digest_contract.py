@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import json
 import os
 import subprocess
 import sys
@@ -214,13 +215,37 @@ def test_convention_is_uniform_within_the_provenance_group() -> None:
           f"(normalizing={len(normalizing)}, raw={len(raw)})")
 
 
-def test_committed_evidence_is_lf() -> None:
+def test_every_committed_evidence_record_still_parses() -> None:
+    """The corpus must survive line-ending conversion, whichever way it lands.
+
+    This deliberately does NOT assert "the working tree is LF-only". With
+    `core.autocrlf=true` (the actions/checkout default on Windows) a checkout
+    converts committed LF evidence to CRLF, and on a lineage without `-text`
+    pins that is expected and legitimate — asserting LF-only there fails
+    windows-latest for a condition the repository never promised (run
+    46809822767: `FAIL every committed games.jsonl is LF-only (CRLF: [...])`).
+
+    What evidence integrity actually needs is that every record still parses
+    and the corpus still reads as JSONL after whatever conversion the checkout
+    applied. Byte-level stability is a separate concern, reported by
+    `test_hashed_paths_match_the_declared_policy`.
+    """
     corpus = sorted((REPO_ROOT / "benches" / "evidence").rglob("games.jsonl"))
     check(bool(corpus), "the evidence corpus is present")
-    crlf_files = [str(p.relative_to(REPO_ROOT)) for p in corpus
-                  if b"\r\n" in p.read_bytes()]
-    check(not crlf_files,
-          f"every committed games.jsonl is LF-only (CRLF: {crlf_files[:5]})")
+    unparsable = []
+    for path in corpus:
+        text = path.read_bytes().decode("utf-8", errors="strict")
+        for number, line in enumerate(text.splitlines(), start=1):
+            if not line.strip():
+                continue
+            try:
+                json.loads(line)
+            except ValueError:
+                unparsable.append(f"{path.relative_to(REPO_ROOT)}:{number}")
+                break
+    check(not unparsable,
+          f"every committed evidence record parses as JSONL "
+          f"(bad: {unparsable[:5]})")
 
 
 def test_hashed_paths_match_the_declared_policy() -> None:
@@ -255,7 +280,7 @@ def main() -> int:
     test_provenance_tools_agree()
     test_self_consistent_tools_are_internally_stable()
     test_convention_is_uniform_within_the_provenance_group()
-    test_committed_evidence_is_lf()
+    test_every_committed_evidence_record_still_parses()
     test_hashed_paths_match_the_declared_policy()
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
