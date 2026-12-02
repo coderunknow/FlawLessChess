@@ -19,8 +19,8 @@ runs all `queued`. The fix bounds concurrency without losing any work.
 | --- | --- | --- | --- |
 | **heavy-benchmark** | **64** (since 2026-12-01; was 16) | `rating-run.yml`, `relative-benchmark.yml` | shared `flawlesschess-heavy-benchmark-queue` |
 | **medium-integration** | **8** | `anchor-verify.yml`, `engine-probe.yml` | shared `flawlesschess-medium-integration-queue` |
-| **light-utility** | per-workflow | `evidence-bridge.yml`, `rating-gate.yml`, `anchor-research.yml`, `concurrency-smoke.yml`, `cancel-stale-runs.yml` | private `flawlesschess-light-*` group each |
-| **light-ci** | unbounded, independent | `ci.yml` | none — stays responsive |
+| **light-utility** | per-workflow | `evidence-bridge.yml`, `rating-gate.yml`, `anchor-research.yml`, `concurrency-smoke.yml` | private `flawlesschess-light-*` group each |
+| **light-ci** | unbounded, independent | `ci.yml`, `cancel-stale-runs.yml` | none — stays responsive |
 
 Budget rationale (2026-11-29, initial):
 
@@ -116,13 +116,20 @@ independent ways while the queue filled to 58 unfinished runs:
   run-amplification gates above, surviving in the tool those gates rely on.
   The gate now resolves the checked-out commit and its parent explicitly and
   **fails closed** when either is unresolvable or the diff fails.
-* **It was never armed.** Its trigger was path-filtered to the marker file,
-  while the queue is fed by pushes of every kind. It now runs on **every
-  push** (`push` only — a `pull_request` trigger too would create two runs per
-  commit). The top-commit gate still exits in seconds for pushes that do not
-  touch the marker; the superseded-screen cleanup is proved per candidate run
-  (newest screen always kept, every cancellation re-read and required to have
-  taken effect, unverifiable commits left alone).
+* **It was configured to queue behind its own queue.** It carried a
+  `flawlesschess-light-*` group with `queue: max`, so a pending cleanup waited
+  on the cleanup ahead of it. Combined with an every-push trigger (tried and
+  reverted on 2026-12-02 within the hour) that accumulated **32 pending
+  `cancel-stale-runs` runs**, each waiting on the run ahead of it while the
+  group they were meant to drain sat untouched. A drainer must not be
+  serialized behind the queue it drains: the workflow is now classified
+  **light-ci and carries no concurrency group**, exactly like `ci.yml`. That is
+  safe only because the job is idempotent and fail-closed — exact run ids, the
+  run's `head_sha` must still match, `in_progress` is never touched, already
+  cancelled runs are skipped, and every requested cancellation is re-read and
+  required to have taken effect — so concurrent instances converge instead of
+  racing. Its trigger stays **path-filtered** to the workflow and the marker:
+  an every-push trigger turned into pure amplification.
 
 Scheduling-only: no shard, game, seed, threshold, evidence shape or queue
 serialization changes. Pinned by `scripts/test_workflow_concurrency.py`,

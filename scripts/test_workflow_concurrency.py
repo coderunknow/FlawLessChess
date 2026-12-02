@@ -629,14 +629,35 @@ def test_cancel_stale_gate_fails_closed_and_is_not_a_range() -> None:
     # evidence, dispatch revisions, other sessions) each added a screen that
     # holds the retained heavy queue, and nothing drained it unless a human
     # edited the marker: 58 unfinished runs by 23:50Z on 2026-12-01.
+    # The drainer must not become load. An every-push trigger was tried on
+    # 2026-12-02 and reverted within the hour: the top-commit gate only acts
+    # when the TOP commit touches the marker, so every ordinary push produced a
+    # no-op run and 32 `cancel-stale-runs` runs were pending by 00:10Z. A
+    # drainer that adds 32 runs to drain the queue is the amplification this
+    # workflow exists to remove.
     triggers = wf.data.get("on", wf.data.get(True)) or {}
     push = triggers.get("push")
-    check("push" in triggers,
-          "cancel-stale cleanup is armed by push")
-    check(push is None or "paths" not in push,
-          "cancel-stale cleanup is NOT path-filtered: every push can feed the "
-          "queue, so every push must be able to drain it (the top-commit gate "
-          "already exits in seconds for pushes that do not touch the marker)")
+    check("push" in triggers, "cancel-stale cleanup is armed by push")
+    check(isinstance(push, dict) and isinstance(push.get("paths"), list) and push["paths"],
+          "cancel-stale cleanup is path-filtered to the files that change what it "
+          "does, so ordinary pushes do not each add a no-op run")
+    check("benches/cancel-stale-runs.json" in json.dumps(push or {}),
+          "cancel-stale cleanup still fires on the marker file")
+    check("workflow_dispatch" in triggers,
+          "cancel-stale cleanup remains manually dispatchable, so re-arming it "
+          "never depends on editing the marker")
+
+    # It is a drainer: it must never be serialized behind the queue it drains,
+    # and `queue: max` retains every pending arrival. Grouping it accumulated 32
+    # pending instances, each waiting on the one ahead of it, while the group
+    # they were meant to drain sat untouched. Being group-free is safe because
+    # the job is idempotent and fail-closed: exact run ids, head_sha still
+    # matches, never touches an in_progress run, re-reads every cancellation.
+    check(wf.workflow_concurrency() is None,
+          "cancel-stale cleanup carries NO concurrency group: a drainer must not "
+          "queue behind the queue it drains")
+    check(wf.policy == "light-ci",
+          f"cancel-stale cleanup is classified light-ci (got {wf.policy!r})")
 
 
 def test_dispatch_gate_refuses_a_recovery_that_cannot_complete_the_set() -> None:
