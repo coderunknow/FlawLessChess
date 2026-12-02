@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: "quick PR regression screen or extended paired tournament"
+        description: "quick regression screen or extended paired tournament"
         required: true
         type: choice
         options: [quick, extended]
@@ -155,7 +155,8 @@ jobs:
             # profile), so it is exported twice: inside the variant identity and
             # as the request-level `modules` output.
             printf 'profile=%s\n' "$INPUT_PROFILE" >> "$GITHUB_OUTPUT"
-            printf 'seed=%s\n' "$INPUT_SEED" >> "$GITHUB_OUTPUT"
+            # Decimal value: a leading zero (e.g. 08) would otherwise be read as octal by Bash arithmetic later.
+            printf 'seed=%s\n' "$((10#$INPUT_SEED))" >> "$GITHUB_OUTPUT"
             printf 'variants=[{"name":"full","ablate":"","modules":"%s"}]\n' "$INPUT_MODULES" >> "$GITHUB_OUTPUT"
             printf 'modules=%s\n' "$INPUT_MODULES" >> "$GITHUB_OUTPUT"
             # A manual dispatch always measures against the PINNED reference commit.
@@ -188,8 +189,13 @@ jobs:
           profile = req.get("profile")
           if profile not in ("quick", "screen", "extended"):
               raise SystemExit(f"unknown benchmark profile: {profile!r}")
-          seed = int(req.get("seed"))
+          raw_seed = req.get("seed")
+          # Integer JSON only: int() would silently truncate 20.5 to 20, and bool is an int subclass.
+          if not isinstance(raw_seed, int) or isinstance(raw_seed, bool) or raw_seed < 0:
+              raise SystemExit(f"seed must be a non-negative integer: {raw_seed!r}")
+          seed = raw_seed
           variants = req.get("variants") or [{"name": "full", "ablate": ""}]
+          seen_variant_names = set()
           for variant in variants:
               if not isinstance(variant, dict) or "name" not in variant:
                   raise SystemExit("every variant needs a name")
@@ -207,6 +213,12 @@ jobs:
               name = variant["name"]
               if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", name):
                   raise SystemExit(f"invalid variant name: {name!r}")
+              # Two variants with one name share a directory and an artifact name, and
+              # upload-artifact@v4 rejects the second upload, so one variant would lose its raw
+              # evidence. Names must be unique, whatever their module masks.
+              if name in seen_variant_names:
+                  raise SystemExit(f"duplicate variant name: {name!r}")
+              seen_variant_names.add(name)
               ablate = variant["ablate"]
               if not isinstance(ablate, str) or not re.fullmatch(r"[a-z0-9, _-]{0,128}", ablate):
                   raise SystemExit(f"invalid variant ablation spec: {ablate!r}")
@@ -311,13 +323,13 @@ jobs:
   quick:
     name: Quick paired engine match (${{ matrix.variant.name }})
     needs: request
-    # The quick profile is a cheap regression screen, so it runs on every pull request of this
-    # repository. It is not a strength measurement: a 40-game fixed-movetime match swings by tens
-    # of points between runs of an unchanged engine, so the screen only detects gross regressions.
-    # Pull requests from forks are excluded: the job checks out the pull request's own code and
-    # runs it, and the job holds a pull-requests: write token, so untrusted code from another
-    # repository must not be able to run here.
-    if: ${{ needs.request.outputs.run == 'true' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'workflow_dispatch' && inputs.profile == 'quick' || github.event_name == 'push' && (needs.request.outputs.profile == 'quick' || needs.request.outputs.profile == 'screen')) }}
+    # The quick profile is a cheap regression screen. It runs only when a request marker is pushed
+    # on an arena/** branch, or on manual dispatch. It does NOT run automatically on pull requests:
+    # the pull_request trigger was removed on 2026-12-02 (mandate: rating and benchmark workflows
+    # are deferred from PR-triggered execution), so no pull_request branch exists in this condition.
+    # It is not a strength measurement: a 40-game fixed-movetime match swings by tens of points
+    # between runs of an unchanged engine, so the screen only detects gross regressions.
+    if: ${{ needs.request.outputs.run == 'true' && (github.event_name == 'workflow_dispatch' && inputs.profile == 'quick' || github.event_name == 'push' && (needs.request.outputs.profile == 'quick' || needs.request.outputs.profile == 'screen')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     strategy:
@@ -447,7 +459,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: relative-strength-quick-${{ github.run_id }}-${{ matrix.variant.name }}
+          name: relative-strength-quick-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.variant.name }}
           path: benchmark-output/quick-${{ github.run_id }}-${{ matrix.variant.name }}/
           if-no-files-found: warn
           retention-days: 90
@@ -577,7 +589,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: relative-strength-extended-${{ github.run_id }}-${{ matrix.replicate }}
+          name: relative-strength-extended-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.replicate }}
           path: benchmark-output/extended-${{ matrix.replicate }}/
           if-no-files-found: warn
           retention-days: 90
@@ -601,10 +613,13 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install --disable-pip-version-check chess==1.11.2
 
+      # Artifact names carry run_attempt, so a rerun uploads fresh evidence without colliding with
+      # the earlier attempt. This download reads the CURRENT attempt only. If a replicate was not
+      # re-run in this attempt, the aggregator finds it missing and fails closed (no silent partial pool).
       - name: Download all extended replicate evidence
         uses: actions/download-artifact@v4
         with:
-          pattern: relative-strength-extended-${{ github.run_id }}-*
+          pattern: relative-strength-extended-${{ github.run_id }}-${{ github.run_attempt }}-*
           path: benchmark-artifacts
           merge-multiple: false
 
@@ -637,7 +652,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: relative-strength-extended-aggregate-${{ github.run_id }}
+          name: relative-strength-extended-aggregate-${{ github.run_id }}-${{ github.run_attempt }}
           path: benchmark-aggregate/
           if-no-files-found: warn
           retention-days: 90
