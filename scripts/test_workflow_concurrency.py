@@ -26,6 +26,7 @@ together, on purpose.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import sys
@@ -516,6 +517,128 @@ def test_cancel_stale_marker_is_valid() -> None:
 # ---------------------------------------------------------------------------
 # 12. The deliberate-dispatch gates must key on the checked-out top commit.
 # ---------------------------------------------------------------------------
+def _git(repo: pathlib.Path, *args: str) -> str:
+    """Run git in a scratch repo and return stdout (raises on failure)."""
+    import subprocess
+
+    env = {
+        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
+        "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
+        "PATH": os.environ.get("PATH", ""),
+    }
+    done = subprocess.run(["git", *args], cwd=repo, capture_output=True,
+                          text=True, env=env)
+    if done.returncode != 0:
+        raise AssertionError(f"git {' '.join(args)} failed: {done.stderr[:400]}")
+    return done.stdout
+
+
+def test_cancel_stale_gate_fails_closed_and_is_not_a_range() -> None:
+    """The stale-run gate must prove its own diff, and stop when it cannot.
+
+    This is the one instrument that can remove runs from the retained heavy
+    queue, and it was silently inert: it ranged over `HEAD~1..HEAD`, so in a
+    detached or shallow checkout the range is empty, empty output was read as
+    "top commit does not touch the marker", and the job exited 0 having
+    cancelled nothing. The marker grew to 72 entries with every pass reported
+    as done.
+
+    Both failure directions are pinned here. Statically: the gate resolves an
+    explicit commit, refuses a bare range, and has no code path that returns
+    success on an unreadable diff. Dynamically: the same commands are replayed
+    against a real scratch repository, so the empty-range signature is
+    demonstrated rather than asserted.
+    """
+    import subprocess
+
+    wf = Workflow(WORKFLOWS / "cancel-stale-runs.yml")
+    text = wf.text
+    code = "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
+    check('"HEAD~1", "HEAD"' not in code and "HEAD~1 HEAD" not in code,
+          "cancel-stale gate no longer ranges over a bare HEAD~1..HEAD")
+    check('"rev-parse", "HEAD"' in code,
+          "cancel-stale gate resolves the checked-out commit explicitly")
+    check('f"{head}~1"' in code,
+          "cancel-stale gate resolves the checked-out commit's parent explicitly")
+    # Fail closed: a parent that cannot be resolved must stop the job, not
+    # skip it. The message has to say so or the next reader debugs the queue.
+    check("cannot resolve the parent" in code and "refusing to decide" in code,
+          "cancel-stale gate fails closed when the parent is unresolvable")
+    # The no-op exit must be reachable ONLY after a successful, non-empty-read
+    # diff — i.e. it must not be the fallback for an empty stdout.
+    check(len(code.split("def fail(msg)", 1)) == 2,
+          "cancel-stale gate still has its fail-closed helper")
+    body = code.split("def fail(msg)", 1)[1].split("marker = json.load", 1)[0]
+    check("sys.exit(0)" in body,
+          "cancel-stale gate has exactly one no-op exit")
+    check(body.count("sys.exit(0)") == 1,
+          "cancel-stale gate has exactly one no-op exit")
+    check(body.index("if diff.returncode != 0") < body.index("sys.exit(0)"),
+          "cancel-stale gate refuses a failed diff before any no-op exit")
+    check(body.rindex("if not diff.stdout.strip()") < body.index("sys.exit(0)"),
+          "cancel-stale no-op exit is guarded by a read that succeeded")
+
+    # --- dynamic replay against a scratch repository ---------------------
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = pathlib.Path(tmp)
+        _git(repo, "init", "-q")
+        (repo / "benches").mkdir()
+        (repo / "benches" / "cancel-stale-runs.json").write_text("{}\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "base")
+        (repo / "benches" / "cancel-stale-runs.json").write_text('{"schema": 1}\n')
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "marker")
+        head = _git(repo, "rev-parse", "HEAD").strip()
+
+        # The gate as fixed: resolve, then diff the resolved pair.
+        parent = _git(repo, "rev-parse", f"{head}~1").strip()
+        explicit = subprocess.run(
+            ["git", "diff", "--name-only", parent, head, "--",
+             "benches/cancel-stale-runs.json"],
+            cwd=repo, capture_output=True, text=True)
+        check(explicit.returncode == 0 and explicit.stdout.strip() != "",
+              "fixed gate sees a marker change on a normal checkout")
+
+        # The defect: with no history the range is empty and reads as a no-op,
+        # which the old code could not tell apart from "marker untouched".
+        shallow = pathlib.Path(tmp) / "shallow"
+        _git(repo, "clone", "-q", "--depth", "1", "file://" + str(repo), str(shallow))
+        broken = subprocess.run(
+            ["git", "diff", "--name-only", "HEAD~1", "HEAD", "--",
+             "benches/cancel-stale-runs.json"],
+            cwd=shallow, capture_output=True, text=True)
+        check(broken.stdout.strip() == "",
+              "empty-range signature reproduced: a shallow clone's HEAD~1..HEAD "
+              "diff is empty, which is what turned every cancellation into a no-op")
+        check(broken.returncode != 0 or not broken.stdout.strip(),
+              "empty range is indistinguishable from 'marker untouched' — the "
+              "fixed gate must fail closed on unresolvable parents instead")
+        missing_parent = subprocess.run(
+            ["git", "rev-parse", f"{head}~1"],
+            cwd=shallow, capture_output=True, text=True)
+        check(missing_parent.returncode != 0,
+              "a shallow clone cannot resolve HEAD~1, which is exactly the "
+              "condition the fixed gate must not swallow")
+
+    # The cleanup must be re-armed by the pushes that FEED the queue. While
+    # the trigger was path-filtered to the marker file, ordinary pushes (docs,
+    # evidence, dispatch revisions, other sessions) each added a screen that
+    # holds the retained heavy queue, and nothing drained it unless a human
+    # edited the marker: 58 unfinished runs by 23:50Z on 2026-12-01.
+    triggers = wf.data.get("on", wf.data.get(True)) or {}
+    push = triggers.get("push")
+    check("push" in triggers,
+          "cancel-stale cleanup is armed by push")
+    check(push is None or "paths" not in push,
+          "cancel-stale cleanup is NOT path-filtered: every push can feed the "
+          "queue, so every push must be able to drain it (the top-commit gate "
+          "already exits in seconds for pushes that do not touch the marker)")
+
+
 def test_top_commit_gates_key_on_the_checked_out_commit() -> None:
     """Every campaign/dispatch gate must examine the commit that was checked out.
 
@@ -606,6 +729,7 @@ def main() -> int:
     test_benchmark_shaped_workflows_cannot_claim_light()
     test_smoke_workflow_cannot_dispatch_benchmarks()
     test_cancel_stale_marker_is_valid()
+    test_cancel_stale_gate_fails_closed_and_is_not_a_range()
     test_top_commit_gates_key_on_the_checked_out_commit()
     test_workflows_have_no_duplicate_yaml_keys()
     print(f"\n{PASS} checks passed, {FAIL} failed")
