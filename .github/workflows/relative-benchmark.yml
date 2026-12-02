@@ -15,8 +15,6 @@ concurrency:
   cancel-in-progress: false
 
 on:
-  pull_request:
-    branches: [main]
   # Deliberate dispatch for the extended tournament: moving the request marker in a push on the
   # work branch starts it. The marker is the dispatch record (profile, seed, requester) and it
   # travels with the evidence, so the run is reproducible from the branch history alone.

@@ -81,9 +81,6 @@ on:
         description: "pilot|control|screening|confirmatory"
         required: true
         default: "pilot"
-  pull_request:
-    paths:
-      - "benches/dispatch.json"
 
 permissions:
   contents: read

@@ -42,27 +42,6 @@ on:
   workflow_run:
     workflows: ["rating-run"]
     types: [completed]
-  pull_request:
-    paths:
-      - ".github/workflows/rating-gate.yml"
-      - "benches/evidence/**"
-      - "benches/gate-plan.json"
-      - "benches/anchor-pool.json"
-      - "scripts/rating_estimator.py"
-      - "scripts/verify_evidence.py"
-      - "scripts/aggregate_shards.py"
-      - "scripts/reduced_sample.py"
-      - "scripts/make_gate_plan.py"
-      - "scripts/merge_batch_runs.py"
-      - "scripts/try_merge_confirmatory.py"
-      - "scripts/make_batch_dispatch.py"
-      - "scripts/verify_opening_subsets.py"
-      - "benches/rating-openings-100-batchA.txt"
-      - "benches/rating-openings-100-batchB.txt"
-      - "benches/rating-100-power-assessment.json"
-      - "benches/rating-openings-batchA.txt"
-      - "benches/rating-openings-batchB.txt"
-      - "benches/rating-100-power-assessment-e4.json"
 
 permissions:
   contents: read
