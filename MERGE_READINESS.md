@@ -404,7 +404,18 @@ re-run at the final head after the campaign closes.
 # PR #6 merge-readiness checklist (mandate 2026-12-01; evidence-closed items only)
 
 Policy unchanged: an item is checked ONLY with verifiable evidence. HEAD at last
-update: `f74a624` (= PR #6 tip). PR stays OPEN and UNMERGED.
+update: `ede5831`. PR stays OPEN and UNMERGED.
+
+**2026-12-01 ~23:58Z addendum.** Row 5 was previously attributed to runner-pool
+saturation by in-flight campaign shards. Measurement disproved that: nothing in
+the repository has been assigned a runner since 18:22:57Z, including plain
+`ubuntu-latest` CI jobs that belong to no concurrency group, and the campaign's
+own shard jobs are among the never-assigned. The row now records the actual
+observation and points at `docs/ACTIONS_HALT_2026-12-01.md`. Row 3's suite count
+was stale (28) and is now 31, which is what `ls scripts/test_*.py` reports and
+what the local run passes. Neither change moves any item from passed to failed
+or the reverse; row 5 remains unproven, and it cannot be proven while execution
+is halted.
 
 ## Definition-of-done ledger
 
@@ -412,9 +423,9 @@ update: `f74a624` (= PR #6 tip). PR stays OPEN and UNMERGED.
 |---|---|---|---|
 | 1 | P0 chess/protocol/evidence blockers fixed | **DONE** | replay-audit P0: `4a131ad` (reason/clock/flag contract) + `d1d070f` (uncounted-hiding) + `e559ddf` (book-line + counted contradictions), corpus 7,319 counted/47 files/0 failures at `7183ac1`; evidence-integrity set `a5038f5` (merge = ONE schedule on documented hardware), `7ce7987` (seating), `da40f0e`+line (CRLF-safe digests incl. `verify_suite_digest`, `merge_batch_runs` canonical LF bytes); chess-correctness P0s (EVAL-2, tempo, F-52, F-64/EXT_BUDGET) fixed in earlier sessions and re-validated |
 | 2 | In-scope changes implemented or justified | **DONE** | candidate M ACCEPTED (`1451d8a`, ENGINE-7 `4ba9e3cc338dcba7`); candidate N `king_danger` shipped default-OFF (`51d06ae`+fmt), preregistered before screening, classification INCONCLUSIVE (no claim); queen-flight/quiet-queen-threat qsearch retained per adjudication; trap-geometry narrowing on the rejection ledger |
-| 3 | Regression tests for every repaired defect | **DONE** | 28/28 Python suites green at `f74a624` (replay-verify, verify-seating, merge-identity, refresh-run-table, …); `test_merge_identity.py` digest sites platform-matched to the verifier; king_danger unit tests (formula pins, monotonicity, relief, mirror) on independent positions |
-| 4 | Mandatory validation suites run | **DONE (code state)** | `cargo fmt/clippy/test/build` green on hosted CI at `dd9bee7` (ubuntu+windows+msrv+artifact; zero src/tests/Cargo/scripts changes dd9bee7→f74a624 — diff is dispatch markers + one workflow timeout + docs); all 28 Python suites green locally at `f74a624`; `refresh_run_table.py --check` OK |
-| 5 | Hosted CI green on the exact FINAL head | **IN PROGRESS (externally queued)** | runner pool is saturated by the 40 in-flight campaign shard jobs; the f74a624 CI/anchor-verify/evidence-bridge runs are queued and will complete as runners free (wave-1 drain ≈ 02:20Z). Code identical to the all-green `dd9bee7` |
+| 3 | Regression tests for every repaired defect | **DONE** | 31/31 Python suites green at `ede5831` (replay-verify, verify-seating, merge-identity, refresh-run-table, screen-gate, audit-terminations, …); `test_merge_identity.py` digest sites platform-matched to the verifier; king_danger unit tests (formula pins, monotonicity, relief, mirror) on independent positions |
+| 4 | Mandatory validation suites run | **DONE (code state)** | `cargo fmt/clippy/test/build` green on hosted CI at `dd9bee7` (ubuntu+windows+msrv+artifact; zero src/tests/Cargo/scripts changes dd9bee7→f74a624 — diff is dispatch markers + one workflow timeout + docs); all 31 Python suites green locally at `ede5831`; `refresh_run_table.py --check` OK |
+| 5 | Hosted CI green on the exact FINAL head | **BLOCKED (external: no runner assignment)** | At 23:58Z the repository had **0** runs `in_progress` and **100 of 100** newest runs `queued`/`pending`; the `CI` run at 22:34Z reports all four jobs `queued` with an **empty `runner_name`** and `started_at` equal to their creation time, on `ubuntu-latest` *and* `windows-latest`, for a workflow with no concurrency group. This is not runner-pool saturation by campaign shards: those shard jobs are themselves never assigned, and nothing has executed since 18:22:57Z. See `docs/ACTIONS_HALT_2026-12-01.md`. The `status=` query parameter is ignored on this repo (every value returns the same two runs), so probes must use the unfiltered list. Code is identical to the all-green `dd9bee7` apart from dispatch markers, one workflow timeout, docs, CI tooling and tests |
 | 6 | Review findings resolved | **DONE** | 51/51 GraphQL review threads resolved (re-verified 23:52Z); 19 dispositioned threads in `docs/REVIEW_DISPOSITION_2026-12-01.md` |
 | 7 | Historical identities intact | **DONE** | ENGINE-7 bench pin `4ba9e3cc338dcba7` unchanged by the default-off `king_danger` term (anchor-verify holds); ENGINE-4 campaign identity (`bbf9582…`/`cb7242c`) + recorded hashes untouched; no rebase/force-push on shared history |
 | 8 | Experimental claims honest | **DONE** | candidate ledger in `PREREGISTRATION.md` (P REJECTED / M ACCEPTED / N INCONCLUSIVE-screening-pending); no inconclusive result presented as improvement |
@@ -442,3 +453,8 @@ Completion mechanics (registered, automatic per `docs/INDEPENDENT_VERIFICATION_2
 provenance/replay/seating/schedule-identity, then the registered estimator); when both
 sets are canonical the gate re-run decides. The remaining compute is hosted-runner
 wall-clock (~6.5 h of shard time from 23:55Z), not agent work.
+
+**That estimate assumes runners are being assigned.** At 23:58Z none were: the
+repository had zero running jobs and the campaign's shard runs had never started.
+So the wall-clock estimate above is the *lower* bound once execution resumes, not a
+schedule that is currently in progress. See `docs/ACTIONS_HALT_2026-12-01.md`.
