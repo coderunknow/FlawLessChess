@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "revision": 78,
+  "revision": 79,
   "purpose": "confirmatory",
   "sample_design": "rating-240-v1",
-  "description": "240 counted games = 60 disjoint opening clusters x 2 paired repetition(s) x AB/BA; RECOVERY re-dispatch for batch A, anchor topple-0.2.1: 2 of 60 shards (shard 5, schedule slots 20-23; shard 9, schedule slots 36-39); 40/15 wall-clock; engine SHA-256 bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329; source commit cb7242cbb9a88a17e9c1a2b11437a507733e46eb. Dispatch revision 74's execution run 46686639799 completed shard 9 (slots 36-39, collected as run-46686639799 by evidence-request revision 18) but its shard 5 was cancelled by the 350-minute shard timeout at 22:29Z and its partial artifact is excluded fail-closed. Dispatch revision 77 was withdrawn before it executed: it dispatched shard 5 alone on the assertion that shard 9 had already been collected, and that assertion is false \u2014 no run-46686639799 directory exists anywhere in the tree or its history, so shard 9's four games were never counted and canonical holds 58 of 60 shards (232 of 240 games). Recomputing the missing slots from the committed, hash-verified per-run manifests with make_batch_dispatch.py --recovery yields exactly shards [5, 9]; that is what this revision dispatches. The shard job timeout was widened 350 -> 600 in the same push as revision 76 (scheduling mechanics only: the 350-minute job timeout killed the same never-counted 4-game set twice without letting it finish; seeds, slots, suites, frozen target and game bytes unchanged). Slots 20-23 and 36-39 were never counted and are re-dispatched here under the same seed 20261121 and the same registered schedule (never re-run counted slots; recovery is represented by separate run-* evidence directories). Canonical merge to benches/evidence/batchA/topple-0.2.1/ runs only after schedule 0..59 is covered exactly once (232 + 4 + 4 = 240).",
+  "description": "240 counted games = 60 disjoint opening clusters x 2 paired repetition(s) x AB/BA; RECOVERY re-dispatch for batch A, anchor topple-0.2.1: 1 of 60 shards (shard 5, schedule slots 20-23); 40/15 wall-clock; engine SHA-256 bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329; source commit cb7242cbb9a88a17e9c1a2b11437a507733e46eb. Dispatch revision 74's execution run 46686639799 completed shard 9 (slots 36-39; its shard 5 was killed by the 350-minute shard job timeout at 22:29Z and its partial artifact is excluded fail-closed). Evidence-request revision 18's evidence-bridge collection of shard 9 landed at c73cc0a as benches/evidence/confirmatory/batchA/topple-0.2.1/run-46686639799 (4 counted games, slots 36-39), so slots 36-39 ARE counted evidence now and must never be re-run. Dispatch revision 78 (shards [5, 9]) is therefore WITHDRAWN before execution and superseded by this revision: its shard-9 leg would re-run counted slots and collide with run-46686639799 at the canonical merge (duplicate schedule index; the merge's self-test proves that overlap is fatal). Recomputing the missing slots from the committed, hash-verified per-run manifests with make_batch_dispatch.py --recovery yields exactly shard [5]; that is what this revision dispatches. Slots 20-23 were never counted and are re-dispatched here under the same seed 20261121 and the same registered schedule (never re-run counted slots; recovery is represented by separate run-* evidence directories). Canonical merge to benches/evidence/batchA/topple-0.2.1/ runs only after schedule 0..59 is covered exactly once (232 + 4 + 4 = 240).",
   "preregistration": "PREREGISTRATION.md#rating-100-amendment-2026-11-16",
   "target_commit": "cb7242cbb9a88a17e9c1a2b11437a507733e46eb",
   "engine_sha256": "bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329",
@@ -13,8 +13,7 @@
   "black_engine": "topple-0.2.1",
   "shard_count": 60,
   "shard_indices": [
-    5,
-    9
+    5
   ],
   "schedule_indices_by_shard": {
     "5": [
@@ -22,12 +21,6 @@
       21,
       22,
       23
-    ],
-    "9": [
-      36,
-      37,
-      38,
-      39
     ]
   },
   "opening_suite": "benches/rating-openings-batchA.txt",
