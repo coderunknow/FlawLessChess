@@ -1,87 +1,87 @@
-# The gate needs a third eligible anchor — and the pool does not have one yet
+# Anchor eligibility for the rating gate — measured state, and a correction
 
-Computed 2026-12-02 ~00:10Z from the committed evidence, with
-`scripts/rating_estimator.py` itself (no hand arithmetic). This is a finding
-about the *registered plan*, not a defect in the code: the estimator does exactly
-what RATING_PROTOCOL §8.2/§8.3/§9.4 says it must, and the consequence is that
-completing the two missing evidence sets will **not** turn the gate green.
+Computed 2026-12-02 ~00:15Z with `scripts/rating_estimator.py` (no hand
+arithmetic) against the registered plan in `benches/gate-plan.json`.
 
-## What was measured
+> **Correction (this file replaced an earlier, wrong version).** An earlier draft
+> of this note claimed the gate could not pass "even with all ten sets" because
+> only two anchors were jointly eligible. That was wrong, and the error is worth
+> naming: I loaded only the anchors that already had canonical evidence (four per
+> batch) instead of the **five per batch that the plan registers**, so I never
+> evaluated `akimbo-0.1.1` in batch B or `topple-0.2.1` in batch A — the two the
+> campaign is currently collecting. I then generalised a conclusion from the
+> subset. The numbers below replace it.
 
-Every anchor with evidence in both batches:
+## The registered design
 
-| anchor | batch A score | batch B score | verdict |
-| --- | --- | --- | --- |
-| `topple-0.1.1` | 0.3104 | 0.2750 | eligible |
-| `wyldchess-1.1` | 0.8229 | 0.7792 | eligible |
-| `wowl-1.3.7` | **1.0000** | **0.9938** | **excluded (boundary)** |
+`benches/gate-plan.json` registers the **same five anchors in both batches**:
+`akimbo-0.1.1`, `topple-0.1.1`, `topple-0.2.1`, `wowl-1.3.7`, `wyldchess-1.1`.
+Two of those ten cells are still being collected:
 
-`batch_estimate` on batch A alone: `theta = 2396.21`, eligible
-`['topple-0.1.1', 'wyldchess-1.1']`. On batch B: `theta = 2296.22`, same two
-eligible. `wowl-1.3.7` is reported with
-`boundary: true, gate_eligible: false, score: 1.0` and the registered reason
-"boundary score s=1.000 (non-finite Elo) — excluded from WLS and gate per
-RATING_PROTOCOL §8.3/§9.4; replace with a nearer calibrated anchor and collect
-fresh pre-registered evidence; never clamp".
+| batch | missing set |
+| --- | --- |
+| A | `topple-0.2.1` (232/240, 8 games outstanding) |
+| B | `akimbo-0.1.1` (rev 75, 60 shards, running) |
 
-The joint rule then keeps only anchors eligible in **both** batches
-(`rating_estimator.py`, `run_gate`), and the gate's first conjunction is:
+## Measured eligibility now
 
-```
->= 3 gate-eligible anchors with evidence in both batches
-```
-
-Measured jointly eligible set: `['topple-0.1.1', 'wyldchess-1.1']` — **2**.
-So that check fails, and it will fail after `batchA/topple-0.2.1` and
-`batchB/akimbo-0.1.1` both complete, because neither of those anchors can
-rescue it alone (see below).
-
-## Why finishing the campaign does not fix it
-
-Completing the sets adds evidence to four anchors:
-
-| anchor | in A after completion? | in B after completion? |
+Batch A (4 sets present): `theta = 2344.36`
+| anchor | score | eligible |
 | --- | --- | --- |
-| `akimbo-0.1.1` | yes (already canonical) | **yes (rev 75, running now)** |
-| `topple-0.2.1` | **yes (232/240 + 8 pending)** | yes (already canonical) |
+| `wowl-1.3.7` | 1.0000 | **no — boundary** |
+| `wyldchess-1.1` | 0.8229 | yes |
+| `topple-0.1.1` | 0.3104 | yes |
+| `akimbo-0.1.1` | 0.2417 | yes |
 
-Both would then have evidence in both batches, so they become *candidates*. But
-eligibility also requires not being boundary/saturated in either batch. That
-cannot be predicted from partial data, and the committed partial results point
-the wrong way for `akimbo`: its batch-A score is **0.2417** (near the boundary
-the other way) and `topple-0.2.1`'s batch-B score is **0.1500**. A pair of very
-low scores is exactly the regime where bootstrap replicates start hitting
-`-inf`. If either anchor is excluded in either batch, the joint count stays at
-2 and the gate fails identically.
+Batch B (4 sets present): `theta = 2272.13`
+| anchor | score | eligible |
+| --- | --- | --- |
+| `wowl-1.3.7` | 0.9938 | **no — boundary** |
+| `wyldchess-1.1` | 0.7792 | yes |
+| `topple-0.1.1` | 0.2750 | yes |
+| `topple-0.2.1` | 0.1500 | yes |
 
-So the honest statement is: **the campaign's completion is necessary but not
-sufficient.** It may or may not deliver a third eligible anchor, and if it does
-not, the gate needs a pool change — a nearer calibrated anchor, agreed and
-preregistered before its evidence is collected (§9.4), not a threshold change.
+Each batch **already** has three eligible anchors. The gate's first conjunction
+counts anchors eligible in *both* batches, and that set is currently
+`['topple-0.1.1', 'wyldchess-1.1']` — two, because `akimbo-0.1.1` has no batch-B
+evidence yet and `topple-0.2.1` has no batch-A evidence yet. That is the only
+reason the check fails today, and it is exactly what the running campaign fixes.
 
-## What this means for merge readiness
+## What the campaign delivers, and the residual risk
 
-* The rating gate is one of the eleven definition-of-done conditions, so it
-  cannot currently be reported green, and "wait for the last two sets" is not a
-  complete answer.
-* Nothing here permits weakening the gate. Adjusting the anchor set changes the
-  registered measurement, so it needs an explicit preregistered amendment;
-  adjusting the ≥3 rule would be weakening an acceptance criterion, which is
-  out of bounds.
-* The evidence work already done is not wasted: 8 of 10 sets are canonical,
-  1,920 counted games verify, and the estimator produces a coherent
-  `theta ≈ 2396` (batch A) / `2296` (batch B) with the two eligible anchors.
+When both sets land:
 
-## The specific question for the campaign owner
+* `akimbo-0.1.1` gains batch B — eligible in A already, so it joins the joint set
+  **if** its batch-B score is not boundary.
+* `topple-0.2.1` gains batch A — eligible in B already, so it joins the joint set
+  **if** its batch-A score is not boundary.
 
-The pool has six anchors. Two are ineligible for this gate by construction
-(`wyldchess-1.2` has no batch evidence; `wowl-1.3.7` is boundary). `topple-0.1.1`
-and `wyldchess-1.1` are the two that work. The candidates for a third are
-`akimbo-0.1.1` and `topple-0.2.1` once their sets complete — and if neither
-qualifies, a nearer calibrated anchor has to be added to the pool and its
-evidence collected under a fresh preregistration.
+Either one alone lifts the joint count to 3. Both would give 4. The residual risk
+is real but bounded and now specific: `akimbo-0.1.1`'s batch-A score is 0.2417
+and `topple-0.2.1`'s batch-B score is 0.1500, i.e. both sit in the low-score
+regime where bootstrap replicates are most likely to hit the `-inf` boundary. If
+**both** new sets are boundary-excluded, the joint count stays at 2 and the gate
+fails — and only then would a nearer calibrated anchor be needed, under a fresh
+preregistration (§9.4), not a threshold change.
 
-That decision is above this session's authority: adding an anchor changes the
-registered comparison. What this session can and did do is measure the state
-precisely, and record it before the remaining shards finish, so the result is
-not discovered later as a surprise.
+So the accurate statement is: **completion is very likely sufficient, with one
+identifiable failure mode**, rather than the earlier claim that completion could
+not help. I have not attempted to predict which way the two new scores land; that
+is what the evidence is for.
+
+## Also measured: `wowl-1.3.7` cannot be fixed by more games of the same design
+
+It scores 1.0000 in A and 0.9938 in B — 240/240 and ~238.5/240. At that score the
+Elo difference is non-finite, and the protocol's registered treatment is to
+exclude it and replace it with a **nearer** anchor. Running more games against
+the same opponent would not change this; only a stronger opponent would. That is
+a pool-design observation for the campaign owner, not an action this session may
+take, and it is not currently blocking because the other four anchors suffice
+once the campaign completes.
+
+## What this does not change
+
+No threshold, seed, sample requirement, anchor eligibility rule or acceptance
+criterion was modified. The estimator was not touched. The correction here is to
+my own analysis, and the earlier version of this file is superseded rather than
+silently edited, so the error remains auditable.
