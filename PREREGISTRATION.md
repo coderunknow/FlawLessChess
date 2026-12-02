@@ -1334,4 +1334,54 @@ come from the trap-fixture needle set.
 | P (trap-geometry search narrowing) | REJECTED (~-71 Elo screening) | rejection ledger; rejection recorded 2026-11-30 |
 | M (fen-binding + compact qsearch + v7 modules default-off) | ACCEPTED (59/120 games, 49.17%, ~-5.8 Elo vs `98e5cd9`; threshold >= -30) | ENGINE-7 amendment above; identity `4ba9e3cc338dcba7` |
 | N (`king_danger` module, default OFF) | INCONCLUSIVE (screening pending) | candidate N entry above |
-| O (`king_attack` module, default OFF) | INCONCLUSIVE (screening pending) | this entry |
+| O (`king_attack` module, default OFF) | REJECTED (stage-1 screen 2026-12-02: 13.5/40 = 33.75%, ≈ −117 Elo; the registered stage-1 continuation threshold (point estimate ≥ 50%) was NOT met, so the registered stage 2 was not run) | `docs/CANDIDATE_O_SCREENING_2026-12-02.md`; evidence `benches/diagnostics/candidate-o-stage1-2026-12-02/` + `benches/diagnostics/candidate-o-null-control-2026-12-02/` |
+
+
+## Candidate O — screening result (recorded 2026-12-02, after the registered stage-1 screen)
+
+Append-only record. The registration above is NOT modified: the design, the scale, the
+validation and the screening plan were fixed before the screen ran, and nothing below
+changes them.
+
+**What was run.** The registered stage 1: the `relative-benchmark` quick profile (20
+openings from `benches/openings-20.txt`, 40 games, seed `20261204`, fixed UCI movetime
+100 ms), with the candidate = the candidate commit `3f4ee5366a67ef42a40701036cf3587424ef6299`
+(built binary SHA-256 `3106bf907ed59edd5edc62ba9c44be509a2d0c0ea8008edbddc9038f5f48cb53`)
+running with `FLAWLESS_MODULES=king_attack`, and the baseline = **the same binary** with an
+empty module mask (`baseline_mode = same-commit`). The run was local, which the registered
+plan allows ("local/hosted"), because the heavy benchmark queue was occupied by the
+confirmatory §8.3 campaign.
+
+**Result.** 13.5/40 = **33.75%** (W/D/L 11/5/24; 95% opening-cluster bootstrap CI 21.25% …
+47.50%; relative Elo −117.2, CI −227.6 … −17.4). The run is structurally valid (40 counted,
+adjudicated games, no validation errors).
+
+**The registered stage-1 continuation threshold (point estimate ≥ 50%) was NOT met**, so the
+registered stage 2 was **not** run. The only route to an acceptance is stage 2, so no
+acceptance is possible for candidate O.
+
+**The null control (the audit's own interpretation rule).** `docs/ABLATIONS.md` requires a
+term's measured effect to be large compared with the profile's own run-to-run spread on an
+UNCHANGED engine. That spread was measured directly: the identical binary, the identical
+configuration (module off on both sides), the same 20 openings and the same seed, played
+against itself → **52.5%** (21.0/40; 95% CI 38.75% … 65.00%; relative Elo +17.4, CI −79.5 …
++107.5). The control's interval is ±~90 Elo wide on an engine that did not change, and it
+overlaps the screen's interval. The screen therefore does **not** support the module being
+an improvement, and it does **not** establish a calibrated negative contribution either.
+
+**Fixed-movetime caveat.** The quick profile plays fixed movetime, so the module's extra
+evaluation work costs the module-ON candidate nodes per second (measured with the same
+binary and machine; see the note for the numbers). Part of the measured deficit is that
+speed handicap, not the module's evaluation quality.
+
+**Classification: REJECTED** (recorded in the ledger above). It is a screening verdict on
+the candidate — the registered continuation threshold failed and the point estimate (−117
+Elo) is in the range the audit has used before to reject a candidate at screening
+(candidate P, ≈ −71 Elo over 3 × 40 games, likewise noted as "sub-noise apart at 120
+games"). It is **not** a claim that the module makes the engine weaker, and it is not a
+calibrated measurement of the term's contribution.
+
+**What is unchanged.** The module stays in the tree, default OFF, with its registered scale
+and its unit tests; the ENGINE-7 identity (`4ba9e3cc338dcba7`) is untouched. A different
+sample, a fixed-node time control or a host-side referee would be a **new** candidate with
+its own preregistration, not a re-run of this one.

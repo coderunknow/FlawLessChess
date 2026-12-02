@@ -1915,3 +1915,44 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
   the heavy concurrency group: a quick-profile dispatch would compete with campaign shards for the
   same slots and endanger the campaign completion. The modules input is live; the Candidate N
   classification stays INCONCLUSIVE (screening pending) until a future dispatch runs it.
+
+## 2026-12-02 — king_attack lane (Candidate O: implementation, the paired same-commit baseline, stage-1 screening)
+
+- Session context: the sandbox was recycled twice mid-session (branch pointer reset to
+  `6ab5b33`, `/tmp` and the out-of-workspace toolchain/venv wiped). Recovery both times =
+  backup the new files → `git reset --hard origin/arena/dec85c0e-flawlesschess` →
+  rebuild the toolchain (npm `@toolchain-bin` 1.99.0 components) and the venv
+  (`chess==1.11.2`, PyYAML). The registered candidate's release binary was rebuilt at its
+  commit and reproduces the recorded digest exactly
+  (`3106bf907ed59edd5edc62ba9c44be509a2d0c0ea8008edbddc9038f5f48cb53`), so the screening
+  evidence's provenance is re-verifiable, not merely asserted.
+- Delivered (two commits, PR #8 against `arena/247fe7df-flawlesschess`): the Candidate O
+  implementation (`src/king_attack.rs`, `src/ablation.rs` bit `1 << 9`, `src/eval.rs`,
+  `src/main.rs`; default OFF, ENGINE-7 identity preserved) and the PAIRED SAME-COMMIT
+  BASELINE the registered screening plan needs: the baseline is the candidate's own binary
+  started in a second configuration, so the module mask is the ONLY difference between the
+  two engine processes. The pinned reference commit `6ab5b33` predates the module switch
+  (no `src/ablation.rs`), so it cannot isolate a module — it measures the module plus every
+  other difference between two commits.
+- Harness/tooling: `--baseline-mode {pinned,same-commit}` with a fail-closed identity check
+  (same candidate commit, same binary digest, two different module masks); the baseline's
+  ablation mask pinned to empty while the candidate keeps its own; the baseline mode, the
+  baseline reference, both module masks and both binary digests recorded in the manifest and
+  the summary; the aggregation refuses to pool a pinned replicate with a same-commit
+  replicate; the published comment names the measured configuration; the workflow builds and
+  runs the candidate binary against itself in same-commit mode (no pinned source tree).
+- Screening: the registered stage 1 was run LOCALLY (the registered plan allows
+  "local/hosted"; the heavy queue was occupied by the §8.3 campaign): 13.5/40 = 33.75%,
+  ≈ −117 Elo (95% CI −227.6 … −17.4). The registered continuation threshold (point estimate
+  ≥ 50%) was NOT met → the registered stage 2 was not run → **Candidate O is REJECTED** at
+  stage 1 (ledger updated; registration untouched). The audit's own interpretation rule was
+  honoured by measuring the profile's null control directly (`scripts/null_control.py`:
+  identical binary, identical configuration, same openings, same seed): 52.5%, ±~90 Elo
+  wide on an UNCHANGED engine, overlapping the screen's interval — so this is a screening
+  verdict on the candidate, not a calibrated measurement of the term's contribution, and
+  NOT a claim that the module makes the engine weaker. The fixed-movetime speed cost of the
+  module is recorded as a caveat. Evidence: `benches/diagnostics/candidate-o-stage1-2026-12-02/`
+  and `benches/diagnostics/candidate-o-null-control-2026-12-02/`; full note
+  `docs/CANDIDATE_O_SCREENING_2026-12-02.md`.
+- Local validation at the tip: `cargo fmt`/`clippy -D warnings` clean, `cargo test --release`
+  242 green, bench signature `4ba9e3cc338dcba7`, the whole CI Python harness green.
