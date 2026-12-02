@@ -1610,3 +1610,31 @@ Each entry records the defect, its detection, and its fix commit. None of them w
   readiness §4 were corrected by dated addenda. Nothing was imported into PR #10. The lesson: read the PR head at closure,
   not an earlier snapshot.
 
+- **Mandate-phase addendum (2026-12-02, append-only; supersedes nothing above).**
+  - **Cancellation of `46849719008` and `46839278949` (cause UNCONFIRMED).** Both are `Relative strength benchmark` runs
+    with `event=pull_request`, heads `52f0ae1` and `162ccd6` (legacy PR heads), created 09:18Z and 08:13Z, and updated
+    (cancelled) at 12:17:14Z and 12:17:13Z. The only workflow run created in that window that could cancel them is
+    `cancel-stale-runs` run `46879525886` (`event=push`, head `633057d`, created 12:17:00Z, conclusion success). That
+    timing is a correlation, not a confirmation: the step logs of that run are unreadable from this sandbox
+    (`gh api .../jobs/<id>/logs` returns blob EOF), so its target list cannot be checked. I did not cancel either run
+    by hand. Treat the attribution to `cancel-stale-runs` as probable and unverified until a log is readable.
+  - **CodeRabbit did not review PR #10.** The manual trigger (`@coderabbitai full review`, comment `7346977941`, 13:30:02Z)
+    returned `Review skipped: 310 files exceed the limit of 100` (comment `7346980710`). No finding exists for any head.
+    The PR therefore has no independent automated review. Codex reports a usage limit and Qodo reports billing blocked.
+  - **Engine-probe default-to-pass (gating item a, fixed in `91d632e`).** The final failure step read
+    `${CARGO_TEST_RC:-0}`, so an unset result passed. The step now fails unless the value is an explicit `0`. A negative
+    control on the old line gave rc=0 for an unset value, which confirms the defect. The new step gives rc=1 for unset and
+    for 3, and rc=0 for 0. The test step records a failing `cargo test` and still commits output.
+  - **Mate oracle (no defect found).** Python-chess (1.11.2) checked the engine's mate claims. Completeness: every
+    position with a mate in one gets `score mate 1` at depth >= 2. Soundness: each `score mate k` and `score mate -k` was
+    checked by exhaustive search. Run at depths 3 and 4 over 134 and 164 positions (mate-rich FENs plus random
+    capture-biased walks): 0 failures. Negative controls on known mates and non-mates passed. The oracle script is in
+    `/tmp/fuzz/` and is not committed.
+  - **Open question answered: `go depth 4` stopping after depth 1 on a forced mate.** This is intended. `search.rs`
+    (iterative deepening, after the completed-iteration check) stops once the root score reaches `MATE_SCORE - 1`, a
+    mate in one, unless the search is `infinite`. Deeper iterations cannot improve on that score.
+  - **UCI limit boundaries (observed, NOT fixed, no defect shown).** `go nodes 0` and `go nodes -5` return
+    `info nodes 0` and a legal move (`b1a3`) without searching. `parse_time_ms` maps a negative value to 0 silently, with
+    no `info string` notice, unlike the other invalid values. Overflowing values saturate. None of these produces an
+    illegal move or a crash. Whether a zero node limit should refuse is a UCI-policy choice, not a chess defect. It is
+    recorded here so a later change has a reproducer.

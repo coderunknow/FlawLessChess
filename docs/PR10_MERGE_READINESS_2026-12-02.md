@@ -234,24 +234,38 @@ nine checks, and passes on the fix. No seed, sample size, suite or threshold was
   No change needed.
 * `try_merge_confirmatory.py` and `rating_estimator.py`: read only the merged output. No change needed.
 
-### 11.4 Workflow audit (mechanical checks at `349bc6a`)
+### 11.4 Workflow audit (mechanical checks; re-read at the final head, 2026-12-02)
 
-* **Triggers, verified from the YAML.** Rating workflows have no PR trigger: `rating-run` is `workflow_dispatch` only;
-  `rating-gate` is `workflow_dispatch` plus `workflow_run` on `rating-run`; `relative-benchmark` is a push on `arena/**`
-  (filtered to the request marker) plus `workflow_dispatch`. `pull_request` remains on `anchor-research`, `anchor-verify`,
-  `concurrency-smoke`, `evidence-bridge`. None of these is a rating workflow.
-* **Concurrency.** Every group that gates rating work (`flawlesschess-heavy-benchmark-queue`, the medium and light queues)
-  is `cancel-in-progress: false`.
-* **Permissions.** Default `contents: read`. Write scopes are limited to `engine-probe` (`contents: write`, push),
-  `evidence-bridge` (`contents: write`, pull_request), `match-parallel-validation` (`contents: write`, push), and
-  `rating-run` (`contents: write` on the evidence job only). `cancel-stale-runs` has `actions: write`, on push.
-  `relative-benchmark` has `pull-requests: write`.
+* **Triggers, verified from the YAML.** Rating workflows have no PR trigger. `rating-run` is `workflow_dispatch` only.
+  `rating-gate` is `workflow_dispatch` plus `workflow_run` on `rating-run`. `relative-benchmark` is a push on `arena/**`
+  filtered to the request marker, plus `workflow_dispatch`. `evidence-bridge` was `pull_request` on the marker path. It is
+  now `push` on `arena/**` filtered to `benches/evidence-request.json` (commit `34d2f58`). It holds `contents: write` and
+  collects rating-run evidence, so the mandate's "no PR-triggered rating execution" rule applies to it. The earlier text
+  said it was "not a rating workflow". That was wrong and is corrected here.
+* **Triggers that remain on `pull_request`.** `ci`, `anchor-research`, `anchor-verify`, `concurrency-smoke`. All four hold
+  `contents: read` only. None is a rating workflow. Under GitHub's default policy, fork PRs get a read-only token and no
+  secrets. Their write scope is therefore unavailable to fork code.
+* **Permissions and why each write scope is needed.** Default for every workflow is `contents: read`. Write scopes:
+  - `engine-probe` `contents: write` (push). It commits probe output to the branch, and the output is the deliverable.
+  - `match-parallel-validation` `contents: write` (push). It commits study outputs to the branch.
+  - `rating-run` `contents: write`, at job level on the evidence job only (L777). It commits raw per-game evidence.
+  - `evidence-bridge` `contents: write` (push). It commits bridge-collected evidence to the branch it was pushed to.
+  - `relative-benchmark` `pull-requests: write`. It posts the advisory summary comment. Its publish step returns 0 when there
+    is no PR or the comment fails, and it prints a `::warning::` (`publish_benchmark_summary.py`).
+  - `cancel-stale-runs` `actions: write` (push). It cancels superseded runs. See `FAILURE_LEDGER` (mandate addendum).
+  - `actions: read` on `evidence-bridge`, `rating-run`, `match-parallel-validation`, `relative-benchmark`. Needed to read
+    run jobs and artifacts. No write action token is held there.
 * **Untrusted input in shell.** Mechanical check: no `run:` block interpolates `github.event.*`, `head_ref`, `ref_name`,
-  or `inputs.*`. Event values reach scripts only through `env:`.
-* **Failure masking, removed.** `continue-on-error` in a workflow: none remains (`7aec91a`, `349bc6a`). `|| true`: none
-  remains. `set +e`: five remaining sites (`anchor-verify` 3, `engine-probe` 1, `match-parallel-validation` 1). Each is capture-then-check: it restores `set -e` and tests the captured status, or records it and fails the job (`engine-probe`, §3 of `349bc6a`).
-* **Pinning.** Third-party actions: none. First-party `actions/checkout`, `actions/cache`, `actions/setup-python`,
-  `actions/upload-artifact` are pinned to major tags (`@v4`, `@v5`), not commit SHAs. This is a stated gap, not hidden.
+  or `inputs.*`. Event values reach scripts only through `env:`. This check is a grep, not a proof.
+* **Failure masking, removed.** No `continue-on-error` remains in any workflow (`7aec91a`, `349bc6a`). No `|| true` remains.
+  `set +e` remains at five sites (`anchor-verify` 3, `engine-probe` 1, `match-parallel-validation` 1). Each is
+  capture-then-check: it restores `set -e` and tests the captured status, or records it and fails the job. `engine-probe`
+  no longer defaults an unset test result to pass (`91d632e`).
+* **Pinning decision.** Third-party actions: one, `dtolnay/rust-toolchain`, pinned to the full commit SHA
+  `df2a88e9fe4098bad09cb42c3dec7187f15861fc` in `ci.yml` (3 uses). This meets the mandate. First-party `actions/*`
+  (`checkout`, `cache`, `setup-python`, `upload-artifact`, `download-artifact`) are pinned to the major tag `@v4` or `@v5`
+  (48 uses in total). **Decision: keep the major-tag pin for first-party actions.** They are maintained by GitHub, and a SHA
+  pin would be a broad, unverified change that the mandate does not require. This is a stated residual, not a finding.
 * **Known benign finding.** `anchor-verify`'s gate has overlapping `case` patterns (SC2221). The shadowed patterns are
   skip paths, and the skip result is the same either way. Not reordered.
 
