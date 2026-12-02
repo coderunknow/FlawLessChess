@@ -143,6 +143,12 @@ fn king_square(pos: &Position, color: usize) -> Square {
 /// nothing bears on the king's sphere. The function is colour-symmetric by
 /// construction: the same code path runs for both sides, so a mirrored
 /// position produces the negated score.
+///
+/// This is the ONE-SIDED value: the danger to `color`'s king alone. The
+/// `king_attack` field of `eval::breakdown` (and therefore the number the CLI
+/// prints) is the colour-normalised difference of the two sides, so a raw
+/// value from this function must not be compared against the printed field
+/// without subtracting the other side's danger.
 pub fn danger(pos: &Position, color: usize) -> i32 {
     let them = 1 - color;
     let king_sq = king_square(pos, color);

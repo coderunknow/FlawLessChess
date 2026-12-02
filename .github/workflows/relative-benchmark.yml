@@ -63,6 +63,14 @@ jobs:
       seed: ${{ steps.resolve.outputs.seed }}
       variants: ${{ steps.resolve.outputs.variants }}
       suites: ${{ steps.resolve.outputs.suites }}
+      # How the baseline is obtained. "pinned" is the frozen pre-PR reference commit;
+      # "same-commit" is the CANDIDATE's own binary at the candidate commit, run in a
+      # second configuration. The paired module comparison needs the latter: it
+      # isolates the module instead of measuring the module plus every other
+      # difference between two commits.
+      baseline_mode: ${{ steps.resolve.outputs.baseline_mode }}
+      extended_candidate_modules: ${{ steps.resolve.outputs.extended_candidate_modules }}
+      extended_baseline_modules: ${{ steps.resolve.outputs.extended_baseline_modules }}
       run: ${{ steps.gate.outputs.run }}
     steps:
       - name: Check out the exact candidate source
@@ -147,8 +155,14 @@ jobs:
             # as the request-level `modules` output.
             printf 'profile=%s\n' "$INPUT_PROFILE" >> "$GITHUB_OUTPUT"
             printf 'seed=%s\n' "$INPUT_SEED" >> "$GITHUB_OUTPUT"
-            printf 'variants=[{"name":"full","ablate":"","modules":"%s","baseline_modules":""}]\n' "$INPUT_MODULES" >> "$GITHUB_OUTPUT"
+            printf 'variants=[{"name":"full","ablate":"","modules":"%s"}]\n' "$INPUT_MODULES" >> "$GITHUB_OUTPUT"
             printf 'modules=%s\n' "$INPUT_MODULES" >> "$GITHUB_OUTPUT"
+            # A manual dispatch always measures against the PINNED reference commit.
+            # The paired same-commit baseline is a request-marker route (the marker is
+            # the dispatch record), not a manual input.
+            printf 'baseline_mode=pinned\n' >> "$GITHUB_OUTPUT"
+            printf 'extended_candidate_modules=%s\n' "$INPUT_MODULES" >> "$GITHUB_OUTPUT"
+            printf 'extended_baseline_modules=\n' >> "$GITHUB_OUTPUT"
             # The quick profile is the 20-opening screen. The screen and extended profiles are
             # the 100-opening tournament and are frozen to the two batch suites, so a manual
             # dispatch measures the same openings as a dispatched one.
@@ -188,6 +202,28 @@ jobs:
                   unknown = [n for n in names if n not in allowed]
                   if unknown or not names:
                       raise SystemExit(f"unknown module term(s): {unknown!r}")
+          # How the baseline is obtained. "pinned" (the default) compares against the
+          # frozen pre-PR reference commit. "same-commit" compares the candidate binary
+          # against ITSELF in a second configuration: the only difference between the
+          # two engine processes is the module mask each one is handed. This is the
+          # paired A/B the module screening is registered against.
+          baseline_mode = req.get("baseline_mode", "pinned")
+          if baseline_mode not in ("pinned", "same-commit"):
+              raise SystemExit(f"unknown baseline mode: {baseline_mode!r}")
+          if baseline_mode == "same-commit":
+              if len(variants) != 1:
+                  raise SystemExit(
+                      "the same-commit baseline runs exactly one variant"
+                  )
+              variant = variants[0]
+              if variant.get("ablate", ""):
+                  raise SystemExit(
+                      "the same-commit baseline does not support ablation variants"
+                  )
+              if variant.get("modules", "") == variant.get("baseline_modules", ""):
+                  raise SystemExit(
+                      "the same-commit baseline needs two different module masks"
+                  )
           suites = req.get("opening_suites") or ["benches/openings-20.txt"]
           if not isinstance(suites, list) or not suites:
               raise SystemExit("opening_suites must be a non-empty list")
@@ -195,16 +231,26 @@ jobs:
               # The extended job runs the full candidate and nothing else: it does not consume
               # the variants, and it does not consume the suites. A request that asks for
               # something the job would ignore is rejected here rather than measured wrongly.
-              if (
-                  len(variants) != 1
-                  or variants[0].get("name") != "full"
-                  or variants[0].get("ablate", "")
-                  or variants[0].get("modules", "")
-                  or variants[0].get("baseline_modules", "")
+              # The ONE exception is the paired same-commit comparison: there the baseline
+              # IS the candidate's own binary, so the single variant's module masks are
+              # exactly what the job measures.
+              if baseline_mode == "pinned" and (
+                  variants[0].get("modules", "") or variants[0].get("baseline_modules", "")
               ):
                   raise SystemExit(
                       "the extended profile runs the full candidate only; it does not support "
-                      "ablation variants or module variants"
+                      "module variants"
+                  )
+              if len(variants) != 1 or variants[0].get("name") != "full" or variants[0].get("ablate", ""):
+                  raise SystemExit(
+                      "the extended profile runs the full candidate only; it does not support "
+                      "ablation variants"
+                  )
+              if baseline_mode == "same-commit" and (
+                  variants[0].get("modules", "") == variants[0].get("baseline_modules", "")
+              ):
+                  raise SystemExit(
+                      "the extended profile needs two different module masks"
                   )
               if suites != ["benches/rating-openings-100-batchA.txt", "benches/rating-openings-100-batchB.txt"]:
                   raise SystemExit(
@@ -219,6 +265,10 @@ jobs:
           # candidate, so it takes the first variant's spec (empty unless the marker
           # asks for a module variant).
           print("modules=" + variants[0].get("modules", ""))
+          print(f"baseline_mode={baseline_mode}")
+          if profile == "extended":
+              print(f"extended_candidate_modules={variants[0].get('modules','')}")
+              print(f"extended_baseline_modules={variants[0].get('baseline_modules','')}")
           PY
             exit 0
           fi
@@ -227,6 +277,9 @@ jobs:
           printf 'variants=[{"name":"full","ablate":"","modules":""}]\n' >> "$GITHUB_OUTPUT"
           printf 'modules=\n' >> "$GITHUB_OUTPUT"
           printf 'suites=benches/openings-20.txt\n' >> "$GITHUB_OUTPUT"
+          printf 'baseline_mode=pinned\n' >> "$GITHUB_OUTPUT"
+          printf 'extended_candidate_modules=\n' >> "$GITHUB_OUTPUT"
+          printf 'extended_baseline_modules=\n' >> "$GITHUB_OUTPUT"
 
   quick:
     name: Quick paired engine match (${{ matrix.variant.name }})
@@ -254,6 +307,9 @@ jobs:
       FLAWLESS_MODULES: ${{ matrix.variant.modules }}
       QUICK_SUITES: ${{ needs.request.outputs.suites }}
       QUICK_PROFILE: ${{ needs.request.outputs.profile }}
+      # How the baseline is obtained: "pinned" is the frozen pre-PR reference commit,
+      # "same-commit" is the CANDIDATE's own binary (the paired A/B comparison).
+      BASELINE_MODE: ${{ needs.request.outputs.baseline_mode }}
     steps:
       - name: Check out exact candidate PR head
         uses: actions/checkout@v4
@@ -262,6 +318,9 @@ jobs:
           persist-credentials: false
 
       - name: Check out pinned baseline source
+        # The paired same-commit comparison has no second source tree: the baseline is
+        # the candidate's own binary, so the pinned reference is not checked out.
+        if: needs.request.outputs.baseline_mode != 'same-commit'
         uses: actions/checkout@v4
         with:
           ref: ${{ env.BASELINE_SHA }}
@@ -280,25 +339,44 @@ jobs:
       - run: python -m pip install --disable-pip-version-check chess==1.11.2
 
       - name: Record compiler and source identities
+        env:
+          BASELINE_MODE: ${{ needs.request.outputs.baseline_mode }}
         run: |
           rustc -vV
           cargo --version
           printf 'candidate_sha=%s\nbaseline_sha=%s\n' "$CANDIDATE_SHA" "$BASELINE_SHA"
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
-          test "$(git -C baseline-src rev-parse HEAD)" = "$BASELINE_SHA"
+          if [ "$BASELINE_MODE" = "same-commit" ]; then
+            # The paired A/B comparison plays the CANDIDATE's own binary on both sides,
+            # so there is no second source tree whose identity could be checked.
+            printf 'baseline_sha=%s (same-commit: the candidate binary itself)\n' "$CANDIDATE_SHA"
+          else
+            test "$(git -C baseline-src rev-parse HEAD)" = "$BASELINE_SHA"
+          fi
 
       - name: Build candidate release binary
         run: cargo build --release --locked
 
       - name: Build baseline release binary with a separate target directory
+        if: needs.request.outputs.baseline_mode != 'same-commit'
         run: cargo build --release --locked --manifest-path baseline-src/Cargo.toml
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/baseline-target
 
       - name: Verify binary hashes and run 20 paired openings (40 real UCI games)
+        env:
+          BASELINE_MODE: ${{ needs.request.outputs.baseline_mode }}
         run: |
           set -euo pipefail
-          sha256sum target/release/flawless "${RUNNER_TEMP}/baseline-target/release/flawless"
+          if [ "$BASELINE_MODE" = "same-commit" ]; then
+            # The baseline IS the candidate binary: one build, two configurations.
+            baseline_bin="$PWD/target/release/flawless"
+            baseline_sha="$CANDIDATE_SHA"
+          else
+            baseline_bin="${RUNNER_TEMP}/baseline-target/release/flawless"
+            baseline_sha="$BASELINE_SHA"
+          fi
+          sha256sum target/release/flawless "$baseline_bin"
           case "$QUICK_SEED" in *[!0-9]*|'') echo "invalid seed: $QUICK_SEED"; exit 2 ;; esac
           suite_args=()
           IFS=',' read -ra suites <<< "$QUICK_SUITES"
@@ -308,11 +386,12 @@ jobs:
           python scripts/relative_benchmark.py run \
             --profile "$QUICK_PROFILE" \
             --candidate "$PWD/target/release/flawless" \
-            --baseline "${RUNNER_TEMP}/baseline-target/release/flawless" \
+            --baseline "$baseline_bin" \
             "${suite_args[@]}" \
             --seed "$QUICK_SEED" \
             --candidate-sha "$CANDIDATE_SHA" \
-            --baseline-sha "$BASELINE_SHA" \
+            --baseline-sha "$baseline_sha" \
+            --baseline-mode "$BASELINE_MODE" \
             --candidate-modules "${{ matrix.variant.modules }}" \
             --baseline-modules "${{ matrix.variant.baseline_modules }}" \
             --out "benchmark-output/quick-${GITHUB_RUN_ID}-${{ matrix.variant.name }}"
@@ -364,6 +443,11 @@ jobs:
       # Candidate N stage 2: the extended candidate can carry a module spec
       # (validated by the request resolver). Empty = the default identity.
       FLAWLESS_MODULES: ${{ needs.request.outputs.modules }}
+      # How the baseline is obtained: "pinned" is the frozen pre-PR reference commit,
+      # "same-commit" is the CANDIDATE's own binary (the paired A/B comparison).
+      BASELINE_MODE: ${{ needs.request.outputs.baseline_mode }}
+      EXTENDED_CANDIDATE_MODULES: ${{ needs.request.outputs.extended_candidate_modules }}
+      EXTENDED_BASELINE_MODULES: ${{ needs.request.outputs.extended_baseline_modules }}
     steps:
       - name: Check out exact candidate source
         uses: actions/checkout@v4
@@ -372,6 +456,9 @@ jobs:
           persist-credentials: false
 
       - name: Check out pinned baseline source
+        # The paired same-commit comparison has no second source tree: the baseline is
+        # the candidate's own binary, so the pinned reference is not checked out.
+        if: needs.request.outputs.baseline_mode != 'same-commit'
         uses: actions/checkout@v4
         with:
           ref: ${{ env.BASELINE_SHA }}
@@ -390,10 +477,18 @@ jobs:
       - run: python -m pip install --disable-pip-version-check chess==1.11.2
 
       - name: Verify exact source identities
+        env:
+          BASELINE_MODE: ${{ needs.request.outputs.baseline_mode }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
-          test "$(git -C baseline-src rev-parse HEAD)" = "$BASELINE_SHA"
+          if [ "$BASELINE_MODE" = "same-commit" ]; then
+            # The paired A/B comparison plays the CANDIDATE's own binary on both sides,
+            # so there is no second source tree whose identity could be checked.
+            printf 'baseline_sha=%s (same-commit: the candidate binary itself)\n' "$CANDIDATE_SHA"
+          else
+            test "$(git -C baseline-src rev-parse HEAD)" = "$BASELINE_SHA"
+          fi
           rustc -vV
           cargo --version
 
@@ -401,6 +496,7 @@ jobs:
         run: cargo build --release --locked
 
       - name: Build baseline release binary with a separate target directory
+        if: needs.request.outputs.baseline_mode != 'same-commit'
         run: cargo build --release --locked --manifest-path baseline-src/Cargo.toml
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/baseline-target
@@ -421,15 +517,26 @@ jobs:
             suite_args+=(--opening-suite "$suite")
           done
           if [ "${#suite_args[@]}" -eq 0 ]; then echo "no opening suites resolved" >&2; exit 2; fi
-          sha256sum target/release/flawless "${RUNNER_TEMP}/baseline-target/release/flawless"
+          if [ "$BASELINE_MODE" = "same-commit" ]; then
+            # The baseline IS the candidate binary: one build, two configurations.
+            baseline_bin="$PWD/target/release/flawless"
+            baseline_sha="$CANDIDATE_SHA"
+          else
+            baseline_bin="${RUNNER_TEMP}/baseline-target/release/flawless"
+            baseline_sha="$BASELINE_SHA"
+          fi
+          sha256sum target/release/flawless "$baseline_bin"
           python scripts/relative_benchmark.py run \
             --profile extended \
             --candidate "$PWD/target/release/flawless" \
-            --baseline "${RUNNER_TEMP}/baseline-target/release/flawless" \
+            --baseline "$baseline_bin" \
             "${suite_args[@]}" \
             --seed "$seed" \
             --candidate-sha "$CANDIDATE_SHA" \
-            --baseline-sha "$BASELINE_SHA" \
+            --baseline-sha "$baseline_sha" \
+            --baseline-mode "$BASELINE_MODE" \
+            --candidate-modules "$EXTENDED_CANDIDATE_MODULES" \
+            --baseline-modules "$EXTENDED_BASELINE_MODULES" \
             --out "benchmark-output/extended-${RUN_INDEX}"
 
       - name: Preserve raw games, PGN, suite and summaries

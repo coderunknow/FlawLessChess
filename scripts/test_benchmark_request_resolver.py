@@ -231,6 +231,138 @@ def test_the_screen_profile_carries_the_per_engine_module_masks() -> None:
     check("module variants" in err, "the rejection names the module variants")
 
 
+def test_the_same_commit_baseline_is_resolved_and_validated() -> None:
+    """The paired same-commit comparison runs ONE binary in two configurations.
+
+    The resolver has to accept it only when the request actually describes a
+    paired comparison: one variant, no ablation, and two DIFFERENT module
+    masks. Anything else would be measured as something the request did not
+    ask for.
+    """
+    rc, out, err = resolve(
+        {
+            "schema": 1,
+            "profile": "screen",
+            "seed": 20261202,
+            "baseline_mode": "same-commit",
+            "variants": [
+                {
+                    "name": "full",
+                    "ablate": "",
+                    "modules": "king_attack",
+                    "baseline_modules": "",
+                }
+            ],
+            "opening_suites": ["benches/openings-20.txt"],
+        }
+    )
+    check(rc == 0, f"a same-commit screen request resolves ({err})")
+    check("baseline_mode=same-commit" in out, "the same-commit baseline mode is exported")
+
+    rc, _out, err = resolve(
+        {
+            "schema": 1,
+            "profile": "screen",
+            "seed": 1,
+            "baseline_mode": "same-commit",
+            "variants": [
+                {"name": "full", "ablate": "", "modules": "king_attack", "baseline_modules": "king_attack"}
+            ],
+            "opening_suites": ["benches/openings-20.txt"],
+        }
+    )
+    check(rc != 0, "a same-commit request with identical module masks is rejected")
+    check("two different module masks" in err, "the rejection names the module masks")
+
+    rc, _out, err = resolve(
+        {
+            "schema": 1,
+            "profile": "screen",
+            "seed": 1,
+            "baseline_mode": "same-commit",
+            "variants": [
+                {"name": "full", "ablate": "space", "modules": "king_attack", "baseline_modules": ""}
+            ],
+            "opening_suites": ["benches/openings-20.txt"],
+        }
+    )
+    check(rc != 0, "a same-commit request with an ablation variant is rejected")
+    check("ablation variants" in err, "the rejection names the ablation variants")
+
+    rc, _out, err = resolve(
+        {
+            "schema": 1,
+            "profile": "screen",
+            "seed": 1,
+            "baseline_mode": "same-commit",
+            "variants": [
+                {"name": "full", "ablate": "", "modules": "king_attack", "baseline_modules": ""},
+                {"name": "other", "ablate": "", "modules": "", "baseline_modules": "king_attack"},
+            ],
+            "opening_suites": ["benches/openings-20.txt"],
+        }
+    )
+    check(rc != 0, "a same-commit request with more than one variant is rejected")
+    check("exactly one variant" in err, "the rejection names the variant count")
+
+    rc, _out, err = resolve(
+        {
+            "schema": 1,
+            "profile": "screen",
+            "seed": 1,
+            "baseline_mode": "nonsense",
+            "variants": [FULL],
+            "opening_suites": ["benches/openings-20.txt"],
+        }
+    )
+    check(rc != 0, "an unknown baseline mode is rejected")
+    check("unknown baseline mode" in err, "the rejection names the unknown baseline mode")
+
+
+def test_the_extended_profile_carries_the_same_commit_module_masks() -> None:
+    """The extended tournament is frozen except for the paired same-commit route."""
+    rc, out, err = resolve(
+        {
+            "schema": 1,
+            "profile": "extended",
+            "seed": 20261202,
+            "baseline_mode": "same-commit",
+            "variants": [
+                {
+                    "name": "full",
+                    "ablate": "",
+                    "modules": "king_attack",
+                    "baseline_modules": "",
+                }
+            ],
+            "opening_suites": BATCH_SUITES,
+        }
+    )
+    check(rc == 0, f"a same-commit extended request resolves ({err})")
+    check("baseline_mode=same-commit" in out, "the same-commit baseline mode is exported")
+    check("extended_candidate_modules=king_attack" in out,
+          "the candidate module mask of the extended run is exported")
+    check("extended_baseline_modules=" in out,
+          "the baseline module mask of the extended run is exported")
+
+    # Under the pinned baseline the extended profile still refuses module masks:
+    # the pinned reference predates the module switch.
+    rc, _out, err = resolve(
+        {
+            "schema": 1,
+            "profile": "extended",
+            "seed": 1,
+            "baseline_mode": "pinned",
+            "variants": [
+                {"name": "full", "ablate": "", "modules": "king_attack", "baseline_modules": ""}
+            ],
+            "opening_suites": BATCH_SUITES,
+        }
+    )
+    check(rc != 0, "the pinned extended profile still refuses a module variant")
+    check("module variants" in err, "the rejection names the module variants")
+
+
 def test_an_unknown_profile_is_rejected() -> None:
     rc, _out, err = resolve(
         {"schema": 1, "profile": "nonsense", "seed": 1, "variants": [FULL]}
@@ -358,6 +490,8 @@ def main() -> int:
     test_the_extended_profile_rejects_what_it_cannot_measure()
     test_the_screen_profile_still_runs_the_ablation_variants()
     test_the_screen_profile_carries_the_per_engine_module_masks()
+    test_the_same_commit_baseline_is_resolved_and_validated()
+    test_the_extended_profile_carries_the_same_commit_module_masks()
     test_an_unknown_profile_is_rejected()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0

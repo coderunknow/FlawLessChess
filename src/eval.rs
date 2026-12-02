@@ -246,6 +246,14 @@ pub struct EvalBreakdown {
     pub king_danger: i32,
     /// Attacker-material-weighted pressure on the 5x5 sphere around the king
     /// (module `king_attack`; default off).
+    ///
+    /// Like every other field of this struct this is the COLOUR-NORMALISED
+    /// difference: the danger to White's king minus the danger to Black's king.
+    /// The one-sided value (the danger to a single king) is what
+    /// `king_attack::danger(pos, color)` returns; a position whose two kings
+    /// are under different amounts of fire therefore prints a DIFFERENCE, not
+    /// the raw danger of either side. The CLI prints this field, so a raw
+    /// one-side computation must not be compared against it directly.
     pub king_attack: i32,
     pub bishop_pair: i32,
     pub rook_file: i32,
@@ -1304,6 +1312,35 @@ mod tests {
             crate::position::Position::from_fen("7k/8/8/8/8/8/4p2r/K7 w - - 0 1").expect("fen");
         assert!(breakdown(&open).king_attack < 0);
         assert_eq!(breakdown(&blocked).king_attack, 0);
+    }
+
+    /// The printed field is the COLOUR-NORMALISED DIFFERENCE of the two sides,
+    /// not the raw danger of one side. White's king is pressed by a rook
+    /// (-18 cp) while Black's king is pressed harder by a queen (-240 cp), so
+    /// the breakdown prints -18 - (-240) = +222. A raw one-side computation
+    /// (king_attack::danger) must not be compared against this field without
+    /// the other side's danger.
+    #[test]
+    fn king_attack_field_is_the_two_sided_difference() {
+        let _guard = crate::ablation::ModuleTestGuard::enable(crate::ablation::KING_ATTACK);
+        let pos =
+            crate::position::Position::from_fen("7k/8/7Q/8/8/8/7r/K7 b - - 0 1").expect("fen");
+        let white_side = crate::king_attack::danger(&pos, crate::types::WHITE);
+        let black_side = crate::king_attack::danger(&pos, crate::types::BLACK);
+        assert_eq!(
+            white_side, -18,
+            "the rook presses three squares of White's sphere"
+        );
+        assert_eq!(
+            black_side, -240,
+            "the queen presses six squares of Black's sphere"
+        );
+        assert_eq!(
+            breakdown(&pos).king_attack,
+            white_side - black_side,
+            "the printed field is the difference of the two sides"
+        );
+        assert_eq!(breakdown(&pos).king_attack, 222);
     }
 
     /// Colour symmetry: mirroring the board flips the sign of the term.

@@ -42,6 +42,9 @@ SEVERE_REGRESSION_ELO = -50.0
 # per-variant sample has to be large enough to separate the terms), and "extended" is the
 # three-replicate tournament that pools 600 games.
 PROFILE_OPENING_COUNTS = {"quick": 20, "screen": 100, "extended": 100}
+# The frozen reference the baseline is pinned to, unless the run is a paired same-commit
+# comparison (see `resolve_baseline_identity`).
+PINNED_BASELINE_SHA = "6ab5b3349264c6c0a740c433ce454f8e1fed698a"
 
 
 def candidate_env_identity() -> dict[str, str]:
@@ -311,6 +314,98 @@ def _cpu_model() -> str | None:
     return platform.processor() or None
 
 
+def module_env_args(
+    baseline_mode: str,
+    candidate_modules: str,
+    baseline_modules: str,
+    candidate_ablate: str,
+) -> list[str]:
+    """Build the per-engine environment overrides handed to the two engine processes.
+
+    The module mask travels with the engine PROCESS, not with the batch: the candidate
+    and the baseline may be the SAME binary in two different configurations, and only
+    the process environment can tell them apart.
+
+    In the ``same-commit`` mode the baseline process is the candidate's own binary, so
+    the ablation switch would reach it too. It is pinned to the empty mask there: the
+    baseline is the default-off, nothing-disabled configuration of that binary, and the
+    candidate keeps the ablation the caller asked for.
+    """
+    args = [
+        "--white-env", f"FLAWLESS_MODULES={candidate_modules}",
+        "--black-env", f"FLAWLESS_MODULES={baseline_modules}",
+    ]
+    if baseline_mode == "same-commit":
+        args += [
+            "--white-env", f"FLAWLESS_ABLATE={candidate_ablate}",
+            "--black-env", "FLAWLESS_ABLATE=",
+        ]
+    return args
+
+
+def resolve_baseline_identity(
+    baseline_mode: str,
+    candidate_sha: str | None,
+    baseline_sha: str | None,
+    candidate_binary: Path,
+    baseline_binary: Path,
+    candidate_modules: str,
+    baseline_modules: str,
+) -> dict:
+    """Validate and describe the baseline identity of a run.
+
+    Two modes exist, and the difference is the whole point of a paired A/B run:
+
+    * ``pinned`` (the default) — the baseline is the frozen pre-PR reference commit
+      ``6ab5b3349264``. Any other baseline commit is refused, so the comparison can
+      never silently drift away from the registered reference.
+    * ``same-commit`` — the baseline is the CANDIDATE's own binary, run in a second
+      configuration. The two engine processes are then the same executable, and the
+      only difference between them is the module mask each one is handed. This is
+      the mechanism the module screening needs: it isolates the module instead of
+      measuring the module plus every other difference between two commits.
+    """
+    if baseline_mode not in ("pinned", "same-commit"):
+        raise SystemExit(f"unknown baseline mode: {baseline_mode!r}")
+    if baseline_mode == "pinned":
+        if baseline_sha and baseline_sha != PINNED_BASELINE_SHA:
+            raise SystemExit(f"benchmark baseline SHA is not the frozen reference: {baseline_sha}")
+        return {
+            "baseline_mode": baseline_mode,
+            "baseline_commit": baseline_sha,
+            "baseline_reference": PINNED_BASELINE_SHA,
+        }
+
+    # same-commit: the baseline is the candidate's own binary.
+    if not candidate_sha:
+        raise SystemExit("the same-commit baseline mode requires the candidate commit")
+    if baseline_sha and baseline_sha != candidate_sha:
+        raise SystemExit(
+            "the same-commit baseline must be the candidate commit "
+            f"({candidate_sha}), not {baseline_sha}"
+        )
+    if candidate_modules == baseline_modules:
+        raise SystemExit(
+            "the same-commit comparison needs two different module masks "
+            f"(candidate {candidate_modules!r}, baseline {baseline_modules!r}); "
+            "identical masks would measure nothing"
+        )
+    # The baseline must be the candidate's own binary: the same file, or a different
+    # file with an identical digest. Either way the two engine processes are the same
+    # executable, and the module mask is the only difference between them.
+    same_file = candidate_binary.resolve() == baseline_binary.resolve()
+    if not same_file and sha256_file(baseline_binary) != sha256_file(candidate_binary):
+        raise SystemExit(
+            "the same-commit baseline must be the SAME binary as the candidate "
+            f"({baseline_binary} vs {candidate_binary})"
+        )
+    return {
+        "baseline_mode": baseline_mode,
+        "baseline_commit": candidate_sha,
+        "baseline_reference": candidate_sha,
+    }
+
+
 def run_benchmark(args: argparse.Namespace) -> int:
     # The effective module mask of each engine process. `None` means "inherit the
     # runner's own FLAWLESS_MODULES"; an explicit value (including the empty string)
@@ -348,8 +443,17 @@ def run_benchmark(args: argparse.Namespace) -> int:
 
     baseline_sha = args.baseline_sha or os.environ.get("BASELINE_SHA")
     candidate_sha = args.candidate_sha or os.environ.get("CANDIDATE_SHA")
-    if baseline_sha and baseline_sha != "6ab5b3349264c6c0a740c433ce454f8e1fed698a":
-        raise SystemExit(f"benchmark baseline SHA is not the frozen reference: {baseline_sha}")
+    identity = resolve_baseline_identity(
+        args.baseline_mode,
+        candidate_sha,
+        baseline_sha,
+        candidate,
+        baseline,
+        candidate_modules,
+        baseline_modules,
+    )
+    baseline_sha = identity["baseline_commit"]
+    candidate_ablate = os.environ.get("FLAWLESS_ABLATE", "")
     for label, sha in (("candidate", candidate_sha), ("baseline", baseline_sha)):
         if sha and (len(sha) != 40 or any(c not in "0123456789abcdefABCDEF" for c in sha)):
             raise SystemExit(f"{label} commit must be a full 40-character SHA: {sha!r}")
@@ -365,7 +469,11 @@ def run_benchmark(args: argparse.Namespace) -> int:
         "profile": args.profile,
         "candidate_commit": candidate_sha,
         "baseline_commit": baseline_sha,
-        "baseline_reference": "6ab5b3349264c6c0a740c433ce454f8e1fed698a",
+        "baseline_reference": identity["baseline_reference"],
+        # How the baseline was obtained. "pinned" is the frozen pre-PR reference
+        # commit; "same-commit" is the candidate's own binary in a second
+        # configuration, which is what the module screening compares against.
+        "baseline_mode": identity["baseline_mode"],
         "seed": args.seed,
         "randomization": "python random.Random(seed).shuffle of the frozen opening rows; engine itself is deterministic",
         "opening_suites": [
@@ -401,6 +509,18 @@ def run_benchmark(args: argparse.Namespace) -> int:
         # seed are indistinguishable in the record. The pinned baseline predates both switches and
         # always plays the full evaluation.
         **candidate_env_identity(),
+        "flawless_ablate_applies_to": (
+            "candidate only; the same-commit baseline process is pinned to the empty "
+            "ablation mask"
+            if identity["baseline_mode"] == "same-commit"
+            else "candidate only"
+        ),
+        # The effective ablation mask of the BASELINE process. In the pinned mode the
+        # frozen reference binary predates the switch and ignores the variable, so its
+        # effective mask is empty. In the same-commit mode the baseline IS the
+        # candidate binary, so the variable would reach it as well; it is pinned to the
+        # empty mask, which makes the baseline the default-off configuration.
+        "baseline_ablate": "",
         # The per-engine module masks are part of the identity of the measured run: the
         # paired A/B screen runs ONE binary in two configurations (a module on for one
         # side, off for the other), and without this record the two sides of the
@@ -444,8 +564,9 @@ def run_benchmark(args: argparse.Namespace) -> int:
     ]
     # The module mask travels with the engine process, not with the batch: the candidate
     # and the baseline may be the SAME binary in two different configurations.
-    match_cmd += ["--white-env", f"FLAWLESS_MODULES={candidate_modules}"]
-    match_cmd += ["--black-env", f"FLAWLESS_MODULES={baseline_modules}"]
+    match_cmd += module_env_args(
+        identity["baseline_mode"], candidate_modules, baseline_modules, candidate_ablate
+    )
     started = time.monotonic()
     completed = subprocess.run(match_cmd, cwd=ROOT, check=False)
     elapsed = time.monotonic() - started
@@ -477,8 +598,18 @@ def run_benchmark(args: argparse.Namespace) -> int:
     summary["seed"] = args.seed
     summary["candidate_commit"] = manifest["candidate_commit"]
     summary["baseline_commit"] = manifest["baseline_commit"]
+    # The baseline reference is the frozen commit the comparison is registered
+    # against. In the same-commit mode it IS the candidate commit, and a reader
+    # has to be able to see that without opening the manifest.
+    summary["baseline_reference"] = manifest["baseline_reference"]
     summary["candidate_binary_sha256"] = manifest["candidate_binary"]["sha256"]
     summary["baseline_binary_sha256"] = manifest["baseline_binary"]["sha256"]
+    # The published summary repeats the module masks and the baseline mode: a reader
+    # of the comment has to be able to tell WHICH configuration was measured,
+    # without opening the artifact.
+    summary["candidate_modules"] = manifest["candidate_modules"]
+    summary["baseline_modules"] = manifest["baseline_modules"]
+    summary["baseline_mode"] = manifest["baseline_mode"]
     summary_path = out / "summary.json"
     write_json(summary_path, summary)
 
@@ -516,6 +647,13 @@ def print_summary(summary: dict) -> None:
             f.write(f"- **Score:** {score['points']:.1f}/{summary['games']} = {score['percent']:.1f}%\n")
             f.write(f"- **Relative Elo model:** {elo['display'][0]} to {elo['display'][1]} (opening-clustered 95% CI; not official or absolute)\n")
             f.write(f"- **Clusters / elapsed:** {summary['opening_clusters']} openings / {summary.get('elapsed_seconds', 0):.1f}s\n")
+            # The job summary has to name the configuration that was measured:
+            # the baseline mode and the module mask of each side.
+            f.write(
+                f"- **Baseline mode:** `{summary.get('baseline_mode', 'pinned')}`; "
+                f"candidate modules `{summary.get('candidate_modules', '')}`, "
+                f"baseline modules `{summary.get('baseline_modules', '')}`\n"
+            )
             f.write("- **Interpretation:** screening only; inconclusive is not a pass for strength improvement.\n")
             for err in summary["validation_errors"]:
                 f.write(f"- **Validation error:** {err}\n")
@@ -555,6 +693,7 @@ def aggregate_runs(args: argparse.Namespace) -> int:
     baseline_hashes = {m.get("baseline_binary", {}).get("sha256") for m, _g, _s in runs}
     candidate_commits = {m.get("candidate_commit") for m, _g, _s in runs}
     baseline_commits = {m.get("baseline_commit") for m, _g, _s in runs}
+    baseline_references = {m.get("baseline_reference") for m, _g, _s in runs}
     suite_identities = {
         tuple((row.get("path"), row.get("sha256")) for row in m.get("opening_suites", []))
         for m, _g, _s in runs
@@ -563,6 +702,11 @@ def aggregate_runs(args: argparse.Namespace) -> int:
         validation_errors.append("replicate binaries differ; runs cannot be combined")
     if len(candidate_commits) != 1 or len(baseline_commits) != 1:
         validation_errors.append("replicate source SHAs differ; runs cannot be combined")
+    if len(baseline_references) != 1:
+        validation_errors.append(
+            f"replicate baseline references differ ({sorted(map(str, baseline_references))}); "
+            "runs cannot be combined"
+        )
     ablate_masks = {m.get("flawless_ablate", "") for m, _g, _s in runs}
     if len(ablate_masks) != 1:
         validation_errors.append(
@@ -583,6 +727,13 @@ def aggregate_runs(args: argparse.Namespace) -> int:
     if len(module_masks) != 1:
         validation_errors.append(
             f"replicate module masks differ ({sorted(module_masks)}); runs cannot be combined"
+        )
+    # A pinned-baseline replicate and a same-commit replicate measure different
+    # things, so they must never be pooled into one number.
+    baseline_modes = {m.get("baseline_mode", "pinned") for m, _g, _s in runs}
+    if len(baseline_modes) != 1:
+        validation_errors.append(
+            f"replicate baseline modes differ ({sorted(baseline_modes)}); runs cannot be combined"
         )
     if len(suite_identities) != 1:
         validation_errors.append("replicate opening-suite identities differ")
@@ -650,9 +801,17 @@ def aggregate_runs(args: argparse.Namespace) -> int:
     ]
     summary["candidate_commit"] = next(iter(candidate_commits), None) if len(candidate_commits) == 1 else None
     summary["baseline_commit"] = next(iter(baseline_commits), None) if len(baseline_commits) == 1 else None
+    summary["baseline_reference"] = (
+        next(iter(baseline_references), None) if len(baseline_references) == 1 else None
+    )
     summary["candidate_binary_sha256"] = next(iter(candidate_hashes), None) if len(candidate_hashes) == 1 else None
     summary["baseline_binary_sha256"] = next(iter(baseline_hashes), None) if len(baseline_hashes) == 1 else None
     summary["opening_suite_identities"] = [list(x) for x in suite_identities]
+    # The pooled summary repeats the identity of what was pooled: the module mask of
+    # each side and the baseline mode. A pooled number without them is unreadable.
+    summary["candidate_modules"] = next(iter(module_masks))[0] if len(module_masks) == 1 else None
+    summary["baseline_modules"] = next(iter(module_masks))[1] if len(module_masks) == 1 else None
+    summary["baseline_mode"] = next(iter(baseline_modes)) if len(baseline_modes) == 1 else None
     # The aggregate pools the replicates, so its own elapsed time is the sum of the replicate
     # runtimes; without it the summary reports a meaningless 0.0 s.
     summary["elapsed_seconds"] = round(
@@ -676,6 +835,10 @@ def make_parser() -> argparse.ArgumentParser:
     run.add_argument("--out", required=True, help="new evidence directory; existing directories are never overwritten")
     run.add_argument("--candidate-sha", default=None)
     run.add_argument("--baseline-sha", default=None)
+    run.add_argument("--baseline-mode", choices=("pinned", "same-commit"), default="pinned",
+                     help="pinned: the baseline is the frozen reference commit; "
+                          "same-commit: the baseline is the CANDIDATE's own binary in a "
+                          "second configuration (the paired module comparison)")
     run.add_argument("--candidate-modules", default=None,
                      help="FLAWLESS_MODULES value handed to the CANDIDATE engine process only "
                           "(default: the runner's own FLAWLESS_MODULES)")

@@ -151,6 +151,56 @@ baseline).
 * The aggregation step refuses to combine replicates whose module masks differ, so a module-on run
   can never be pooled with a module-off run.
 
+## The paired same-commit baseline (`baseline_mode: "same-commit"`)
+
+A module term cannot be measured against the **pinned** baseline. The pinned reference commit
+`6ab5b33` predates the module switch altogether — it has no `src/ablation.rs` at all — so a
+"candidate with the module on versus the pinned baseline" comparison measures the module **plus
+every other difference between the two commits**. It is a commit-to-commit comparison, not a
+module measurement.
+
+The paired same-commit baseline measures the module alone: the baseline **is the candidate's own
+binary**, started a second time in a second configuration. The two engine processes are the same
+executable; the only thing that differs between them is the module mask each one was handed.
+
+```jsonc
+// benches/benchmark-request.json
+{
+  "schema": 1,
+  "profile": "screen",
+  "seed": 20261202,
+  "baseline_mode": "same-commit",
+  "variants": [
+    {
+      "name": "full",
+      "ablate": "",
+      "modules": "king_attack",   // the CANDIDATE process
+      "baseline_modules": ""      // the BASELINE process (the same binary, module off)
+    }
+  ],
+  "opening_suites": ["benches/openings-20.txt"]
+}
+```
+
+The workflow builds the candidate once, hands `--baseline-mode same-commit` to
+`scripts/relative_benchmark.py`, and lets the harness start the same binary twice. The rules
+that make the comparison honest are enforced, not documented-and-hoped-for:
+
+* the resolver refuses a same-commit request with more than one variant, with an ablation
+  variant, or with two identical module masks (identical masks would measure nothing);
+* the harness refuses a same-commit run whose baseline is a *different* executable: the baseline
+  must be the same file, or a copy with an identical SHA-256 digest;
+* the baseline commit and the baseline reference of a same-commit run are the candidate commit,
+  and the baseline's ablation mask is pinned to the empty mask while the candidate keeps the
+  ablation it was asked for;
+* the aggregation refuses to pool a pinned replicate with a same-commit replicate: they measure
+  different things and must never become one number.
+
+The published summary names the configuration that was measured — the baseline mode, the
+baseline reference, the module mask of each side and the digest of each binary — so a reader of
+the comment can tell a paired module A/B run from a commit-to-commit comparison without opening
+the artifact.
+
 ## Source
 
 * `src/ablation.rs` — the switch, the mask, and its unit tests.
