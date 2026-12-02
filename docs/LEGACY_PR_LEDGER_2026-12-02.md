@@ -22,7 +22,7 @@ Scope: PR #10 head at the time of writing is recorded in the readiness document
 | PR | state | head | unique commits (`git cherry`) | merge-base with `main` |
 |---|---|---|---|---|
 | #2 | OPEN | `5f952b1` | 201 unique, 0 patch-equal | **none returned** (unrelated history) |
-| #6 | OPEN | `52f0ae1` | 12 unique | `6ab5b33` |
+| #6 | CLOSED 2026-12-02 | `69319b0` (at close; analysed earlier at `52f0ae1`) | 13 unique at `69319b0` (12 at `52f0ae1`) | `6ab5b33` |
 | #7 | OPEN (probe) | `522b5b4` | 18 unique | `6ab5b33` |
 | #8 | OPEN | `3f81652` | 0 unique (fully contained) | `6ab5b33` |
 | #9 | OPEN | `b5eadfe` | 1 unique | `6ab5b33` |
@@ -132,3 +132,20 @@ Close each PR only after all of the following hold:
 1. PR #10's final head has green hosted CI on the exact head (see readiness record §1).
 2. The disposition above has been re-checked against that final head.
 3. The closing comment cites this ledger.
+
+## Addendum (2026-12-02, after closure): PR #6 closed at head 69319b0
+
+When PR #6 was closed, its head was `69319b0`, not `52f0ae1` as this ledger first recorded. The branch
+`arena/247fe7df-flawlesschess` is preserved on origin at `69319b0`. The one extra commit is
+`69319b0 evidence: raw per-game results (confirmatory A topple-0.2.1, run 46798906101)`. Its disposition:
+
+* `benches/evidence/batchA/topple-0.2.1/games.jsonl` (240 lines, 240 counted games, 240 distinct schedule slots,
+  no duplicates) and `manifest.json` are the **canonical A/topple-0.2.1 batch A evidence**, which this tree lacks.
+  The shard-5 slice is `run-46798906101` (slots 20–23). The run itself completed `success`.
+* Disposition: **preserved on the PR #6 branch; NOT imported into PR #10.** Importing campaign evidence is a
+  separate evidence decision with its own verification, and the rating gate is not a PR #10 merge requirement.
+* Result on PR #10's tree: the gate still FAILS, now for `B/akimbo-0.1.1` only in the sense that no canonical file exists
+  in this tree. The `A/topple-0.2.1` file is absent from the PR #10 tree and present only on the legacy branch.
+
+Also in the PR #6 section: the earlier statement that the B/akimbo partial is the only unique raw evidence is
+incomplete. The canonical A/topple-0.2.1 file is unique to the legacy branch as well.

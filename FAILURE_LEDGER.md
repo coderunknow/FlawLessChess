@@ -1605,3 +1605,8 @@ Each entry records the defect, its detection, and its fix commit. None of them w
   - `scripts/match.py` (`PRRT_kwDOVgPdlM6-mqpc`): `--nodes 0`, `--depth 0`, and negative `--movetime` were accepted. The
     engine stops before searching, but the games were still counted, and a zero `--nodes` was labelled `movetime`. Fixed in
     `d573cf7`: positive integers only, and an `is not None` label. The new test fails on the previous file (9/9 checks).
+- **Stale legacy head in the ledger (found at closure, 2026-12-02).** The PR #6 ledger analysed head `52f0ae1`. The PR closed
+  at `69319b0`, which adds the canonical A/topple-0.2.1 batch A evidence (240 games, run 46798906101). The ledger and the
+  readiness §4 were corrected by dated addenda. Nothing was imported into PR #10. The lesson: read the PR head at closure,
+  not an earlier snapshot.
+

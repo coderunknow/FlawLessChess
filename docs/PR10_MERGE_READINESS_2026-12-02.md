@@ -43,6 +43,12 @@ failure is diagnosed and fixed in `b06d488` (§3).
 
 ## 4. Rating-run and campaign state (ENGINE-4, reconciliation only)
 
+> **Superseded in part, 2026-12-02 (after closure of PR #6).** The `A / topple-0.2.1` row below is out of date for the
+> legacy branch. Commit `69319b0` on `arena/247fe7df-flawlesschess` (the PR #6 head at closure) adds the canonical
+> `benches/evidence/batchA/topple-0.2.1/games.jsonl`: 240 counted games, 240 distinct slots, manifest present. It is not
+> in PR #10's tree, and it is not imported here. The `B / akimbo-0.1.1` gap stands. See
+> `docs/LEGACY_PR_LEDGER_2026-12-02.md` (addendum).
+
 The rating campaign's evidence is produced by the ENGINE-4 binary (`bbf9582…`), not ENGINE-8. It cannot gate ENGINE-8.
 
 Canonical evidence (`scripts/verify_evidence.py --plan benches/gate-plan.json`) at this head: **FAIL** —
@@ -198,7 +204,7 @@ PENDING (not yet resolved), NOT RUN (not executed), or OPEN (owner action or dec
 | M5 | Workflow security, concurrency and triggers audit | DONE with one stated gap | §11.4. Masking removed `7aec91a`, `349bc6a`. Gap: first-party `actions/*` are pinned to major tags, not commit SHAs |
 | M6 | ENGINE-8 re-audit and bench signature | DONE | `cb367fdefc74746e` on the final code (33,956,679 nodes); `WANT_SIG` matches |
 | M7 | Advisory quick relative benchmark (diagnostic only) | PENDING / NOT RUN | `46868510958` (`62e29d5`, seed 20261206) pending in the heavy queue since 11:10:12Z. Not cancelled. Not a gate. No result claimed |
-| M8 | ENGINE-4 reconciliation | DONE as reconciliation | §4 corrected (`e2a543f`). Gate FAIL on canonical evidence, as recorded. Not a PR #10 merge requirement. No campaign dispatched or cancelled |
+| M8 | ENGINE-4 reconciliation | DONE as reconciliation | §4 corrected (`e2a543f`); superseded in part for the legacy branch (A/topple canonical file at `69319b0`, not imported). Gate FAIL on PR #10's canonical tree (`B/akimbo-0.1.1` absent). Not a PR #10 merge requirement. No campaign dispatched or cancelled |
 | M9 | Documentation rewrite | DONE, PR body PENDING | `78b57e5`, `99c57e3`, addenda in STATUS, MERGE_READINESS, MISSION_CHECKPOINT, AGENTS_LOG, DESIGN_LOG, FAILURE_LEDGER. PR title and body are rewritten after the final hosted run |
 | M10 | Fresh independent review of the final diff | NOT INDEPENDENT | No subagent tool exists in this session. A direct self-review was done (§11.5) and is labelled as such. It is not an independent review |
 | M11 | Legacy PR closure, PR #7 excluded | PENDING | Ledger done (`docs/LEGACY_PR_LEDGER_2026-12-02.md`). Closure waits for the final hosted run. PR #7 excluded from release history |
