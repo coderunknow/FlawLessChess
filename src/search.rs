@@ -2418,7 +2418,10 @@ mod progress_tests {
         let mut pos = Position::from_fen("7k/8/8/8/8/8/PPn4R/QN5K w - - 0 1").expect("fen");
         let (_drop, mut s) = searcher();
         let v = s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0);
-        assert!(v > -INF_SCORE, "a node with captures must not return the alpha bound");
+        assert!(
+            v > -INF_SCORE,
+            "a node with captures must not return the alpha bound"
+        );
     }
 
     /// ENGINE-8 band regression: a winning capture must outrank a quiet move with maximal
