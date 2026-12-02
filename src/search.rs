@@ -2412,10 +2412,11 @@ mod progress_tests {
     }
 
     /// Captures stay searched when the attacked queen has no flight. Same trapped queen, plus
-    /// a white rook on h2 that can capture Nc2 along the second rank (d2-g2 are empty).
+    /// a white rook on g2 that can capture Nc2 along the second rank (d2-f2 are empty). The
+    /// rook stays off the h-file: on h2 it checked the black king on h8, an illegal FEN.
     #[test]
     fn queen_flight_mode_keeps_captures_when_no_flight_exists() {
-        let mut pos = Position::from_fen("7k/8/8/8/8/8/PPn4R/QN5K w - - 0 1").expect("fen");
+        let mut pos = Position::from_fen("7k/8/8/8/8/8/PPn3R1/QN5K w - - 0 1").expect("fen");
         let (_drop, mut s) = searcher();
         let v = s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0);
         assert!(
