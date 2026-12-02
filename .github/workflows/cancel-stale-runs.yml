@@ -105,7 +105,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import json, os, subprocess, sys
+          import json, os, subprocess, sys, time
 
           sys.path.insert(0, "scripts")
           import screen_gate
@@ -231,15 +231,30 @@ jobs:
 
           # Verify the effect instead of trusting the request: read every run
           # back and require that what we asked to cancel is no longer pending.
+          # The cancel endpoint answers 202 Accepted: the run stops asynchronously.
+          # A single read can still see pending/in_progress, so poll each run to a
+          # terminal state within a bounded window. Success requires `completed` with
+          # conclusion `cancelled`. Anything else, including a timeout, fails closed.
           failures = []
           for rid in cancelled:
-              reread = json.loads(subprocess.run(
-                  ["gh", "api", f"/repos/{repo}/actions/runs/{rid}"],
-                  capture_output=True, text=True).stdout)
-              after = reread.get("status")
-              print(f"verify run {rid}: status={after} conclusion={reread.get('conclusion')}")
-              if after in ("pending", "queued", "in_progress"):
-                  failures.append(f"run {rid} still {after} after a successful cancel request")
+              deadline = time.monotonic() + 180
+              while True:
+                  reread = json.loads(subprocess.run(
+                      ["gh", "api", f"/repos/{repo}/actions/runs/{rid}"],
+                      capture_output=True, text=True).stdout)
+                  after = reread.get("status")
+                  conclusion = reread.get("conclusion")
+                  print(f"verify run {rid}: status={after} conclusion={conclusion}")
+                  if after == "completed":
+                      if conclusion != "cancelled":
+                          failures.append(
+                              f"run {rid} completed with conclusion {conclusion!r}, not cancelled")
+                      break
+                  if time.monotonic() >= deadline:
+                      failures.append(
+                          f"run {rid} still {after} 180s after a successful cancel request")
+                      break
+                  time.sleep(10)
           print(f"cancelled={cancelled} skipped={[s[0] for s in skipped]}")
           if failures:
               for message in failures:
