@@ -1385,3 +1385,29 @@ calibrated measurement of the term's contribution.
 and its unit tests; the ENGINE-7 identity (`4ba9e3cc338dcba7`) is untouched. A different
 sample, a fixed-node time control or a host-side referee would be a **new** candidate with
 its own preregistration, not a re-run of this one.
+
+## ENGINE-8 amendment 2026-12-02 (registered before its hosted verification; parent ENGINE-7)
+
+**Parent.** ENGINE-7 (`4ba9e3cc338dcba7`, ENGINE-7 amendment 2026-11-30). ENGINE-7 remains the identity of its own
+records and is not re-labelled.
+
+**Changes that define ENGINE-8 (default behaviour, module flags unchanged):**
+
+1. Quiescence queen-flight gate (`src/search.rs`, `quiesce_with_moves`). Flight mode, which disables stand-pat, now also
+   requires a legal move that leaves an attacked queen square. A node with no legal queen flight stands pat instead of
+   returning the alpha bound. Source: Codex P2 review thread on PR #10.
+2. Outpost enemy-blocker fix (`src/eval.rs`). A straight enemy pawn push onto the square in front of a piece is blocked by
+   a piece of either colour. The check previously counted only our own pieces. This reverses the 2026-12-02 revert noted
+   in DESIGN_LOG.md, under a new identity.
+3. Move-ordering bands (`src/search.rs`, `BAND_*` constants). The former overlapping bands are replaced by disjoint bands:
+   TT > winning captures (SEE >= 0) > quiet promotions > counter (quiet moves only) > killer 1 > killer 2 > quiet moves >
+   losing captures. SEE already includes promotion gain, so no separate promotion term is added to captures.
+
+**Identity.** `cb367fdefc74746e`, the bench signature reported by the hosted `anchor-verify` build of the ENGINE-8 source
+(run 46840312359, head `a2e9f3f`). The pinned value in `.github/workflows/anchor-verify.yml` is updated to match. Any later
+change to search or evaluation code changes the identity and needs its own amendment.
+
+**Not claimed.** This amendment does not claim a strength gain. Candidate O (`king_attack`) stays default OFF and REJECTED
+(stage 1 13.5/40 = 33.75%, threshold 50%). The registered rating campaign is not restarted by this amendment, and no seed,
+threshold, sample size, suite or raw evidence changes. Any strength measurement of ENGINE-8 needs its own preregistered
+experiment; a quick relative benchmark is advisory only.
