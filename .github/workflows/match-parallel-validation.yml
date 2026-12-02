@@ -329,13 +329,20 @@ jobs:
           for a in serial-clock parallel-clock serial-movetime parallel-movetime; do
             [ -d "/tmp/study-$a" ] || continue
             mkdir -p "/tmp/study-all/$a"
-            cp -r "/tmp/study-$a/." "/tmp/study-all/$a/" 2>/dev/null || true
+            # A failed copy is fatal (no masking). Only the absence of an output is
+            # tolerated, and it is announced: an earlier failed step already fails the job.
+            cp -r "/tmp/study-$a/." "/tmp/study-all/$a/"
             for f in "/tmp/study-$a"/nps-*.log; do
               [ -f "$f" ] && gzip -c "$f" > "/tmp/study-all/$a/$(basename "$f").gz" && rm -f "/tmp/study-all/$a/$(basename "$f")"
             done
           done
-          cp /tmp/analysis.json /tmp/summary.md /tmp/study-hardware.txt \
-             /tmp/engine-binary-sha.txt /tmp/anchor-binary-sha.txt /tmp/study-all/ 2>/dev/null || true
+          for f in /tmp/analysis.json /tmp/summary.md /tmp/study-hardware.txt /tmp/engine-binary-sha.txt /tmp/anchor-binary-sha.txt; do
+            if [ -f "$f" ]; then
+              cp "$f" /tmp/study-all/
+            else
+              echo "::warning::study output not produced: $f"
+            fi
+          done
 
       - name: Commit study outputs
         if: always()

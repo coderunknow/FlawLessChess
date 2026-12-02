@@ -111,3 +111,12 @@ partial uploads), commits `benches/evidence/confirmatory/batch<Y>/<anchor>/run-<
    final state (gate result table, final verdict).
 4. Gate checklist + final report with the verdict (Phase K). PR stays OPEN and unmerged; no tag,
    release, or package.
+
+
+## 0c. Superseding addendum (2026-12-02): shard job timeout and partition
+
+Section 0b widened the shard job timeout to 600 minutes. That is superseded: hosted jobs are limited to 360 minutes,
+so a 600-minute setting is not honoured. Each job now plays one counted game under the derived plan in
+`scripts/job_plan.py` (`games_per_job = 1`, 360-minute timeout). Seeds, slots, suites and game bytes are unchanged.
+The revision-81 marker lacks `games_per_job`, so the rating-run gate refuses it. A new dispatch needs owner
+direction and a new marker.

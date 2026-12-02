@@ -2303,3 +2303,19 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
 - Not done: the manual quick relative benchmark (the integration token gets HTTP 403 on `workflow_dispatch`); the
   rating-gate and the registered campaign (see DESIGN_LOG.md 2026-12-02 for the blockers); branch-protection read/write
   (403); legacy PR closure (gates not passed).
+
+## 2026-12-02 — PR #10 execution: P1/P2, workflow audit, environment
+
+- Reset the local clone to the PR head `3cc80d7` after verifying that the dirty tree matched it byte for byte (513
+  files, zero differences; index drift only). The backup remains under `/tmp/backup-prepr10/`.
+- Installed the pinned Rust 1.99.0 toolchain from the documented npm tarballs. Verified `rustc`, `cargo`, `rustfmt` and
+  `clippy`. `cargo build --release --locked`, `fmt --check`, `clippy -D warnings` and the full `cargo test --release`
+  pass locally. `flawless bench` prints `bench signature: cb367fdefc74746e`, matching `WANT_SIG`.
+- Python suites: 40 of 40 pass locally (the ci.yml list, with `refs/remotes/origin/arena/247fe7df-flawlesschess` fetched
+  for `test_run_table.py`).
+- P1 and P2 fixed in one commit (aede696). Both review threads were replied to and resolved.
+- Workflow audit: triggers are deliberate (path-filtered pushes for the markers, `workflow_dispatch`, and the
+  `workflow_run` chain). Third-party actions are SHA-pinned (`dtolnay/rust-toolchain`). First-party `actions/*` are
+  major-tag pinned. Failure masking removed from ci.yml bench and staging, and from match-parallel-validation evidence
+  collection.
+- No campaign, marker, benchmark request or branch-protection change was made in this step.

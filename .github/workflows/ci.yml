@@ -134,16 +134,26 @@ jobs:
       - name: Release build
         run: cargo build --release --locked
 
-      - name: Bench (informational — prints fixed-depth-10 signature)
-        continue-on-error: true
+      # Failure masking removed (2026-12-02 audit). On ubuntu the bench is the
+      # authoritative signature check and fails the job; anchor-verify pins the same
+      # signature fail-closed. On Windows it stays informational by design, but the
+      # outcome is announced rather than silently ignored.
+      - name: Bench (ubuntu fail-closed; windows informational, announced)
+        continue-on-error: ${{ matrix.os == 'windows-latest' }}
         shell: bash
         env:
           MATRIX_OS: ${{ matrix.os }}
         run: |
-          ./target/release/flawless bench | tee "bench-signature-${MATRIX_OS}.txt"
+          rc=0
+          ./target/release/flawless bench | tee "bench-signature-${MATRIX_OS}.txt" || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            if [ "${MATRIX_OS}" = "windows-latest" ]; then
+              echo "::warning::windows bench exited $rc (informational; ubuntu anchor-verify is authoritative)"
+            fi
+            exit "$rc"
+          fi
 
       - name: Stage release binary evidence (SHA-256 + commit)
-        continue-on-error: true
         shell: bash
         env:
           MATRIX_OS: ${{ matrix.os }}
@@ -154,7 +164,6 @@ jobs:
 
       - name: Upload evidence artifacts (bench signature, binary SHA-256, manifest)
         if: always()
-        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: flawless-evidence-${{ matrix.os }}

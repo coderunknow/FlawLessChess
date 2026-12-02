@@ -1540,3 +1540,26 @@ For future checks, retain raw logs at a tracked repository path or state `UNAVAI
   `::error::` annotations written by the CI steps (fmt, and now tests).
 - Integration token: `workflow_dispatch` returns HTTP 403, so manual runs (relative benchmark, rating-gate) cannot be
   started from here.
+
+## 2026-12-02 — Shard timeout above the hosted limit; replay residual risk; masked failures (PR #10 audit)
+
+- **600-minute shard timeout (review P2).** Hosted jobs are limited to 360 minutes. Four sequential counted games per
+  job could not fit, and observed 4-game sets were killed at 350 minutes (run 46686639799). Fix: `scripts/job_plan.py`
+  derives one counted game per job (worst case 246 min). Verified by `scripts/test_job_plan.py`.
+- **Residual risk: replay inside a job.** `--max-replays-per-game` defaults to 1, so a slot can run two attempts and
+  exceed one job. A killed job leaves `in_progress` metadata, which the collectors never accept. Its slot is then
+  missing and a recovery dispatch fills it, so exact-once evidence is preserved. The cost is wall-clock time. Counted
+  replays are rare in committed evidence (engine errors, illegal moves), so this is recorded, not optimised.
+- **Validation provenance (review P1).** The parallel verdict was read from the frozen target. Fix:
+  `scripts/parallel_policy.py`, evaluated in resolve from a pinned SHA-256, serial by default, confirmatory always
+  serial. Verified by `scripts/test_parallel_policy.py`.
+- **Masked failures removed.** `ci.yml` bench and evidence-staging steps carried `continue-on-error: true`, so a
+  crashing bench or staging failure passed silently. The ubuntu bench and staging now fail closed. The windows bench
+  stays informational by design, with an explicit `::warning::`. `match-parallel-validation.yml` evidence collection
+  used `cp ... || true`, so a failed copy was invisible. Copies are fatal now, and only absent outputs are tolerated
+  with a warning.
+- **Toolchain.** The Rust 1.99.0 toolchain installs from the documented `@toolchain-bin/*` npm tarballs (npm registry
+  reachable), using the installer and the documented chmod. The earlier "no working Rust compiler" note is outdated.
+
+- **Measured replay rate (addendum, 2026-12-02).** In the committed evidence, 22 of 7,335 attempts are replay attempts
+  (`replay_depth > 0`, about 0.3%), and 11 attempts record an engine error. The residual risk above is therefore rare.

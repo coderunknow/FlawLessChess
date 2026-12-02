@@ -228,3 +228,16 @@ guarantee a global limit across unrelated repositories on the same account.
 holds its private group for 60 s, and exists purely to demonstrate the queue
 behavior with two rapid pushes: the second run must sit `pending`, then
 complete — both runs `success`, neither cancelled. It cannot dispatch games.
+
+## 2026-12-02 partition amendment (execution scheduling only; supersedes the per-job game count above)
+
+* Each shard job plays ONE counted game (`games_per_job = 1`, `scripts/job_plan.py`), not four. The job timeout is
+  360 minutes, the hosted limit (previously 600, which hosted runners do not honour). The worst case of one counted
+  game is 246 minutes (both sides' full granted 40/15 clock under the 300-move cap, plus flag slack and margin); four
+  games cannot be guaranteed inside 360 minutes.
+* The matrix is built from planned jobs (`jobs` output), capped at the 256-job workflow limit. The registered
+  rating-240-v1 design plans 240 jobs. With `max-parallel: 64` it runs in about four waves.
+* The 64-job heavy budget is unchanged and is the value documented above, in `rating-run.yml` and in
+  `scripts/test_workflow_concurrency.py` (HEAVY_BUDGET = 64).
+* Seeds, openings, colour pairs, slot identities and the exact-once merge are unchanged; the registered schedule is
+  reused, not re-drawn.

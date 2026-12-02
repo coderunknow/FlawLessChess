@@ -776,3 +776,26 @@ At depth 7 on 92 deterministic random legal positions (seed 2112026), F-65 pre-r
 - Verdict: NOT MERGE-READY. Blocking items are the rating campaign and gate for ENGINE-8 (owner decision), branch-protection
   read/write (token scope), and the manual relative benchmark (token scope). Hosted correctness, MSRV, Windows, artifact
   and anchor verification are green on the code head.
+
+## 2026-12-02 — Execution partition and validation provenance (PR #10, review P1/P2)
+
+- **Partition.** One counted game per shard job, derived from the harness, not hand-tuned. Inputs: the 300-move default
+  cap, the 40/15 `add`-policy clock (each side's total granted time = 900 × (1 + 300 // 40) = 7200 s), a 60 s flag
+  slack and a 300 s margin, which gives a 246-minute worst case per counted game. Usable time is 360 − 60 setup = 300
+  minutes, so `games_per_job = 1`. Observed evidence agrees: the longest counted game is 228.5 minutes, and mean game
+  length is about 48 minutes.
+- **Alternatives rejected.** Four games per job (the old design) cannot be guaranteed inside 360 minutes. Changing the
+  move cap or the time control would change the protocol and is not permitted. Splitting into more shards would
+  change the registered schedule map and the counted slot identities. Per-slot jobs keep every identity.
+- **Provenance.** The parallel decision is taken in the resolve job from this workflow's checkout, against a pinned
+  digest, and it is published in the dispatch. The frozen target can no longer influence it. Confirmatory evidence is
+  always serial (registered protocol). The 2026-11-29 validation rejected parallel play (`verdict_accept_parallel =
+  false`, NPS ratios 0.48–0.65), and that verdict stands.
+- **Not changed.** Seeds, openings, suites, hashes, thresholds, sample sizes, schedules and raw evidence. No campaign
+  was dispatched or restarted. The rating gate remains fail-closed.
+
+### Correction (2026-12-02, addendum to the entry above)
+
+- The validation record `benches/diagnostics/match-parallel-validation/run-46367948837/analysis.json` carries no date
+  field. The entry above dated it 2026-11-29 from the operational amendment, which the record does not state. The
+  record is identified by its run id, and its verdict (`verdict_accept_parallel = false`) is what the policy uses.
