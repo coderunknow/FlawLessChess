@@ -322,6 +322,17 @@ impl<'a> Searcher<'a> {
             }
         }
         let us = pos.side;
+        // Counter move: our best response to the opponent's last move. Ordered just above
+        // killers, below good captures. Switched off entirely when ablated.
+        if (self.ablate & crate::ablation::COUNTER_MOVE) == 0 {
+            if let Some(pm) = prev_move {
+                if let Some(counter) = self.counters[us][pm.from as usize * 64 + pm.to as usize] {
+                    if m == counter {
+                        return 92_000;
+                    }
+                }
+            }
+        }
         let is_cap = is_capture(pos, m);
         if is_cap {
             let see = static_exchange_eval(pos, m);
