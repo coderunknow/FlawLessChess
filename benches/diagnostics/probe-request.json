@@ -1,5 +1,5 @@
 {
-    "label": "session-kd1-p1-final",
+    "label": "session-final-head",
     "depths": [
         8,
         10,
@@ -7,5 +7,5 @@
         14
     ],
     "patch": "",
-    "description": "Session branch arena/5260bf1a-flawlesschess HEAD 9b199ac: clean build (no patch — candidate content is in-tree). Contains PR #6 head 1d9839b + P1 provenance fix (flawless_modules manifests + fail-closed aggregate mask guard) + Candidate K K-D1 preregistered attacker-weighted king-danger in the opt-in king_safety module (screening INCONCLUSIVE, 51.25% pooled). Modules-off bench identity 4ba9e3cc338dcba7 preserved (ENGINE-7). Hosted build+test+probe on this HEAD serves as the integration-queue CI check for the session branch (workflow_dispatch unavailable to the integration token; ci.yml is pull_request-only). Diagnostic only — never strength evidence. Supersedes probe v14 (46282411243 lineage) as the latest marker."
+    "description": "FINAL session-branch HEAD (mandate deadline 04:00Z 2026-12-02): clean build, no patch. Session branch = PR #6 head content (merged through 133a468 lineage) + this session's audited work: Candidate K K-D1 (king_safety module, screening INCONCLUSIVE 51.25% pooled), P1 provenance fields + fail-closed aggregate mask guard, verifier/estimator identity + counted-integrity hardening. 33/33 python suites + 100 lib tests + all integration suites green locally; modules-off bench 4ba9e3cc338dcba7 (ENGINE-7) re-verified on this exact tree. Hosted build+test+probe = the final hosted verification of the closing content. Diagnostic only — never strength evidence. Supersedes probe session-kd1-p1-final as the latest marker."
 }
