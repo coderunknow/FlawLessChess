@@ -40,6 +40,14 @@ Scheduling policy (unchanged, registered): HEAVY_BUDGET=16 fan-out cap, 350-min 
 serial confirmatory execution (G2-FAIL verdict forbids parallel-mode evidence). No run is
 cancelled, no slot re-run, no threshold/seed change.
 
+- Shard-9 evidence landed via evidence-bridge rev 18 (01:40Z, run-46686639799, 4 games):
+  independently verified — schedule slots 36-39 (Vienna Game) disjoint from the base run's 232,
+  4/4 counted decisive, ENGINE-4 `bbf9582d` + anchor `c5443e6f` + suite hashes identical to the
+  base run, AB/BA colour pairing. batchA/topple-0.2.1 = 236/240; only shard 5 (slots 20-23,
+  Petroff) outstanding (rev 77/78 re-dispatch). Rev-78 insurance re-play of slots 36-39 noted:
+  the canonical merge must take exactly one source (merge_batch_runs fails closed on overlap) —
+  will re-verify at promotion.
+
 ## P1 — tests / CI / hardening
 
 | ID | Task | Status | Evidence |
