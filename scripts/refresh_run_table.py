@@ -74,8 +74,14 @@ def _resolve_branch_ref() -> str:
     if current and current != "HEAD":
         candidates.append(current)
         candidates.append(f"origin/{current}")
+    # A `pull_request` checkout is a detached merge commit, so there is no
+    # branch name above; its second parent is the PR head. This must be tried
+    # BEFORE the registered name: on PR #7 the registered branch is a *different*
+    # branch, and preferring it regenerated 247fe7df's table and failed
+    # ubuntu-latest/windows-latest (run 46775489809).
+    candidates.append("HEAD^2")
     candidates += [f"origin/{BRANCH}", f"refs/remotes/origin/{BRANCH}",
-                   f"refs/heads/{BRANCH}", "HEAD^2"]
+                   f"refs/heads/{BRANCH}"]
     for cand in candidates:
         if ok(cand):
             return cand
