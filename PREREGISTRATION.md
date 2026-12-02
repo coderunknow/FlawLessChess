@@ -1411,3 +1411,23 @@ change to search or evaluation code changes the identity and needs its own amend
 (stage 1 13.5/40 = 33.75%, threshold 50%). The registered rating campaign is not restarted by this amendment, and no seed,
 threshold, sample size, suite or raw evidence changes. Any strength measurement of ENGINE-8 needs its own preregistered
 experiment; a quick relative benchmark is advisory only.
+
+
+## 2026-12-02 — Advisory quick relative benchmark of ENGINE-8 (diagnostic only; seed 20261206)
+
+**Status: pre-registered before the request marker is pushed. Advisory, diagnostic, not a release gate.**
+
+* Question: a sanity read of the default ENGINE-8 identity (`cb367fdefc74746e`, `FLAWLESS_MODULES` unset) against the
+  pinned baseline `6ab5b3349264c6c0a740c433ce454f8e1fed698a` (`main` before PR #10), on the quick profile. Nothing else.
+* Profile `quick`: 20 paired openings from `benches/openings-20.txt`, two colour-reversed games each, 40 games.
+  Seed `20261206` (shuffle). The seed was checked for uniqueness across the repository before this entry. Seeds
+  20261201-03, 20261204 and 20261205 are already used and are not reused.
+* Variant: `full` only, no ablation, `modules` empty. Candidate and baseline are the frozen SHAs above.
+* Classification rule, as implemented in `scripts/relative_benchmark.py`: the 95% bootstrap interval of the score
+  fraction decides. `SEVERE_REGRESSION` if the upper bound is <= 0 or the upper Elo bound is below -50 Elo (`SEVERE_REGRESSION_ELO`);
+  `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` if the lower bound is > 50%; `NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE` if the
+  upper bound is < 50%; otherwise `INCONCLUSIVE`.
+* Use of the result: diagnostic only. It will not be tuned against, it does not change any threshold, and it is not a
+  strength claim. A quick run is expected to be INCONCLUSIVE at n = 40, and that outcome is recorded as is.
+* Not claimed: no strength gain, no official or CCRL/CEGT rating, no relation to the ENGINE-4 campaign or the
+  rating gate.
