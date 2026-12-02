@@ -331,3 +331,52 @@ before any gate claim") and in §1 (L28). The text above is kept as written; thi
 Effect on the verdict: none. This item was listed under "not blocking, and not claimed", so removing it does not
 change §11.7's reasoning. The verdict stays NOT MERGE-READY (technical), for the reason §11.7 gives: no independent
 review of the final head.
+
+### 11.9 Verdict at head `2cf6890` (2026-12-02; supersedes §11.7 for head and verdict)
+
+**Verdict: NOT MERGE-READY.** The reason is M10, the independent review of the final head. Everything else that §11.6
+requires is met for this head.
+
+Hosted results on `2cf6890` (the final head at the time of writing):
+* CI `46911774713` success on ubuntu-latest, windows-latest, msrv 1.80 and the windows x64 release artifact.
+* `anchor-verify`, `concurrency-smoke` and `anchor-research` success on the same head.
+
+Local gates at `2cf6890`: 41 of 41 Python suites pass. `cargo fmt --check` clean. `cargo clippy --release --locked
+--all-targets -D warnings` clean. `cargo test --release --locked --no-fail-fast` 263 passed, 0 failed (the earlier
+262 plus the UCI boundary-policy test).
+
+Changes since §11.7, one commit each:
+* `21f8142` relative-benchmark: duplicate variants, dead PR path, run_attempt in artifact names, integer seed.
+* `3bcc494` cancel-stale-runs: fail closed on an unreadable or truncated list, push-only screen cleanup, one
+  verification budget, lost-race handling.
+* `acb6dc3` relative_benchmark: a pinned run must name the verified baseline commit.
+* `a1ed657` king_danger_probe: engine and referee scores in one point of view (a sign error for Black to move).
+* `16aa542` refresh_run_table: unclassified and other-baseline runs kept out of the range.
+* `e056472` engine-probe: a conflicted replay fails closed (`scripts/engine_probe_pick.sh`, 5/5 tests; the old block
+  fails three of them).
+* `acc2b2b`, `ed0d0c9` uci: the go-value boundary policy pinned by a test, and its rustfmt fix. The commit `acc2b2b`
+  failed the hosted Format step before `ed0d0c9` fixed it. It is kept as history and is superseded.
+* `2cf6890` rating_estimator: a missing or non-finite batch variance raises EvidenceError (thread PRRT_kwDOVgPdlM6-qCGt
+  resolved).
+* `6f0cdbc` FAILURE_LEDGER: the quiet-mate quiescence finding recorded as a documented deferral.
+
+Review state:
+* Independent review (M10): **not available.** CodeRabbit reports "Review rate limited" (included-review quota) on
+  the requests at 14:43, 14:46 and 15:19, and its 15:19 check says "manual review required for this OSS repository".
+  No subagent is available in this session. The owner must either restore the review quota or arrange an independent
+  reviewer. Until then the verdict stays NOT MERGE-READY.
+* Review threads: 13 total, 0 unresolved after PRRT_kwDOVgPdlM6-qCGt was resolved.
+* CodeRabbit findings from `cc5ae87` (143 items): the Majors were triaged, and the valid ones are fixed or recorded. The
+  Minor items have not been individually triaged and remain open. This is stated, not hidden.
+
+Still open, and not claimed:
+* M10 independent review (above). The only blocker to MERGE-READY.
+* Quiet-mate quiescence (`src/search.rs`, queen-flight mode): a documented deferral. A fix changes the ENGINE-8
+  identity and needs an explicit decision (FAILURE_LEDGER, 2026-12-02).
+* Branch protection: unreadable (403). Owner action (§6).
+* Rating gate: FAIL on canonical evidence. Not a PR #10 requirement (ENGINE-8 rating is not established).
+* Outpost revert: an owner decision.
+* The advisory benchmark `46868510958`: pending, diagnostic only.
+
+What would change the verdict: an independent review of `2cf6890` (or a later head) that finds nothing blocking, and a
+green hosted CI on the head that review covered. Any later push needs both repeated.
