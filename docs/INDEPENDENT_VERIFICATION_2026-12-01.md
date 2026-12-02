@@ -143,3 +143,62 @@ mechanisms are intact and found **no new defect** to report:
 4. Hosted CI (ubuntu/windows/msrv/windows-artifact, anchor-verify, evidence-bridge,
    concurrency-smoke) re-runs on each push; the final head's runs decide the last
    merge-readiness condition.
+
+## 6. Addendum — independent pass on `315cd93` (2026-12-02T00:0xZ)
+
+Second fresh-session pass, run against `315cd93` (the tip after this session's
+`fix(ci): run the Python suites in UTF-8 mode`). Everything below was recomputed
+from committed bytes in the session sandbox; nothing is copied from §1-§5.
+
+**Correction to §2 of this record.** §2 says "26 registered Python suites". The
+count at `315cd93` is **32**, and `ci.yml` and `scripts/` now agree exactly
+(32 referenced / 32 on disk, no drift in either direction, including the two
+suites added upstream during this pass, `test_audit_terminations.py` and
+`test_evidence_bytes.py`). The 26 figure was accurate when §2 was written; it is
+recorded here rather than edited there so the earlier claim keeps its date.
+
+Validation battery, repeated on `315cd93`:
+
+* **32/32 suites pass** in the default locale.
+* **31/31 suites pass** under `LC_ALL=C LANG=C PYTHONUTF8=1` (an ASCII locale —
+  the worst case a runner can present). Without `PYTHONUTF8=1` the same locale
+  fails 7 of them, all on decoding/encoding of `—`, `§`, `…`.
+* **47/47** committed `games.jsonl` files replay with `replay_verify.py
+  --evidence`, 0 problems.
+* `derive_canonical_environment.py` reports all **8** canonical sets
+  `OK (unchanged)` — idempotent, and no canonical manifest drifted.
+* `verify_evidence.py --plan … --pool …` passes all 7 complete canonical sets
+  and stops exactly at `batch-A/topple-0.2.1`, the one genuinely incomplete set.
+
+Evidence gap, recomputed independently from
+`benches/evidence/confirmatory/batchA/topple-0.2.1/run-46216998860/`:
+
+* **232 of 240** counted games; the run declares **58 of the 60** shards;
+  the counted `schedule_index` set has exactly **8 gaps: 20-23 and 36-39**
+  (shard 5 and shard 9, 4 games each). Engine SHA-256 `bbf9582d…` (ENGINE-4),
+  matching the registered identity. So the campaign gap is 8 games from two
+  already-determined shards — not an unknown or unbounded amount of work.
+
+New defect found and fixed by this pass (commit `315cd93`): the Python harness
+step ran without UTF-8 mode, so windows-latest decoded with cp1252 and printed
+with the console codec. `scripts/test_ci_encoding.py` now fails if any
+ci.yml job that runs a suite drops `PYTHONUTF8=1`, and proves the flag is
+load-bearing by running four encoding-sensitive suites both ways under
+`LC_ALL=C`. This is the same class as `4eb0c6e` / `3437320` ("read workflow text
+as utf-8 — locale decoding failed … windows-latest"), fixed at the root instead
+of one call site at a time.
+
+**Not verified, and why.** No hosted run executed this session: from 18:22Z
+onward GitHub assigned no runner to any job on any label
+(`docs/ACTIONS_HALT_2026-12-01.md`). Reconirmed independently at 00:04Z on the
+unfiltered run list — `in_progress=0`, `completed=0`, 100 of 100 runs
+`queued`/`pending` — and at job level, where `runner_name` is the empty string
+for `ubuntu-latest` and `windows-latest` alike, including a fresh push-back
+liveness probe. Consequently, for **any** commit after `43353b3`:
+fmt/clippy/`cargo test`/`cargo build`, the Windows matrix job, and the
+`rating-gate` check remain **unverified**, and the last four-job green CI
+(`46687988364`, all four jobs pass) describes `43353b3`, not the tip. The later
+Windows fixes (`da40f0e`, `c4b1f34`, `cd80bc7`, `77b5266`, `40d2c0f`, `0fc24a7`,
+`8a3d210`, `3437320`, `4eb0c6e`) are therefore *static* fixes — correct by
+inspection and locally reproducible in an equivalent locale, but not executed on
+windows-latest. This record does not upgrade them to verified.
