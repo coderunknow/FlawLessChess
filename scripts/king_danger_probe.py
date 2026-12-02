@@ -198,6 +198,22 @@ rl.on('line', (fen) => {{
 """
 
 
+def referee_errors(fens, ref_white, default_stm, white_deltas):
+    """Errors against the referee, both in White's point of view.
+
+    `ref_white` is White-POV (the referee's convention). `default_stm` and the module deltas are
+    side-to-move POV (`flawless eval`). Only the converted values may be compared.
+    Returns (error without the module, error with the module).
+    """
+    import chess
+
+    stm_to_white = [1 if chess.Board(fen).turn == chess.WHITE else -1 for fen in fens]
+    default_white = [sg * off for sg, off in zip(stm_to_white, default_stm)]
+    err_off = [sf - off for sf, off in zip(ref_white, default_white)]
+    err_on = [sf - (off + d) for sf, off, d in zip(ref_white, default_white, white_deltas)]
+    return err_off, err_on
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("engine", type=Path)
@@ -280,8 +296,10 @@ def main() -> int:
             print(f"referee wasm not found: {args.referee_js} (npm i stockfish@19.0.1)", file=sys.stderr)
             return 2
         ref_scores = referee_scores(fens, args.referee_js.resolve(), args.referee_depth)
-        err_off = [sf - off for sf, off in zip(ref_scores, default_scores)]
-        err_on = [sf - (off + d) for sf, off, d in zip(ref_scores, default_scores, deltas)]
+        # The referee reports White's point of view; `flawless eval` reports side-to-move. Compare
+        # like with like: convert the engine's scores to White before taking the error (CodeRabbit
+        # Major). Without this, every Black-to-move position contributed an error with the wrong sign.
+        err_off, err_on = referee_errors(fens, ref_scores, default_scores, white_deltas)
         mean_abs = lambda xs: sum(abs(x) for x in xs) / max(1, len(xs))
         top = sorted(range(len(fens)), key=lambda i: -abs(white_deltas[i]))[:20]
         report["referee"] = {

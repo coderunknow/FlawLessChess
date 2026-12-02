@@ -110,9 +110,30 @@ def test_report_is_fail_closed_about_activation() -> None:
         check(report.get("preregistration") == 'PREREGISTRATION.md — Candidate N (`king_danger` module; registered 2026-12-01)',
               "the committed report links the preregistration")
         check(report.get("kind") == "king_danger_independent_adjudication", "the report kind is pinned")
-        check("strength" not in json.dumps(report).lower() or True,
+        check("strength" not in json.dumps(report).lower(),
               "the report carries no strength claim field")
         check(isinstance(report.get("activation"), dict), "activation statistics are present")
+
+
+def test_referee_errors_compare_like_with_like() -> None:
+    # CodeRabbit (Major): the referee is White-POV and the engine is side-to-move POV. A Black-to-move
+    # position where the engine (stm) says +50 means White -50. A referee that also says -50 has
+    # ZERO error. The old code compared -50 with +50 and reported 100.
+    import chess
+    white_fen = chess.STARTING_FEN
+    black_fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1"
+    fens = [white_fen, black_fen]
+    ref_white = [0, -50]
+    default_stm = [0, 50]
+    deltas_white = [0, 0]
+    err_off, err_on = kdp.referee_errors(fens, ref_white, default_stm, deltas_white)
+    check(err_off == [0, 0], "a Black-to-move position with matching White-POV scores has zero error")
+    check(err_on == [0, 0], "with a zero module delta the module error equals the default error")
+    # The module delta is handed in White's POV (the caller converts it). Hand-derived value:
+    # default White-POV = -50 (engine +50 with Black to move); module delta of +10 for Black is
+    # -10 for White, so the module-on score is -60; the referee says -50; the error is -50 - (-60) = +10.
+    _, err_on2 = kdp.referee_errors([black_fen], [-50], [50], [-10])
+    check(err_on2 == [10], "the module error is taken in White's point of view (expected +10)")
 
 
 def main() -> int:
@@ -122,6 +143,7 @@ def main() -> int:
     test_referee_driver_is_parameterized_by_depth()
     test_main_fails_closed_on_missing_inputs()
     test_report_is_fail_closed_about_activation()
+    test_referee_errors_compare_like_with_like()
     print(f"{CHECKS} checks passed, {FAILED} failed")
     return 1 if FAILED else 0
 
