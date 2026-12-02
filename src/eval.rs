@@ -674,7 +674,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
                                 let nr2 = r as i32 + 2 * attack_delta;
                                 if (0..8).contains(&nr2) {
                                     let ahead_sq = make_square(nf as u8, nr2 as u8);
-                                    let blocked = pos.occ_all & (1u64 << attack_sq) != 0;
+                                    let blocked = pos.occ[if is_white { WHITE } else { BLACK }] & (1u64 << attack_sq) != 0;
                                     if enemy_pawns & (1u64 << ahead_sq) != 0 && !blocked {
                                         safe = false;
                                         break;
