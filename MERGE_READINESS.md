@@ -484,3 +484,46 @@ wall-clock (~6.5 h of shard time from 23:55Z), not agent work.
 repository had zero running jobs and the campaign's shard runs had never started.
 So the wall-clock estimate above is the *lower* bound once execution resumes, not a
 schedule that is currently in progress. See `docs/ACTIONS_HALT_2026-12-01.md`.
+
+## 2026-12-02 02:35Z — verification-lane checkpoint (Phase K state at the deadline-minus-85-minutes)
+
+This entry supersedes the campaign table above where the two disagree; the earlier text is
+left standing as the record of what was believed at 00:30Z. Two corrections of fact:
+
+1. **Shard 9 IS collected.** The evidence-bridge run 46761083460 (evidence-request rev 18)
+   was already queued when rev 19 tried to withdraw the request, so the withdrawal could not
+   stop it: the collection landed at `c73cc0a` as
+   `benches/evidence/confirmatory/batchA/topple-0.2.1/run-46686639799/` — 4 counted games
+   (schedule slots 36–39), engine `bbf9582d…`, `merged_sha256` verified against the tree,
+   all four games decisive (checkmate). Slots 36–39 are therefore COUNTED evidence, and the
+   "NOT COLLECTED" row above is stale.
+2. **Dispatch rev 78 is withdrawn; rev 80 is the live request.** Re-dispatching shard 9 on
+   top of the landed collection would re-run counted slots and collide with
+   `run-46686639799` at the canonical merge (duplicate schedule index — the merge's
+   self-test proves the overlap fatal). The dispatch-coverage gate's snapshot check was
+   corrected to recompute "still missing" from committed evidence (`6acf32e`, 502/502
+   checks), the ninth cancel pass swept the superseded rev-78 screen (`89c7963`), and the
+   live request is **dispatch rev 80 = shard 5 only** (run `46795858623` at `119f853`,
+   accepted into the heavy queue; the earlier rev-79/80 attempts were queue-rejected while
+   the retained queue was full and are recorded in the dispatch description).
+
+Corrected campaign state at 02:35Z:
+
+| set | state | mechanism |
+|---|---|---|
+| batchA/topple-0.1.1, wyldchess-1.1, wowl-1.3.7 | canonical (240 each) | earlier recoveries, verified |
+| batchA/akimbo-0.1.1 (240) | canonical, verified | rev 71 (run 46635890642) + merge identity audit |
+| batchA/topple-0.2.1 (240 target) | **236/240 counted** — base `run-46216998860` (232) + `run-46686639799` (4, shard 9); shard 5 (slots 20–23) queued | dispatch rev 80 (run `46795858623`), 600-min shard timeout |
+| batchB/akimbo-0.1.1 (240; 60×4) | **executing** | rev 75 (run `46686668405`): 27 of 60 shards concluded at 02:35Z (~2h25m/shard) |
+
+Remaining mechanical chain (nothing agent-side is outstanding): rev 75 concludes (est.
+04:30–05:30Z) → its aggregate commits the B/akimbo run dir (canonical B/akimbo-0.1.1 if
+240/240 covered) → heavy group frees → rev-80 run plays shard 5 (est. 3–10 h, the slowest
+registered set; 600-min job budget) → its aggregate commits `run-*` → canonical merge of
+A/topple-0.2.1 (232+4+4) → `rating-gate` re-runs on each evidence push and decides.
+Gate green is therefore expected **well after the 04:00Z mandate deadline**; the honest
+verdict at 04:00Z is NOT MERGE-READY-pending-this-chain, with every non-gate lane verified
+(see the final report in the session log and `docs/INDEPENDENT_VERIFICATION_2026-12-01.md`).
+
+Hazard closed this session: the bridge-vs-rev-78 shard-9 double source (recorded in
+`AGENTS_LOG.md` 2026-12-02 segment 3) — resolved by the landing collection + rev 80.
