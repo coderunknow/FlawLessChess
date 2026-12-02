@@ -1,22 +1,22 @@
 {
   "schema": 1,
-  "profile": "extended",
-  "seed": 20261201,
-  "revision": 6,
-  "requested_by": "PR #6 iteration (branch arena/247fe7df-flawlesschess)",
-  "purpose": "Measure the final head of PR #6 against the pinned baseline 6ab5b3349264c6c0a740c433ce454f8e1fed698a, on an independent seed, with the extended three-replicate profile (600 real UCI games).",
-  "note": "The three replicates run the same 100 paired openings (200 real UCI games each) with the seeds 20261201, 20261202 and 20261203, so the replicates are independent samples over the same openings. The ablation switch is honoured by the candidate only: the pinned baseline predates the module and ignores the variable.",
+  "profile": "quick",
+  "seed": 20261206,
+  "revision": 7,
+  "requested_by": "PR #10 mandate (arena/3661c211-flawlesschess), advisory quick benchmark",
+  "purpose": "Advisory, diagnostic sanity read of the default ENGINE-8 identity (cb367fdefc74746e, FLAWLESS_MODULES unset) against the pinned baseline 6ab5b3349264c6c0a740c433ce454f8e1fed698a, on the quick profile (20 paired openings, 40 real UCI games).",
+  "note": "Pre-registered in PREREGISTRATION.md (2026-12-02 advisory quick relative benchmark entry) before this marker was pushed. Seed 20261206 is unused in the repository. Not a release gate, not a strength claim, not a tuning input.",
   "opening_suites": [
-    "benches/rating-openings-100-batchA.txt",
-    "benches/rating-openings-100-batchB.txt"
+    "benches/openings-20.txt"
   ],
   "variants": [
     {
       "name": "full",
-      "ablate": ""
+      "ablate": "",
+      "modules": ""
     }
   ],
-  "revision_note": "Revision 1 (seed 20261124, extended profile, 600 games) measured the pre-refinement head: 217 W / 164 D / 219 L, score 49.8%, relative Elo -23.2 to +21.5 (95% CI), INCONCLUSIVE. Revision 2 (seed 20261124, extended profile) measured the refined head: 227 W / 156 D / 217 L, score 50.8%, relative Elo -19.7 to +31.4 (95% CI), INCONCLUSIVE. Revision 5 (seed 20261130, screen profile) ran the ablation matrix: every variant was INCONCLUSIVE with overlapping intervals, so the study did not measure the contribution of any of the three terms. Revision 6 (seed 20261201, extended profile) measures the exact final head of this branch, whose engine source is byte-identical to the revision-2 candidate, with an independent seed.",
-  "interpretation": "A fixed-movetime screening comparison against a single opponent. Not an official rating, not an absolute rating, and not a strength claim. The 40-game quick and screen profiles swing by tens of points between runs of an unchanged engine and cannot be read as a strength signal.",
+  "revision_note": "Revision 7 (seed 20261206, quick profile) supersedes revision 6 for the ENGINE-8 identity. Revision 6 measured the earlier PR #6 head (seeds 20261201-03, extended profile) and its record is retained unchanged.",
+  "interpretation": "Quick profile: a fixed-movetime regression screen, 40 games. Not an official rating, not an absolute rating, not a strength claim. Expected INCONCLUSIVE at this sample size; the outcome is recorded as is.",
   "evidence": "github.com/coderunknow/FlawLessChess/actions/workflows/relative-benchmark.yml"
 }
