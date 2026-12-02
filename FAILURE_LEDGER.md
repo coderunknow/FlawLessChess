@@ -1519,3 +1519,13 @@ For future checks, retain raw logs at a tracked repository path or state `UNAVAI
 - Attempted: PyPI `rustc-bin` 1.100.1 (no `librustc_driver`, cannot run), `rustc-bin` 1.100.0.post3 (same), npm
   `rustc` 1.74 (a JS wrapper, not a compiler). None usable. No compile was run in this phase.
 - Consequence: no local compile, test, clippy, or bench evidence in this phase. Hosted CI is the verification path.
+
+## 2026-12-02 — Run-table regeneration against the wrong ref (mandate phase)
+
+- Symptom: CI `Python harness` failed `test_run_table.py` (STATUS.md note said `0c97771`, CI expected `fb52308`).
+- Cause: `scripts/refresh_run_table.py` hard-codes `BRANCH = "arena/247fe7df-flawlesschess"`. The local clone had no
+  `origin/arena/247fe7df-flawlesschess` ref, so `--write` fell back to `HEAD` and rewrote the note. CI resolves the
+  branch from fetched history and was correct.
+- Fix: restored the STATUS.md note from `be1dc55` (a forward commit; history not rewritten). Fetched the missing ref
+  locally before any further `--check`/`--write`. Rule: run the refresh tools only after
+  `git fetch origin +refs/heads/arena/247fe7df-flawlesschess:refs/remotes/origin/arena/247fe7df-flawlesschess`.
