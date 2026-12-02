@@ -40,10 +40,17 @@ BRANCH = "arena/247fe7df-flawlesschess"
 def _resolve_branch_ref() -> str:
     """Resolve the branch to a rev that `git log`/`rev-list` accept here.
 
+    Order matters, and remote-tracking refs must win over local ones. A local
+    branch of the same name is only a *cache* of wherever the developer last
+    left it: in this workspace it pointed at ``main`` while the real branch had
+    dozens of commits, and taking it first made ``--check`` compare the table
+    against an unrelated tree (it reported a stale row that was in fact
+    correct, and a ``--write`` would have committed that wrong note).
+
     CI checkouts are detached (pull_request: refs/pull/N/merge) and may carry
     only remote-tracking refs or just the merge commit, so fall back through
-    the usual spellings before failing. The table must be reproducible on CI,
-    not only on a developer clone with the branch checked out.
+    the merge commit's second parent before failing. The table must be
+    reproducible on CI, not only on a developer clone.
     """
 
     def ok(rev: str) -> bool:
@@ -56,11 +63,27 @@ def _resolve_branch_ref() -> str:
         )
         return proc.returncode == 0
 
-    for cand in (BRANCH, f"origin/{BRANCH}", f"refs/remotes/origin/{BRANCH}"):
+    # The branch this checkout is actually on wins: the table describes the
+    # work in front of us, not some other branch that happens to be lying
+    # around. Refreshing a different branch's table is exactly the bug above.
+    current = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=120,
+    ).stdout.strip()
+    candidates = []
+    if current and current != "HEAD":
+        candidates.append(current)
+        candidates.append(f"origin/{current}")
+    candidates += [f"origin/{BRANCH}", f"refs/remotes/origin/{BRANCH}",
+                   f"refs/heads/{BRANCH}", "HEAD^2"]
+    for cand in candidates:
         if ok(cand):
             return cand
-    if ok("HEAD^2"):  # pull_request merge commit: second parent = branch tip
-        return "HEAD^2"
+    # A shallow CI checkout can be a detached HEAD with no branch ref at all.
+    # The commit being tested is then simply HEAD; using it is correct, whereas
+    # falling through to a branch *name* fails on an unknown revision.
+    if ok("HEAD"):
+        return "HEAD"
     return BRANCH  # let git() fail with its usual diagnostic
 
 
