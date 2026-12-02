@@ -1564,6 +1564,84 @@ mod draw_rule_tests {
         pos.make_move(m);
     }
 
+    /// Root search restricted to a single move: that move is the only root move, so it is
+    /// searched with the full window and its score is its exact value.
+    fn run_restricted(pos: &mut Position, mv: Move, depth: i32) -> SearchResult {
+        let mut tt = TranspositionTable::new(4);
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits {
+            max_depth: depth,
+            ..SearchLimits::default()
+        }));
+        let mut s = Searcher::new(&mut tt, &stop, limits);
+        s.search_root(pos, Some(vec![mv]), 1, &mut |_| {})
+    }
+
+    /// Positions from the Batch A rating opening list (after the listed moves).
+    const POSITIONS: [&str; 6] = [
+        // Ruy Lopez Berlin
+        "r1bqkb1r/pppp1ppp/2n2n2/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+        // Italian Game
+        "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+        // Scotch Game
+        "r1bqkbnr/pppp1ppp/2n5/8/3NP3/8/PPP2PPP/RNBQKB1R b KQkq - 0 4",
+        // Petroff Defence
+        "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        // Philidor Defence
+        "rnbqkbnr/ppp2ppp/3p4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3",
+        // Vienna Game
+        "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3",
+    ];
+
+    /// The exact value of every legal root move at `depth`, found by restricting the root to that
+    /// move. Returns (best value, best move).
+    fn best_single_move(pos: &mut Position, depth: i32) -> (i32, Move) {
+        let legal = generate_legal(pos);
+        let mut best = i32::MIN;
+        let mut best_move = Move::NULL;
+        for mv in legal.moves[..legal.len].iter().copied() {
+            let mut p = pos.clone();
+            let r = run_restricted(&mut p, mv, depth);
+            if r.score_cp > best {
+                best = r.score_cp;
+                best_move = mv;
+            }
+        }
+        (best, best_move)
+    }
+
+    /// Regression (PVS scout, review of PR #2 commit 708d53c, verified absent in PR #10 when this
+    /// was ported): the PVS scout searches later moves with the null window, and its score is a
+    /// bound. The root score must still equal the value of the best single move.
+    #[test]
+    fn root_score_equals_best_single_move_score() {
+        for fen in POSITIONS {
+            let mut pos = Position::from_fen(fen).expect("test FEN");
+            let root = run(&mut pos, 2);
+            let (best, best_move) = best_single_move(&mut pos.clone(), 2);
+            assert_eq!(
+                root.score_cp, best,
+                "root score {} is not the value of the best move {} ({}); the PVS scout bound was used as a move score",
+                root.score_cp, best, best_move
+            );
+        }
+    }
+
+    /// Regression: the root must choose the move with the best exact value (see above).
+    #[test]
+    fn root_move_is_the_best_move() {
+        for fen in POSITIONS {
+            let mut pos = Position::from_fen(fen).expect("test FEN");
+            let root = run(&mut pos, 2);
+            let (_best, best_move) = best_single_move(&mut pos.clone(), 2);
+            assert_eq!(
+                root.best_move, best_move,
+                "root chose {} but the best move is {}",
+                root.best_move, best_move
+            );
+        }
+    }
+
     fn run(pos: &mut Position, depth: i32) -> SearchResult {
         let mut tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
