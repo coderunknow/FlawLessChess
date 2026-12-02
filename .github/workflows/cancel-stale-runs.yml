@@ -285,7 +285,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import json, os, subprocess, sys
+          import json, os, subprocess, sys, time
 
           sys.path.insert(0, "scripts")
           import screen_gate
@@ -326,6 +326,8 @@ jobs:
                   return None
 
           cancelled, kept = [], []
+          # A failed cancel request is a failure, not a warning (fail closed).
+          failures = []
           for run in pending[:-1]:
               rid, sha = run["id"], run.get("head_sha") or ""
               verdict = measures_nothing(sha)
@@ -340,18 +342,27 @@ jobs:
                   capture_output=True, text=True)
               if out.returncode != 0:
                   kept.append(rid)
-                  print(f"::warning::screen-cleanup: cancel of {rid} failed: {out.stderr[:200]}")
+                  failures.append(f"cancel request for superseded screen {rid} failed: {out.stderr[:200]}")
                   continue
               cancelled.append(rid)
               print(f"screen-cleanup: cancelled superseded screen {rid} ({sha[:7]})")
 
-          failures = []
+          # 202 Accepted means the run stops asynchronously, so poll to a terminal state
+          # within a bounded window. Success requires completed with conclusion cancelled.
           for rid in cancelled:
-              after = api(f"/repos/{repo}/actions/runs/{rid}")
-              status = (after or {}).get("status")
-              print(f"screen-cleanup verify {rid}: status={status}")
-              if status in ("pending", "queued", "in_progress"):
-                  failures.append(f"run {rid} still {status} after a successful cancel request")
+              deadline = time.monotonic() + 180
+              while True:
+                  after = api(f"/repos/{repo}/actions/runs/{rid}") or {}
+                  status, conclusion = after.get("status"), after.get("conclusion")
+                  print(f"screen-cleanup verify {rid}: status={status} conclusion={conclusion}")
+                  if status == "completed":
+                      if conclusion != "cancelled":
+                          failures.append(f"run {rid} completed with conclusion {conclusion!r}, not cancelled")
+                      break
+                  if time.monotonic() >= deadline:
+                      failures.append(f"run {rid} still {status} 180s after a successful cancel request")
+                      break
+                  time.sleep(10)
           print(f"screen-cleanup: cancelled={cancelled} kept={kept} "
                 f"current={pending[-1]['id'] if pending else None}")
           for message in failures:
