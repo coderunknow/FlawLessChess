@@ -838,10 +838,21 @@ def load_batch(paths: list[str], focus: str) -> dict[str, list[dict]]:
         raise EvidenceError("gate requires per-anchor games files for each batch")
     out = {}
     for p in paths:
-        # name syntax: 'anchor=path/to/file.jsonl', else derived from filename
-        # '<anchor>.games.jsonl' / '<anchor>.jsonl'.
+        # name syntax: 'anchor=path/to/file.jsonl' (the documented form) or the
+        # 'anchor:path' spelling the --games help text has always advertised.
+        # The '=' form is tried first: Windows paths contain ':' in the drive
+        # letter ("C:\\..." would otherwise split into anchor "C").
+        named = None
         if "=" in p:
             name, path = p.split("=", 1)
+            named = (name, path)
+        elif ":" in p and not os.path.exists(p) and os.path.exists(p.split(":", 1)[1]):
+            name, path = p.split(":", 1)
+            named = (name, path)
+        if named is not None:
+            name, path = named
+            if not name:
+                raise EvidenceError(f"empty anchor name for {p!r}")
         else:
             path = p
             name = os.path.basename(p)
@@ -868,7 +879,8 @@ def main() -> int:
 
     pb = sub.add_parser("batch", help="per-batch estimate")
     pb.add_argument("--games", nargs="+", required=True,
-                    help="games.jsonl per anchor, named <anchor>.games.jsonl or anchor:path")
+                    help="games.jsonl per anchor, named <anchor>.games.jsonl or "
+                         "<anchor>=<path> (the 'anchor:path' spelling is also accepted)")
     pb.add_argument("--anchor-json", required=True)
     pb.add_argument("--focus", required=True)
     pb.add_argument("--bootstrap", type=int, default=10000)

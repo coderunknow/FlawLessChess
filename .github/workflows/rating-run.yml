@@ -343,6 +343,24 @@ jobs:
                   }
               if schedule_map != expected_schedule_map:
                   fail("dispatch schedule-index map differs from recomputed missing schedule slots")
+              # A recovery dispatch must cover EVERY shard that is still short
+              # of games, not merely be internally consistent about the shards
+              # it names. Revision 77 dispatched shard 5 alone because it
+              # asserted shard 9 had already been collected; the collection run
+              # it named (run-46686639799) does not exist, so those four games
+              # were never counted. The map above was verified against
+              # evidence for the named shards and said nothing about the ones
+              # left out, so a dispatch that could never complete a canonical
+              # set passed the gate. Refuse to run games that cannot finish the
+              # set: this is a plan-integrity check, not a measurement change.
+              if recovery:
+                  from make_batch_dispatch import uncovered_recovery_shards
+                  uncovered = uncovered_recovery_shards(indices, missing_by_shard)
+                  if uncovered:
+                      fail(f"recovery dispatch leaves {sorted(uncovered)} short of games "
+                           f"({ {k: len(v) for k, v in uncovered.items()} } slots missing); "
+                           f"a recovery must cover every still-missing shard, "
+                           f"recomputed from committed evidence")
 
 
           # --- engine hash policy ---
@@ -448,7 +466,15 @@ jobs:
     needs: resolve
     if: needs.resolve.outputs.run == 'true' || needs.resolve.outputs.run == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    # Shard jobs play 4 sequential games at 40/15 wall-clock. The slowest
+    # observed set (A/topple-0.2.1 schedule slots 20-23) needs more than
+    # 350 minutes and was killed by this job timeout twice (2026-12-01
+    # 22:29Z, dispatch revision 74 execution run 46686639799; the slots
+    # were never counted). The job timeout is scheduling mechanics, not
+    # measurement identity: it does not touch seeds, slots, suites, the
+    # frozen target or game bytes. 600 minutes covers 4 games x ~2h
+    # worst-case wall-clock with headroom.
+    timeout-minutes: 600
     strategy:
       fail-fast: false
       # Heavy-workload budget (docs/WORKFLOW_CONCURRENCY.md): cap aggregate

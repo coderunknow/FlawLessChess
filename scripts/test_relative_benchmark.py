@@ -394,6 +394,49 @@ def test_replicates_with_different_ablation_masks_cannot_be_combined() -> None:
         check(any("ablation masks differ" in e for e in result["validation_errors"]),
               "the mixed ablation mask is reported as a validation error")
 
+        # Mixed opt-in module masks (FLAWLESS_MODULES) are equally incombinable:
+        # a module-ON replicate and a default-off replicate measure different engines.
+        for run_no in (1, 2, 3):
+            run = root / f"replicate-{run_no}"
+            manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+            manifest["flawless_ablate"] = ""
+            manifest["flawless_modules"] = "" if run_no != 2 else "king_danger"
+            (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        out = Path(td) / "aggregate-mixed-modules"
+        code = rb.aggregate_runs(Namespace(runs_root=str(root), out=str(out), bootstrap_seed=76))
+        result = json.loads((out / "aggregate-summary.json").read_text(encoding="utf-8"))
+        check(code != 0, "replicates under different module masks cannot be combined")
+        check(not result["valid"], "mixed module masks invalidate the aggregate")
+        check(any("module masks differ" in e for e in result["validation_errors"]),
+              "the mixed module mask is reported as a validation error")
+
+
+def test_candidate_env_identity_records_both_switches() -> None:
+    """The manifest identity records FLAWLESS_ABLATE and FLAWLESS_MODULES exactly as set."""
+    import os as _os
+
+    saved = {k: _os.environ.get(k) for k in ("FLAWLESS_ABLATE", "FLAWLESS_MODULES")}
+    try:
+        _os.environ["FLAWLESS_ABLATE"] = "space"
+        _os.environ["FLAWLESS_MODULES"] = "king_danger"
+        identity = rb.candidate_env_identity()
+        check(identity["flawless_ablate"] == "space", "the ablate mask is recorded verbatim")
+        check(identity["flawless_modules"] == "king_danger", "the module mask is recorded verbatim")
+        check(identity["flawless_ablate_applies_to"] == "candidate only", "ablate applies_to candidate")
+        check(identity["flawless_modules_applies_to"] == "candidate only", "modules applies_to candidate")
+        del _os.environ["FLAWLESS_ABLATE"]
+        del _os.environ["FLAWLESS_MODULES"]
+        identity = rb.candidate_env_identity()
+        check(identity["flawless_ablate"] == "" and identity["flawless_modules"] == "",
+              "unset switches are recorded as empty strings, not missing fields")
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                _os.environ.pop(k, None)
+            else:
+                _os.environ[k] = v
+
 
 def main() -> int:
     test_openings_are_verified_and_shuffle_reproducible()
@@ -406,6 +449,7 @@ def main() -> int:
     test_opening_order_digest_is_verified_before_aggregation()
     test_missing_opening_order_digest_is_rejected()
     test_replicates_with_different_ablation_masks_cannot_be_combined()
+    test_candidate_env_identity_records_both_switches()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
 

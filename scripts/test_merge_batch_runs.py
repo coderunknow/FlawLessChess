@@ -83,7 +83,7 @@ def write_run(name, games, man, shard_ids=None):
         json.dump(man, f)
 
 
-def run_merge(expected_games, expect_fail=False, suite=None):
+def run_merge(expected_games, expect_fail=False, suite=None, expect_runs=2):
     out = os.path.join(ROOT, "canon")
     shutil.rmtree(out, ignore_errors=True)
     r = subprocess.run([sys.executable, "scripts/merge_batch_runs.py",
@@ -99,10 +99,9 @@ def run_merge(expected_games, expect_fail=False, suite=None):
     canon = [json.loads(l) for l in open(os.path.join(out, "games.jsonl"))]
     man = json.load(open(os.path.join(out, "manifest.json")))
     assert [g["schedule_index"] for g in canon] == list(range(expected_games))
-    assert man["n_counted"] == expected_games and man["n_runs"] == 2
-    assert man["merged_sha256"] == hashlib.sha256(
-        open(os.path.join(out, "games.jsonl"), "rb").read()
-        .replace(b"\r\n", b"\n")).hexdigest()
+    assert man["n_counted"] == expected_games and man["n_runs"] == expect_runs, \
+        f"n_counted={man['n_counted']} n_runs={man['n_runs']} (expected {expected_games}/{expect_runs})"
+    assert man["merged_sha256"] == ve.sha256_file(os.path.join(out, "games.jsonl"))
     return r.stdout.strip()
 
 
@@ -184,6 +183,40 @@ reset_runs()
 write_run("run-1", [game(i, 50, 2) for i in range(50)], manifest())
 write_run("run-2", [game(i, 50, 2) for i in range(50, 100)], manifest())
 print("case9 (unregistered shape) OK:", run_merge(2040, expect_fail=True))
+
+# 10. THE PRODUCTION SHAPE of A/topple-0.2.1: one base run holding 58 of 60
+# shards (232 games) plus two separate 4-game recovery runs for the shards that
+# were cancelled, merged into one 240-game canonical set. This is the exact
+# arrangement the campaign is queued for, and it was untested: cases 8 and 9
+# only ever split a set evenly in two. Duplicate detection is what makes the
+# recovery path safe, so it must be proven to ACCEPT a disjoint recovery and
+# still REJECT a recovery that overlaps the base run.
+reset_runs()
+covered = [i for i in range(240) if i // 4 not in (5, 9)]
+SID = "confirmatory-A-topple-0.1.1-{}"
+write_run("run-base-46216998860", [game(i, 60, 4) for i in covered], manifest(),
+          shard_ids=sorted({SID.format(i // 4) for i in covered}))
+# A partial run declares only the shard it actually played, which is what the
+# fixture's width heuristic cannot infer from three games.
+write_run("run-recovery-1", [game(i, 60, 4) for i in range(20, 24)], manifest(),
+          shard_ids=[SID.format(5)])
+write_run("run-recovery-2", [game(i, 60, 4) for i in range(36, 40)], manifest(),
+          shard_ids=[SID.format(9)])
+print("case10 (58-shard base + 2 recovery runs) OK:", run_merge(240, expect_runs=3))
+
+# ...and one overlapping slot must still be fatal, or a re-run of a counted
+# slot could silently double-count into the canonical set.
+reset_runs()
+write_run("run-base-46216998860", [game(i, 60, 4) for i in covered], manifest(),
+          shard_ids=sorted({SID.format(i // 4) for i in covered}))
+write_run("run-recovery-1", [game(i, 60, 4) for i in range(20, 24)], manifest(),
+          shard_ids=[SID.format(5)])
+# Replaying a slot the recovery itself already counted must be fatal: this is
+# "never re-run counted slots" checked at the merge boundary, where a
+# double-count would otherwise inflate the set that feeds the rating gate.
+write_run("run-recovery-2", [game(i, 60, 4) for i in range(36, 40)]
+          + [game(37, 60, 4)], manifest(), shard_ids=[SID.format(9)])
+print("case11 (recovery re-counts a schedule slot) OK:", run_merge(240, expect_fail=True))
 
 shutil.rmtree(ROOT, ignore_errors=True)
 print("merge_batch_runs self-test: ALL CASES PASS")

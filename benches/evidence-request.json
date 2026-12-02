@@ -1,25 +1,6 @@
 {
- "schema": 1,
- "revision": 17,
- "description": "ENGINE-4 confirmatory batch A, anchor akimbo-0.1.1 (\u00a78.3 replacement) \u2014 RECOVERY COLLECTION for dispatch revision 68's execution run 46573997411: shards 5 and 11 (schedule slots 20-23 and 44-47, 8 games) completed successfully; shard 35 (slots 140-143) was cancelled by the shard job's 350-minute timeout and uploaded a partial artifact that collect_completed_shards.py must exclude (fail closed). Revision 17 is the corrected rev-15/16 collection: rev 15 failed because its run entry OMITTED the required `run_id` key (the bridge died on a silent KeyError before any artifact work), and rev 16 re-fired that malformed marker unchanged. The entry now carries run_id 46573997411; the bridge gained an annotation-producing preflight (scripts/validate_evidence_request.py) so this entry class can never fail silently again. This revision collects ONLY the two completed shard artifacts as a separate run-* evidence directory (registered rule: recovery is represented by a separate run-* directory; never re-run counted slots). The 228 games of run-46218811120 stay committed evidence and are not re-collected. Slots 140-143 remain genuinely missing and will be re-dispatched after this collection lands. Canonical merge to benches/evidence/batchA/akimbo-0.1.1/ runs only after the full schedule 0..59 is covered exactly once (228 + 8 + 4 = 240). Identities: engine bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329 (frozen target cb7242cbb9a88a17e9c1a2b11437a507733e46eb), suite A 2c4a54d8a16f36d597cb2378ff74c1faafc636568647a257313274bd0969fc96, clock 40/900.0.",
- "runs": [
-  {
-   "purpose": "confirmatory",
-   "batch": "A",
-   "anchor_id": "akimbo-0.1.1",
-   "white_engine": "flawless",
-   "black_engine": "akimbo-0.1.1",
-   "engine_sha256": "bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329",
-   "opening_suite_sha256": "2c4a54d8a16f36d597cb2378ff74c1faafc636568647a257313274bd0969fc96",
-   "tc_moves": 40,
-   "tc_seconds": 900.0,
-   "shard_count": 60,
-   "shard_indices": [
-    5,
-    11
-   ],
-   "evidence_out": "benches/evidence/confirmatory/batchA/akimbo-0.1.1/run-46573997411",
-   "run_id": 46573997411
-  }
- ]
+  "schema": 1,
+  "revision": 19,
+  "description": "ENGINE-4 confirmatory batch A, anchor topple-0.2.1 (\u00a78.3) \u2014 CORRECTION of revision 18. Revision 18 asked for the collection of dispatch revision 74's execution run 46686639799 shard 9 (schedule slots 36-39, 4 games) into benches/evidence/confirmatory/batchA/topple-0.2.1/run-46686639799. That collection never landed: the run-46686639799 directory does not exist anywhere in the tree or its history, canonical evidence holds 58 of 60 shards (232 of 240 games), and the missing shards are exactly 5 (slots 20-23) and 9 (slots 36-39). Revision 77's dispatch of shard 5 alone was therefore short by 4 games and has been withdrawn; dispatch revision 78 re-dispatches both shards. This revision carries NO runs: there is no artifact to collect, and fabricating a run directory is not an option. Collection of the new run-* directories happens only after dispatch revision 78's shards complete, under the registered rule (recovery is a separate run-* directory; never re-run counted slots; canonical merge only when schedule 0..59 is covered exactly once, 232 + 4 + 4 = 240). Identities: engine bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329 (frozen target cb7242cbb9a88a17e9c1a2b11437a507733e46eb), suite A 2c4a54d8a16f36d597cb2378ff74c1faafc636568647a257313274bd0969fc96, clock 40/900.0.",
+  "runs": []
 }

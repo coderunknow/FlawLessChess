@@ -13,15 +13,22 @@
 # Hard safety rules (fail closed):
 #   1. It acts ONLY on the exact run ids listed in benches/cancel-stale-runs.json
 #      and only while the run's head_sha still matches the recorded one.
-#   2. A run that is `in_progress` is NEVER touched: encountering one is a hard
-#     error (the running campaign must not be cancelled).
+#   2. A run that is `in_progress` is NEVER touched. It is reported and left
+#     alone rather than aborting the drain: a run can start between the marker
+#     snapshot and this job waking up, and failing on that race would cancel
+#     nothing instead of everything else.
 #   3. A run whose head_sha drifted from the recorded value is a hard error.
 #   4. Already cancelled/completed runs are skipped (idempotent re-runs).
-#   5. Deliberate top-commit gate (same pattern as the rating-run resolve gate):
-#     the tool runs only when the TOP commit of the push touches
-#     benches/cancel-stale-runs.json, so ordinary pushes are no-ops.
+#   5. Deliberate top-commit gate: the tool runs only when the commit that was
+#     checked out has a parent and that commit touches
+#     benches/cancel-stale-runs.json. The parent is resolved explicitly and an
+#     unresolvable parent is a HARD ERROR — ranging over a bare `HEAD~1..HEAD`
+#     degrades to an empty diff in a shallow/detached checkout, and empty output
+#     used to be read as a no-op, which silently turned every real cancellation
+#     into a success (2026-12-01, 72 unactioned marker entries).
 #   6. No benchmark machinery here: this workflow never builds engines, plays
 #     games or aggregates evidence (the concurrency policy test enforces this).
+#   7. It carries NO concurrency group: see the note at the concurrency block.
 #
 # Every cancellation is recorded in the run's log and in
 # docs/GATE_COMPLETION_RUNBOOK.md; the cancelled runs remain visible in the
@@ -29,18 +36,40 @@
 
 name: cancel-stale-runs
 
-# concurrency-policy: light-utility
-concurrency:
-  group: flawlesschess-light-cancel-stale-runs
-  queue: max
-  cancel-in-progress: false
+# concurrency-policy: light-ci
+#
+# NO concurrency group, on purpose. This job is a drainer: it must never be
+# serialized behind the queue it drains, and `queue: max` retains every pending
+# arrival. Grouping it was actively harmful — with the every-push trigger it
+# accumulated 32 pending `cancel-stale-runs` runs, each one waiting on the run
+# ahead of it while the group they were meant to drain sat untouched. Being
+# group-free is safe precisely because the job is idempotent and fail-closed:
+# it acts only on exact run ids whose head_sha still matches, never touches an
+# `in_progress` run, skips already-cancelled runs, and re-reads every
+# cancellation it requests. Two concurrent instances therefore converge on the
+# same state instead of racing. `ci.yml` is group-free for the same reason.
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/cancel-stale-runs.yml"
-      - "benches/cancel-stale-runs.json"
+  # Re-arm on EVERY push. The queue this drains is fed by pushes of every
+  # kind: each push to the PR branch creates a `rating-run` dispatch screen and
+  # a `Relative strength benchmark` screen, and most of them measure nothing
+  # (docs, evidence, scheduling markers) yet hold the shared retained heavy
+  # queue ahead of the campaign. Path-filtering this trigger to the marker file
+  # meant the cleanup only ran when a human remembered to edit the marker, so
+  # the queue grew whenever ordinary work was pushed — 58 unfinished runs by
+  # 23:50Z on 2026-12-01, the oldest pending since 17:21Z. Running it on every
+  # push costs one short job; the top-commit gate below exits in seconds when
+  # the top commit does not touch the marker, and the screen cleanup is proved
+  # per candidate run.
+  #
+  # Path-filtered to the two files that can change what it does, on purpose.
+  # An every-push trigger was tried and reverted the same hour: the top-commit
+  # gate below only acts when the TOP commit touches the marker, so every
+  # ordinary push produced a no-op run, and 32 of them were pending by 00:10Z.
+  # A drainer that adds 32 runs to the queue to drain the queue is the
+  # amplification this workflow exists to remove. Re-arming on every push is
+  # what `workflow_dispatch` is for.
   push:
     paths:
       - ".github/workflows/cancel-stale-runs.yml"
@@ -62,7 +91,9 @@ jobs:
           # commit with its parent, and those commits are PR-branch history that
           # the default depth-1 clone does not contain — without it every run is
           # "not available locally" and the cleanup silently does nothing. It
-          # also serves this job's HEAD~1..HEAD top-commit gate.
+          # also serves this job's own top-commit gate below, which resolves the
+          # checked-out commit and its parent explicitly instead of ranging over
+          # a bare `HEAD~1..HEAD` whose empty diff reads as a no-op.
           # NOTE: exactly ONE fetch-depth key — a duplicate mapping key is
           # accepted by PyYAML but rejected by GitHub's workflow parser, which
           # fails every run of this workflow with zero jobs (observed
@@ -76,20 +107,49 @@ jobs:
           python3 - <<'PY'
           import json, os, subprocess, sys
 
-          repo = os.environ["GITHUB_REPOSITORY"]
+          sys.path.insert(0, "scripts")
+          import screen_gate
 
-          # (5) deliberate top-commit gate
-          diff = subprocess.run(
-              ["git", "diff", "--name-only", "HEAD~1", "HEAD", "--",
-               "benches/cancel-stale-runs.json"],
-              capture_output=True, text=True)
-          if not diff.stdout.strip():
-              print("top commit does not touch benches/cancel-stale-runs.json — no-op")
-              sys.exit(0)
+          repo = os.environ["GITHUB_REPOSITORY"]
 
           def fail(msg):
               print(f"::error::cancel-stale-runs: {msg}")
               sys.exit(1)
+
+          # (5) deliberate top-commit gate
+          #
+          # Diff the commit that was actually checked out against its parent,
+          # and FAIL CLOSED when that parent cannot be resolved. The previous
+          # revision ranged over a bare `HEAD~1..HEAD`, which is only the top
+          # commit while HEAD happens to be the tip: in a detached, shallow or
+          # advanced checkout the range degrades to an EMPTY diff, and empty
+          # output was read as "top commit does not touch the marker — no-op".
+          # That silently turned every real cancellation into a success, which
+          # is exactly how the stale-run marker grew to 72 unactioned entries
+          # while this tool kept reporting done (2026-12-01). An unreadable
+          # parent is not a reason to skip a cleanup that was asked for: it is
+          # a reason to stop and say so.
+          head = subprocess.run(
+              ["git", "rev-parse", "HEAD"], capture_output=True, text=True)
+          if head.returncode != 0 or not head.stdout.strip():
+              fail(f"cannot resolve the checked-out commit: {head.stderr[:300]}")
+          head = head.stdout.strip()
+          parent = subprocess.run(
+              ["git", "rev-parse", f"{head}~1"], capture_output=True, text=True)
+          if parent.returncode != 0 or not parent.stdout.strip():
+              fail(f"cannot resolve the parent of {head[:12]} — refusing to decide "
+                   f"whether this is a deliberate dispatch (fetch-depth: 0 should "
+                   f"have made it resolvable): {parent.stderr[:300]}")
+          diff = subprocess.run(
+              ["git", "diff", "--name-only", parent.stdout.strip(), head, "--",
+               "benches/cancel-stale-runs.json"],
+              capture_output=True, text=True)
+          if diff.returncode != 0:
+              fail(f"diff {parent.stdout.strip()[:12]}..{head[:12]} failed: "
+                   f"{diff.stderr[:300]}")
+          if not diff.stdout.strip():
+              print(f"top commit {head[:12]} does not touch benches/cancel-stale-runs.json — no-op")
+              sys.exit(0)
 
           try:
               marker = json.load(open("benches/cancel-stale-runs.json"))
@@ -129,7 +189,17 @@ jobs:
                   fail(f"run {rid}: head_sha drifted: {got} != {want}")
               status = run.get("status")
               if status == "in_progress":
-                  fail(f"run {rid} is in_progress — refusing to touch a running campaign")
+                  # NEVER touched — but not fatal either. The marker is derived
+                  # from a live queue snapshot, so a run can legitimately start
+                  # between the snapshot and this job waking up (runners are
+                  # granted asynchronously). Failing here would abort the whole
+                  # drain and cancel nothing, which is how a single raced run
+                  # would block 84 others. The rule is "never touch a running
+                  # campaign", not "abort if one is running": leave it alone,
+                  # say so, and drain the rest.
+                  skipped.append((rid, status, run.get("conclusion")))
+                  print(f"run {rid}: {status} — a running campaign is never touched; left alone")
+                  continue
               if status == "pending":
                   # A run held by the heavy-benchmark RETAINED queue reports
                   # `pending`, not `queued`. The previous revision treated only
@@ -202,6 +272,9 @@ jobs:
           python3 - <<'PY'
           import json, os, subprocess, sys
 
+          sys.path.insert(0, "scripts")
+          import screen_gate
+
           repo = os.environ["GITHUB_REPOSITORY"]
 
           def api(path: str):
@@ -225,28 +298,17 @@ jobs:
               sys.exit(0)
 
           skip_suffixes = (".md",)
-          skip_prefixes = ("docs/", "benches/evidence/", "benches/diagnostics/", ".github/")
-          skip_exact = {
-              "PREREGISTRATION.md", "AGENTS_LOG.md", "MERGE_REPORT.md",
-              "benches/evidence-request.json", "benches/dispatch.json",
-              "benches/cancel-stale-runs.json", "benches/gate-plan.json",
-          }
-
+          # The "what counts as code" decision is scripts/screen_gate.py's --
+          # the same one the screen itself uses, so the gate that skips a
+          # screen and this cleanup that cancels a superseded one can never
+          # disagree about which commits measure something.
           def measures_nothing(sha: str):
-              """False when the screen's own gate would classify the top commit run=false."""
-              diff = subprocess.run(
-                  ["git", "diff", "--name-only", f"{sha}~1", sha],
-                  capture_output=True, text=True)
-              if diff.returncode != 0:
-                  return None  # cannot verify -> leave alone
-              for path in (p for p in diff.stdout.split() if p):
-                  if path == "benches/benchmark-request.json":
-                      return False  # a marker push always runs
-                  if path in skip_exact or path.startswith(skip_prefixes) \
-                          or path.endswith(skip_suffixes):
-                      continue
-                  return False
-              return True
+              """True when the screen's own gate would classify this commit run=false."""
+              try:
+                  return not screen_gate.decide(sha)
+              except screen_gate.Unreadable as exc:
+                  print(f"screen-cleanup: {sha[:7]}: {exc} -- left alone")
+                  return None
 
           cancelled, kept = [], []
           for run in pending[:-1]:

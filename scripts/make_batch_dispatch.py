@@ -243,6 +243,28 @@ def read_committed_runs(
     return missing_by_shard
 
 
+def uncovered_recovery_shards(indices: list[int], missing_by_shard: dict[int, list[int]]) -> dict[int, list[int]]:
+    """Recovery shards that still need games but are NOT in this dispatch.
+
+    A recovery dispatch only makes progress if it covers every shard that is
+    still short of games. Dispatch revision 77 shipped shard 5 alone, on the
+    belief that shard 9 had already been collected; the collection run it
+    named (`run-46686639799`) does not exist in the tree, so shard 9's four
+    games were never counted and nothing in the gate noticed. The dispatch
+    verified the shards it DID name against recomputed evidence and said
+    nothing about the ones it left out.
+
+    Fail closed here instead: a dispatch that leaves a short shard behind
+    cannot complete a canonical set, so it must say so before it runs.
+    """
+    dispatched = set(indices)
+    return {
+        shard: missing
+        for shard, missing in sorted(missing_by_shard.items())
+        if shard not in dispatched
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hash", required=True, help="frozen engine binary SHA-256")

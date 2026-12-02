@@ -20,7 +20,7 @@ runs all `queued`. The fix bounds concurrency without losing any work.
 | **heavy-benchmark** | **64** (since 2026-12-01; was 16) | `rating-run.yml`, `relative-benchmark.yml` | shared `flawlesschess-heavy-benchmark-queue` |
 | **medium-integration** | **8** | `anchor-verify.yml`, `engine-probe.yml` | shared `flawlesschess-medium-integration-queue` |
 | **light-utility** | per-workflow | `evidence-bridge.yml`, `rating-gate.yml`, `anchor-research.yml`, `concurrency-smoke.yml` | private `flawlesschess-light-*` group each |
-| **light-ci** | unbounded, independent | `ci.yml` | none — stays responsive |
+| **light-ci** | unbounded, independent | `ci.yml`, `cancel-stale-runs.yml` | none — stays responsive |
 
 Budget rationale (2026-11-29, initial):
 
@@ -99,6 +99,42 @@ Medium workflows share `flawlesschess-medium-integration-queue` the same way.
 Light-utility workflows each get a private `flawlesschess-light-*` group with
 `queue: max` so burst pushes cannot stack duplicates of themselves (and
 evidence-bridge commits serialize instead of racing).
+
+## Draining the queue (`cancel-stale-runs.yml`)
+
+The retained queue keeps every request, which is the point — but on a
+long-lived PR the requests that *measure nothing* accumulate and each holds
+the shared group ahead of the campaign. `cancel-stale-runs.yml` is the only
+instrument that removes them, and on 2026-12-01 it was found inert in two
+independent ways while the queue filled to 58 unfinished runs:
+
+* **It could not decide.** Its top-commit gate ranged over a bare
+  `HEAD~1..HEAD`; in a detached, shallow or advanced checkout that range is
+  empty, and empty output was read as "does not touch the marker — no-op".
+  Every real cancellation therefore exited 0 having cancelled nothing, and the
+  marker grew to 72 unactioned entries. This is the same defect class as the
+  run-amplification gates above, surviving in the tool those gates rely on.
+  The gate now resolves the checked-out commit and its parent explicitly and
+  **fails closed** when either is unresolvable or the diff fails.
+* **It was configured to queue behind its own queue.** It carried a
+  `flawlesschess-light-*` group with `queue: max`, so a pending cleanup waited
+  on the cleanup ahead of it. Combined with an every-push trigger (tried and
+  reverted on 2026-12-02 within the hour) that accumulated **32 pending
+  `cancel-stale-runs` runs**, each waiting on the run ahead of it while the
+  group they were meant to drain sat untouched. A drainer must not be
+  serialized behind the queue it drains: the workflow is now classified
+  **light-ci and carries no concurrency group**, exactly like `ci.yml`. That is
+  safe only because the job is idempotent and fail-closed — exact run ids, the
+  run's `head_sha` must still match, `in_progress` is never touched, already
+  cancelled runs are skipped, and every requested cancellation is re-read and
+  required to have taken effect — so concurrent instances converge instead of
+  racing. Its trigger stays **path-filtered** to the workflow and the marker:
+  an every-push trigger turned into pure amplification.
+
+Scheduling-only: no shard, game, seed, threshold, evidence shape or queue
+serialization changes. Pinned by `scripts/test_workflow_concurrency.py`,
+including a dynamic replay that reproduces the empty-range signature in a
+shallow clone.
 
 ## Run-amplification gates (top-commit triggers)
 

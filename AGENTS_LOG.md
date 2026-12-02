@@ -1863,3 +1863,55 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
   retained-queue no-op placeholders); re-dispatched byte-identically as rev 74 (`570964d`,
   A/topple shards 5+9) and rev 75 (`fa0c54e`, B/akimbo 240, serial) as SEPARATE pushes (a combined
   push would let only the top marker resolve). Rev 74 entered execution ~16:42Z.
+
+## Session arena/bfb12564 — 2026-12-01 (UTC) segment 3 (23:55Z): sandbox recycle recovery + final-audit lane
+
+- The sandbox was re-cloned mid-session (~23:45Z): fresh `.git` at `6ab5b33`, working tree
+  preserved, pip state lost. Recovery: reinstalled `chess==1.11.2`/`pyyaml`
+  (--break-system-packages), `git fetch` + `git reset --hard origin/arena/247fe7df-flawlesschess`
+  (all session work is safe on the pushed refs — nothing unpushed was lost; the one in-flight
+  edit, the test_merge_identity digest fix, was independently landed upstream and is
+  functionally identical). Lesson recorded in MERGE_READINESS: push every milestone immediately.
+- Final-audit lane at `f74a624`/`cd22db9`: 29/29 local Python suites green (incl. the new
+  `test_screen_gate.py`, 38 checks); `refresh_run_table.py --check` OK; review threads 51/51
+  resolved (GraphQL re-verified). Hosted CI all-4-jobs green at `dd9bee7` (17:50Z) and
+  ZERO src/tests/Cargo/scripts changes since (diff = dispatch markers + shard-timeout workflow
+  + docs) — the code state is fully validated; f74a624+ CI runs are runner-starved behind the
+  campaign's 40 in-flight shard jobs and will complete as runners free.
+- PR #6 definition-of-done ledger + campaign ledger committed to MERGE_READINESS.md (items
+  1-4, 6-11 DONE with evidence; 5 = hosted CI re-run on final head draining; 12 = campaign
+  completing). Gate verify fails closed exactly on the first missing set
+  (`missing benches/evidence/batchA/topple-0.2.1/games.jsonl`) — expected incomplete-evidence
+  state, not a defect.
+- Campaign snapshot 23:55Z: rev 75 (B/akimbo 60 shards) executing 40-way + 20 queued behind
+  the hosted-runner ceiling (wave 1 ≈ 02:20Z, wave 2 ≈ 06:10Z); rev 77 (A/topple shard 5,
+  4 games) queued behind rev 75's run under the run-serial heavy queue. The remaining
+  schedule is hosted-runner wall-clock (~6.5 h), externally bounded; every mechanical step
+  after the last game is registered and automatic (evidence-bridge → try_merge_confirmatory
+  → rating-gate re-run per INDEPENDENT_VERIFICATION §5).
+
+## 2026-12-02 — king_danger lane (Candidate N screening delivery + independent adjudication)
+
+- Session context: sandbox recycled mid-work (branch pointer reset to `6ab5b33`, working tree
+  survived); recovery = backup edited files → `git reset --hard` to the PR tip → re-apply deltas.
+  The parallel session had independently registered and committed Candidate N
+  (`king_danger` module, default OFF) with 6 unit tests; the duplicate Candidate K amendment from
+  this session's workspace was DISCARDED (append-only integrity: exactly one registration, N).
+- Delivered (commit `d35988a`, merged into the PR branch): the screening plumbing the registered
+  Candidate N plan requires — `relative-benchmark.yml` `modules` dispatch input validated against
+  `MODULE_TERMS` (dedicated step; spec flows to the quick/screen matrix variant AND to the extended
+  candidate via the request-level `modules` output, enabling stage 1 AND stage 2 as registered);
+  `relative_benchmark.py` records `flawless_modules` (+ applies_to) in the run manifest and refuses
+  to combine replicates with differing module masks; resolver/regression tests extended.
+- Independent adjudication probe committed (`scripts/king_danger_probe.py` + test, registered in
+  `ci.yml`): seeded random legal walks from the two registered rating suites (never the trap
+  fixtures), activation statistics, exact whole-eval mirror symmetry, Stockfish-19-WASM
+  single-thread referee at fixed depth. Committed raw evidence (232 positions): 6 nonzero
+  (max 169 cp), zero mirror asymmetry, referee mean |err| 911.99 → 912.59 cp — a diagnostic, NOT a
+  strength claim.
+- Local validation at the merged tip: bench signature `4ba9e3cc338dcba7` (ENGINE-7 intact),
+  `cargo test --release --locked` 223 green, all Python suites green.
+- Stage-1 screening deliberately NOT dispatched while the §8.3 campaign (rev 75/78 shards) occupies
+  the heavy concurrency group: a quick-profile dispatch would compete with campaign shards for the
+  same slots and endanger the campaign completion. The modules input is live; the Candidate N
+  classification stays INCONCLUSIVE (screening pending) until a future dispatch runs it.

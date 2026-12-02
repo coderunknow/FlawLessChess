@@ -77,9 +77,16 @@ def _resolve_branch_ref() -> str:
         )
         return proc.stdout.strip() if proc.returncode == 0 else None
 
+    # Self-consistency rule (2026-12-01, run 46693156405): the generated claims
+    # must describe the `src/` tree of the checkout the STATUS.md block lives
+    # in. A full CI clone also carries the live PR branch; preferring that name
+    # blindly made the tool generate claims about a *different* branch's
+    # history. A candidate is accepted only when its `src/` tree equals HEAD's
+    # `src/` tree; among matching candidates the historical preference order is
+    # kept (registered PR environments resolve byte-identically).
     head_src = src_of("HEAD")
     candidates = (BRANCH, f"origin/{BRANCH}", f"refs/remotes/origin/{BRANCH}",
-                  "HEAD^2", "HEAD")
+                  f"refs/pr/{BRANCH}", "HEAD^2", "HEAD")
     if head_src is not None:
         for cand in candidates:
             if ok(cand) and src_of(cand) == head_src:

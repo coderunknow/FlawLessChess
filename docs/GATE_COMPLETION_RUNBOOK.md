@@ -32,6 +32,21 @@ Registered basis: PREREGISTRATION.md §8.3 replacement amendment (2026-11-28 eve
 addendum (confirmatory stays SERIAL). No threshold, seed, suite, sample size or eligibility
 rule may change in any step below.
 
+## 0b. Operational note — shard job timeout 350 → 600 minutes (2026-12-01 22:44Z, supersedes §1.1's "never widen")
+
+The §1.1 rule ("expect occasional timeouts and recover them, never widen the timeout") held until
+2026-12-01 22:29Z, when dispatch rev 74's shard 5 (A/topple-0.2.1, schedule slots 20–23 — the
+slowest 4-game set observed, 4 sequential games at 40/15) was killed by the 350-minute shard job
+timeout with its four games NEVER counted, and the recovery re-queue of the same never-counted
+slots faced the identical wall (`885078d`). The timeout was widened 350 → 600 minutes with the
+following deliberate, dated rationale, recorded here so the runbook's absolute phrasing is not
+left contradicting the tree: **the shard job timeout is scheduling mechanics, not measurement
+identity** — it touches no seed, slot, suite, time control, frozen target, or game byte; no
+counted slot was ever re-run (the four slots were never counted); and the alternative was a
+guaranteed timeout loop on one registered shard. The 600-minute cap still bounds hangs (4 games ×
+~2h worst-case wall-clock + headroom) and `time_budget_probe` remains the timing test. Any FUTURE
+change to this value is a scheduling amendment and must land in this runbook the same way.
+
 ## 0. State at the time of writing
 
 | set | committed confirmatory runs | missing | completing dispatch |

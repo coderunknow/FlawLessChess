@@ -71,6 +71,30 @@ def dispatch_source() -> str:
 
 
 
+def module_validation_source() -> str:
+    """The module-vocabulary validation python, extracted from the committed workflow."""
+    text = WORKFLOW.read_text(encoding="utf-8")
+    start_marker = "python3 - \"$INPUT_MODULES\" <<'PY'\n"
+    start = text.index(start_marker) + len(start_marker)
+    rest = text[start:]
+    collected: list[str] = []
+    for line in rest.splitlines(keepends=True):
+        if line.strip() == "PY":
+            break
+        collected.append(line)
+    return textwrap.dedent("".join(collected))
+
+
+def validate_modules(spec: str) -> tuple[int, str]:
+    """Run the module-vocabulary validation; return (rc, last stderr line)."""
+    code = module_validation_source()
+    proc = subprocess.run(
+        [sys.executable, "-c", code, spec], capture_output=True, text=True, timeout=60
+    )
+    stderr = proc.stderr.strip().splitlines()
+    return proc.returncode, stderr[-1] if stderr else ""
+
+
 def resolve(request: dict) -> tuple[int, str, str]:
     """Run the resolver against a request; return (rc, stdout, last stderr line)."""
     code = resolver_source()
@@ -189,7 +213,7 @@ def bash_exe() -> str:
     return "bash"
 
 
-def dispatch(profile: str, seed: str) -> tuple[int, str, str]:
+def dispatch(profile: str, seed: str, modules: str = "") -> tuple[int, str, str]:
     """Run the manual-dispatch branch; return (rc, the resolved outputs, a diagnostic tail)."""
     script = dispatch_source()
     with tempfile.TemporaryDirectory() as td:
@@ -202,6 +226,7 @@ def dispatch(profile: str, seed: str) -> tuple[int, str, str]:
             "EVENT_NAME": "workflow_dispatch",
             "INPUT_PROFILE": profile,
             "INPUT_SEED": seed,
+            "INPUT_MODULES": modules,
             "GITHUB_OUTPUT": str(out_file),
         }
         proc = subprocess.run(
@@ -250,8 +275,41 @@ def test_the_manual_dispatch_branch_resolves_the_right_suites() -> None:
 
 
 
+def test_module_variants_flow_through_the_dispatch_branch() -> None:
+    rc, resolved, diag = dispatch("quick", "20261124", "king_danger")
+    check(rc == 0, f"a quick dispatch with a module spec resolves ({diag})")
+    check(
+        'variants=[{"name":"full","ablate":"","modules":"king_danger"}]' in resolved,
+        "the module spec is exported as part of the variant identity",
+    )
+    check("modules=king_danger" in resolved,
+          "the request-level module output is exported for the extended job")
+
+    rc, resolved, diag = dispatch("extended", "20261201", "king_danger")
+    check(rc == 0, f"an extended dispatch with a module spec resolves (stage 2 needs it) ({diag})")
+    check("modules=king_danger" in resolved,
+          "the extended dispatch exports the request-level module output")
+
+    rc, resolved, diag = dispatch("quick", "20261124", "")
+    check(rc == 0, f"a quick dispatch with an empty module spec resolves ({diag})")
+    check('"modules":""' in resolved or 'modules":" "' in resolved or 'modules\=' in resolved,
+          "the empty module spec is exported as the default identity")
+
+
+def test_the_module_vocabulary_is_enforced() -> None:
+    for spec in ("", "all", "king_danger", "htn,king_danger"):
+        rc, err = validate_modules(spec)
+        check(rc == 0, f"the module spec {spec!r} is accepted")
+    for spec in ("Bogus", "king_danger,bogus", ",", "King_Danger", "king danger"):
+        rc, err = validate_modules(spec)
+        check(rc != 0, f"the module spec {spec!r} is rejected")
+        check("unknown module term" in err, "the rejection names the unknown module term")
+
+
 def main() -> int:
     test_the_manual_dispatch_branch_resolves_the_right_suites()
+    test_module_variants_flow_through_the_dispatch_branch()
+    test_the_module_vocabulary_is_enforced()
     test_the_extended_profile_rejects_what_it_cannot_measure()
     test_the_screen_profile_still_runs_the_ablation_variants()
     test_an_unknown_profile_is_rejected()
