@@ -710,6 +710,10 @@ def test_the_same_commit_baseline_identity_is_validated() -> None:
 
         # The pinned baseline is the frozen reference commit and nothing else.
         pinned = identity("pinned", sha, rb.PINNED_BASELINE_SHA, binary, other)
+        check(refused(mode="pinned", candidate_sha=sha, baseline_sha=None, cand=binary, base=other),
+              "a pinned run without a baseline commit is refused (no provenance)")
+        check(refused(mode="pinned", candidate_sha=sha, baseline_sha="", cand=binary, base=other),
+              "a pinned run with an empty baseline commit is refused")
         check(pinned["baseline_mode"] == "pinned", "the pinned mode is recorded as pinned")
         check(pinned["baseline_reference"] == rb.PINNED_BASELINE_SHA,
               "the pinned baseline reference is the frozen commit")

@@ -431,8 +431,13 @@ def resolve_baseline_identity(
     if baseline_mode not in ("pinned", "same-commit"):
         raise SystemExit(f"unknown baseline mode: {baseline_mode!r}")
     if baseline_mode == "pinned":
-        if baseline_sha and baseline_sha != PINNED_BASELINE_SHA:
-            raise SystemExit(f"benchmark baseline SHA is not the frozen reference: {baseline_sha}")
+        # Provenance: a pinned run must name the baseline commit it actually built. An empty value
+        # would record a comparison nobody can check (CodeRabbit Major), so it is refused too.
+        if baseline_sha != PINNED_BASELINE_SHA:
+            raise SystemExit(
+                "a pinned run needs the verified baseline commit "
+                f"{PINNED_BASELINE_SHA}; got {baseline_sha!r}"
+            )
         # The frozen reference predates the module switch and ignores FLAWLESS_MODULES, so a
         # non-empty baseline mask would be recorded as if it had been applied. Refuse it.
         if effective_module_terms(baseline_modules):
