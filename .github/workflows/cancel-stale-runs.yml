@@ -175,6 +175,14 @@ jobs:
 
           cancelled = []
           skipped = []
+
+          def raced_to_completion(rid):
+              # A cancel can lose a race: the run finished between the read and the request. That is
+              # not a failure to cancel, because there is nothing left to cancel. Re-read to tell.
+              state = json.loads(subprocess.run(
+                  ["gh", "api", f"/repos/{repo}/actions/runs/{rid}"],
+                  capture_output=True, text=True).stdout or "{}")
+              return state.get("status") == "completed"
           for entry in runs:
               rid, want = entry["run_id"], entry["head_sha"]
               label = entry.get("label", "")
@@ -213,6 +221,10 @@ jobs:
                        f"/repos/{repo}/actions/runs/{rid}/cancel"],
                       capture_output=True, text=True)
                   if cancel.returncode != 0:
+                      if raced_to_completion(rid):
+                          skipped.append((rid, "completed", "raced"))
+                          print(f"run {rid}: finished before the cancel landed — skip")
+                          continue
                       fail(f"run {rid}: cancel of a pending run failed: {cancel.stderr[:300]}")
                   cancelled.append(rid)
                   print(f"requested cancellation of pending run {rid} ({label})")
@@ -222,6 +234,10 @@ jobs:
                        f"/repos/{repo}/actions/runs/{rid}/cancel"],
                       capture_output=True, text=True)
                   if cancel.returncode != 0:
+                      if raced_to_completion(rid):
+                          skipped.append((rid, "completed", "raced"))
+                          print(f"run {rid}: finished before the cancel landed — skip")
+                          continue
                       fail(f"run {rid}: cancel failed: {cancel.stderr[:300]}")
                   cancelled.append(rid)
                   print(f"requested cancellation of queued run {rid} ({label})")
@@ -236,8 +252,10 @@ jobs:
           # terminal state within a bounded window. Success requires `completed` with
           # conclusion `cancelled`. Anything else, including a timeout, fails closed.
           failures = []
+          # One budget for ALL verifications. A per-run 180 s window let N cancelled runs exceed the
+          # job's 10-minute limit (CodeRabbit Minor). Runs still pending when the budget ends fail.
+          deadline = time.monotonic() + 420
           for rid in cancelled:
-              deadline = time.monotonic() + 180
               while True:
                   reread = json.loads(subprocess.run(
                       ["gh", "api", f"/repos/{repo}/actions/runs/{rid}"],
@@ -252,7 +270,7 @@ jobs:
                       break
                   if time.monotonic() >= deadline:
                       failures.append(
-                          f"run {rid} still {after} 180s after a successful cancel request")
+                          f"run {rid} still {after} when the verification budget ended")
                       break
                   time.sleep(10)
           print(f"cancelled={cancelled} skipped={[s[0] for s in skipped]}")
@@ -299,12 +317,21 @@ jobs:
                   return None
               return json.loads(out.stdout)
 
+          # Fail closed. An unreadable list is not "nothing to clean up" (it was a silent success),
+          # and a truncated page must not be decided on.
           listing = api(f"/repos/{repo}/actions/runs?status=pending&per_page=100")
           if listing is None:
-              return_code = 0
-              sys.exit(return_code)
-          pending = [r for r in listing.get("workflow_runs", [])
-                     if r.get("name") == "Relative strength benchmark"]
+              print("::error::screen-cleanup: the pending-run list cannot be read; failing")
+              sys.exit(1)
+          all_pending = listing.get("workflow_runs", [])
+          if listing.get("total_count", 0) > len(all_pending):
+              print(f"::error::screen-cleanup: {listing.get('total_count')} pending runs, only "
+                    f"{len(all_pending)} read (one page); refusing to decide on a partial list")
+              sys.exit(1)
+          # Only push-triggered screens are eligible. A manual workflow_dispatch run has the same
+          # name, and it is a deliberate request that must never be cancelled by this cleanup.
+          pending = [r for r in all_pending
+                     if r.get("name") == "Relative strength benchmark" and r.get("event") == "push"]
           pending.sort(key=lambda r: r.get("created_at") or "")
           # The newest pending screen is the current one: it is what proves the
           # current tree. Everything older is superseded by definition.
@@ -341,6 +368,10 @@ jobs:
                   ["gh", "api", "-X", "POST", f"/repos/{repo}/actions/runs/{rid}/cancel"],
                   capture_output=True, text=True)
               if out.returncode != 0:
+                  # Lost race: the screen finished before the cancel landed. Nothing is left to cancel.
+                  if (api(f"/repos/{repo}/actions/runs/{rid}") or {}).get("status") == "completed":
+                      print(f"screen-cleanup: run {rid} finished before the cancel landed — skip")
+                      continue
                   kept.append(rid)
                   failures.append(f"cancel request for superseded screen {rid} failed: {out.stderr[:200]}")
                   continue
@@ -349,8 +380,9 @@ jobs:
 
           # 202 Accepted means the run stops asynchronously, so poll to a terminal state
           # within a bounded window. Success requires completed with conclusion cancelled.
+          # One budget for all reads (the job's 10-minute limit; CodeRabbit Minor).
+          deadline = time.monotonic() + 420
           for rid in cancelled:
-              deadline = time.monotonic() + 180
               while True:
                   after = api(f"/repos/{repo}/actions/runs/{rid}") or {}
                   status, conclusion = after.get("status"), after.get("conclusion")
@@ -360,7 +392,7 @@ jobs:
                           failures.append(f"run {rid} completed with conclusion {conclusion!r}, not cancelled")
                       break
                   if time.monotonic() >= deadline:
-                      failures.append(f"run {rid} still {status} 180s after a successful cancel request")
+                      failures.append(f"run {rid} still {status} when the verification budget ended")
                       break
                   time.sleep(10)
           print(f"screen-cleanup: cancelled={cancelled} kept={kept} "

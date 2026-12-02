@@ -492,8 +492,9 @@ def test_cancel_stale_marker_is_valid() -> None:
     # cancelling nothing, so the campaign stayed wedged.
     check('status == "pending"' in wf.text,
           "cancel-stale-runs.yml acts on runs the retained queue holds as 'pending'")
-    check("still {after} after a successful cancel request" in wf.text
-          or "still \" , after" in wf.text or "after a successful cancel request" in wf.text,
+    # Verification re-reads every cancelled run against one shared budget (see the comment in the
+    # workflow: a per-run window could exceed the job's limit). Dropping the re-read is the defect.
+    check("verification budget ended" in wf.text and "/actions/runs/{rid}\"" in wf.text,
           "cancel-stale-runs.yml verifies the cancellation instead of trusting the request")
     check("failures.append" in wf.text and "sys.exit(1)" in wf.text,
           "cancel-stale-runs.yml fails closed when a requested cancellation did not take effect")
