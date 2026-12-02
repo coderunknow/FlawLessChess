@@ -37,14 +37,22 @@ concurrency:
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/cancel-stale-runs.yml"
-      - "benches/cancel-stale-runs.json"
+  # Re-arm on EVERY push. The queue this drains is fed by pushes of every
+  # kind: each push to the PR branch creates a `rating-run` dispatch screen and
+  # a `Relative strength benchmark` screen, and most of them measure nothing
+  # (docs, evidence, scheduling markers) yet hold the shared retained heavy
+  # queue ahead of the campaign. Path-filtering this trigger to the marker file
+  # meant the cleanup only ran when a human remembered to edit the marker, so
+  # the queue grew whenever ordinary work was pushed — 58 unfinished runs by
+  # 23:50Z on 2026-12-01, the oldest pending since 17:21Z. Running it on every
+  # push costs one short job; the top-commit gate below exits in seconds when
+  # the top commit does not touch the marker, and the screen cleanup is proved
+  # per candidate run.
+  #
+  # `push` only, on purpose: this repository's queue is fed by pushes to the
+  # PR branch, and a `pull_request` trigger as well would create two runs for
+  # the same commit — the amplification this workflow exists to remove.
   push:
-    paths:
-      - ".github/workflows/cancel-stale-runs.yml"
-      - "benches/cancel-stale-runs.json"
 
 permissions:
   contents: read
@@ -62,7 +70,9 @@ jobs:
           # commit with its parent, and those commits are PR-branch history that
           # the default depth-1 clone does not contain — without it every run is
           # "not available locally" and the cleanup silently does nothing. It
-          # also serves this job's HEAD~1..HEAD top-commit gate.
+          # also serves this job's own top-commit gate below, which resolves the
+          # checked-out commit and its parent explicitly instead of ranging over
+          # a bare `HEAD~1..HEAD` whose empty diff reads as a no-op.
           # NOTE: exactly ONE fetch-depth key — a duplicate mapping key is
           # accepted by PyYAML but rejected by GitHub's workflow parser, which
           # fails every run of this workflow with zero jobs (observed
@@ -81,18 +91,44 @@ jobs:
 
           repo = os.environ["GITHUB_REPOSITORY"]
 
-          # (5) deliberate top-commit gate
-          diff = subprocess.run(
-              ["git", "diff", "--name-only", "HEAD~1", "HEAD", "--",
-               "benches/cancel-stale-runs.json"],
-              capture_output=True, text=True)
-          if not diff.stdout.strip():
-              print("top commit does not touch benches/cancel-stale-runs.json — no-op")
-              sys.exit(0)
-
           def fail(msg):
               print(f"::error::cancel-stale-runs: {msg}")
               sys.exit(1)
+
+          # (5) deliberate top-commit gate
+          #
+          # Diff the commit that was actually checked out against its parent,
+          # and FAIL CLOSED when that parent cannot be resolved. The previous
+          # revision ranged over a bare `HEAD~1..HEAD`, which is only the top
+          # commit while HEAD happens to be the tip: in a detached, shallow or
+          # advanced checkout the range degrades to an EMPTY diff, and empty
+          # output was read as "top commit does not touch the marker — no-op".
+          # That silently turned every real cancellation into a success, which
+          # is exactly how the stale-run marker grew to 72 unactioned entries
+          # while this tool kept reporting done (2026-12-01). An unreadable
+          # parent is not a reason to skip a cleanup that was asked for: it is
+          # a reason to stop and say so.
+          head = subprocess.run(
+              ["git", "rev-parse", "HEAD"], capture_output=True, text=True)
+          if head.returncode != 0 or not head.stdout.strip():
+              fail(f"cannot resolve the checked-out commit: {head.stderr[:300]}")
+          head = head.stdout.strip()
+          parent = subprocess.run(
+              ["git", "rev-parse", f"{head}~1"], capture_output=True, text=True)
+          if parent.returncode != 0 or not parent.stdout.strip():
+              fail(f"cannot resolve the parent of {head[:12]} — refusing to decide "
+                   f"whether this is a deliberate dispatch (fetch-depth: 0 should "
+                   f"have made it resolvable): {parent.stderr[:300]}")
+          diff = subprocess.run(
+              ["git", "diff", "--name-only", parent.stdout.strip(), head, "--",
+               "benches/cancel-stale-runs.json"],
+              capture_output=True, text=True)
+          if diff.returncode != 0:
+              fail(f"diff {parent.stdout.strip()[:12]}..{head[:12]} failed: "
+                   f"{diff.stderr[:300]}")
+          if not diff.stdout.strip():
+              print(f"top commit {head[:12]} does not touch benches/cancel-stale-runs.json — no-op")
+              sys.exit(0)
 
           try:
               marker = json.load(open("benches/cancel-stale-runs.json"))
