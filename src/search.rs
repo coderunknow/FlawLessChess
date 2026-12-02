@@ -1184,10 +1184,12 @@ impl<'a> Searcher<'a> {
         // QUEEN_FLIGHT_BUDGET and the ordinary capture search. Geometric check
         // only (no make/unmake): false positives just search a few extra quiet
         // moves and are bounded by the budget.
-        let mut enemy_queen_squares = [255u8; 2];
+        // Every enemy queen is scanned. A side can hold up to nine queens after promotions, so the
+        // buffer is sized for 16 (ENGINE-8 review: the previous limit of two missed the rest).
+        let mut enemy_queen_squares = [255u8; 16];
         let mut n_enemy_queens = 0usize;
         let mut eq = pos.pieces[opp * 6 + QUEEN];
-        while eq != 0 && n_enemy_queens < 2 {
+        while eq != 0 && n_enemy_queens < enemy_queen_squares.len() {
             enemy_queen_squares[n_enemy_queens] = eq.trailing_zeros() as u8;
             n_enemy_queens += 1;
             eq &= eq - 1;
