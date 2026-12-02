@@ -1052,12 +1052,8 @@ mod tests {
     fn outpost_blocked_by_enemy_piece_is_an_outpost() {
         let _guard = crate::ablation::ModuleTestGuard::enable_all();
         // White N d5, white P c4, black P e7, black N e6 (the blocker).
-        let blocked = crate::position::Position::from_fen(
-            "k7/4p3/4n3/3N4/2P5/8/8/K7 w - - 0 1",
-        )
-        .expect("fen");
-        let open = crate::position::Position::from_fen("k7/4p3/8/3N4/2P5/8/8/K7 w - - 0 1")
-            .expect("fen");
+        let blocked = Position::from_fen("k7/4p3/4n3/3N4/2P5/8/8/K7 w - - 0 1").expect("fen");
+        let open = Position::from_fen("k7/4p3/8/3N4/2P5/8/8/K7 w - - 0 1").expect("fen");
         assert!(breakdown(&blocked).outpost > 0, "enemy piece on e6 blocks the push");
         assert_eq!(breakdown(&open).outpost, 0, "open e6: e7-e6 attacks d5, no outpost");
     }
