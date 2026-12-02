@@ -99,7 +99,7 @@ jobs:
           # Test failures must not abort the probe: the diagnostic runs and its
           # output is committed either way (v6 lost its output to a failing
           # cargo test — the run is only useful if the failure is readable).
-          if [ "$rc" != 0 ]; then echo "::warning::cargo test failed rc=$rc (output committed below)"; fi
+          echo "CARGO_TEST_RC=$rc" >> "$GITHUB_ENV"
 
       - name: Probe positions at fixed depths
         run: |
@@ -139,6 +139,15 @@ jobs:
               git push origin "HEAD:$GITHUB_REF_NAME"
             else
               echo "cherry-pick produced no new commit (identical output already on tip)"
-              git cherry-pick --abort 2>/dev/null || true
+              if [ -f .git/CHERRY_PICK_HEAD ]; then git cherry-pick --abort; fi
             fi
+          fi
+
+      # A failing cargo test is recorded and committed above, but it must not succeed.
+      - name: Fail the probe when cargo test failed
+        if: always()
+        run: |
+          if [ "${CARGO_TEST_RC:-0}" != 0 ]; then
+            echo "::error::cargo test failed rc=${CARGO_TEST_RC} (diagnostics committed above)"
+            exit 1
           fi

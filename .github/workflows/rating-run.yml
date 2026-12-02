@@ -595,7 +595,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for ANCHOR_ID in $(printf '%s\n%s\n' "$WHITE_ENGINE" "$BLACK_ENGINE" | sort -u | grep -v '^flawless$' || true); do
+          for ANCHOR_ID in $(printf '%s\n%s\n' "$WHITE_ENGINE" "$BLACK_ENGINE" | sort -u | awk '$0 != "flawless"'); do
             export ANCHOR_ID
             python3 - <<'PY' > /tmp/entry.json
           import json, os, sys

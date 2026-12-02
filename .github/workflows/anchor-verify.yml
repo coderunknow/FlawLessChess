@@ -126,8 +126,8 @@ jobs:
             free -h | head -2
             gcc --version | head -1
             g++ --version | head -1
-            rustc --version || true
-            cargo --version || true
+            rustc --version
+            cargo --version
           } | tee /tmp/toolchain.txt
 
       - name: Build and verify ${{ matrix.anchor }}
@@ -331,6 +331,8 @@ jobs:
               echo "run$i: nodes=$NODES total_time=$MS"
             fi
             [ "$NODES" = "$REF_NODES" ] || { echo "::error::SF10 bench node count mismatch: '$NODES' != $REF_NODES"; echo "$OUT" | tail -6; exit 9; }
+            # A missing timing must fail the calibration, not produce an empty median.
+            case "$MS" in ''|*[!0-9.]*) echo "::error::SF10 bench timing unavailable"; echo "$OUT" | tail -6; exit 9 ;; esac
             TIMES="$TIMES $MS"
           done
           MEDIAN=$(python3 -c "xs=sorted(float(x) for x in '$TIMES'.split()); print(xs[len(xs)//2])")

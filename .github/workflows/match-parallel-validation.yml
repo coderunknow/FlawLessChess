@@ -275,7 +275,7 @@ jobs:
             echo "rc=$rc" > "/tmp/study-$arm/arm-rc.txt"
             if [ "$rc" -ne 0 ]; then
               echo "::error::study arm $arm failed rc=$rc (match.err tail as annotations)"
-              tail -25 "/tmp/study-$arm/match.err" | sed 's/^/::error::match.err:/' || true
+              tail -25 "/tmp/study-$arm/match.err" | sed 's/^/::error::match.err:/'
               exit "$rc"
             fi
             t1=$(date +%s.%N)
@@ -370,7 +370,7 @@ jobs:
                 echo "push attempt $attempt raced with another push; retrying"
               else
                 echo "cherry-pick produced no new commit (identical output already on tip)"
-                git cherry-pick --abort 2>/dev/null || true
+                if [ -f .git/CHERRY_PICK_HEAD ]; then git cherry-pick --abort; fi
                 PUSHED=1
                 break
               fi
@@ -454,7 +454,7 @@ jobs:
             git push origin "HEAD:$GITHUB_REF_NAME"
           else
             echo "cherry-pick produced no new commit"
-            git cherry-pick --abort 2>/dev/null || true
+            if [ -f .git/CHERRY_PICK_HEAD ]; then git cherry-pick --abort; fi
           fi
 
       - name: Upload re-analyzed artifact
