@@ -1054,8 +1054,15 @@ mod tests {
         // White N d5, white P c4, black P e7, black N e6 (the blocker).
         let blocked = Position::from_fen("k7/4p3/4n3/3N4/2P5/8/8/K7 w - - 0 1").expect("fen");
         let open = Position::from_fen("k7/4p3/8/3N4/2P5/8/8/K7 w - - 0 1").expect("fen");
-        assert!(breakdown(&blocked).outpost > 0, "enemy piece on e6 blocks the push");
-        assert_eq!(breakdown(&open).outpost, 0, "open e6: e7-e6 attacks d5, no outpost");
+        assert!(
+            breakdown(&blocked).outpost > 0,
+            "enemy piece on e6 blocks the push"
+        );
+        assert_eq!(
+            breakdown(&open).outpost,
+            0,
+            "open e6: e7-e6 attacks d5, no outpost"
+        );
     }
 
     /// Fortress class F1: exactly one minor per side with no pawns or heavy
