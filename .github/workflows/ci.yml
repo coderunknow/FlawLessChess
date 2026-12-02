@@ -124,15 +124,20 @@ jobs:
       - name: Bench (informational — prints fixed-depth-10 signature)
         continue-on-error: true
         shell: bash
+        env:
+          MATRIX_OS: ${{ matrix.os }}
         run: |
-          ./target/release/flawless bench | tee "bench-signature-${{ matrix.os }}.txt"
+          ./target/release/flawless bench | tee "bench-signature-${MATRIX_OS}.txt"
 
       - name: Stage release binary evidence (SHA-256 + commit)
         continue-on-error: true
         shell: bash
+        env:
+          MATRIX_OS: ${{ matrix.os }}
+          GIT_SHA: ${{ github.sha }}
         run: |
-          sha256sum target/release/flawless > "release-binary-${{ matrix.os }}.sha256"
-          printf 'git_commit=%s\nbinary=%s\n'             "${{ github.sha }}" "target/release/flawless" > "release-manifest-${{ matrix.os }}.txt"
+          sha256sum target/release/flawless > "release-binary-${MATRIX_OS}.sha256"
+          printf 'git_commit=%s\nbinary=%s\n'             "${GIT_SHA}" "target/release/flawless" > "release-manifest-${MATRIX_OS}.txt"
 
       - name: Upload evidence artifacts (bench signature, binary SHA-256, manifest)
         if: always()
