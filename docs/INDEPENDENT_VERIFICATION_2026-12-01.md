@@ -263,3 +263,40 @@ repeat: comparing units to a negated cp count (a sign slip that reads as five
 mismatches), and computing `eval_color(WHITE).king_danger` when the test pins
 `breakdown().king_danger = w.king_danger - b.king_danger`. Both were caught by
 re-reading the code under test, which is exactly what the hosted tests do.
+
+## 8. Session close — exact state at `af858c2` (2026-12-02 00:2xZ)
+
+Four commits from this session are on the branch and pushed:
+
+| commit | what it changes |
+| --- | --- |
+| `315cd93` | `PYTHONUTF8`/`PYTHONIOENCODING` on both Python-running CI jobs + `scripts/test_ci_encoding.py` (static registration check + empirical ASCII-locale proof) |
+| `5d63712` | `rating_estimator.py load_batch` accepts the `anchor:path` form its own `--games` help text advertised; help text corrected; regression test |
+| `570dad0`, `32232ae` | retraction of this session's own wrong "no hosted run" reading, and correction of the mechanism (runner-pool capacity, not the concurrency group — `ci.yml` has no `concurrency:` key at all) |
+| `af858c2` | independent re-derivation of the six `king_danger` formula pins |
+
+Verified locally on `af858c2`: **33/33** Python suites pass in the default
+locale and under `LC_ALL=C` with UTF-8 mode; **47/47** committed `games.jsonl`
+files replay clean; `derive_canonical_environment.py` reports all **8** canonical
+sets unchanged; `verify_evidence.py` passes every complete canonical set and
+stops exactly at `batchA/topple-0.2.1`; the registered gate fails closed on that
+same missing file (no estimate produced, nothing published).
+
+Still unverified, and not claimed:
+
+* **Hosted CI on any tip since `43353b3`.** Every `CI` run for a newer commit is
+  `status=queued` with zero job objects — waiting for a free runner while 40
+  heavy shard legs hold the account pool. Nothing has executed for CI since
+  16:12Z. Consequently fmt/clippy/`cargo test`/`cargo build`, the Windows matrix
+  job, and `rating-gate` are unverified for the current tree, and nine Windows
+  fixes landed after the last executed run.
+* **The rating gate result.** Blocked on 8 games (`batchA/topple-0.2.1` slots
+  20-23, 36-39) plus `batchB/akimbo-0.1.1`. Rev 78 dispatches exactly those two
+  shards; rev 75 is running the batch-B set.
+* **Whether the gate will pass when complete.** Each batch already has exactly
+  three eligible anchors (independently recomputed: θ_A = 2349.85, θ_B =
+  2267.67, `wowl-1.3.7` boundary-excluded in both); the joint set is two only
+  because each batch lacks one set. If either pending anchor lands in the
+  boundary regime the joint count stays at 2 and the gate would need a nearer
+  calibrated anchor under a fresh preregistration. Stated as a specific risk,
+  not hedged.
