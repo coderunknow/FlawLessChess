@@ -105,7 +105,7 @@ jobs:
             exit $status
           fi
           "$PY" -c "import chess; print('::notice::chess', chess.__version__)"
-          for suite in scripts/test_match.py scripts/test_match_parallel.py scripts/test_relative_benchmark.py scripts/test_rating_estimator.py scripts/test_reduced_sample.py scripts/test_make_batch_dispatch.py scripts/test_make_gate_plan.py scripts/test_power_analysis.py scripts/test_merge_batch_runs.py scripts/test_merge_identity.py scripts/test_calibration_contract.py scripts/test_collect_completed_shards.py scripts/test_windows_artifact.py scripts/test_aggregate_60.py scripts/test_analyze_game_losses.py scripts/test_benchmark_request_resolver.py scripts/test_publish_benchmark_summary.py scripts/test_null_control.py scripts/test_diagnose_weaknesses.py scripts/test_evidence_request.py scripts/test_eval_symmetry_probe.py scripts/test_mate_proof_classify.py scripts/test_probe_io.py scripts/test_recover_download.py scripts/test_replay_verify.py scripts/test_verify_seating.py scripts/test_run_table.py scripts/test_refresh_run_table.py scripts/test_adjudicate_traps.py scripts/test_workflow_concurrency.py scripts/test_evidence_bytes.py scripts/test_screen_gate.py scripts/test_audit_terminations.py scripts/test_ci_encoding.py scripts/test_king_danger_probe.py scripts/test_recovery_dispatch.py scripts/test_probe_deadlines.py scripts/test_workflow_injection.py scripts/test_job_plan.py scripts/test_parallel_policy.py; do
+          for suite in scripts/test_match.py scripts/test_match_parallel.py scripts/test_relative_benchmark.py scripts/test_rating_estimator.py scripts/test_reduced_sample.py scripts/test_make_batch_dispatch.py scripts/test_make_gate_plan.py scripts/test_power_analysis.py scripts/test_merge_batch_runs.py scripts/test_merge_identity.py scripts/test_calibration_contract.py scripts/test_collect_completed_shards.py scripts/test_windows_artifact.py scripts/test_aggregate_60.py scripts/test_analyze_game_losses.py scripts/test_benchmark_request_resolver.py scripts/test_publish_benchmark_summary.py scripts/test_null_control.py scripts/test_diagnose_weaknesses.py scripts/test_evidence_request.py scripts/test_eval_symmetry_probe.py scripts/test_mate_proof_classify.py scripts/test_probe_io.py scripts/test_recover_download.py scripts/test_replay_verify.py scripts/test_verify_seating.py scripts/test_run_table.py scripts/test_refresh_run_table.py scripts/test_adjudicate_traps.py scripts/test_workflow_concurrency.py scripts/test_evidence_bytes.py scripts/test_screen_gate.py scripts/test_audit_terminations.py scripts/test_ci_encoding.py scripts/test_king_danger_probe.py scripts/test_recovery_dispatch.py scripts/test_probe_deadlines.py scripts/test_workflow_injection.py scripts/test_job_plan.py scripts/test_parallel_policy.py scripts/test_ci_binary_staging.py; do
             if ! "$PY" "$suite" > suite-out.txt 2>&1; then
               echo "::error::$suite FAILED"
               echo "::error::pyver: $("$PY" --version 2>&1)"
@@ -134,6 +134,28 @@ jobs:
       - name: Release build
         run: cargo build --release --locked
 
+      # One source of truth for the release executable. Cargo emits `flawless.exe` on Windows
+      # and `flawless` elsewhere. Every later step (bench, smoke tests, hashing, manifest,
+      # staging) takes this exact path, so the executable that is hashed is the one that ran.
+      # Fail-closed: a missing binary terminates the job here.
+      - name: Resolve release binary path (per platform)
+        id: binary
+        shell: bash
+        env:
+          RUNNER_OS_NAME: ${{ runner.os }}
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS_NAME" in
+            Windows) exe="target/release/flawless.exe" ;;
+            *)       exe="target/release/flawless" ;;
+          esac
+          if [ ! -f "$exe" ]; then
+            echo "::error::release binary not found at $exe"
+            exit 1
+          fi
+          echo "resolved release binary: $exe"
+          echo "path=$exe" >> "$GITHUB_OUTPUT"
+
       # Failure masking removed (2026-12-02 audit). On ubuntu the bench is the
       # authoritative signature check and fails the job; anchor-verify pins the same
       # signature fail-closed. On Windows it stays informational by design, but the
@@ -143,9 +165,10 @@ jobs:
         shell: bash
         env:
           MATRIX_OS: ${{ matrix.os }}
+          EXE: ${{ steps.binary.outputs.path }}
         run: |
           rc=0
-          ./target/release/flawless bench | tee "bench-signature-${MATRIX_OS}.txt" || rc=$?
+          "$EXE" bench | tee "bench-signature-${MATRIX_OS}.txt" || rc=$?
           if [ "$rc" -ne 0 ]; then
             if [ "${MATRIX_OS}" = "windows-latest" ]; then
               echo "::warning::windows bench exited $rc (informational; ubuntu anchor-verify is authoritative)"
@@ -158,9 +181,17 @@ jobs:
         env:
           MATRIX_OS: ${{ matrix.os }}
           GIT_SHA: ${{ github.sha }}
+          EXE: ${{ steps.binary.outputs.path }}
         run: |
-          sha256sum target/release/flawless > "release-binary-${MATRIX_OS}.sha256"
-          printf 'git_commit=%s\nbinary=%s\n'             "${GIT_SHA}" "target/release/flawless" > "release-manifest-${MATRIX_OS}.txt"
+          set -euo pipefail
+          test -f "$EXE" || { echo "::error::release binary missing: $EXE"; exit 1; }
+          # The checksum names the same path that was resolved, and `sha256sum -c` re-reads the
+          # file to prove the recorded digest matches the executable (no silent hash failure).
+          sha256sum "$EXE" > "release-binary-${MATRIX_OS}.sha256"
+          sha256sum -c "release-binary-${MATRIX_OS}.sha256"
+          printf 'git_commit=%s\nbinary=%s\n' "${GIT_SHA}" "$EXE" > "release-manifest-${MATRIX_OS}.txt"
+          grep -qx "binary=$EXE" "release-manifest-${MATRIX_OS}.txt" \
+            || { echo "::error::manifest does not name the resolved binary"; exit 1; }
 
       - name: Upload evidence artifacts (bench signature, binary SHA-256, manifest)
         if: always()
@@ -171,13 +202,15 @@ jobs:
             bench-signature-${{ matrix.os }}.txt
             release-binary-${{ matrix.os }}.sha256
             release-manifest-${{ matrix.os }}.txt
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 90
 
       - name: UCI handshake smoke test
         shell: bash
+        env:
+          EXE: ${{ steps.binary.outputs.path }}
         run: |
-          out=$(printf 'uci\nisready\nquit\n' | ./target/release/flawless uci)
+          out=$(printf 'uci\nisready\nquit\n' | "$EXE" uci)
           echo "$out"
           echo "$out" | grep -q '^uciok$' || { echo "missing uciok"; exit 1; }
           echo "$out" | grep -q '^readyok$' || { echo "missing readyok"; exit 1; }
@@ -186,18 +219,21 @@ jobs:
         shell: bash
         # Waits for each reply and sends quit only after bestmove; requires a completed
         # depth-2 info line. The former pipe-based version could pass on a depth-0 move.
+        env:
+          EXE: ${{ steps.binary.outputs.path }}
         run: |
           PY=$(command -v python3 || command -v python)
-          "$PY" scripts/uci_bestmove_smoke.py ./target/release/flawless
+          "$PY" scripts/uci_bestmove_smoke.py "$EXE"
 
       - name: UCI protocol, malformed-input and full-game probes (real process, python-chess referee)
         shell: bash
         # python-chess (installed above in the Python harness step) is the independent move
         # oracle. Each probe waits for every reply; nothing is sent as a single burst.
+        env:
+          EXE: ${{ steps.binary.outputs.path }}
         run: |
           PY=$(command -v python3 || command -v python)
-          exe=./target/release/flawless
-          [ -f "$exe.exe" ] && exe="$exe.exe"
+          exe="$EXE"
           "$PY" -m pip install --user chess==1.11.2 pyyaml >/dev/null 2>&1 || "$PY" -m pip install chess==1.11.2 pyyaml
           "$PY" scripts/uci_protocol_probe.py "$exe" || { echo "::error::uci_protocol_probe failed"; exit 1; }
           "$PY" scripts/uci_malformed_probe.py "$exe" || { echo "::error::uci_malformed_probe failed"; exit 1; }
@@ -211,15 +247,19 @@ jobs:
         shell: bash
         # Interactive: waits for every reply. Fails on timeout, EOF, a missing bestmove, or a
         # non-zero exit after quit. The printed numbers are evidence, not a pass threshold.
+        env:
+          EXE: ${{ steps.binary.outputs.path }}
         run: |
           PY=$(command -v python3 || command -v python)
-          "$PY" scripts/resource_probe.py ./target/release/flawless 1000 16 64 256 \
+          "$PY" scripts/resource_probe.py "$EXE" 1000 16 64 256 \
             || { echo "::error::resource_probe failed"; exit 1; }
 
       - name: Perft sanity (depth 3 startpos)
         shell: bash
+        env:
+          EXE: ${{ steps.binary.outputs.path }}
         run: |
-          out=$(./target/release/flawless perft 3)
+          out=$("$EXE" perft 3)
           echo "$out"
           echo "$out" | grep -q '8902' || { echo "perft d3 mismatch"; exit 1; }
 
