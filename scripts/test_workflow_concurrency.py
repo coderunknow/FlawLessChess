@@ -497,6 +497,19 @@ def test_cancel_stale_marker_is_valid() -> None:
           "cancel-stale-runs.yml verifies the cancellation instead of trusting the request")
     check("failures.append" in wf.text and "sys.exit(1)" in wf.text,
           "cancel-stale-runs.yml fails closed when a requested cancellation did not take effect")
+    # ...but a run that legitimately started must not abort the whole drain.
+    # The marker is a queue snapshot, so a running run is a race, not an error;
+    # failing on it would cancel nothing instead of everything else.
+    code = "\n".join(ln for ln in wf.text.splitlines() if not ln.lstrip().startswith("#"))
+    in_progress = code.split('if status == "in_progress":', 1)
+    check(len(in_progress) == 2,
+          "cancel-stale-runs.yml still explicitly handles an in_progress run")
+    branch = in_progress[1].split("if status == \"pending\":", 1)[0]
+    check("fail(" not in branch,
+          "a run that started is left alone rather than aborting the drain "
+          "(fail-closed must apply to unverified cancellations, not to races)")
+    check("continue" in branch,
+          "the in_progress branch continues to the remaining runs")
     # Superseded SCREEN cleanup must be proved, never blind: it keeps the newest
     # pending screen, verifies the cancellation, and leaves unverifiable commits
     # alone. Without this, a screen is queued per push and each holds the heavy
