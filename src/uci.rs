@@ -1165,6 +1165,28 @@ mod tests {
     }
 
     #[test]
+    fn go_value_parsers_follow_the_documented_boundary_policy() {
+        // Pins the policy the comments above state, so a change to it is a deliberate, reviewed edit.
+        // A negative time is "already gone": 0 (answer at once), not a dropped token (no limit at all).
+        assert_eq!(parse_time_ms("-1000"), Some(0));
+        assert_eq!(parse_time_ms("0"), Some(0));
+        // A digit-only value past u64 saturates; a non-number is rejected, not guessed.
+        assert_eq!(parse_time_ms("18446744073709551616"), Some(u64::MAX));
+        assert_eq!(parse_time_ms("abc"), None);
+        assert_eq!(parse_time_ms("-"), None);
+        assert_eq!(parse_time_ms(""), None);
+        // Depth: an overflowing digit string saturates to the i32 range; the caller clamps it.
+        assert_eq!(parse_depth("4294967296"), Some(i32::MAX));
+        assert_eq!(parse_depth("-4294967296"), Some(i32::MIN));
+        assert_eq!(parse_depth("x"), None);
+        assert_eq!(parse_depth("-"), None);
+        // Move counts: a negative or non-numeric count is refused, never saturated.
+        assert_eq!(parse_count_saturating("-5"), None);
+        assert_eq!(parse_count_saturating(""), None);
+        assert_eq!(parse_count_saturating("99999999999999999999999"), Some(u64::MAX));
+    }
+
+    #[test]
     fn bounded_line_reader_splits_lines_and_survives_bad_bytes() {
         use std::io::Cursor;
         let mut input = Cursor::new(b"uci\n\xff\xfe x\r\nlast".to_vec());
