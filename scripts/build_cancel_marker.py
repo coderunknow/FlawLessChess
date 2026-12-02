@@ -98,24 +98,31 @@ def plan(runs: list[dict]) -> tuple[list[dict], list[dict]]:
             continue
         candidates.append(run)
 
-    # Keep the NEWEST dispatch-shaped rating-run: that is the live request.
-    # Sorted by created_at, not by list position — the queue's order must never
-    # decide which request survives (a reversed listing used to pick the oldest).
+    # Keep the OLDEST dispatch-shaped rating-run: the queue is FIFO, so it is
+    # the one that runs next. Sorted by created_at, never by list position.
+    #
+    # This was the newest until 2026-12-02, on the reasoning that "newest = live
+    # request". That is wrong on this branch: every push after a dispatch adds
+    # another `rating-run` whose top commit carries the SAME dispatch record
+    # (GitHub matches the whole PR diff), so revision 81 accumulated ten pending
+    # copies and "newest" kept a duplicate while the oldest — the run actually
+    # next in line — was cancelled. Keeping the oldest also drains the queue
+    # faster: the surviving run has fewer runs ahead of it.
     dispatch_runs = sorted(
         (r for r in candidates if r["name"] == "rating-run" and is_dispatch(r["head_sha"])),
         key=lambda r: (r["created_at"], r["id"]))
-    live = dispatch_runs[-1] if dispatch_runs else None
+    live = dispatch_runs[0] if dispatch_runs else None
     if live is None:
         raise SystemExit("no dispatch-shaped pending rating-run found; refusing to build a "
                          "marker that would cancel every request")
-    keep.append({**live, "why": "newest dispatch-shaped rating-run — the live campaign request"})
+    keep.append({**live, "why": "oldest dispatch-shaped rating-run — next in line to run"})
 
     cancel = [r for r in candidates if r["id"] != live["id"]]
     for run in keep:
         if run["id"] == live["id"]:
             continue
         if run["name"] == "rating-run" and is_dispatch(run["head_sha"]):
-            run["why"] += " (superseded: an older dispatch-shaped run)"
+            run["why"] += " (duplicate: a later copy of the same dispatch record)"
     return cancel, keep
 
 
