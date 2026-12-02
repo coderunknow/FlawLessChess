@@ -178,12 +178,48 @@ def test_claims_name_the_candidate_when_it_has_no_runs() -> None:
     )
 
 
+def test_unclassified_and_other_comparison_runs_stay_out_of_the_range() -> None:
+    # CodeRabbit (Major): the reported range must not include a run whose classification is
+    # missing, nor a run measured against another baseline comparison. Both stay listed.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import refresh_run_table as tool
+
+    base = {"wdl": "10/10/20", "classification": "INCONCLUSIVE"}
+    rows = [
+        dict(base, candidate="aaaaaaa", label="**no engine change**", percent=40.0),
+        dict(base, candidate="bbbbbbb", label="**last `src/` change** (x)", percent=50.0),
+        dict(base, candidate="ccccccc", label=tool.UNCLASSIFIED_LABEL, percent=99.0, classification=""),
+        dict(base, candidate="ddddddd", label=tool.OTHER_COMPARISON_LABEL, percent=5.0),
+    ]
+    meta = {
+        "on_candidate": True,
+        "primary_boundary": "b" * 40,
+        "primary_boundary_subject": "x",
+        "candidate_boundary": None,
+        "candidate_boundary_subject": "",
+    }
+    text = "\n".join(tool.build_claims(rows, meta))
+    check("ranges from 40.0% to 50.0%" in text,
+          "the range is taken from classified same-comparison runs only")
+    check("99.0%" not in text.split("ranges from")[1].split("\n")[0] if "ranges from" in text else False,
+          "an unclassified run does not widen the range")
+    check("5.0%" not in text.split("ranges from")[1].split("\n")[0] if "ranges from" in text else False,
+          "a run on another baseline comparison does not widen the range")
+    check("different baseline comparison" in text,
+          "the other-comparison run is reported in its own sentence")
+    check(tool.is_classified({"classification": "POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY"}),
+          "a POSITIVE classification counts as classified")
+    check(not tool.is_classified({"classification": None}) and not tool.is_classified({"classification": ""}),
+          "a missing classification does not count")
+
+
 def main() -> int:
     test_the_fixture_agrees_with_the_scoring_formula()
     test_the_table_matches_the_tool()
     test_an_unresolved_candidate_fails_loudly()
     test_a_drifted_row_is_detected()
     test_claims_name_the_candidate_when_it_has_no_runs()
+    test_unclassified_and_other_comparison_runs_stay_out_of_the_range()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
 

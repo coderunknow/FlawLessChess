@@ -152,6 +152,10 @@ def build_fixture(comments: list) -> dict:
         if not (candidate and score and wdl):
             continue
         classification = re.search(r"\*\*Classification:\*\*\s*`([^`]+)`", body)
+        # The comparison identity: a pinned-baseline run and a same-commit run measure different
+        # things, so they must not share a range. Absent in older comments: None.
+        baseline_mode = re.search(r"\*\*Baseline mode:\*\*\s*`([^`]+)`", body)
+        baseline_ref = re.search(r"baseline reference `([0-9a-f]+)`", body)
         profile = re.match(r"^## Relative engine benchmark — (\w+) profile", body)
         elo = re.search(r"\*\*Relative Elo model:\*\*\s*([+\-\d.]+) to ([+\-\d.]+)", body)
         runs.append(
@@ -167,6 +171,8 @@ def build_fixture(comments: list) -> dict:
                 "elo_low": float(elo.group(1)) if elo else None,
                 "elo_high": float(elo.group(2)) if elo else None,
                 "classification": classification.group(1) if classification else None,
+                "baseline_mode": baseline_mode.group(1) if baseline_mode else None,
+                "baseline_reference": baseline_ref.group(1) if baseline_ref else None,
             }
         )
     runs.sort(key=lambda run: (run["published_at"], run["comment_url"]))
@@ -282,6 +288,17 @@ def subject_of(commit: str) -> str:
     return subject if len(subject) <= 60 else subject[:57] + "..."
 
 
+UNCLASSIFIED_LABEL = "**unclassified run (not in the range)**"
+OTHER_COMPARISON_LABEL = "different comparison (other baseline)"
+KNOWN_CLASSES = ("POSITIVE", "NEGATIVE", "INCONCLUSIVE")
+
+
+def is_classified(run: dict) -> bool:
+    """A run enters the reported range only with a recognised classification (never a blank one)."""
+    classification = run.get("classification") or ""
+    return classification.startswith(KNOWN_CLASSES)
+
+
 def quick_runs(fixture: dict) -> list[dict]:
     return [run for run in fixture["runs"] if run["games"] == QUICK_GAMES]
 
@@ -330,11 +347,26 @@ def build_rows(fixture: dict) -> tuple[list[dict], dict]:
         primary_tree = max(groups, key=lambda tree: (groups[tree], tree))
     boundary = boundary_for_tree(primary_tree)
 
+    def comparison(run: dict) -> tuple:
+        return (run.get("baseline_mode"), run.get("baseline_reference"))
+
+    # The comparison of the primary binary: the most common one among its runs (ties broken on the
+    # value, so the choice is deterministic). Runs on any other comparison are reported separately.
+    primary_counts: dict[tuple, int] = {}
+    for _index, run, commit in resolved:
+        if src_tree(commit) == primary_tree and is_classified(run):
+            primary_counts[comparison(run)] = primary_counts.get(comparison(run), 0) + 1
+    primary_comparison = max(primary_counts, key=lambda c: (primary_counts[c], str(c))) if primary_counts else None
+
     rows = []
     for _index, run, commit in resolved:
         tree = src_tree(commit)
-        if tree is not None and tree == primary_tree:
-            if commit == boundary:
+        if not is_classified(run):
+            label = UNCLASSIFIED_LABEL
+        elif tree is not None and tree == primary_tree:
+            if comparison(run) != primary_comparison:
+                label = OTHER_COMPARISON_LABEL
+            elif commit == boundary:
                 label = f"**last `src/` change** ({subject_of(boundary)})"
             else:
                 label = "**no engine change**"
@@ -373,6 +405,8 @@ def build_claims(rows: list[dict], meta: dict) -> list[str]:
     ]
     boundary = [row for row in rows if row["label"].startswith("**last")]
     other = [row for row in rows if row["label"].startswith("different engine")]
+    other_comparison = [row for row in rows if row["label"] == OTHER_COMPARISON_LABEL]
+    in_range = [row for row in rows if row["label"] != UNCLASSIFIED_LABEL]
 
     def span(subset: list[dict]) -> tuple[float, float]:
         percents = [row["percent"] for row in subset]
@@ -382,9 +416,18 @@ def build_claims(rows: list[dict], meta: dict) -> list[str]:
     positives = [row for row in unchanged if row["classification"].startswith("POSITIVE")]
     negatives = [row for row in unchanged if row["classification"].startswith("NEGATIVE")]
     inconclusive = [row for row in unchanged if row["classification"] == "INCONCLUSIVE"]
-    all_lo, all_hi = span(rows)
+    all_lo, all_hi = span(in_range)
     other_text = ", ".join(f"{row['percent']:.1f}%" for row in other)
 
+    if other_comparison:
+        other_comparison_text = ", ".join(f"{row['percent']:.1f}%" for row in other_comparison)
+        lines_other = (
+            f"  The {len(other_comparison)} run{'' if len(other_comparison) == 1 else 's'} on this binary "
+            f"({other_comparison_text}) used a different baseline comparison and are not part of the "
+            f"range above."
+        )
+    else:
+        lines_other = ""
     if meta["on_candidate"]:
         opener = f"  **On an unchanged engine the profile ranges from {lo:.1f}% to {hi:.1f}%** "
         growth = "; a lower bound, since every further push adds another run"
@@ -400,6 +443,8 @@ def build_claims(rows: list[dict], meta: dict) -> list[str]:
         f"{len(inconclusive)}. The two extremes are {hi - lo:.1f} points apart on code that did "
         f"not change."
     ]
+    if lines_other:
+        lines.append(lines_other)
     if negatives:
         lines.append(
             f"  The {len(negative_placeholder := negatives)} run"
