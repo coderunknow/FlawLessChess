@@ -1889,3 +1889,29 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
   schedule is hosted-runner wall-clock (~6.5 h), externally bounded; every mechanical step
   after the last game is registered and automatic (evidence-bridge → try_merge_confirmatory
   → rating-gate re-run per INDEPENDENT_VERIFICATION §5).
+
+## 2026-12-02 — king_danger lane (Candidate N screening delivery + independent adjudication)
+
+- Session context: sandbox recycled mid-work (branch pointer reset to `6ab5b33`, working tree
+  survived); recovery = backup edited files → `git reset --hard` to the PR tip → re-apply deltas.
+  The parallel session had independently registered and committed Candidate N
+  (`king_danger` module, default OFF) with 6 unit tests; the duplicate Candidate K amendment from
+  this session's workspace was DISCARDED (append-only integrity: exactly one registration, N).
+- Delivered (commit `d35988a`, merged into the PR branch): the screening plumbing the registered
+  Candidate N plan requires — `relative-benchmark.yml` `modules` dispatch input validated against
+  `MODULE_TERMS` (dedicated step; spec flows to the quick/screen matrix variant AND to the extended
+  candidate via the request-level `modules` output, enabling stage 1 AND stage 2 as registered);
+  `relative_benchmark.py` records `flawless_modules` (+ applies_to) in the run manifest and refuses
+  to combine replicates with differing module masks; resolver/regression tests extended.
+- Independent adjudication probe committed (`scripts/king_danger_probe.py` + test, registered in
+  `ci.yml`): seeded random legal walks from the two registered rating suites (never the trap
+  fixtures), activation statistics, exact whole-eval mirror symmetry, Stockfish-19-WASM
+  single-thread referee at fixed depth. Committed raw evidence (232 positions): 6 nonzero
+  (max 169 cp), zero mirror asymmetry, referee mean |err| 911.99 → 912.59 cp — a diagnostic, NOT a
+  strength claim.
+- Local validation at the merged tip: bench signature `4ba9e3cc338dcba7` (ENGINE-7 intact),
+  `cargo test --release --locked` 223 green, all Python suites green.
+- Stage-1 screening deliberately NOT dispatched while the §8.3 campaign (rev 75/78 shards) occupies
+  the heavy concurrency group: a quick-profile dispatch would compete with campaign shards for the
+  same slots and endanger the campaign completion. The modules input is live; the Candidate N
+  classification stays INCONCLUSIVE (screening pending) until a future dispatch runs it.
