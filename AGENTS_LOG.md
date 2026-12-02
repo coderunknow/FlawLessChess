@@ -2018,3 +2018,30 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
   upstream's own recorded finding that only a workflow's `GITHUB_TOKEN` holds `actions: write` on
   this repository. The superseded runs from the previous head therefore could not be drained from
   here and had to be left in the queue.
+
+## 2026-12-02 — exact-head gate re-verified after the UTF-8 fix; hosted run-creation stall
+
+- Full local gate re-run at the head that carries the UTF-8 fix (`1331dd7`, tree `f991037`):
+  **71/71 steps `rc=0`, `FAILS=0`, gate exit 0**, working tree clean at `head_unchanged_at_end`.
+  Release binary SHA-256 `2e6fe779…6588d12` — unchanged, byte-identical to the registered binary.
+- Hosted CI status is reported PER HEAD rather than as a single verdict, because the runs are
+  per-commit:
+  * head `40e6da4` — run `46784375019`: msrv **green**, ubuntu-latest **green**, windows x64
+    release artifact **green**, windows-latest **red** (the upstream platform bug fixed in
+    `1331dd7`).
+  * head `1331dd7` and later — a `pull_request` run has not been created. The push that carried
+    the fix produced check suites from other apps (vercel, supabase, claude, coderabbit) at
+    04:26:33Z but no GitHub Actions suite, and the `synchronize`/`reopened` activity types have
+    not produced runs either. Run creation for this repository as a whole paused in the same
+    window (zero runs created anywhere in the repository between 04:40Z and 04:41Z, while other
+    pull requests continued to get runs at 04:41:44Z), so this is a GitHub-side eventing
+    condition rather than a defect in this branch. PR #9 itself is healthy
+    (`mergeable_state: clean`).
+  * The session's GitHub App token can neither dispatch a workflow nor re-run/cancel a run
+    (HTTP 403 "Resource not accessible by integration" on both), so the stalled runs could not
+    be nudged from here — only a workflow's own `GITHUB_TOKEN` holds `actions: write` on this
+    repository, which is why upstream's `cancel-stale-runs.yml` exists.
+- The Windows-latest failure is fixed and A/B-verified rather than merely re-run: under a
+  simulated windows-latest codec environment upstream's file reproduces the real CI failure
+  exactly (9 passed / 4 failed, the same four checks the CI annotations name) and the fixed file
+  passes 15/15 under the same simulation, 19/19 on Linux.
