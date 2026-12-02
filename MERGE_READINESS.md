@@ -435,14 +435,26 @@ that it is queued, not because anything is broken.
 | 11 | PR open and unmerged | **DONE** | `gh pr view 6` = OPEN; no merge/tag/release created |
 | 12 | §8.3 rating campaign + gate | **IN PROGRESS (externally bounded)** | see campaign ledger below; gate rule unchanged (`ci95_calibrated[0] > 2000` + both null controls + ≥3 eligible; eligible sets = topple-0.1.1, wyldchess-1.1, topple-0.2.1, akimbo-0.1.1 once both pending sets land) |
 
-## Campaign ledger (2026-12-01 23:55Z)
+## Campaign ledger (2026-12-02 00:30Z)
+
+**Correction recorded 2026-12-02.** The earlier ledger listed shard 9 as complete and
+bridge-collected. That was wrong and is retracted: the evidence-request revision that
+asked for its collection named a `run-*` directory that was never committed, and nothing
+checked. `git log --all --diff-filter=A -- '*46686639799*'` returns no commit, and the
+only directory under the canonical path is `run-46216998860` (58 distinct shards).
+The recovery was therefore 4 games short of completing the set, and revision 77 would
+have executed and left the gate permanently at 236/240. Recomputing the missing slots
+from the committed, hash-verified per-run manifests with
+`make_batch_dispatch.py --recovery` yields shards [5, 9]; revision 78 dispatches both.
+The dispatch gate now refuses any recovery that leaves a still-missing shard out, so
+this class of error cannot silently execute again (`scripts/test_workflow_concurrency.py`).
 
 | set | state | mechanism |
 |---|---|---|
 | batchA/topple-0.1.1, wyldchess-1.1, wowl-1.3.7 | canonical (240 each) | earlier recoveries, verified |
 | batchA/akimbo-0.1.1 (240) | canonical, verified | rev 71 (run 46635890642) + merge identity audit |
-| batchA/topple-0.2.1 shard 9 (4 games) | complete, bridge-collected | rev 74 (run 46686639799), evidence-request rev 18 (`e8d2b73`) |
-| batchA/topple-0.2.1 shard 5 (4 games) | **queued** | rev 77 (run 46762992051; 600-min job timeout, `885078d`); runs after rev 75's run releases the heavy queue |
+| batchA/topple-0.2.1 shard 9 (4 games) | **NOT COLLECTED — claim corrected 2026-12-02** | rev 74's execution run 46686639799 was to be collected as `run-46686639799` by evidence-request rev 18 (`e8d2b73`), but **no such directory exists in the tree or its history**. Canonical holds **58 of 60 shards (232 of 240 games)**; missing shards are exactly 5 and 9 |
+| batchA/topple-0.2.1 shards 5 + 9 (8 games) | **queued** | dispatch rev 78 (`--recovery` recomputed from committed evidence: shards [5, 9]); supersedes rev 77, which dispatched shard 5 alone on the false shard-9-collected premise. 600-min shard job timeout (`885078d`) |
 | batchB/akimbo-0.1.1 (240; 60×4) | **executing** | rev 75 (run 46686668405): 40 shards in flight since 22:29:54Z, 20 queued behind the hosted-runner ceiling (~4 h/shard wave → wave 1 ≈ 02:20Z, wave 2 ≈ 06:10Z) |
 
 Gate verification currently fails closed exactly on `missing
