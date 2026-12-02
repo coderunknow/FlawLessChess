@@ -2,6 +2,16 @@
  "schema": 1,
  "runs": [
   {
+   "run_id": 46796276756,
+   "head_sha": "dc4406265f80e5cd64c226b55a309f6c12509d31",
+   "label": "duplicate rev-80 dispatch screen (same shard-5-only request as 46795858623): kept-alive copy would re-dispatch shard 5 after the first recovery run completes and overlap the canonical merge; the older identical screen 46795858623 is the sole live dispatch"
+  },
+  {
+   "run_id": 46775436963,
+   "head_sha": "b19a5d15a95396277ccca3acc7a0173272d64e4f",
+   "label": "superseded dispatch screen: rating-run marker rev 78 (dispatch.json top commit) \u2014 shard 9 is counted evidence since the rev-18 bridge executed (c73cc0a), so rev 78's re-play of slots 36-39 would overlap the canonical merge; superseded by rev 79/80 (shard 5 only)"
+  },
+  {
    "run_id": 46693523041,
    "head_sha": "6110d58c49957513849d8a9d3e823a890fd1d286",
    "label": "Relative strength benchmark queued 2026-12-01T16:37:57Z measures nothing (top commit is not a dispatch push) \u2014 cancelled to free the retained heavy queue, which was full (100 pending) and was rejecting the campaign's recovery dispatch; the request stays durable in git"

@@ -679,11 +679,14 @@ def test_dispatch_gate_refuses_a_recovery_that_cannot_complete_the_set() -> None
 
     Dispatch revision 77 dispatched shard 5 of A/topple-0.2.1 alone, on the
     stated belief that shard 9 had already been collected by run 46686639799.
-    No `run-46686639799` directory exists in the tree or its history, so those
-    four games were never counted, canonical held 58 of 60 shards, and the
-    four-game recovery could not have completed the set. Nothing stopped it:
-    the gate recomputed missing slots for the shards the dispatch NAMED and
-    never asked whether the set could still be finished.
+    At that moment no `run-46686639799` directory existed in the tree or its
+    history (the evidence-bridge collection was still queued), so those four
+    games were uncounted, canonical held 58 of 60 shards, and a four-game
+    recovery could not have completed the set. Nothing stopped it: the gate
+    recomputed missing slots for the shards the dispatch NAMED and never asked
+    whether the set could still be finished. (The bridge collection later
+    landed at c73cc0a; the world moved on, which is why the final check below
+    recomputes `missing` from committed evidence instead of pinning it.)
 
     The rule now lives in one testable function and the gate calls it. Both
     directions are pinned here — plus a replay of the exact revision-77 shape,
@@ -714,14 +717,35 @@ def test_dispatch_gate_refuses_a_recovery_that_cannot_complete_the_set() -> None
     check('fail(f"recovery dispatch leaves' in code,
           "rating-run gate fails closed when a recovery leaves a shard short")
 
-    # Replay the shipped record: the rule must name exactly shard 9.
+    # The shipped record is live state, not a snapshot: `missing` must be
+    # recomputed from the committed per-run evidence every time. It was frozen
+    # as {5, 9} while run-46686639799 existed only as an uncollected artifact
+    # (dispatch revision 78's premise); the evidence-bridge then landed that
+    # run at c73cc0a, slots 36-39 became counted evidence, and the still-short
+    # set became shard 5 alone (dispatch revision 79). A hardcoded snapshot
+    # would silently pin the campaign to a world that no longer exists.
+    from make_batch_dispatch import (DESIGNS, load_anchor_sha, read_committed_runs,
+                                     read_suite)
     dispatch = _json.loads((ROOT / "benches" / "dispatch.json").read_text(encoding="utf-8"))
     indices = dispatch.get("shard_indices") or []
-    recomputed = uncovered_recovery_shards(indices, missing)
+    design = DESIGNS["rating-240-v1"]
+    suite_path, suite_sha = design["suites"]["A"]
+    opening_names = read_suite(suite_path, suite_sha, design["clusters"])
+    anchor_sha = load_anchor_sha(str(ROOT / "benches" / "anchor-pool.json"), "topple-0.2.1")
+    live_missing = read_committed_runs(
+        str(ROOT / "benches" / "evidence" / "confirmatory" / "batchA" / "topple-0.2.1"),
+        batch="A", anchor="topple-0.2.1", engine_sha=dispatch["engine_sha256"],
+        anchor_sha=anchor_sha, suite_sha=suite_sha, opening_names=opening_names,
+        clusters=design["clusters"], repetitions=design["repetitions"])
+    recomputed = uncovered_recovery_shards(indices, live_missing)
     check(recomputed == {},
           f"committed dispatch.json (revision {dispatch.get('revision')}) covers every "
           f"still-missing shard of A/topple-0.2.1 — it now dispatches {indices}, leaving "
           f"{sorted(recomputed)} short")
+    # The pure rule still refuses the revision-77/78 shapes against the live
+    # world: a dispatch that omits any still-short shard is refused with names.
+    check(uncovered_recovery_shards([i for i in range(60) if i not in (5, 9)], missing)
+          == missing, "coverage rule still names both shards for a dispatch that omits them")
 
 
 def test_cancel_marker_builder_preserves_the_live_dispatch() -> None:

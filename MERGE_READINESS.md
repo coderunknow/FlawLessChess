@@ -426,7 +426,7 @@ that it is queued, not because anything is broken.
 | 2 | In-scope changes implemented or justified | **DONE** | candidate M ACCEPTED (`1451d8a`, ENGINE-7 `4ba9e3cc338dcba7`); candidate N `king_danger` shipped default-OFF (`51d06ae`+fmt), preregistered before screening, classification INCONCLUSIVE (no claim); queen-flight/quiet-queen-threat qsearch retained per adjudication; trap-geometry narrowing on the rejection ledger |
 | 3 | Regression tests for every repaired defect | **DONE** | 32/32 Python suites green at `232843e` (replay-verify, verify-seating, merge-identity, refresh-run-table, screen-gate, audit-terminations, …); `test_merge_identity.py` digest sites platform-matched to the verifier; king_danger unit tests (formula pins, monotonicity, relief, mirror) on independent positions |
 | 4 | Mandatory validation suites run | **DONE (code state)** | `cargo fmt/clippy/test/build` green on hosted CI at `dd9bee7` (ubuntu+windows+msrv+artifact; zero src/tests/Cargo/scripts changes dd9bee7→f74a624 — diff is dispatch markers + one workflow timeout + docs); all 32 Python suites green locally at `232843e`; `refresh_run_table.py --check` OK |
-| 5 | Hosted CI green on the exact FINAL head | **PENDING (in queue, runners active)** | Runners ARE being assigned: rev 75 (run `46686668405`) has 24 shards `in_progress` at 00:02Z, and rev 74 (run `46686639799`) executed at 16:39Z. The `CI` runs for the current tip sit behind the concurrency groups and will be produced once the running work drains. The earlier "no runner assignment" reading in this row was a measurement artefact and is retracted in `docs/ACTIONS_HALT_2026-12-01.md`: the `status=` query parameter is ignored by this repo's API and `runner_name` is empty on run objects that are still transitioning, so only an `in_progress` run's job list is meaningful. Not yet produced, therefore not yet claimed. Queue measured at 00:15Z with the unfiltered, paginated list: **241 unfinished runs**, ~26-35 per workflow — one run per push for each of `CI`, `Relative strength benchmark`, `anchor-research`, `anchor-verify`, `evidence-bridge`, `rating-gate`, `concurrency-smoke`, plus 30 `rating-run`. All of those workflows ARE path-filtered, but on a long-lived PR GitHub matches the WHOLE PR diff, so every push re-fires them (`docs/WORKFLOW_CONCURRENCY.md`, run-amplification gates): structural, not a misconfiguration, and it is what makes the end of the campaign queue-bound. Two real contributors were found and fixed this session — the stale-run drainer had been fail-open (every cancellation a silent no-op, 72 unactioned marker entries) and then queued behind its own queue (32 pending copies of itself); and dispatch revision 77 would have left the campaign at 236/240. Neither was the cause of the backlog |
+| 5 | Hosted CI green on the exact FINAL head | **PENDING (in queue, runners active)** | Runners ARE being assigned: rev 75 (run `46686668405`) has 24 shards `in_progress` at 00:02Z, and rev 74 (run `46686639799`) executed at 16:39Z. The `CI` runs for the current tip sit behind the concurrency groups and will be produced once the running work drains. The earlier "no runner assignment" reading in this row was a measurement artefact and is retracted in `docs/ACTIONS_HALT_2026-12-01.md`: the `status=` query parameter is ignored by this repo's API and `runner_name` is empty on run objects that are still transitioning, so only an `in_progress` run's job list is meaningful. Not yet produced, therefore not yet claimed. Queue measured at 00:15Z with the unfiltered, paginated list: **241 unfinished runs**, ~26-35 per workflow — one run per push for each of `CI`, `Relative strength benchmark`, `anchor-research`, `anchor-verify`, `evidence-bridge`, `rating-gate`, `concurrency-smoke`, plus 30 `rating-run`. All of those workflows ARE path-filtered, but on a long-lived PR GitHub matches the WHOLE PR diff, so every push re-fires them (`docs/WORKFLOW_CONCURRENCY.md`, run-amplification gates): structural, not a misconfiguration, and it is what makes the end of the campaign queue-bound. Two real contributors were found and fixed this session — the stale-run drainer had been fail-open (every cancellation a silent no-op, 72 unactioned marker entries) and then queued behind its own queue (32 pending copies of itself); and dispatch revision 77 would have left the campaign at 236/240. **The cause, read from the run's own annotation at 00:12Z:** new `rating-run` runs fail in ~1 second with zero jobs and `Queue is full for concurrency group 'flawlesschess-heavy-benchmark-queue'` — 86 pending heavy runs against the documented `queue: max` cap of 100 per group, so GitHub rejects new arrivals and the campaign's recovery dispatch was refused at the door. That is the "workflow file issue" the run page reports, and it is why the eight newest `rating-run` runs are failures with no jobs: the gate never ran. Capacity, not code. The marker draining it was 72 entries old and typed by hand; it is now derived from the live queue by one rule (`scripts/build_cancel_marker.py`) — 86 pending → cancel 85, keep the live revision-78 dispatch and anything running. 85 is under the cap, so a re-pushed dispatch has room. The drain itself is runner-bound: at 00:20Z both drainer runs were still `queued` for a runner, as is every other job in the repository, so the remaining work is capacity that this session cannot grant. Measured at 00:25Z: **0 runs `in_progress` anywhere in the repository**, a newest job `started_at` of 00:22:49Z with an empty `runner_name`, and the drainers themselves `pending` — so the drain is not slow, it has not begun. This repository's queue cannot drain itself: every cancellation path (the workflow's GITHUB_TOKEN and the agent's integration credential) needs a job to run first, and my token cannot cancel directly (`POST .../cancel` -> 403 'Resource not accessible by integration', verified on 46693523041). Once capacity returns, the marker at branch tip drains 85 runs in one pass, which is under the cap of 100 and leaves room for the re-pushed recovery dispatch |
 | 6 | Review findings resolved | **DONE** | 51/51 GraphQL review threads resolved (re-verified 23:52Z); 19 dispositioned threads in `docs/REVIEW_DISPOSITION_2026-12-01.md` |
 | 7 | Historical identities intact | **DONE** | ENGINE-7 bench pin `4ba9e3cc338dcba7` unchanged by the default-off `king_danger` term (anchor-verify holds); ENGINE-4 campaign identity (`bbf9582…`/`cb7242c`) + recorded hashes untouched; no rebase/force-push on shared history |
 | 8 | Experimental claims honest | **DONE** | candidate ledger in `PREREGISTRATION.md` (P REJECTED / M ACCEPTED / N INCONCLUSIVE-screening-pending); no inconclusive result presented as improvement |
@@ -484,3 +484,46 @@ wall-clock (~6.5 h of shard time from 23:55Z), not agent work.
 repository had zero running jobs and the campaign's shard runs had never started.
 So the wall-clock estimate above is the *lower* bound once execution resumes, not a
 schedule that is currently in progress. See `docs/ACTIONS_HALT_2026-12-01.md`.
+
+## 2026-12-02 02:35Z — verification-lane checkpoint (Phase K state at the deadline-minus-85-minutes)
+
+This entry supersedes the campaign table above where the two disagree; the earlier text is
+left standing as the record of what was believed at 00:30Z. Two corrections of fact:
+
+1. **Shard 9 IS collected.** The evidence-bridge run 46761083460 (evidence-request rev 18)
+   was already queued when rev 19 tried to withdraw the request, so the withdrawal could not
+   stop it: the collection landed at `c73cc0a` as
+   `benches/evidence/confirmatory/batchA/topple-0.2.1/run-46686639799/` — 4 counted games
+   (schedule slots 36–39), engine `bbf9582d…`, `merged_sha256` verified against the tree,
+   all four games decisive (checkmate). Slots 36–39 are therefore COUNTED evidence, and the
+   "NOT COLLECTED" row above is stale.
+2. **Dispatch rev 78 is withdrawn; rev 80 is the live request.** Re-dispatching shard 9 on
+   top of the landed collection would re-run counted slots and collide with
+   `run-46686639799` at the canonical merge (duplicate schedule index — the merge's
+   self-test proves the overlap fatal). The dispatch-coverage gate's snapshot check was
+   corrected to recompute "still missing" from committed evidence (`6acf32e`, 502/502
+   checks), the ninth cancel pass swept the superseded rev-78 screen (`89c7963`), and the
+   live request is **dispatch rev 80 = shard 5 only** (run `46795858623` at `119f853`,
+   accepted into the heavy queue; the earlier rev-79/80 attempts were queue-rejected while
+   the retained queue was full and are recorded in the dispatch description).
+
+Corrected campaign state at 02:35Z:
+
+| set | state | mechanism |
+|---|---|---|
+| batchA/topple-0.1.1, wyldchess-1.1, wowl-1.3.7 | canonical (240 each) | earlier recoveries, verified |
+| batchA/akimbo-0.1.1 (240) | canonical, verified | rev 71 (run 46635890642) + merge identity audit |
+| batchA/topple-0.2.1 (240 target) | **236/240 counted** — base `run-46216998860` (232) + `run-46686639799` (4, shard 9); shard 5 (slots 20–23) queued | dispatch rev 80 (run `46795858623`), 600-min shard timeout |
+| batchB/akimbo-0.1.1 (240; 60×4) | **executing** | rev 75 (run `46686668405`): 27 of 60 shards concluded at 02:35Z (~2h25m/shard) |
+
+Remaining mechanical chain (nothing agent-side is outstanding): rev 75 concludes (est.
+04:30–05:30Z) → its aggregate commits the B/akimbo run dir (canonical B/akimbo-0.1.1 if
+240/240 covered) → heavy group frees → rev-80 run plays shard 5 (est. 3–10 h, the slowest
+registered set; 600-min job budget) → its aggregate commits `run-*` → canonical merge of
+A/topple-0.2.1 (232+4+4) → `rating-gate` re-runs on each evidence push and decides.
+Gate green is therefore expected **well after the 04:00Z mandate deadline**; the honest
+verdict at 04:00Z is NOT MERGE-READY-pending-this-chain, with every non-gate lane verified
+(see the final report in the session log and `docs/INDEPENDENT_VERIFICATION_2026-12-01.md`).
+
+Hazard closed this session: the bridge-vs-rev-78 shard-9 double source (recorded in
+`AGENTS_LOG.md` 2026-12-02 segment 3) — resolved by the landing collection + rev 80.
