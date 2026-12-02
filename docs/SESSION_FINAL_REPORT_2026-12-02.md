@@ -100,12 +100,37 @@ Campaign (owned by the concurrent session; never re-dispatched by me):
 - With both sets canonical the jointly eligible anchors become 4 (≥3) and, if the CIs hold
   (they are far above 2000 now), the gate turns GREEN automatically on the evidence push.
 
+## Closing state at the 04:00Z deadline (2026-12-02)
+
+- Final session-branch head: `a343cae` (PR-branch content merged through `133a468` + all of this
+  session's work). Final validation on this exact tree: fmt clean, clippy `-D warnings` clean,
+  100 lib tests + all integration suites green (10/10 result blocks), **33/33 Python suites
+  green**, bench `4ba9e3cc338dcba7` (52,972,222 nodes) re-verified.
+- Hosted verification: engine-probe `session-kd1-p1-final` (run 46697264139) recorded the hosted
+  bench identity `4ba9e3cc338dcba7` + binary SHA-256 on the session branch; a final
+  `session-final-head` probe was dispatched at 03:33Z for the closing content (queued behind the
+  campaign; results commit to the branch automatically). Hosted CI matrix green at `dd9bee7`
+  (PR-side code state); the final-head CI re-runs drain as the campaign frees runners.
+- Campaign at the deadline: **batchA/topple-0.2.1 = 236/240** — shard 9 landed via evidence-bridge
+  rev 18 (run-46686639799, 4 games; independently verified: slots 36-39 disjoint from the base
+  run, ENGINE-4 `bbf9582d` + anchor `c5443e6f` + suite hashes identical, AB/BA paired, 4/4
+  counted decisive). Shard 5 (slots 20-23) is the sole outstanding set; the live dispatch is
+  rev 80 (shard 5 ONLY — the rev-78 shard-9 insurance re-play was superseded and cancelled
+  precisely because shard 9 is now counted evidence and must never be re-run).
+  **batchB/akimbo-0.1.1 = rev 75 executing** (36/60 shards completed at 03:20Z; the second wave
+  completes ≈06:10Z, after the deadline). When both sets reach 240, `try_merge_confirmatory.py`
+  promotes them and the rating-gate re-runs automatically (4 jointly eligible expected; all three
+  calibrated CI lower bounds were > 2300 at the last snapshot and both null controls PASS).
+- PR #6: OPEN, unmerged (per instruction), head moving under the Copilot merge agent; review
+  threads 51/51 resolved (re-verified 02:00Z).
+
 ## Open items at the deadline (externally bounded)
 
 1. Hosted CI re-run on the exact final head (queued behind campaign occupancy; code-equivalent
    state green at dd9bee7 + local full parity + hosted identity probe).
-2. batchB/akimbo-0.1.1 wave 2 (~06:10Z) and batchA/topple-0.2.1 shard-5 completion + canonical
-   merge + automatic gate re-run — all mechanically prepared and rehearsed.
+2. batchB/akimbo-0.1.1 wave 2 (≈06:10Z) and batchA/topple-0.2.1 shard-5 completion (rev 80
+   dispatched) + canonical merge + automatic gate re-run — all mechanically prepared and
+   rehearsed (docs/GATE_COMPLETION_PROOF_2026-12-01.md).
 3. Integration of the session-branch superset into PR #6 (external step forced by the branch rule).
 
 ## Reproducibility notes
@@ -114,6 +139,9 @@ Campaign (owned by the concurrent session; never re-dispatched by me):
   `RUSTFLAGS="-C link-self-contained=no -C linker=gcc"` (the sandbox toolchain was reassembled
   mid-session from the `@toolchain-bin/*` registry packages after a workspace restore wiped it;
   versions pinned identical).
+- Mandate-lane merges of PR content: 1d9839b → e8d2e5b → b3f13a9 → f74a624 → 8017c1a → e97060c
+  → 570dad0 → 3b55cc0 → f65bbca → c73cc0a → 6acf32e → 6aecae0 → 85b20f2 → 133a468 (every PR-head
+  advance merged into the session branch and re-validated; PR #6 itself untouched).
 - All evidence, ledgers, and preregistrations are committed on the session branch and pushed:
   PREREGISTRATION.md (Candidates K + N, append-only), docs/SESSION_LEDGER_2026-12-01.md,
   docs/ABLATIONS.md, MERGE_READINESS.md DoD ledger (PR lane), and this file.
