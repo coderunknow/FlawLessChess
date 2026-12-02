@@ -285,3 +285,31 @@ in the mandate's format, and it lists the open items above.
 **Caveats that the verdict must carry:** M7 is not run and is not a gate. M10 is a self-review, not an independent one.
 M11 is pending and runs only after verification. M-BP is an owner action. ENGINE-8's absolute rating is not established.
 The rating gate is FAIL on canonical evidence and is not a PR #10 requirement.
+
+### 11.7 Verdict at the final head (2026-12-02)
+
+**Verdict: NOT MERGE-READY (technical).** Recorded for the head that carries this section. The hosted results are the
+CI run that the PR body names for that head. This section is the only place the verdict reasoning is kept.
+
+Hosted results on `800e0b9` (the head before this section was added): CI `46895498224` success on ubuntu-latest,
+windows-latest, msrv 1.80 and the windows x64 release artifact. `anchor-verify` `46895498091`, `concurrency-smoke`
+`46895498201` and `anchor-research` `46895498219` also success. `evidence-bridge` did not run (no marker movement).
+
+Why the verdict is NOT MERGE-READY, and not MERGE-READY:
+
+* **M10 and M13 are not met.** The mandate requires a fresh independent review of the final diff. None exists.
+  CodeRabbit's manual review was skipped for the final diff: "310 files exceed the limit of 100" (comment `7346980710`).
+  Codex reports its usage limit is reached. Qodo reports billing is blocked. No subagent is available in this session.
+  The only review is §11.5, by the agent that wrote the changes. That review is not independent, so it cannot support
+  MERGE-READY.
+* **Nothing else blocks.** Hosted CI on the final head is green. The review threads are 12 of 12 resolved. The Python
+  suites pass 41 of 41. Rust source has not changed since `349bc6a`, where the Rust gate passed. The mate oracle and the
+  differential perft found no defect.
+
+Not blocking, and not claimed: the rating gate (FAIL on canonical evidence, an ENGINE-4 campaign item), branch
+protection (unreadable, owner action), the advisory benchmark (not run, diagnostic only), the ENGINE-7 identity
+conflict (`4ba9e3cc338dcba7` against `141943aa23b3fc68`, an owner decision before any gate claim), and the outpost
+revert (an owner decision).
+
+What would change the verdict to MERGE-READY: an independent review of the final head that finds nothing blocking, and
+a green hosted CI on the head that review covered. Any later push needs both repeated.
