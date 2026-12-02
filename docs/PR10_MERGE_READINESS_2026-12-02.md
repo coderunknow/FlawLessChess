@@ -51,9 +51,9 @@ Canonical evidence (`scripts/verify_evidence.py --plan benches/gate-plan.json`) 
 
 | anchor / batch | committed confirmatory games | canonical | status |
 |---|---|---|---|
-| A / akimbo-0.1.1 | 228 + 8 (+4 in a third partial run) | not merged | shard 35 (4 games) outstanding |
-| A / topple-0.2.1 | 232 (run 46216998860) + 4 (run 46686639799) | not merged | 8 games outstanding (shards 5 and 9) |
-| B / akimbo-0.1.1 | none in canonical form | not merged | shard 29 outstanding (rev 83) |
+| A / akimbo-0.1.1 | 240 (`benches/evidence/batchA/akimbo-0.1.1/games.jsonl`) | canonical | — (corrected 2026-12-02: earlier row claimed shard 35 outstanding; the file has 240 lines and 240 distinct schedule slots) |
+| A / topple-0.2.1 | 236 distinct slots: 232 (run 46216998860) + 4 (run 46686639799, shard 9) | not merged (no canonical file) | **4 games outstanding: shard 5, slots 20–23** (corrected 2026-12-02: shard 9 is complete, so "shards 5 and 9" was wrong) |
+| B / akimbo-0.1.1 | **none in this tree**. A 236-game partial (run 46686668405, 59 shards) exists only on the legacy PR #6 head | not merged | shard 29, slots 116–119 outstanding (rev 83). Not canonical; not imported |
 | other 8 pairs | 240 each (committed `benches/evidence/batch{A,B}/*`) | canonical | — |
 
 Campaign run state read from the API (no action taken on any of them):
@@ -65,7 +65,7 @@ Campaign run state read from the API (no action taken on any of them):
 | 46839278956 | rev 83 copy (`162ccd6`) | pending | duplicate; see `c826afb` |
 | 46849718798 | rev 83 copy (`52f0ae1`) | pending | duplicate; see `c826afb` |
 | 46810190148 | rev 81, A/topple shard 5 recovery | **cancelled** 08:02:54Z | not one of this session's cancels (§4 note) |
-| 46686668405 | rev 75, B/akimbo | cancelled 07:47:51Z; 60 shard jobs: 59 counted per `ce7bc14` | run-46686668405 committed |
+| 46686668405 | rev 75, B/akimbo | cancelled 07:47:51Z; 236 counted games (59 shards) | **not in PR #10 HEAD** (corrected 2026-12-02: the earlier note said "committed"). Preserved only on the legacy PR #6 head `pr/6` (see §8) |
 | 46793262711 | rev 80 | failure; rejected at the queue door (`Queue is full`) | never ran |
 
 Note on 46810190148: `c826afb` records that the marker builder mistakenly cancelled the rev-82 run `46836392946` and
