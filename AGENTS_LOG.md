@@ -1915,3 +1915,25 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
   the heavy concurrency group: a quick-profile dispatch would compete with campaign shards for the
   same slots and endanger the campaign completion. The modules input is live; the Candidate N
   classification stays INCONCLUSIVE (screening pending) until a future dispatch runs it.
+
+## 2026-12-02 — verification lane segment 3 (01:15Z): endgame hazard note + campaign watch
+
+Cross-session observation worth carrying into the endgame: the evidence-bridge collection of
+run-46686639799's shard 9 (request revision 18, run 46761083460) is queued and NOT cancelled by
+the 85-entry drain marker, while dispatch revision 78 (benches/dispatch.json) re-dispatches BOTH
+shards 5 and 9. If both land, the tree holds the base run (232 games) + rev-78's run (slots 20-23
+and 36-39) + run-46686639799 (slots 36-39 again) — an overlap that `merge_batch_runs.py` correctly
+refuses as fatal (self-test case 11). Safe resolutions, in order of preference: (a) let the bridge's
+ORIGINAL shard-9 measurement (executed 20:26:54Z) count as the slot 36-39 evidence and disposition
+the rev-78 re-play of those slots as the insurance duplicate (separate run-* dir, excluded from the
+canonical merge); (b) merge the canonical set from base + shard-5 recovery + whichever shard-9
+source lands first, before the second commits; (c) prevent the overlap by cancelling one source.
+Neither slot set was ever counted, so either choice is legal under "never re-run counted slots";
+what must never happen is an overlapping canonical merge. This is recorded only as a warning —
+the dispatch/cancel machinery is owned by the recovery sessions and is not hand-edited here.
+
+Verified this session (local, f74a624 -> 9bd5e9b): engine rebuilt (rustc 1.100.1); bench signature
+`4ba9e3cc338dcba7` (52,972,222 nodes) preserved; 31/31 ci.yml Python suites green at 9bd5e9b;
+merge self-tests incl. the production recovery shape (case 10) pass. Hosted: rev 75 (run
+46686668405) executing (40-way runner ceiling; shards completing ~2h25m each; 2 done at 00:57Z).
+Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase with 885078d.
