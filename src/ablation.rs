@@ -154,6 +154,7 @@ fn module_bit(name: &str) -> u32 {
 /// The process-wide module-enable mask (opt-in). Unset `FLAWLESS_MODULES` = 0 (off).
 pub fn module_mask() -> u32 {
     static MASK: OnceLock<u32> = OnceLock::new();
+    #[cfg(test)]
     if let Some(over) = test_override() {
         return over;
     }
@@ -186,44 +187,47 @@ fn mask_from_spec_with(spec: &str, terms: &[&'static str]) -> u32 {
     selected
 }
 
-// ---- test support: a process-wide, mutex-guarded override for unit tests ----
+// ---- test support: a thread-local override, compiled into test builds only ----
+//
+// The override is per thread. Rust's test harness runs each test on its own thread, so a guard
+// held by one test is invisible to every other test. Search and evaluation spawn no threads
+// of their own (the only spawn is the UCI search thread, which no guard user reaches), so the
+// override is seen by the code that the test itself drives. The override is compiled only for
+// `cfg(test)`: release builds contain no override branch and behave exactly as before.
 
-use std::sync::atomic::{AtomicU32, Ordering as AtomicOrdering};
-use std::sync::Mutex;
+#[cfg(test)]
+thread_local! {
+    static TEST_OVERRIDE: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
 
-static TEST_OVERRIDE: AtomicU32 = AtomicU32::new(u32::MAX);
-static TEST_OVERRIDE_LOCK: Mutex<()> = Mutex::new(());
-
+#[cfg(test)]
 fn test_override() -> Option<u32> {
-    let v = TEST_OVERRIDE.load(AtomicOrdering::Relaxed);
-    if v == u32::MAX {
-        None
-    } else {
-        Some(v)
-    }
+    TEST_OVERRIDE.with(|cell| cell.get())
 }
 
-/// Guard that sets the module-enable mask while held (unit tests only). The
-/// underlying mutex serializes module-override tests so parallel test threads
-/// cannot observe each other's masks.
+/// Guard that sets the module-enable mask for the current thread while it is held (unit tests
+/// only). Guards nest: each one saves the value it replaces and restores exactly that value on
+/// drop, so an inner guard never clears an outer guard's override.
+#[cfg(test)]
 pub struct ModuleTestGuard {
-    _lock: std::sync::MutexGuard<'static, ()>,
+    previous: Option<u32>,
 }
 
+#[cfg(test)]
 impl ModuleTestGuard {
     pub fn enable(bits: u32) -> Self {
-        let lock = TEST_OVERRIDE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        TEST_OVERRIDE.store(bits, AtomicOrdering::Relaxed);
-        ModuleTestGuard { _lock: lock }
+        let previous = TEST_OVERRIDE.with(|cell| cell.replace(Some(bits)));
+        ModuleTestGuard { previous }
     }
     pub fn enable_all() -> Self {
         Self::enable(MODULE_TERMS.iter().fold(0u32, |acc, t| acc | module_bit(t)))
     }
 }
 
+#[cfg(test)]
 impl Drop for ModuleTestGuard {
     fn drop(&mut self) {
-        TEST_OVERRIDE.store(u32::MAX, AtomicOrdering::Relaxed);
+        TEST_OVERRIDE.with(|cell| cell.set(self.previous));
     }
 }
 
@@ -249,13 +253,72 @@ mod tests {
         assert_eq!(module_mask() & term_bit("fortress"), term_bit("fortress"));
     }
 
+    /// Regression (review PRRT_kwDOVgPdlM6-kogr): a guard held on one thread must not be visible
+    /// to a concurrently running test on another thread. The barrier makes the interleaving
+    /// deterministic: the guard is live while the main thread reads the mask. The original
+    /// process-wide override returned 1016 (every module bit) here.
     #[test]
-    fn module_test_guard_serializes_and_restores() {
+    fn override_is_not_visible_to_other_threads() {
+        use std::sync::{Arc, Barrier};
+        let ready = Arc::new(Barrier::new(2));
+        let done = Arc::new(Barrier::new(2));
+        let (r, d) = (Arc::clone(&ready), Arc::clone(&done));
+        let holder = std::thread::spawn(move || {
+            let _guard = ModuleTestGuard::enable_all();
+            r.wait();
+            d.wait();
+        });
+        ready.wait();
+        let seen = module_mask();
+        done.wait();
+        holder.join().unwrap();
+        assert_eq!(
+            seen, 0,
+            "another thread observed a temporary module override"
+        );
+        assert_eq!(
+            module_mask(),
+            0,
+            "the override must not outlive the holding thread"
+        );
+    }
+
+    /// Regression: nested guards on one thread. The original mutex-based guard deadlocked here
+    /// (the same thread re-locked a non-reentrant mutex). Each guard restores the value it saw.
+    #[test]
+    fn nested_guards_restore_each_level() {
+        let htn = term_bit("htn");
+        let space_bits = term_bit("space");
+        let outer = ModuleTestGuard::enable(htn);
+        assert_eq!(module_mask(), htn);
+        {
+            let _inner = ModuleTestGuard::enable(space_bits);
+            assert_eq!(module_mask(), space_bits);
+        }
+        assert_eq!(module_mask(), htn, "inner drop restores the outer override");
+        drop(outer);
+        assert_eq!(module_mask(), 0, "outer drop restores the unset state");
+    }
+
+    /// Production configuration is unchanged: with no guard held, the module mask comes from the
+    /// environment, which the test process leaves unset (module terms opt-in).
+    #[test]
+    fn no_guard_leaves_the_environment_mask_in_force() {
+        assert_eq!(test_override(), None);
+        assert_eq!(module_mask(), 0);
+    }
+
+    #[test]
+    fn module_test_guard_restores_unset_state() {
         {
             let _guard = ModuleTestGuard::enable_all();
             assert_ne!(module_mask(), 0);
         }
-        assert_eq!(TEST_OVERRIDE.load(AtomicOrdering::Relaxed), u32::MAX);
+        assert_eq!(
+            test_override(),
+            None,
+            "guard drop must restore the unset state"
+        );
     }
 
     #[test]
