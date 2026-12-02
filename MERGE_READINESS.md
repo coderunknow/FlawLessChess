@@ -406,16 +406,17 @@ re-run at the final head after the campaign closes.
 Policy unchanged: an item is checked ONLY with verifiable evidence. HEAD at last
 update: `ede5831`. PR stays OPEN and UNMERGED.
 
-**2026-12-01 ~23:58Z addendum.** Row 5 was previously attributed to runner-pool
-saturation by in-flight campaign shards. Measurement disproved that: nothing in
-the repository has been assigned a runner since 18:22:57Z, including plain
-`ubuntu-latest` CI jobs that belong to no concurrency group, and the campaign's
-own shard jobs are among the never-assigned. The row now records the actual
-observation and points at `docs/ACTIONS_HALT_2026-12-01.md`. Row 3's suite count
-was stale (28) and is now 31, which is what `ls scripts/test_*.py` reports and
-what the local run passes. Neither change moves any item from passed to failed
-or the reverse; row 5 remains unproven, and it cannot be proven while execution
-is halted.
+**2026-12-01 ~23:58Z addendum — CORRECTED 2026-12-02 00:02Z.** An earlier
+version of this addendum claimed nothing had been assigned a runner since
+18:22:57Z and that the campaign was blocked. That was wrong: rev 75's 60 shards
+were running at 22:29Z and rev 74 had executed at 16:39Z. The error came from
+reading `status=`-filtered run lists (the parameter is ignored on this repo, so
+every value returns the same two runs) and from treating an empty `runner_name`
+on a transitioning run as proof of no assignment. Both mistakes and the
+retraction are recorded in `docs/ACTIONS_HALT_2026-12-01.md`. What stands: row
+3's suite count is 31, not the stale 28. Row 5 remains unproven until the CI
+runs actually finish on the final head — unproven, but for the ordinary reason
+that it is queued, not because anything is broken.
 
 ## Definition-of-done ledger
 
@@ -423,25 +424,50 @@ is halted.
 |---|---|---|---|
 | 1 | P0 chess/protocol/evidence blockers fixed | **DONE** | replay-audit P0: `4a131ad` (reason/clock/flag contract) + `d1d070f` (uncounted-hiding) + `e559ddf` (book-line + counted contradictions), corpus 7,319 counted/47 files/0 failures at `7183ac1`; evidence-integrity set `a5038f5` (merge = ONE schedule on documented hardware), `7ce7987` (seating), `da40f0e`+line (CRLF-safe digests incl. `verify_suite_digest`, `merge_batch_runs` canonical LF bytes); chess-correctness P0s (EVAL-2, tempo, F-52, F-64/EXT_BUDGET) fixed in earlier sessions and re-validated |
 | 2 | In-scope changes implemented or justified | **DONE** | candidate M ACCEPTED (`1451d8a`, ENGINE-7 `4ba9e3cc338dcba7`); candidate N `king_danger` shipped default-OFF (`51d06ae`+fmt), preregistered before screening, classification INCONCLUSIVE (no claim); queen-flight/quiet-queen-threat qsearch retained per adjudication; trap-geometry narrowing on the rejection ledger |
-| 3 | Regression tests for every repaired defect | **DONE** | 31/31 Python suites green at `ede5831` (replay-verify, verify-seating, merge-identity, refresh-run-table, screen-gate, audit-terminations, …); `test_merge_identity.py` digest sites platform-matched to the verifier; king_danger unit tests (formula pins, monotonicity, relief, mirror) on independent positions |
-| 4 | Mandatory validation suites run | **DONE (code state)** | `cargo fmt/clippy/test/build` green on hosted CI at `dd9bee7` (ubuntu+windows+msrv+artifact; zero src/tests/Cargo/scripts changes dd9bee7→f74a624 — diff is dispatch markers + one workflow timeout + docs); all 31 Python suites green locally at `ede5831`; `refresh_run_table.py --check` OK |
-| 5 | Hosted CI green on the exact FINAL head | **BLOCKED (external: no runner assignment)** | At 23:58Z the repository had **0** runs `in_progress` and **100 of 100** newest runs `queued`/`pending`; the `CI` run at 22:34Z reports all four jobs `queued` with an **empty `runner_name`** and `started_at` equal to their creation time, on `ubuntu-latest` *and* `windows-latest`, for a workflow with no concurrency group. This is not runner-pool saturation by campaign shards: those shard jobs are themselves never assigned, and nothing has executed since 18:22:57Z. See `docs/ACTIONS_HALT_2026-12-01.md`. The `status=` query parameter is ignored on this repo (every value returns the same two runs), so probes must use the unfiltered list. Code is identical to the all-green `dd9bee7` apart from dispatch markers, one workflow timeout, docs, CI tooling and tests |
+| 3 | Regression tests for every repaired defect | **DONE** | 32/32 Python suites green at `232843e` (replay-verify, verify-seating, merge-identity, refresh-run-table, screen-gate, audit-terminations, …); `test_merge_identity.py` digest sites platform-matched to the verifier; king_danger unit tests (formula pins, monotonicity, relief, mirror) on independent positions |
+| 4 | Mandatory validation suites run | **DONE (code state)** | `cargo fmt/clippy/test/build` green on hosted CI at `dd9bee7` (ubuntu+windows+msrv+artifact; zero src/tests/Cargo/scripts changes dd9bee7→f74a624 — diff is dispatch markers + one workflow timeout + docs); all 32 Python suites green locally at `232843e`; `refresh_run_table.py --check` OK |
+| 5 | Hosted CI green on the exact FINAL head | **PENDING (in queue, runners active)** | Runners ARE being assigned: rev 75 (run `46686668405`) has 24 shards `in_progress` at 00:02Z, and rev 74 (run `46686639799`) executed at 16:39Z. The `CI` runs for the current tip sit behind the concurrency groups and will be produced once the running work drains. The earlier "no runner assignment" reading in this row was a measurement artefact and is retracted in `docs/ACTIONS_HALT_2026-12-01.md`: the `status=` query parameter is ignored by this repo's API and `runner_name` is empty on run objects that are still transitioning, so only an `in_progress` run's job list is meaningful. Not yet produced, therefore not yet claimed. Queue measured at 00:15Z with the unfiltered, paginated list: **241 unfinished runs**, ~26-35 per workflow — one run per push for each of `CI`, `Relative strength benchmark`, `anchor-research`, `anchor-verify`, `evidence-bridge`, `rating-gate`, `concurrency-smoke`, plus 30 `rating-run`. All of those workflows ARE path-filtered, but on a long-lived PR GitHub matches the WHOLE PR diff, so every push re-fires them (`docs/WORKFLOW_CONCURRENCY.md`, run-amplification gates): structural, not a misconfiguration, and it is what makes the end of the campaign queue-bound. Two real contributors were found and fixed this session — the stale-run drainer had been fail-open (every cancellation a silent no-op, 72 unactioned marker entries) and then queued behind its own queue (32 pending copies of itself); and dispatch revision 77 would have left the campaign at 236/240. Neither was the cause of the backlog |
 | 6 | Review findings resolved | **DONE** | 51/51 GraphQL review threads resolved (re-verified 23:52Z); 19 dispositioned threads in `docs/REVIEW_DISPOSITION_2026-12-01.md` |
 | 7 | Historical identities intact | **DONE** | ENGINE-7 bench pin `4ba9e3cc338dcba7` unchanged by the default-off `king_danger` term (anchor-verify holds); ENGINE-4 campaign identity (`bbf9582…`/`cb7242c`) + recorded hashes untouched; no rebase/force-push on shared history |
 | 8 | Experimental claims honest | **DONE** | candidate ledger in `PREREGISTRATION.md` (P REJECTED / M ACCEPTED / N INCONCLUSIVE-screening-pending); no inconclusive result presented as improvement |
 | 9 | Docs reconciled with implementation | **DONE** | PR body updated (candidate N, campaign state, architecture honesty); `docs/ABLATIONS.md` registry synced; `docs/ARCHITECTURE_STATUS_2026-12-01.md` (KPK none / Syzygy seam-only / SMP single-threaded / NNUE seam-only); AGENTS_LOG/STATUS/INDEPENDENT_VERIFICATION current |
-| 10 | Coherent, reviewable diff pushed | **DONE** | PR #6 tip `f74a624`, 310+ file diff vs `6ab5b33`, mergeable; both session + integration refs pushed |
+| 10 | Coherent, reviewable diff pushed | **DONE** | PR #6 tip `232843e`, 310+ file diff vs `6ab5b33`, mergeable; both session + integration refs pushed |
 | 11 | PR open and unmerged | **DONE** | `gh pr view 6` = OPEN; no merge/tag/release created |
 | 12 | §8.3 rating campaign + gate | **IN PROGRESS (externally bounded)** | see campaign ledger below; gate rule unchanged (`ci95_calibrated[0] > 2000` + both null controls + ≥3 eligible; eligible sets = topple-0.1.1, wyldchess-1.1, topple-0.2.1, akimbo-0.1.1 once both pending sets land) |
 
-## Campaign ledger (2026-12-01 23:55Z)
+## Campaign ledger (2026-12-02 00:30Z)
+
+**Correction recorded 2026-12-02.** The earlier ledger listed shard 9 as complete and
+bridge-collected. That was wrong and is retracted: the evidence-request revision that
+asked for its collection named a `run-*` directory that was never committed, and nothing
+checked. `git log --all --diff-filter=A -- '*46686639799*'` returns no commit, and the
+only directory under the canonical path is `run-46216998860` (58 distinct shards).
+The recovery was therefore 4 games short of completing the set, and revision 77 would
+have executed and left the gate permanently at 236/240. Recomputing the missing slots
+from the committed, hash-verified per-run manifests with
+`make_batch_dispatch.py --recovery` yields shards [5, 9]; revision 78 dispatches both.
+The dispatch gate now refuses any recovery that leaves a still-missing shard out, so
+this class of error cannot silently execute again (`scripts/test_workflow_concurrency.py`).
+
+**Why shard 9 is re-measured rather than collected.** Shard 9's artifact from run
+46686639799 still exists and is not expired (`rating-confirmatory-A-topple-0.2.1-shard9-46686639799`,
+id 15535458535), so collecting it remains possible in principle. It is re-measured anyway,
+for two reasons. (1) The collection never ran: all eleven `evidence-bridge` runs are
+unfinished, and the last completed one predates the revision-18 request (22:52Z), so the
+collection is queued, not rejected. (2) Collecting it *as well as* dispatching shard 9
+would create two sources for schedule slots 36-39, and `read_committed_runs` dies on
+duplicate counted indices — a permanent block on the canonical merge. Choosing one path
+is mandatory; both must not happen. Re-measuring costs no wall-clock time: revision 78
+dispatches shards 5 and 9 in the same matrix, so they run concurrently (`max-parallel: 64`)
+and finish in the same wave one shard alone would have taken. Evidence-request revision 19
+therefore carries no runs, so the old artifact can never be collected on top.
 
 | set | state | mechanism |
 |---|---|---|
 | batchA/topple-0.1.1, wyldchess-1.1, wowl-1.3.7 | canonical (240 each) | earlier recoveries, verified |
 | batchA/akimbo-0.1.1 (240) | canonical, verified | rev 71 (run 46635890642) + merge identity audit |
-| batchA/topple-0.2.1 shard 9 (4 games) | complete, bridge-collected | rev 74 (run 46686639799), evidence-request rev 18 (`e8d2b73`) |
-| batchA/topple-0.2.1 shard 5 (4 games) | **queued** | rev 77 (run 46762992051; 600-min job timeout, `885078d`); runs after rev 75's run releases the heavy queue |
+| batchA/topple-0.2.1 shard 9 (4 games) | **NOT COLLECTED — claim corrected 2026-12-02** | rev 74's execution run 46686639799 was to be collected as `run-46686639799` by evidence-request rev 18 (`e8d2b73`), but **no such directory exists in the tree or its history**. Canonical holds **58 of 60 shards (232 of 240 games)**; missing shards are exactly 5 and 9 |
+| batchA/topple-0.2.1 shards 5 + 9 (8 games) | **queued** | dispatch rev 78 (`--recovery` recomputed from committed evidence: shards [5, 9]); supersedes rev 77, which dispatched shard 5 alone on the false shard-9-collected premise. 600-min shard job timeout (`885078d`) |
 | batchB/akimbo-0.1.1 (240; 60×4) | **executing** | rev 75 (run 46686668405): 40 shards in flight since 22:29:54Z, 20 queued behind the hosted-runner ceiling (~4 h/shard wave → wave 1 ≈ 02:20Z, wave 2 ≈ 06:10Z) |
 
 Gate verification currently fails closed exactly on `missing

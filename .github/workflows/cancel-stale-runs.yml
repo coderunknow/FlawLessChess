@@ -17,11 +17,16 @@
 #     error (the running campaign must not be cancelled).
 #   3. A run whose head_sha drifted from the recorded value is a hard error.
 #   4. Already cancelled/completed runs are skipped (idempotent re-runs).
-#   5. Deliberate top-commit gate (same pattern as the rating-run resolve gate):
-#     the tool runs only when the TOP commit of the push touches
-#     benches/cancel-stale-runs.json, so ordinary pushes are no-ops.
+#   5. Deliberate top-commit gate: the tool runs only when the commit that was
+#     checked out has a parent and that commit touches
+#     benches/cancel-stale-runs.json. The parent is resolved explicitly and an
+#     unresolvable parent is a HARD ERROR — ranging over a bare `HEAD~1..HEAD`
+#     degrades to an empty diff in a shallow/detached checkout, and empty output
+#     used to be read as a no-op, which silently turned every real cancellation
+#     into a success (2026-12-01, 72 unactioned marker entries).
 #   6. No benchmark machinery here: this workflow never builds engines, plays
 #     games or aggregates evidence (the concurrency policy test enforces this).
+#   7. It carries NO concurrency group: see the note at the concurrency block.
 #
 # Every cancellation is recorded in the run's log and in
 # docs/GATE_COMPLETION_RUNBOOK.md; the cancelled runs remain visible in the
@@ -29,11 +34,18 @@
 
 name: cancel-stale-runs
 
-# concurrency-policy: light-utility
-concurrency:
-  group: flawlesschess-light-cancel-stale-runs
-  queue: max
-  cancel-in-progress: false
+# concurrency-policy: light-ci
+#
+# NO concurrency group, on purpose. This job is a drainer: it must never be
+# serialized behind the queue it drains, and `queue: max` retains every pending
+# arrival. Grouping it was actively harmful — with the every-push trigger it
+# accumulated 32 pending `cancel-stale-runs` runs, each one waiting on the run
+# ahead of it while the group they were meant to drain sat untouched. Being
+# group-free is safe precisely because the job is idempotent and fail-closed:
+# it acts only on exact run ids whose head_sha still matches, never touches an
+# `in_progress` run, skips already-cancelled runs, and re-reads every
+# cancellation it requests. Two concurrent instances therefore converge on the
+# same state instead of racing. `ci.yml` is group-free for the same reason.
 
 on:
   workflow_dispatch:
@@ -49,10 +61,17 @@ on:
   # the top commit does not touch the marker, and the screen cleanup is proved
   # per candidate run.
   #
-  # `push` only, on purpose: this repository's queue is fed by pushes to the
-  # PR branch, and a `pull_request` trigger as well would create two runs for
-  # the same commit — the amplification this workflow exists to remove.
+  # Path-filtered to the two files that can change what it does, on purpose.
+  # An every-push trigger was tried and reverted the same hour: the top-commit
+  # gate below only acts when the TOP commit touches the marker, so every
+  # ordinary push produced a no-op run, and 32 of them were pending by 00:10Z.
+  # A drainer that adds 32 runs to the queue to drain the queue is the
+  # amplification this workflow exists to remove. Re-arming on every push is
+  # what `workflow_dispatch` is for.
   push:
+    paths:
+      - ".github/workflows/cancel-stale-runs.yml"
+      - "benches/cancel-stale-runs.json"
 
 permissions:
   contents: read

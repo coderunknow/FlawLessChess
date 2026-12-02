@@ -1,6 +1,34 @@
 # Actions execution halt observed on 2026-12-01 (external blocker)
 
-Status: **recorded, not resolved in-repo.** This note exists so no later reader
+> ## RETRACTION — 2026-12-02 00:02Z
+>
+> **This note's headline claim was wrong and is retracted.** Runners were being
+> assigned throughout; what was wrong was the observation method.
+>
+> * Rev 75 (run `46686668405`, B/akimbo-0.1.1, 60 shards) started at
+>   **22:29:43Z** and at 00:02Z reports **24 shards `in_progress`**, 5 `queued`,
+>   1 `completed`, every one on a named runner.
+> * Rev 74 (run `46686639799`) ran at **16:39:09Z**: shard 9
+>   `completed/success`, shard 5 `completed/cancelled` (the 350-minute timeout),
+>   and the aggregate step was skipped as designed.
+> * The `CI` jobs I called "never assigned" were likewise served; I was reading
+>   stale or filtered views and treating an empty field as proof.
+>
+> Two method errors produced the false finding, both now recorded below so they
+> are not repeated: the `status=` query parameter is ignored by this repository's
+> API (every value returns the same two runs), and `runner_name` is not populated
+> in the jobs list for runs whose *run* object is still transitioning. A job list
+> is only meaningful when fetched for a run whose status is `in_progress`.
+>
+> What survives from this note: the concurrency-group queue mechanics, and the
+> fact that pending runs carry zero jobs. What does not survive: any claim that
+> the campaign was blocked, or that hosted CI could not be produced.
+>
+> The lesson is recorded rather than deleted because the same reasoning ("empty
+> field therefore nothing is happening") is exactly what a reader would otherwise
+> repeat.
+
+Status: **superseded by the retraction above.** This note exists so no later reader
 mistakes the current red checks for a code regression, and so nobody spends
 time looking for a repository-side cause that does not exist.
 

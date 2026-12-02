@@ -372,6 +372,45 @@ def test_null_controls():
 
 
 
+def test_games_path_naming_syntaxes():
+    """`--games` must accept the syntax its own help text advertises.
+
+    Regression (2026-12-02): the help said "named <anchor>.games.jsonl or
+    anchor:path" but `load_batch` only split on "=", so the documented
+    `anchor:path` form was read as a literal filename and failed with
+    "cannot read games file 'akimbo-0.1.1:benches/...'". Both spellings now
+    produce the same anchor map, which is what the gate's own argument builder
+    in rating-gate.yml relies on.
+    """
+    import tempfile
+    games = make_games("A1", uniform_openings(10, 6, 2, 2))
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "games.jsonl")
+        with open(path, "w", encoding="utf-8") as f:
+            for g in games:
+                f.write(json.dumps(g) + "\n")
+        same = {
+            "equals": re.load_batch([f"A1={path}"], FOCUS),
+            "colon": re.load_batch([f"A1:{path}"], FOCUS),
+            "filename": re.load_batch([path], FOCUS),
+        }
+    check(sorted(same["equals"]) == ["A1"], "anchor=path names the anchor")
+    check(sorted(same["colon"]) == ["A1"], "anchor:path (the advertised form) names the anchor")
+    check(sorted(same["filename"]) == ["games"],
+          "a bare path still derives its name from the filename")
+    check(len(same["colon"]["A1"]) == len(same["equals"]["A1"]) == len(games),
+          "both anchor-naming syntaxes load the same counted games")
+    # A colon inside a real path (Windows drive letters) must not be mistaken
+    # for the anchor separator: the file exists, so the whole string is a path.
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "games.jsonl")
+        with open(path, "w", encoding="utf-8") as f:
+            for g in games:
+                f.write(json.dumps(g) + "\n")
+        named = re.load_batch([path], FOCUS)
+    check(list(named) == ["games"], "an existing path containing ':' is not split")
+
+
 def test_anchor_label_key_matching():
     # Frozen-pool reality: display names are NOT unique (two 'Topple' versions);
     # games are recorded under the unique pool key (the match harness label).
@@ -1029,6 +1068,7 @@ def main():
     test_missing_invalid_evidence()
     test_null_controls()
     test_anchor_label_key_matching()
+    test_games_path_naming_syntaxes()
     test_focus_label_case_insensitive()
     test_self_match_seat_perspective()
     test_verify_evidence_fail_closed()

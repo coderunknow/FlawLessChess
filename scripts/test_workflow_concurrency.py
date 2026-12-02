@@ -629,14 +629,85 @@ def test_cancel_stale_gate_fails_closed_and_is_not_a_range() -> None:
     # evidence, dispatch revisions, other sessions) each added a screen that
     # holds the retained heavy queue, and nothing drained it unless a human
     # edited the marker: 58 unfinished runs by 23:50Z on 2026-12-01.
+    # The drainer must not become load. An every-push trigger was tried on
+    # 2026-12-02 and reverted within the hour: the top-commit gate only acts
+    # when the TOP commit touches the marker, so every ordinary push produced a
+    # no-op run and 32 `cancel-stale-runs` runs were pending by 00:10Z. A
+    # drainer that adds 32 runs to drain the queue is the amplification this
+    # workflow exists to remove.
     triggers = wf.data.get("on", wf.data.get(True)) or {}
     push = triggers.get("push")
-    check("push" in triggers,
-          "cancel-stale cleanup is armed by push")
-    check(push is None or "paths" not in push,
-          "cancel-stale cleanup is NOT path-filtered: every push can feed the "
-          "queue, so every push must be able to drain it (the top-commit gate "
-          "already exits in seconds for pushes that do not touch the marker)")
+    check("push" in triggers, "cancel-stale cleanup is armed by push")
+    check(isinstance(push, dict) and isinstance(push.get("paths"), list) and push["paths"],
+          "cancel-stale cleanup is path-filtered to the files that change what it "
+          "does, so ordinary pushes do not each add a no-op run")
+    check("benches/cancel-stale-runs.json" in json.dumps(push or {}),
+          "cancel-stale cleanup still fires on the marker file")
+    check("workflow_dispatch" in triggers,
+          "cancel-stale cleanup remains manually dispatchable, so re-arming it "
+          "never depends on editing the marker")
+
+    # It is a drainer: it must never be serialized behind the queue it drains,
+    # and `queue: max` retains every pending arrival. Grouping it accumulated 32
+    # pending instances, each waiting on the one ahead of it, while the group
+    # they were meant to drain sat untouched. Being group-free is safe because
+    # the job is idempotent and fail-closed: exact run ids, head_sha still
+    # matches, never touches an in_progress run, re-reads every cancellation.
+    check(wf.workflow_concurrency() is None,
+          "cancel-stale cleanup carries NO concurrency group: a drainer must not "
+          "queue behind the queue it drains")
+    check(wf.policy == "light-ci",
+          f"cancel-stale cleanup is classified light-ci (got {wf.policy!r})")
+
+
+def test_dispatch_gate_refuses_a_recovery_that_cannot_complete_the_set() -> None:
+    """A recovery dispatch must cover every shard still short of games.
+
+    Dispatch revision 77 dispatched shard 5 of A/topple-0.2.1 alone, on the
+    stated belief that shard 9 had already been collected by run 46686639799.
+    No `run-46686639799` directory exists in the tree or its history, so those
+    four games were never counted, canonical held 58 of 60 shards, and the
+    four-game recovery could not have completed the set. Nothing stopped it:
+    the gate recomputed missing slots for the shards the dispatch NAMED and
+    never asked whether the set could still be finished.
+
+    The rule now lives in one testable function and the gate calls it. Both
+    directions are pinned here — plus a replay of the exact revision-77 shape,
+    so the shipped record shows what the gate now refuses.
+    """
+    import json as _json
+    import sys as _sys
+
+    _sys.path.insert(0, str(ROOT / "scripts"))
+    from make_batch_dispatch import uncovered_recovery_shards
+
+    missing = {5: [20, 21, 22, 23], 9: [36, 37, 38, 39]}
+    check(uncovered_recovery_shards([5, 9], missing) == {},
+          "coverage rule: a dispatch naming every short shard is accepted")
+    check(uncovered_recovery_shards([5], missing) == {9: [36, 37, 38, 39]},
+          "coverage rule: the revision-77 shape (shard 5 alone) is refused, "
+          "naming the shard it would leave short")
+    check(uncovered_recovery_shards([], missing) == missing,
+          "coverage rule: a dispatch naming nothing is refused")
+    check(uncovered_recovery_shards([5, 9], {}) == {},
+          "coverage rule: a complete set is never blocked")
+
+    rating = Workflow(WORKFLOWS / "rating-run.yml")
+    code = "\n".join(ln for ln in rating.text.splitlines()
+                     if not ln.lstrip().startswith("#"))
+    check("uncovered_recovery_shards" in code,
+          "rating-run gate calls the shared coverage rule")
+    check('fail(f"recovery dispatch leaves' in code,
+          "rating-run gate fails closed when a recovery leaves a shard short")
+
+    # Replay the shipped record: the rule must name exactly shard 9.
+    dispatch = _json.loads((ROOT / "benches" / "dispatch.json").read_text(encoding="utf-8"))
+    indices = dispatch.get("shard_indices") or []
+    recomputed = uncovered_recovery_shards(indices, missing)
+    check(recomputed == {},
+          f"committed dispatch.json (revision {dispatch.get('revision')}) covers every "
+          f"still-missing shard of A/topple-0.2.1 — it now dispatches {indices}, leaving "
+          f"{sorted(recomputed)} short")
 
 
 def test_top_commit_gates_key_on_the_checked_out_commit() -> None:
@@ -730,6 +801,7 @@ def main() -> int:
     test_smoke_workflow_cannot_dispatch_benchmarks()
     test_cancel_stale_marker_is_valid()
     test_cancel_stale_gate_fails_closed_and_is_not_a_range()
+    test_dispatch_gate_refuses_a_recovery_that_cannot_complete_the_set()
     test_top_commit_gates_key_on_the_checked_out_commit()
     test_workflows_have_no_duplicate_yaml_keys()
     print(f"\n{PASS} checks passed, {FAIL} failed")

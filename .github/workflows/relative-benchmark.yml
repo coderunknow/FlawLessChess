@@ -36,6 +36,11 @@ on:
         required: true
         type: string
         default: "20261124"
+      modules:
+        description: "FLAWLESS_MODULES spec for the candidate (empty = default identity; 'all' or a comma-separated subset of the module terms)"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -91,6 +96,29 @@ jobs:
           fi
           python3 scripts/screen_gate.py "$TOP_SHA" --github-output "$GITHUB_OUTPUT"
           echo "deliberate-screen gate decided for $TOP_SHA"
+      - id: modules
+        name: Validate the requested module spec (dispatch only)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_MODULES: ${{ inputs.modules }}
+        run: |
+          set -euo pipefail
+          # Only a manual dispatch carries a module spec. It is part of the measured
+          # candidate identity (Candidate N screening dispatches the candidate with
+          # FLAWLESS_MODULES=king_danger), so an unknown term is rejected here instead
+          # of being silently measured as the default engine. The vocabulary mirrors
+          # MODULE_TERMS in src/ablation.rs (keep the two in sync).
+          [ "$EVENT_NAME" = "workflow_dispatch" ] || exit 0
+          python3 - "$INPUT_MODULES" <<'PY'
+          import sys
+          spec = sys.argv[1].strip()
+          allowed = {"pawn_structure", "fortress", "progress", "htn", "king_safety", "king_danger"}
+          if spec not in ("", "all"):
+              names = [n.strip() for n in spec.split(",") if n.strip()]
+              unknown = [n for n in names if n not in allowed]
+              if unknown or not names:
+                  raise SystemExit(f"unknown module term(s): {unknown!r}")
+          PY
       - id: resolve
         name: Resolve profile, seed and ablation variants
         env:
@@ -99,6 +127,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_PROFILE: ${{ inputs.profile }}
           INPUT_SEED: ${{ inputs.seed }}
+          INPUT_MODULES: ${{ inputs.modules }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -109,9 +138,17 @@ jobs:
             case "$INPUT_SEED" in
               ''|*[!0-9]*) echo "invalid seed: $INPUT_SEED" >&2; exit 2 ;;
             esac
+            # The module spec was validated against the module vocabulary by the
+            # `modules` step. The validated vocabulary cannot contain quotes or
+            # backslashes, so the JSON interpolation below is safe. The spec flows
+            # to the quick/screen matrix variant AND to the extended candidate
+            # (Candidate N stage 2 screens the module-ON candidate on the extended
+            # profile), so it is exported twice: inside the variant identity and
+            # as the request-level `modules` output.
             printf 'profile=%s\n' "$INPUT_PROFILE" >> "$GITHUB_OUTPUT"
             printf 'seed=%s\n' "$INPUT_SEED" >> "$GITHUB_OUTPUT"
-            printf 'variants=[{"name":"full","ablate":""}]\n' >> "$GITHUB_OUTPUT"
+            printf 'variants=[{"name":"full","ablate":"","modules":"%s"}]\n' "$INPUT_MODULES" >> "$GITHUB_OUTPUT"
+            printf 'modules=%s\n' "$INPUT_MODULES" >> "$GITHUB_OUTPUT"
             # The quick profile is the 20-opening screen. The screen and extended profiles are
             # the 100-opening tournament and are frozen to the two batch suites, so a manual
             # dispatch measures the same openings as a dispatched one.
@@ -138,6 +175,14 @@ jobs:
               if not isinstance(variant, dict) or "name" not in variant:
                   raise SystemExit("every variant needs a name")
               variant.setdefault("ablate", "")
+              variant.setdefault("modules", "")
+              mspec = variant["modules"].strip()
+              allowed = {"pawn_structure", "fortress", "progress", "htn", "king_safety", "king_danger"}
+              if mspec not in ("", "all"):
+                  names = [n.strip() for n in mspec.split(",") if n.strip()]
+                  unknown = [n for n in names if n not in allowed]
+                  if unknown or not names:
+                      raise SystemExit(f"unknown module term(s): {unknown!r}")
           suites = req.get("opening_suites") or ["benches/openings-20.txt"]
           if not isinstance(suites, list) or not suites:
               raise SystemExit("opening_suites must be a non-empty list")
@@ -159,12 +204,17 @@ jobs:
           print(f"seed={seed}")
           print("suites=" + ",".join(suites))
           print("variants=" + json.dumps(variants, separators=(",", ":")))
+          # The request-level module spec: the extended job screens exactly the full
+          # candidate, so it takes the first variant's spec (empty unless the marker
+          # asks for a module variant).
+          print("modules=" + variants[0].get("modules", ""))
           PY
             exit 0
           fi
           printf 'profile=quick\n' >> "$GITHUB_OUTPUT"
           printf 'seed=20261124\n' >> "$GITHUB_OUTPUT"
-          printf 'variants=[{"name":"full","ablate":""}]\n' >> "$GITHUB_OUTPUT"
+          printf 'variants=[{"name":"full","ablate":"","modules":""}]\n' >> "$GITHUB_OUTPUT"
+          printf 'modules=\n' >> "$GITHUB_OUTPUT"
           printf 'suites=benches/openings-20.txt\n' >> "$GITHUB_OUTPUT"
 
   quick:
@@ -190,6 +240,7 @@ jobs:
       # The ablation switch is honoured by the candidate only: the pinned baseline predates the
       # module and ignores the variable, so the baseline always plays as it always did.
       FLAWLESS_ABLATE: ${{ matrix.variant.ablate }}
+      FLAWLESS_MODULES: ${{ matrix.variant.modules }}
       QUICK_SUITES: ${{ needs.request.outputs.suites }}
       QUICK_PROFILE: ${{ needs.request.outputs.profile }}
     steps:
@@ -297,6 +348,9 @@ jobs:
       CANDIDATE_SHA: ${{ github.sha }}
       SEED_BASE: ${{ needs.request.outputs.seed }}
       RUN_INDEX: ${{ matrix.replicate }}
+      # Candidate N stage 2: the extended candidate can carry a module spec
+      # (validated by the request resolver). Empty = the default identity.
+      FLAWLESS_MODULES: ${{ needs.request.outputs.modules }}
     steps:
       - name: Check out exact candidate source
         uses: actions/checkout@v4

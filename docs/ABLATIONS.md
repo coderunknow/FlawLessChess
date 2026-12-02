@@ -124,6 +124,13 @@ so the mask is recorded in the metadata written **before** the first game starts
   value of the environment variable, including the unset case (recorded as the empty string).
 * `scripts/relative_benchmark.py` writes `flawless_ablate` into the run manifest, together with
   `flawless_ablate_applies_to`, which names the candidate as the only engine that honours it.
+* `scripts/relative_benchmark.py` likewise writes `flawless_modules` (+ `flawless_modules_applies_to`)
+  into the run manifest, so a module-ON candidate (e.g. Candidate N's `FLAWLESS_MODULES=king_danger`
+  screening dispatches) is distinguishable from a default-off run of the same commit. The
+  aggregation refuses to combine replicates whose module masks differ, exactly as for ablation
+  masks; `relative-benchmark.yml` validates a dispatched module spec against the module vocabulary
+  (`MODULE_TERMS` in `src/ablation.rs`) and hands it to the quick/screen matrix variant and to the
+  extended candidate.
 
 The aggregation step refuses to combine replicates whose masks differ, so a full run and an
 ablated run can never be pooled into one summary by accident. An unset mask and a mask of `""`

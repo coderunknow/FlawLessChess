@@ -44,6 +44,21 @@ SEVERE_REGRESSION_ELO = -50.0
 PROFILE_OPENING_COUNTS = {"quick": 20, "screen": 100, "extended": 100}
 
 
+def candidate_env_identity() -> dict[str, str]:
+    """The candidate-inherited evaluation-switch environment, as manifest identity fields.
+
+    Both variables select which evaluation terms are active, so a run's identity is
+    (commit, binary, seed, suite, ablate mask, module mask). The pinned baseline predates
+    both switches and ignores them, so "applies_to" is always the candidate only.
+    """
+    return {
+        "flawless_ablate": os.environ.get("FLAWLESS_ABLATE", ""),
+        "flawless_ablate_applies_to": "candidate only",
+        "flawless_modules": os.environ.get("FLAWLESS_MODULES", ""),
+        "flawless_modules_applies_to": "candidate only",
+    }
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -367,18 +382,12 @@ def run_benchmark(args: argparse.Namespace) -> int:
         },
         "candidate_binary": {"path": str(candidate), "sha256": sha256_file(candidate)},
         "baseline_binary": {"path": str(baseline), "sha256": sha256_file(baseline)},
-        # The ablation mask the candidate engine inherits. It selects which evaluation terms are
-        # active, so it is part of the identity of the measured candidate: without it, a full run
-        # and an ablated run from the same commit and seed are indistinguishable in the record.
-        # The pinned baseline predates the switch and always plays the full evaluation.
-        "flawless_ablate": os.environ.get("FLAWLESS_ABLATE", ""),
-        "flawless_ablate_applies_to": "candidate only",
-        # The module-enable mask the candidate engine inherits (FLAWLESS_MODULES=all|csv; unset
-        # = OFF = the classical eval identity). It selects which evaluation produced the games,
-        # so it is part of the measured candidate's identity; the pinned baseline predates the
-        # switch and always plays the classical evaluation.
-        "flawless_modules": os.environ.get("FLAWLESS_MODULES", ""),
-        "flawless_modules_applies_to": "candidate only",
+        # The ablation mask and the opt-in module mask the candidate engine inherits. They select
+        # which evaluation terms are active, so they are part of the identity of the measured
+        # candidate: without them, a full run and an ablated/module run from the same commit and
+        # seed are indistinguishable in the record. The pinned baseline predates both switches and
+        # always plays the full evaluation.
+        **candidate_env_identity(),
         "statistics": {
             "bootstrap_replicates": BOOTSTRAP_REPLICATES,
             "bootstrap_seed": bootstrap_seed,

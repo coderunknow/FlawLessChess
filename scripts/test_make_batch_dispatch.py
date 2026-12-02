@@ -8,7 +8,12 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from make_batch_dispatch import TIME_CONTROL, read_committed_runs, validate_power
+from make_batch_dispatch import (
+    TIME_CONTROL,
+    read_committed_runs,
+    uncovered_recovery_shards,
+    validate_power,
+)
 
 
 IDENTITY = {
@@ -145,7 +150,20 @@ def main():
             "power assessment engine-SHA mismatch",
         )
 
-    print("make_batch_dispatch recovery tests: 7/7 PASS")
+    # --- the coverage rule: a recovery must cover every short shard -------
+    # Dispatch revision 77 shipped shard 5 alone, believing shard 9 had been
+    # collected. It had not. Every gate check passed because they only ever
+    # examined the shards the dispatch NAMED.
+    missing = {5: [20, 21, 22, 23], 9: [36, 37, 38, 39]}
+    assert uncovered_recovery_shards([5, 9], missing) == {}, "full coverage must flag nothing"
+    assert uncovered_recovery_shards([5], missing) == {9: [36, 37, 38, 39]}, \
+        f"shard 9 must be reported, got {uncovered_recovery_shards([5], missing)}"
+    assert uncovered_recovery_shards([9], missing) == {5: [20, 21, 22, 23]}, "symmetric case"
+    assert uncovered_recovery_shards([], {}) == {}, "a complete set flags nothing"
+    assert uncovered_recovery_shards([], missing) == missing, "an empty dispatch leaves all short"
+    print("PASS a recovery that leaves a shard short of games is refused")
+
+    print("make_batch_dispatch recovery tests: 8/8 PASS")
 
 
 if __name__ == "__main__":
