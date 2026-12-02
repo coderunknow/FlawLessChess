@@ -1915,3 +1915,70 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
   the heavy concurrency group: a quick-profile dispatch would compete with campaign shards for the
   same slots and endanger the campaign completion. The modules input is live; the Candidate N
   classification stays INCONCLUSIVE (screening pending) until a future dispatch runs it.
+
+## 2026-12-02 — reconciliation onto the upstream PR #6 tip (three-way merge, not a rebase)
+
+- Session context: the previous attempt to rebase the local work onto `origin/pr6` produced broad
+  add/add and content conflicts (scripts, `src/eval.rs`, `tests/protocol_regressions.rs`) and was
+  aborted. This session reconciled with a **three-way merge** instead: the local delta was extracted
+  as a patch against the merge base and re-applied with `git apply --3way`, so upstream's own newer
+  edits in the same files survived.
+- Base moved twice during the session. The upstream PR #6 head branch is
+  `arena/247fe7df-flawlesschess` (not `pr6`); it advanced `f74a624` → `570dad0` (30 commits)
+  while the reconciliation was in progress, including upstream's own timeout fix (`822a3ea`),
+  evidence-byte suite (`7c7c18d`), a UTF-8 CI fix (`315cd93`), four new suites, and the
+  `_resolve_branch_ref()` `HEAD` fallback in `scripts/refresh_run_table.py` that repairs the
+  `test_run_table.py` failure this session hit locally. The local branch was rebased onto
+  `570dad0` after the first merge; both conflicts were resolved by keeping BOTH sides.
+- Local delta over upstream `570dad0`: 9 files, +601/−60 — workflow expression-injection
+  hardening, the two new regression suites, the bounded probe deadline, and the profile-scaled
+  Rust search budget.
+- **CI suite registry: 35 suites.** Upstream registers 33; the local change adds
+  `test_workflow_injection.py` and `test_probe_deadlines.py`. Earlier the two lists each had 29
+  and one suite replaced the other — the reconciled list is the UNION, not a substitution.
+- **Probe deadline: bounded 300 s** in `scripts/tt_bestmove_probe.py`, with the measured worst
+  cases (73.0 s seed 41 / Hash 1 MB, 98.9 s seed 43 / Hash 64 MB) recorded beside the constant.
+  Upstream's `822a3ea` raised 60 → 180 s; the local value keeps more headroom for a slower CI
+  runner while still bounding a genuinely hung engine. This is deadline calibration, NOT a
+  performance fix and NOT a replacement for ENGINE-5 (`82db83f`), which remains the registered and
+  accepted semantic correction. ENGINE-5's larger tree is not solved by a timeout.
+- **Rust search waits: profile-scaled.** `tests/protocol_regressions.rs` routes all 11 heavy
+  `bestmove` waits through `search_budget()`, which multiplies the base budget by 10 in the debug
+  profile only (debug keeps overflow checks on and is ~10x slower: 41,077 nps vs 422,403 nps on
+  the same position, measured 79.0 s vs 7.7 s). Upstream's `822a3ea` raised the same 11 waits to a
+  flat 240 s in BOTH profiles, which leaves the release path waiting far longer than measured
+  need while the debug path still depends on one global constant.
+- **`scripts/test_probe_deadlines.py`: the fail-closed assertion was narrowed to the timeout
+  branch.** The previous check searched the whole file for `failures += 1`, which the sibling
+  illegal-move branch also satisfies — so deleting the increment from the timeout handler escaped
+  detection, and the probe would print `NO RESPONSE` and still exit 0 (fail OPEN on a hung
+  engine). The handler body is now extracted by INDENTATION (`except_handler_body()`), and the
+  `failures += 1` / `NO RESPONSE` assertions are scoped to it. Verified by mutation: 8 of 8
+  mutations are now caught, including the timeout-branch fail-open mutation that previously
+  escaped. A naive "all more-indented lines" capture was also rejected during this work — it ran
+  past the end of the handler and re-absorbed the illegal-move branch, so it did NOT fix the gap.
+- **`ci.yml` expression-injection hardening.** The newly registered injection suite flagged two
+  upstream `ci.yml` steps that interpolated `${{ matrix.os }}` and `${{ github.sha }}` directly
+  into a shell `run:` body. Both now pass through `env:` and expand as shell variables. No
+  workflow under `.github/workflows/` interpolates an expression into a run body any more; the
+  injection suite reports 232 passed / 0 failed.
+- `relative-benchmark.yml` resolution: upstream's new `modules` spec validation (ENGINE-6 lane)
+  and the local `name`/`ablate` validation are complementary and are both present.
+- Local validation at the reconciled tip (`ec59000`): `cargo fmt --all -- --check` clean; strict
+  Clippy (`-D warnings`) green in BOTH the release and debug profiles; `cargo test --release
+  --locked` 223 green; `cargo test --locked --test protocol_regressions` 51 green in the debug
+  profile (62.4 s); all 35 Python suites green; release binary SHA-256
+  `2e6fe779917538b6e63ce09185b13fe04bd941172ecfe4d4afc4c0c8e6588d12` — byte-identical to the
+  registered binary, so the reconciliation changed no engine behaviour.
+- **Full local gate: `FAILS=0`.** `scripts/final_gate.sh` at commit `ec59000`, tree `2045999c`,
+  70 steps, all `rc=0`: fmt, strict Clippy (release + debug), release/debug builds, release and
+  debug test suites, all 35 Python suites, the perft/legal/search-sweep differentials, the UCI
+  protocol/malformed/extreme-args/grammar probes, the interleave and resource probes, the FEN
+  extremes probes (release + debug), BOTH `tt_bestmove` probes (seed 41 / Hash 1 MB and seed 43 /
+  Hash 64 MB — 400 positions each, 0 failures), the searchmoves/PV-legality/mate-1/multipv/
+  negative-mate probes, the clock sweep, the time-budget probe, the three self-play clock probes,
+  both full-game en-passant/castling/promotion probes, and `head_unchanged_at_end` (tree clean).
+  Bench signature `4ba9e3cc338dcba7` — ENGINE-5/ENGINE-7 behaviour unchanged by the merge.
+- The 12 diagnostic `out/` files that upstream carries (including the salvaged run-46367948837
+  `serial-clock/out/meta.json`) and all 96 `benches/evidence/` paths are inherited intact from the
+  upstream base; the working tree is clean with no untracked paths.
