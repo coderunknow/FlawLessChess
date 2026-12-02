@@ -811,3 +811,12 @@ At depth 7 on 92 deterministic random legal positions (seed 2112026), F-65 pre-r
   not mandatory is removed or documented, not made advisory by a flag. This supersedes the earlier informational Windows
   bench design (`7aec91a`).
 - Cancellation: a cancel request is verified by polling to a terminal state, not by one read (`633057d`).
+
+## 2026-12-02 — ENGINE-7 identity correction (addendum)
+
+- `141943aa23b3fc68` is ENGINE-3's pinned-baseline signature. ENGINE-7 is `4ba9e3cc338dcba7`. The two never conflict. The
+  earlier "conflict" was a misreading of `anchor-verify.yml` lineage comments L228–248. Corrected in
+  `docs/PR10_MERGE_READINESS_2026-12-02.md` §11.8. Design decisions are unchanged.
+- The `king_danger_probe` referee comparison is corrected to use one point of view (White). It was wrong for every
+  Black-to-move position. The committed report
+  (`benches/diagnostics/king-danger-independent-2026-12-01/report.json`) is historical, and its values are not revised.

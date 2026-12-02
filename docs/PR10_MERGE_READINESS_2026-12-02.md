@@ -313,3 +313,21 @@ revert (an owner decision).
 
 What would change the verdict to MERGE-READY: an independent review of the final head that finds nothing blocking, and
 a green hosted CI on the head that review covered. Any later push needs both repeated.
+
+### 11.8 Dated correction (2026-12-02): the "ENGINE-7 conflict" was a misreading
+
+This addendum supersedes the ENGINE-7 wording in §11.7 ("the ENGINE-7 identity conflict ... an owner decision
+before any gate claim") and in §1 (L28). The text above is kept as written; this section corrects it.
+
+* `141943aa23b3fc68` is the **ENGINE-3** identity, not ENGINE-7. `.github/workflows/anchor-verify.yml`
+  (lineage comment, L228–248) records that ENGINE-3 "carried the pinned-baseline signature 141943aa23b3fc68", and
+  that ENGINE-4 is `849a85bf7e8e1eba`.
+* `4ba9e3cc338dcba7` is **ENGINE-7**, and the same comment states it is the identity of ENGINE-7's own records.
+* The two signatures are different engines, so nothing conflicts. The earlier reading compared an ENGINE-7 identity
+  with the ENGINE-3 identity that the pinned baseline also carries. That was a lookup error. No evidence was mixed.
+* No owner decision is needed for this item. ENGINE-8 is `cb367fdefc74746e` (`WANT_SIG`, `anchor-verify.yml` L250),
+  separate from ENGINE-7 and ENGINE-4, as §11 already states.
+
+Effect on the verdict: none. This item was listed under "not blocking, and not claimed", so removing it does not
+change §11.7's reasoning. The verdict stays NOT MERGE-READY (technical), for the reason §11.7 gives: no independent
+review of the final head.

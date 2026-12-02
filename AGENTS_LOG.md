@@ -2333,3 +2333,21 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
 - Caveat: `633057d`'s message calls `cancel-stale-runs` manual. It is `on: push`. See FAILURE_LEDGER addendum.
 - Verification on the code head `349bc6a`: fmt OK; clippy `-D warnings` clean; `cargo test --release --locked
   --no-fail-fast` 262 passed, 0 failed; bench signature `cb367fdefc74746e` (33,956,679 nodes); Python 41/41.
+
+## 2026-12-02 — ENGINE-7 "conflict" corrected; review-finding fixes (head `16aa542`)
+
+- Correction (supersedes the "ENGINE-7 identity conflict" in `docs/PR10_MERGE_READINESS_2026-12-02.md` §11.7 and §1):
+  `141943aa23b3fc68` is ENGINE-3, not ENGINE-7. ENGINE-7 is `4ba9e3cc338dcba7`. Source: `anchor-verify.yml` lineage
+  comment L228–248. No evidence was mixed and no owner decision is needed. Recorded in §11.8.
+- Fixed and tested, one commit each: `relative-benchmark.yml` (duplicate variants, dead PR path, `run_attempt` in artifact
+  names, integer seed), `cancel-stale-runs.yml` (fail closed on an unreadable or truncated list, push-only screen
+  cleanup, one verification budget, lost-race handling), `relative_benchmark.py` (pinned run must name the verified
+  baseline), `king_danger_probe.py` (referee and engine scores compared in White's POV), `refresh_run_table.py`
+  (unclassified and other-baseline runs kept out of the range).
+- Local gate at `16aa542`: 41/41 Python suites; fmt clean; clippy `-D warnings` clean; `cargo test --release --locked
+  --no-fail-fast` 262 passed, 0 failed.
+- Hosted at `16aa542`: CI `46904429785` success on all four jobs; `anchor-verify`, `concurrency-smoke`,
+  `anchor-research`, `cancel-stale-runs` success.
+- CodeRabbit: a fresh review was requested with comment `7349043757`. The check was skipped by the included-review
+  limit (Fair Usage), not by the file count. The bot's reply gives a 25-minute reset. Usage-based billing is an owner
+  decision, so it was not used.

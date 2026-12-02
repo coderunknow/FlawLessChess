@@ -1638,3 +1638,13 @@ Each entry records the defect, its detection, and its fix commit. None of them w
     no `info string` notice, unlike the other invalid values. Overflowing values saturate. None of these produces an
     illegal move or a crash. Whether a zero node limit should refuse is a UCI-policy choice, not a chess defect. It is
     recorded here so a later change has a reproducer.
+
+## 2026-12-02 — Addendum: defects found in review and fixed (`16aa542`)
+
+- `king_danger_probe.py` subtracted a White-POV referee score from a side-to-move engine score. Every Black-to-move
+  position had the error sign reversed. Fixed in `a1ed657`; regression test
+  `test_referee_errors_compare_like_with_like`. Any error figure in the 2026-12-01 report that depends on the referee
+  error is suspect and must not be quoted. The report keeps its original values.
+- `relative_benchmark.py` accepted an empty or missing baseline commit in pinned mode. Fixed in `acb6dc3`.
+- `cancel-stale-runs.yml` screen cleanup treated an unreadable or truncated pending list as success, and it could cancel
+  a manual dispatch with the same name. Fixed in `3bcc494`.
