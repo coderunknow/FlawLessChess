@@ -444,3 +444,14 @@ bridge-vs-rev-78 shard-9 double-source hazard closed); hosted-CI-final-head =
 PENDING (queued; content green locally at the final head); everything else in
 the mandate = DONE or NOT APPLICABLE. When the two sets land and the gate
 re-runs green, the PR becomes genuinely merge-ready with no further agent work.
+
+
+## 2026-12-02 — PR #10 mandate checkpoint
+
+* Head `b06d488`, PR #10 open, unmerged, mergeable. Verdict NOT MERGE-READY (see `docs/PR10_MERGE_READINESS_2026-12-02.md`).
+* Done in this checkpoint: P1/P2 fixes (`aede696`); failure-masking removal (`8ff5b03`); advisory benchmark pre-registration
+  (`c1bae0d`) and marker (`62e29d5`); Windows CRLF fix (`b06d488`); ENGINE-8 re-audit; read-only branch-protection
+  audit; ENGINE-4 campaign reconciliation.
+* Open: advisory benchmark result (pending, queued); final-head hosted CI after this document's commit; fresh
+  independent review of the final diff; owner action for classic branch protection; legacy PR closure (not started).
+* Not done, by mandate: no campaign cancelled or restarted; no seed, threshold or evidence changed; no merge, tag or release.

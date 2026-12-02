@@ -608,3 +608,16 @@ verdict at 04:00Z is NOT MERGE-READY-pending-this-chain, with every non-gate lan
 
 Hazard closed this session: the bridge-vs-rev-78 shard-9 double source (recorded in
 `AGENTS_LOG.md` 2026-12-02 segment 3) — resolved by the landing collection + rev 80.
+
+## 2026-12-02 — PR #10 mandate checkpoint (head b06d488)
+
+Verdict at this checkpoint: **NOT MERGE-READY**. Full record: `docs/PR10_MERGE_READINESS_2026-12-02.md`.
+
+* Hosted CI on `b06d488` (run 46868745255) is green on ubuntu, windows, msrv and the windows artifact.
+* The earlier Windows harness failure (`aede696`) was caused by a CRLF checkout changing a digest-pinned record. Fixed
+  by a `-text` rule and a regression check (`b06d488`).
+* Canonical rating evidence still FAILS `verify_evidence.py` (`topple-0.2.1` A, `akimbo-0.1.1` B). That is an
+  ENGINE-4 campaign gate. It is not a PR #10 merge requirement under the latest mandate.
+* Branch protection: classic endpoints return 403 to this token. Owner action is recorded in the checkpoint document.
+* Advisory relative benchmark 46868510958: pending in the heavy queue. No result or classification yet.
+* Legacy PRs #2, #6, #7, #8, #9 remain open.
