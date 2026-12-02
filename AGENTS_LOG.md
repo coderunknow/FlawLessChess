@@ -1970,14 +1970,17 @@ are untouched; PREREGISTRATION.md carries the append-only operational note.
   profile (62.4 s); all 35 Python suites green; release binary SHA-256
   `2e6fe779917538b6e63ce09185b13fe04bd941172ecfe4d4afc4c0c8e6588d12` — byte-identical to the
   registered binary, so the reconciliation changed no engine behaviour.
-- **Full local gate: `FAILS=0`.** `scripts/final_gate.sh` at commit `ec59000`, tree `2045999c`,
-  70 steps, all `rc=0`: fmt, strict Clippy (release + debug), release/debug builds, release and
-  debug test suites, all 35 Python suites, the perft/legal/search-sweep differentials, the UCI
-  protocol/malformed/extreme-args/grammar probes, the interleave and resource probes, the FEN
-  extremes probes (release + debug), BOTH `tt_bestmove` probes (seed 41 / Hash 1 MB and seed 43 /
-  Hash 64 MB — 400 positions each, 0 failures), the searchmoves/PV-legality/mate-1/multipv/
-  negative-mate probes, the clock sweep, the time-budget probe, the three self-play clock probes,
-  both full-game en-passant/castling/promotion probes, and `head_unchanged_at_end` (tree clean).
+- **Full local gate: `FAILS=0`.** `scripts/final_gate.sh` run twice — once at `ec59000`
+  (tree `2045999c`) and then re-run at the EXACT pushed head `a928732`
+  (tree `b8f21e7`), where it reported **71/71 steps `rc=0` and gate exit 0**: fmt, strict Clippy
+  (release + debug), release/debug builds, release and debug test suites, all 35 Python suites,
+  the perft/legal/search-sweep differentials, the UCI protocol/malformed/extreme-args/grammar
+  probes, the interleave and resource probes, the FEN extremes probes (release + debug), BOTH
+  `tt_bestmove` probes (seed 41 / Hash 1 MB and seed 43 / Hash 64 MB — 400 positions each,
+  0 failures), the searchmoves/PV-legality/mate-1/multipv/negative-mate probes, the clock sweep,
+  the time-budget probe, the three self-play clock probes, both full-game en-passant/castling/
+  promotion probes, and `head_unchanged_at_end` (head and tree unchanged, working tree clean).
+  Release binary SHA-256 `2e6fe779…6588d12` — byte-identical to the registered binary.
   Bench signature `4ba9e3cc338dcba7` — ENGINE-5/ENGINE-7 behaviour unchanged by the merge.
 - The 12 diagnostic `out/` files that upstream carries (including the salvaged run-46367948837
   `serial-clock/out/meta.json`) and all 96 `benches/evidence/` paths are inherited intact from the

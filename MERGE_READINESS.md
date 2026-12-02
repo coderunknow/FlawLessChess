@@ -428,16 +428,17 @@ is NOT `pr6`), local delta 9 files / +601 −60, local tip `ec59000`.
   `ci.yml` registers the UNION of upstream's 33 and the two local suites
   (`test_workflow_injection.py`, `test_probe_deadlines.py`) — one list does not
   replace the other.
-* **Full local gate `FAILS=0`** at `ec59000` / tree `2045999c`, 70 steps: fmt,
-  strict Clippy (release + debug), release/debug builds and test suites, all 35
-  Python suites, the perft/legal/search differentials, the UCI
-  protocol/malformed/extreme-args/grammar probes, the interleave/resource/FEN
-  extremes probes, BOTH `tt_bestmove` probes (400 positions each, 0 failures),
-  the searchmoves/PV-legality/mate-1/multipv/negative-mate probes, the clock
-  sweep, time-budget, the three self-play clock probes, both full-game
-  en-passant/castling/promotion probes, and `head_unchanged_at_end` (clean).
-  Release binary SHA-256 `2e6fe779…6588d12` — byte-identical to the registered
-  binary, so the merge changed no engine behaviour.
+* **Full local gate `FAILS=0`** at the EXACT pushed head `a928732` / tree
+  `b8f21e7`, **71/71 steps `rc=0`, gate exit 0**: fmt, strict Clippy (release +
+  debug), release/debug builds and test suites, all 35 Python suites, the
+  perft/legal/search differentials, the UCI protocol/malformed/extreme-args/
+  grammar probes, the interleave/resource/FEN extremes probes, BOTH `tt_bestmove`
+  probes (400 positions each, 0 failures), the searchmoves/PV-legality/mate-1/
+  multipv/negative-mate probes, the clock sweep, time-budget, the three
+  self-play clock probes, both full-game en-passant/castling/promotion probes,
+  and `head_unchanged_at_end` (clean). Release binary SHA-256 `2e6fe779…6588d12`
+  — byte-identical to the registered binary, so the merge changed no engine
+  behaviour.
 * The deadline work is CALIBRATION, not a performance fix and not a replacement
   for ENGINE-5 (`82db83f`), which remains the registered and accepted semantic
   correction; ENGINE-5's substantially larger tree is NOT solved by a timeout.
@@ -446,7 +447,11 @@ is NOT `pr6`), local delta 9 files / +601 −60, local tip `ec59000`.
   waits are profile-scaled, and upstream's independent flat 240 s raise
   (`822a3ea`) is preserved in the history.
 * Row 5 (hosted CI green on the exact final head) is still **PENDING** for this
-  reconciled tip: no hosted run has been produced for `ec59000` yet.
+  reconciled tip. The branch is pushed and PR **#9** is open against `main` from
+  `arena/1175a2a2-flawlesschess`; the `CI` run for head `a928732`
+  (`46780855892`) is **queued** behind the repository's documented runner
+  backlog, so no conclusion is drawn from it yet. Nothing is merged, tagged,
+  released, or published.
 
 ## Definition-of-done ledger
 
