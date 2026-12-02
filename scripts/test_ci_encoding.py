@@ -134,17 +134,27 @@ SENSITIVE = [
 
 
 def test_utf8_mode_is_load_bearing() -> None:
-    """Without UTF-8 mode these fail in an ASCII locale; with it they pass."""
+    """Without UTF-8 mode these fail in an ASCII locale; with it they pass.
+
+    The negative half is a POSIX-locale experiment: `LC_ALL=C` only creates an
+    ASCII codec situation where the locale module drives the codec (Linux). On
+    Windows the ANSI code page (cp1252) applies regardless of LC_ALL, so the
+    suites do not fail there and the negative assertion cannot hold — the
+    Windows side of the same defect class is covered instead by the static
+    `PYTHONUTF8=1` check above and by the positive half here.
+    """
     ascii_env = {"LC_ALL": "C", "LANG": "C", "PYTHONCOERCECLOCALE": "0"}
+    posix_locale = os.name != "nt"
     for rel in SENSITIVE:
         suite = ROOT / rel
         if not suite.exists():
             check(False, f"{rel} exists (declared encoding-sensitive)")
             continue
-        without = _run(suite, dict(ascii_env, PYTHONUTF8="0"))
-        check(without.returncode != 0,
-              f"{rel} fails without UTF-8 mode under LC_ALL=C "
-              f"(this is the windows-latest failure mode)")
+        if posix_locale:
+            without = _run(suite, dict(ascii_env, PYTHONUTF8="0"))
+            check(without.returncode != 0,
+                  f"{rel} fails without UTF-8 mode under LC_ALL=C "
+                  f"(this is the windows-latest failure mode)")
         with_utf8 = _run(suite, dict(ascii_env, PYTHONUTF8="1"))
         # A genuinely broken suite must not be able to hide behind the flag.
         check(with_utf8.returncode == 0,

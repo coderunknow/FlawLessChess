@@ -386,3 +386,61 @@ claimed without evidence). Full state, per-gate detail and open items: see the
   (strict, unrounded, >2000, both controls, --exact-games 240); (6) Phase F;
   (7) fresh full-diff review + Phase I hosted CI at final head; (8) Phase J/K
   final report.
+
+## 2026-12-02 04:00Z — mandate deadline: final verification-lane report
+
+**VERDICT: NOT MERGE-READY as of 04:00Z (one lane incomplete: the rating-gate is
+red pending hosted-compute-only campaign completion).** PR #6 remains OPEN and
+UNMERGED. Every other Definition-of-Done item is verified green; the remaining
+work is a documented, mechanical hosted-compute chain with no open agent task.
+
+DoD evidence (final head `075bca5`):
+
+1. **P0 correctness fixes** — DONE. `replay_verify` fail-closed reason legality,
+   flag/turn/clock agreement, book-line, seating and engine-error audits;
+   `verify_provenance` on 152 manifest-identity pins; `scheduling_identity`;
+   `audit_terminations` (7,319 games); collect exact-once invariants. (1e45be2
+   chain, re-verified this lane.)
+2. **Identity intact** — DONE. ENGINE-7 bench signature `4ba9e3cc338dcba7`
+   (52,972,222 nodes) re-verified locally at `f74a624` and pinned green in
+   hosted `anchor-verify`; ENGINE-4 campaign identity (`bbf9582d…af0c329` /
+   `cb7242cb…`), seeds 20261121/20261122, design rating-240-v1 untouched.
+3. **Mandatory validation** — DONE. `cargo test --release --locked` 51+12+11
+   pass at `dc44062`; 33/33 ci.yml Python suites green locally at `dc44062`;
+   engine battery FAILS=0 at `dd9bee7` (no src/ change since `fb52308`);
+   hosted `cargo fmt/clippy/test/build` + 29-suite loop + UCI probes GREEN at
+   `4dbcaa5`/`dd9bee7`. Hosted CI on the exact final head was still queued at
+   the deadline (runner-pool saturation by the campaign's 40 concurrent shards;
+   the last three green CI runs are the `dd9bee7` chain) — and the
+   windows-latest failure found at `dc44062` (new `test_ci_encoding.py`
+   asserting a POSIX-only negative experiment) is fixed at `075bca5` (13/13
+   checks), pending its hosted re-run.
+4. **Tests strengthened** — DONE. 33 registered suites (from 21), including
+   test_evidence_bytes (104), test_verify_seating, test_merge_identity (34),
+   test_run_table (`--full-history` merge-simplification fix + 22-check
+   regression), test_audit_terminations, test_screen_gate, test_ci_encoding,
+   test_make_batch_dispatch (8), merge self-tests incl. the production
+   58+4+4 recovery shape and the duplicate-overlap fatality; 546
+   workflow-concurrency checks.
+5. **Review findings** — DONE. 51/51 GraphQL review threads resolved; 19
+   dispositioned in `docs/REVIEW_DISPOSITION_2026-12-01.md`.
+6. **Evidence integrity** — DONE. 32 committed sets byte-exact + digest-migration
+   disposition (271c9ec) + fail-closed verification on every lane.
+7. **The gate** — INCOMPLETE (the one red item). `verify_evidence` fails closed
+   exactly on `missing benches/evidence/batchA/topple-0.2.1/games.jsonl`.
+   Campaign state at 04:00Z: A/topple-0.2.1 **236/240 counted** (base
+   `run-46216998860` 232 + `run-46686639799` 4, shard 9 collected at `c73cc0a`;
+   shard 5 = dispatch rev 80, run `46795858623` pending in the heavy queue);
+   B/akimbo-0.1.1 rev 75 (run `46686668405`) 37/60 shards concluded. Remaining
+   chain is hosted compute only: rev 75 finishes (est. 04:30–05:30Z) → its
+   aggregate commits the B/akimbo run dir → rev-80 run plays shard 5 (est.
+   3–10 h) → canonical merge (232+4+4) → `rating-gate` re-runs on each evidence
+   push. Expected gate-green 07:00–15:00Z 2026-12-02.
+
+Task ledger: audit/fixes/tests/validation/evidence/docs = DONE; campaign
+completion = IN PROGRESS (hosted compute, mechanical, correct machinery armed:
+rev-80 dispatch is the sole live request, rev 76/77/78 runs cancelled, the
+bridge-vs-rev-78 shard-9 double-source hazard closed); hosted-CI-final-head =
+PENDING (queued; content green locally at the final head); everything else in
+the mandate = DONE or NOT APPLICABLE. When the two sets land and the gate
+re-runs green, the PR becomes genuinely merge-ready with no further agent work.

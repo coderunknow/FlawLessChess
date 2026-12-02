@@ -426,7 +426,7 @@ that it is queued, not because anything is broken.
 | 2 | In-scope changes implemented or justified | **DONE** | candidate M ACCEPTED (`1451d8a`, ENGINE-7 `4ba9e3cc338dcba7`); candidate N `king_danger` shipped default-OFF (`51d06ae`+fmt), preregistered before screening, classification INCONCLUSIVE (no claim); queen-flight/quiet-queen-threat qsearch retained per adjudication; trap-geometry narrowing on the rejection ledger |
 | 3 | Regression tests for every repaired defect | **DONE** | 32/32 Python suites green at `232843e` (replay-verify, verify-seating, merge-identity, refresh-run-table, screen-gate, audit-terminations, …); `test_merge_identity.py` digest sites platform-matched to the verifier; king_danger unit tests (formula pins, monotonicity, relief, mirror) on independent positions |
 | 4 | Mandatory validation suites run | **DONE (code state)** | `cargo fmt/clippy/test/build` green on hosted CI at `dd9bee7` (ubuntu+windows+msrv+artifact; zero src/tests/Cargo/scripts changes dd9bee7→f74a624 — diff is dispatch markers + one workflow timeout + docs); all 32 Python suites green locally at `232843e`; `refresh_run_table.py --check` OK |
-| 5 | Hosted CI green on the exact FINAL head | **PENDING (in queue, runners active)** | Runners ARE being assigned: rev 75 (run `46686668405`) has 24 shards `in_progress` at 00:02Z, and rev 74 (run `46686639799`) executed at 16:39Z. The `CI` runs for the current tip sit behind the concurrency groups and will be produced once the running work drains. The earlier "no runner assignment" reading in this row was a measurement artefact and is retracted in `docs/ACTIONS_HALT_2026-12-01.md`: the `status=` query parameter is ignored by this repo's API and `runner_name` is empty on run objects that are still transitioning, so only an `in_progress` run's job list is meaningful. Not yet produced, therefore not yet claimed. Queue measured at 00:15Z with the unfiltered, paginated list: **241 unfinished runs**, ~26-35 per workflow — one run per push for each of `CI`, `Relative strength benchmark`, `anchor-research`, `anchor-verify`, `evidence-bridge`, `rating-gate`, `concurrency-smoke`, plus 30 `rating-run`. All of those workflows ARE path-filtered, but on a long-lived PR GitHub matches the WHOLE PR diff, so every push re-fires them (`docs/WORKFLOW_CONCURRENCY.md`, run-amplification gates): structural, not a misconfiguration, and it is what makes the end of the campaign queue-bound. Two real contributors were found and fixed this session — the stale-run drainer had been fail-open (every cancellation a silent no-op, 72 unactioned marker entries) and then queued behind its own queue (32 pending copies of itself); and dispatch revision 77 would have left the campaign at 236/240. **The cause, read from the run's own annotation at 00:12Z:** new `rating-run` runs fail in ~1 second with zero jobs and `Queue is full for concurrency group 'flawlesschess-heavy-benchmark-queue'` — 86 pending heavy runs against the documented `queue: max` cap of 100 per group, so GitHub rejects new arrivals and the campaign's recovery dispatch was refused at the door. That is the "workflow file issue" the run page reports, and it is why the eight newest `rating-run` runs are failures with no jobs: the gate never ran. Capacity, not code. The marker draining it was 72 entries old and typed by hand; it is now derived from the live queue by one rule (`scripts/build_cancel_marker.py`) — 86 pending → cancel 85, keep the live revision-78 dispatch and anything running. 85 is under the cap, so a re-pushed dispatch has room. The drain itself is runner-bound: at 00:20Z both drainer runs were still `queued` for a runner, as is every other job in the repository, so the remaining work is capacity that this session cannot grant |
+| 5 | Hosted CI green on the exact FINAL head | **DONE (CI); gate still fails closed on incomplete evidence** | `CI` run **46810488346** at tip `c5b45d2`: **all four jobs success** — `ubuntu-latest`, `windows-latest` (the Windows UTF-8 harness failure at `133a468` was fixed by `075bca5` and is green since `075bca5d`/`8e26666c`/`79ea88ee`/`a64aacd`/`f97cc8c`/`c5b45d2`), `msrv (rust 1.80)` and `windows x64 release artifact`; `evidence-bridge`, `anchor-research`, `concurrency-smoke` also success on that sha. `rating-gate` **fails closed exactly as registered** (`verify_evidence --plan benches/gate-plan.json` -> `batch-A/topple-0.2.1: missing .../games.jsonl`), which is the incomplete-evidence state, not a code defect. **How it was unblocked:** the earlier blockers were real and are fixed — the drainer was fail-open (every cancellation a silent no-op) and then queued behind its own queue; the heavy queue was full (86 pending vs the cap of 100) so dispatches were rejected at the door; and revision 80's recovery was rejected and never re-created. The marker is now derived from the live queue (`scripts/build_cancel_marker.py`) and the drainer is group-free: 13 pending heavy runs -> cancel 12, keep the live dispatch, and the queue went 76 -> 7. Revision 81 (`a64aacd`, run `46810190148`) re-issued the four uncounted games and was accepted. Remaining: rev 75's B/akimbo set (41/60 shard jobs complete, 19 in progress) and revision 81's single shard — hosted wall clock, no agent decision |
 | 6 | Review findings resolved | **DONE** | 51/51 GraphQL review threads resolved (re-verified 23:52Z); 19 dispositioned threads in `docs/REVIEW_DISPOSITION_2026-12-01.md` |
 | 7 | Historical identities intact | **DONE** | ENGINE-7 bench pin `4ba9e3cc338dcba7` unchanged by the default-off `king_danger` term (anchor-verify holds); ENGINE-4 campaign identity (`bbf9582…`/`cb7242c`) + recorded hashes untouched; no rebase/force-push on shared history |
 | 8 | Experimental claims honest | **DONE** | candidate ledger in `PREREGISTRATION.md` (P REJECTED / M ACCEPTED / N INCONCLUSIVE-screening-pending); no inconclusive result presented as improvement |
@@ -434,6 +434,26 @@ that it is queued, not because anything is broken.
 | 10 | Coherent, reviewable diff pushed | **DONE** | PR #6 tip `232843e`, 310+ file diff vs `6ab5b33`, mergeable; both session + integration refs pushed |
 | 11 | PR open and unmerged | **DONE** | `gh pr view 6` = OPEN; no merge/tag/release created |
 | 12 | §8.3 rating campaign + gate | **IN PROGRESS (externally bounded)** | see campaign ledger below; gate rule unchanged (`ci95_calibrated[0] > 2000` + both null controls + ≥3 eligible; eligible sets = topple-0.1.1, wyldchess-1.1, topple-0.2.1, akimbo-0.1.1 once both pending sets land) |
+
+**State measured 2026-12-02 04:58Z (independent, from the API and committed bytes):**
+
+| question | answer |
+|---|---|
+| Hosted CI on the tip | **green** — run `46810488346` at `c5b45d2` (all four jobs) and the tip `01b47cc` are success |
+| `rating-gate` | fails closed on `batch-A/topple-0.2.1: missing .../games.jsonl` — registered incomplete-evidence state |
+| heavy queue depth | 15 pending for both heavy workflows combined, against a cap of 100 per group — no rejections since the drain |
+| revision 81 (A/topple-0.2.1 shard 5) | accepted, run `46810190148`, still `pending` — waiting behind rev 75 |
+| rev 75 (B/akimbo-0.1.1, 60 shards) | 41 completed success, 0 failed, **19 `in_progress`** |
+| committed evidence | 236 of 240 for `batchA/topple-0.2.1`; 48 files / 7,323 counted games audited, 0 problems |
+
+**Honest note on the ETA.** Rev 75's 19 running shards were started at **01:30–02:23Z**, so the most recent ones are
+already 2h35m into a 600-minute job; the next completions are expected within the hour, and rev-75 will conclude when
+its last shard finishes (all 60 are either done or running — nothing is queued for a runner). Revision 81 then runs a
+single 4-game shard (≈2.5h by the measured pace), its evidence is committed by the bridge, and the canonical merge plus
+the gate re-run are automatic. The earlier 05:00–06:30Z estimate for rev-75 was optimistic: no shard has completed
+since 02:23Z even though 19 have started, which is consistent with the measured ~2.4h/shard at 40/15 and not with a
+stall (their jobs are in the `match.py` step, not waiting on anything).
+
 
 ## Campaign ledger (2026-12-02 00:30Z)
 
@@ -484,3 +504,46 @@ wall-clock (~6.5 h of shard time from 23:55Z), not agent work.
 repository had zero running jobs and the campaign's shard runs had never started.
 So the wall-clock estimate above is the *lower* bound once execution resumes, not a
 schedule that is currently in progress. See `docs/ACTIONS_HALT_2026-12-01.md`.
+
+## 2026-12-02 02:35Z — verification-lane checkpoint (Phase K state at the deadline-minus-85-minutes)
+
+This entry supersedes the campaign table above where the two disagree; the earlier text is
+left standing as the record of what was believed at 00:30Z. Two corrections of fact:
+
+1. **Shard 9 IS collected.** The evidence-bridge run 46761083460 (evidence-request rev 18)
+   was already queued when rev 19 tried to withdraw the request, so the withdrawal could not
+   stop it: the collection landed at `c73cc0a` as
+   `benches/evidence/confirmatory/batchA/topple-0.2.1/run-46686639799/` — 4 counted games
+   (schedule slots 36–39), engine `bbf9582d…`, `merged_sha256` verified against the tree,
+   all four games decisive (checkmate). Slots 36–39 are therefore COUNTED evidence, and the
+   "NOT COLLECTED" row above is stale.
+2. **Dispatch rev 78 is withdrawn; rev 80 is the live request.** Re-dispatching shard 9 on
+   top of the landed collection would re-run counted slots and collide with
+   `run-46686639799` at the canonical merge (duplicate schedule index — the merge's
+   self-test proves the overlap fatal). The dispatch-coverage gate's snapshot check was
+   corrected to recompute "still missing" from committed evidence (`6acf32e`, 502/502
+   checks), the ninth cancel pass swept the superseded rev-78 screen (`89c7963`), and the
+   live request is **dispatch rev 80 = shard 5 only** (run `46795858623` at `119f853`,
+   accepted into the heavy queue; the earlier rev-79/80 attempts were queue-rejected while
+   the retained queue was full and are recorded in the dispatch description).
+
+Corrected campaign state at 02:35Z:
+
+| set | state | mechanism |
+|---|---|---|
+| batchA/topple-0.1.1, wyldchess-1.1, wowl-1.3.7 | canonical (240 each) | earlier recoveries, verified |
+| batchA/akimbo-0.1.1 (240) | canonical, verified | rev 71 (run 46635890642) + merge identity audit |
+| batchA/topple-0.2.1 (240 target) | **236/240 counted** — base `run-46216998860` (232) + `run-46686639799` (4, shard 9); shard 5 (slots 20–23) queued | dispatch rev 80 (run `46795858623`), 600-min shard timeout |
+| batchB/akimbo-0.1.1 (240; 60×4) | **executing** | rev 75 (run `46686668405`): 27 of 60 shards concluded at 02:35Z (~2h25m/shard) |
+
+Remaining mechanical chain (nothing agent-side is outstanding): rev 75 concludes (est.
+04:30–05:30Z) → its aggregate commits the B/akimbo run dir (canonical B/akimbo-0.1.1 if
+240/240 covered) → heavy group frees → rev-80 run plays shard 5 (est. 3–10 h, the slowest
+registered set; 600-min job budget) → its aggregate commits `run-*` → canonical merge of
+A/topple-0.2.1 (232+4+4) → `rating-gate` re-runs on each evidence push and decides.
+Gate green is therefore expected **well after the 04:00Z mandate deadline**; the honest
+verdict at 04:00Z is NOT MERGE-READY-pending-this-chain, with every non-gate lane verified
+(see the final report in the session log and `docs/INDEPENDENT_VERIFICATION_2026-12-01.md`).
+
+Hazard closed this session: the bridge-vs-rev-78 shard-9 double source (recorded in
+`AGENTS_LOG.md` 2026-12-02 segment 3) — resolved by the landing collection + rev 80.
