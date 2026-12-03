@@ -2358,3 +2358,54 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
   with a corrected corpus; the fitted weights lost fixed-node matches (−111 Elo, CI [−184, −47]) and were rejected and left
   opt-in. Gates at `f3aedd7`: fmt, clippy `-D warnings`, 269 Rust tests, 42/42 Python suites; bench `cb367fdefc74746e`
   unchanged. Documentation: `docs/TEXEL_2026-12-03.md`, `benches/diagnostics/texel-2026-12-03/`.
+
+## 2026-12-03 — search-correctness milestone: quiet-mate quiescence, TT extension budget, exact KPK solver (branch `arena/18c59da3-flawlesschess`, stacked on `ced0fc2`)
+
+- **Quiet-mate quiescence defect (confirmed, fixed).** The queen-flight quiescence gate replaced a quiet checkmate with a
+  stand-in score (reproducer `6k1/Q7/8/1n6/2R5/8/8/6K1 w`: quiesce 1459 instead of 29999; colour mirror reproduces; a
+  boundary position without the knight does not). UCI-level output was always correct (PVS finds the mate through the move
+  loop); the leak was at the quiescence level and is covered there. Fix: the quiet-mate gate is bounded to the queen layers
+  (a quiet mate keeps its value; the flight-based stand-in applies only while the queen is attacked and on the board).
+  Three regression tests. Bench signature `cb367fdefc74746e` preserved; nodes 35,098,299 -> 35,101,104 (+0.008%).
+- **TT extension-budget defect (confirmed, fixed).** A stored bound was reused across different remaining check-extension
+  budgets (EXT_BUDGET=3), i.e. across different search policies. Evidence: ambiguous-context hits in 6/120 random
+  positions; a controlled subtree search gave 670 (budget exhausted) vs 677 (fresh budget) at the same node. Fix: the TT
+  contextual key now mixes the halfmove clock and the remaining extension budget (mathematically justified, measured:
+  bench signature preserved, nodes +0.61%; depth-6 corpus 330.9M -> 239.6M nodes, 27.6% less work). Regression test
+  `extension_budget_context_separates_entries`.
+- **KPK solver (`src/kpk.rs`) and its validation.** Full retrograde solver over the legal KPK state space (196,608
+  canonical states; 165,676 legal), own geometry/movegen, file mirror + vertical flip. Exact promotion rule: wins unless
+  every promotion piece is saved (recapture, or double stalemate — exactly 4 squares in the domain). Two solver bugs were
+  found and fixed by the independent reference (python-chess-driven retrograde, `scripts/kpk_verify.py`): the classic
+  defended-pawn recapture bug, and "promotion is always an immediate win" (recapturable fresh queen draws; side to move
+  decides). **Exhaustive validation: 0 verdict + 0 ply-distance mismatches over all 662,704 legal states; enumeration
+  complete (0 missing / 0 spurious); geometric rule 0 disagreements; no underpromotion-dependent wins.** 19 unit tests
+  plus an exhaustive successor-list cross-check against crate::movegen.
+- **Search overlay.** `kpk::search_score` overlays the exact verdict in `ClassicalEvaluator::evaluate` (tuner `breakdown`
+  stays pure HCE). Rule-based draws (insufficient material, repetition, fifty-move/claim) are decided before the evaluator
+  and are never overridden; theoretical wins are only used while the forced promotion reaches 100 halfmoves first;
+  draw verdicts are exact at any clock; win scores sit below the mate band and are graded by distance.
+- **ENGINE-9 registered** (PREREGISTRATION.md): the default-active quiet queen-threat behaviour of `8d6a78ef…` (which
+  changed the search tree while the legacy bench signature stayed `cb367fdefc74746e`) gets its own identity and the new
+  evidence fingerprint (binary SHA-256 `6b84dbf8…` for the anchor build, source SHA, 35,098,299 nodes, bench config).
+  ENGINE-8 and all historical records preserved exactly. Fingerprint machinery: `bench evidence fingerprint` block
+  (src/sha256.rs FIPS 180-4 vectors; build.rs embeds the exact source SHA with a `-dirty` marker; the build script now
+  tracks the HEAD symref target after a stale-embedding defect was caught in an identity audit).
+- **Texel dataset/objective validation** (preregistered; validation only, no weight changes, no tuning): build manifest
+  reports the label-source mix per opponent class; `--self-play-only` corpus option; `fit --unbounded` bound-artefact
+  diagnostic. Results recorded in docs/TEXEL_2026-12-03.md addendum.
+- **Benchmarks (preregistered, stage 1 = the primary validation test):** quick screens (40 games each, seeds 20261222
+  vs A `ced0fc2`, 20261223 vs B `98e5cd985df6a04a674673ff92b8ca167996cbca`), registered classification, baselines never
+  pooled. Results: **vs A INCONCLUSIVE** (13/12/15, 47.5%, CI [38.75%, 56.25%], relative Elo −17.4 [−79.5, +43.7]);
+  **vs B NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE** (12/4/24, 35.0%, CI [25%, 45%], relative Elo −107.5 [−190.8, −34.9]).
+  Per the preregistered rule (screen MET only by POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY; inconclusive is not a pass)
+  **stage 2 (3 × 40 games) is NOT run** for either baseline; the results are reported as-is. The vs-B deficit is in line
+  with the previously registered campaign evidence for PR #10-era heads against the same reference (candidate P: 37.9%
+  of 120). No strength claim is made; the milestone's quantitative claims rest on the correctness evidence above.
+- **Texel dataset/objective validation** results (docs/TEXEL_2026-12-03.md §10): pipeline reproducible exactly; the
+  [0,3] box was binding (pst −1.10, rook_file +4.43); on clean self-play labels (held-out 4,576) the objective finds no
+  held-out improvement over identity (Δ −0.0006 [−0.0088, +0.0073]) — the mixed-corpus log-loss gains are largely
+  opponent-mix label noise, consistent with the −111 Elo outcome. No weight set adopted; default weights frozen.
+- Gates at the benchmark commit `d9d0259`: fmt clean; clippy `-D warnings` clean; Rust tests 292 passed / 0 failed
+  (158 lib incl. 19 KPK + 2 SHA-256 + TT regression), Python suites 103/103 (relative_benchmark) + full tooling set.
+

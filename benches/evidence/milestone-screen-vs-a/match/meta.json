@@ -1,6 +1,6 @@
 {
   "manifest_version": 2,
-  "completion_status": "in_progress",
+  "completion_status": "completed",
   "white_cmd": "/home/user/FlawLessChess/target/release/flawless uci",
   "black_cmd": "/home/user/work/baseA/target/release/flawless uci",
   "white_name": "candidate",
@@ -44,11 +44,11 @@
     "artifacts": [
       {
         "path": "/home/user/FlawLessChess/target/release/flawless",
-        "sha256": "fb4e226ff2849fb20862677c8a796fc9358780ee61c2dde1016da7dc23289e1f"
+        "sha256": "3e018e4beba380d03497ba733e700d31942e452a0c148b2ad77ea4011fb6ac8a"
       }
     ],
     "binary_path": "/home/user/FlawLessChess/target/release/flawless",
-    "sha256": "fb4e226ff2849fb20862677c8a796fc9358780ee61c2dde1016da7dc23289e1f"
+    "sha256": "3e018e4beba380d03497ba733e700d31942e452a0c148b2ad77ea4011fb6ac8a"
   },
   "black_artifact": {
     "cmd": "/home/user/work/baseA/target/release/flawless uci",
@@ -61,7 +61,7 @@
     "binary_path": "/home/user/work/baseA/target/release/flawless",
     "sha256": "8687e8a79b9c96e06766db6d3d4b26c538171e1e16c5243c907dc0041afa3259"
   },
-  "git_commit": "bda45f3b883c5d198be889f7f9d654991f1e780a",
+  "git_commit": "d9d025947a853d233ee04c8df18e91d46878df5b",
   "hardware": {
     "platform": "Linux-6.1.158+-x86_64-with-glibc2.36",
     "os": "Linux 6.1.158+",
@@ -89,5 +89,13 @@
   "anchor_pool": null,
   "color_pairs": "AB/BA alternating per (opening, repetition) (exact color reversal)",
   "adjudication": "FIDE termination via python-chess outcome(claim_draw=True) (50-move/3-fold claims enforced); flag-on-time => loss; illegal/exit/timeout => engine_error attempt (recorded, replayed per policy); move_cap => unadjudicated '*' by default",
-  "match_utc_start": "2026-12-03T15:59:49Z"
+  "match_utc_start": "2026-12-03T16:07:17Z",
+  "match_utc_end": "2026-12-03T16:16:57Z",
+  "n_attempts": 40,
+  "n_games_counted": 40,
+  "n_replays": 0,
+  "n_engine_errors": 0,
+  "n_unadjudicated": 0,
+  "engine_errors_by_side": {},
+  "engine_errors_by_engine": {}
 }

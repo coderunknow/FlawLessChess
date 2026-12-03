@@ -11,19 +11,21 @@
   "baseline_reference": "ced0fc2bbd2a8c9407c90438db71ebf9f716b1d2",
   "candidate_binary": {
     "path": "/home/user/FlawLessChess/target/release/flawless",
-    "sha256": "fb4e226ff2849fb20862677c8a796fc9358780ee61c2dde1016da7dc23289e1f"
+    "sha256": "3e018e4beba380d03497ba733e700d31942e452a0c148b2ad77ea4011fb6ac8a"
   },
-  "candidate_commit": "bda45f3b883c5d198be889f7f9d654991f1e780a",
+  "candidate_commit": "d9d025947a853d233ee04c8df18e91d46878df5b",
   "candidate_effective_modules": [],
   "candidate_modules": "",
   "cargo": "cargo 1.99.0 (5f94df478 2026-08-27)",
   "compile_profile": "Cargo release profile from each source revision (LTO=fat, codegen-units=1)",
+  "elapsed_seconds": 580.694,
   "engine_options": {
     "hash_mb": 64,
     "ponder": false,
     "threads": 1,
     "threads_note": "Both revisions advertise UCI Threads (default 1, maximum 1); --threads 1 is explicitly sent"
   },
+  "finished_utc": "2026-12-03T16:16:57Z",
   "flawless_ablate": "",
   "flawless_ablate_applies_to": "candidate only",
   "flawless_modules": "",
@@ -36,6 +38,7 @@
   },
   "kind": "relative_engine_match",
   "match_directory": "/home/user/FlawLessChess/benches/evidence/milestone-screen-vs-a/match",
+  "match_exit_code": 0,
   "match_manager": "scripts/match.py from the candidate checkout; same code and options manage both binaries",
   "opening_count": 20,
   "opening_order_file": "openings.used.txt",
@@ -54,14 +57,15 @@
   "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
   "schema": 1,
   "seed": 20261222,
-  "started_utc": "2026-12-03T15:59:49Z",
+  "started_utc": "2026-12-03T16:07:16Z",
   "statistics": {
     "bootstrap_replicates": 10000,
     "bootstrap_seed": 1607993664,
     "cluster": "opening, retaining both color-reversed games",
     "severe_regression_rule": "fail only if the upper 95% cluster-bootstrap relative-Elo bound is below -50, or if any correctness/provenance validation fails"
   },
-  "status": "in_progress",
+  "status": "completed",
+  "summary_path": "/home/user/FlawLessChess/benches/evidence/milestone-screen-vs-a/summary.json",
   "time_control": {
     "mode": "fixed UCI movetime",
     "movetime_ms": 100

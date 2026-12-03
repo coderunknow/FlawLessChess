@@ -403,3 +403,18 @@ Product name: FlawLessChess. UCI engine name: Flawless. Cargo package: `flawless
 
 - Project bootstrap: repository recon, environment record, architecture RFC, ADRs, docs skeleton.
 - No engine code yet. Perft gates pending. Not released.
+
+## [Unreleased] — search-correctness milestone (branch `arena/18c59da3-flawlesschess`)
+
+- Fix: quiet checkmate at quiescence could be replaced by the queen-flight stand-in score
+  (reproducer `6k1/Q7/8/1n6/2R5/8/8/6K1 w`); the quiet-mate gate is now bounded to the queen layers.
+- Fix: the transposition table reused bounds across different remaining check-extension budgets;
+  the contextual key now mixes the halfmove clock and the remaining extension budget (bench
+  signature `cb367fdefc74746e` unchanged; depth-6 corpus nodes −27.6%).
+- Add: `src/kpk.rs`, an exact KPK endgame solver validated against an independent python-chess
+  reference (0 mismatches over all 662,704 legal states, verdicts and distances; enumeration
+  complete), with a rule-safe search overlay (`kpk::search_score`) and `scripts/kpk_verify.py`.
+- Add: benchmark evidence fingerprint (binary SHA-256, full source commit SHA, node count, bench
+  config) alongside the preserved legacy bench signature; ENGINE-9 identity registered.
+- Add: Texel dataset/objective validation tooling (label-source reporting, self-play corpus
+  option, unbounded-fit diagnostic) — validation only; default evaluation weights unchanged.

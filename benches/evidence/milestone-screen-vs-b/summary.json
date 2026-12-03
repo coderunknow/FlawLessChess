@@ -1,0 +1,61 @@
+{
+  "baseline": "baseline",
+  "baseline_binary_sha256": "284fdd226d65f8b366d59bf933e3c37d57450091e9df222a4808e675f31a4893",
+  "baseline_commit": "98e5cd985df6a04a674673ff92b8ca167996cbca",
+  "baseline_mode": "pinned",
+  "baseline_modules": "",
+  "baseline_reference": "98e5cd985df6a04a674673ff92b8ca167996cbca",
+  "candidate": "candidate",
+  "candidate_binary_sha256": "3e018e4beba380d03497ba733e700d31942e452a0c148b2ad77ea4011fb6ac8a",
+  "candidate_commit": "d9d025947a853d233ee04c8df18e91d46878df5b",
+  "candidate_modules": "",
+  "ci_method": {
+    "cluster_unit": "opening name, retaining all color-reversed games and replicate games",
+    "limitations": [
+      "short fixed movetime is not a calibrated tournament time control",
+      "opening-cluster bootstrap uncertainty can be wide with few clusters",
+      "this comparison does not estimate absolute platform or official Elo",
+      "the quick profile is a regression screen, not a strength gate"
+    ],
+    "name": "percentile cluster bootstrap over opening positions",
+    "replicates": 10000,
+    "seed": 1607993665
+  },
+  "classification": "NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE",
+  "elapsed_seconds": 638.133,
+  "games": 40,
+  "opening_clusters": 20,
+  "profile": "quick",
+  "relative_elo": {
+    "ci95": [
+      -190.84850188786498,
+      -34.86007028756008
+    ],
+    "display": [
+      "-190.8",
+      "-34.9"
+    ],
+    "estimate": -107.53812491703198,
+    "model": "logistic transform of score fraction; descriptive relative estimate only"
+  },
+  "score": {
+    "bootstrap_sd_fraction": 0.051333292057274986,
+    "ci95_cluster_bootstrap": [
+      0.25,
+      0.45
+    ],
+    "fraction": 0.35,
+    "percent": 35.0,
+    "points": 14.0
+  },
+  "seed": 20261223,
+  "severe_regression": false,
+  "severe_regression_threshold_elo": -50.0,
+  "valid": true,
+  "validation_errors": [],
+  "wdl": {
+    "D": 4,
+    "L": 24,
+    "W": 12
+  }
+}
