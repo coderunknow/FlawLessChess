@@ -302,6 +302,15 @@ pub struct ClassicalEvaluator;
 
 impl Evaluator for ClassicalEvaluator {
     fn evaluate(&mut self, pos: &Position) -> i32 {
+        // Exact KPK endgame overlay (2026-12-03): a game-theoretic verdict, not
+        // a heuristic term. `breakdown` (the tuner's view of the HCE) stays
+        // pure; only the search-facing score is overlaid. See
+        // `kpk::search_score` for the safety contract (rule-based draws are
+        // decided before the evaluator runs, and the fifty-move clock is
+        // enforced on the way to promotion).
+        if let Some(score) = crate::kpk::search_score(pos) {
+            return score;
+        }
         self.breakdown(pos).total
     }
     fn breakdown(&mut self, pos: &Position) -> EvalBreakdown {

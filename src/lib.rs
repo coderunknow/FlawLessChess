@@ -34,6 +34,7 @@ pub mod endgame;
 pub mod eval;
 pub mod htn;
 pub mod king_attack;
+pub mod kpk;
 pub mod movegen;
 pub mod position;
 pub mod search;

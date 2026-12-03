@@ -667,7 +667,17 @@ impl<'a> Searcher<'a> {
                 }
             }
             let key = pos.hash;
-            match self.tt.probe_move(key, pos.halfmove) {
+            // PV extraction only needs the move; the extension context is the one the search
+            // stored the move under at this node, which is `EXT_BUDGET - ext_path[i]`. The PV walk
+            // cannot reconstruct ext_path, so it asks for every context in turn (see
+            // `probe_move_any_context`).
+            match self
+                .tt
+                .probe_move(key, pos.halfmove, 3)
+                .or_else(|| self.tt.probe_move(key, pos.halfmove, 2))
+                .or_else(|| self.tt.probe_move(key, pos.halfmove, 1))
+                .or_else(|| self.tt.probe_move(key, pos.halfmove, 0))
+            {
                 Some(m) => {
                     let legal = generate_legal(&mut pos);
                     if !legal.iter().any(|&x| x == m) {
@@ -751,7 +761,12 @@ impl<'a> Searcher<'a> {
         // The TT adds the clock to its own contextual key, so only matching clock contexts can
         // reuse a score or move; this avoids bounding extensions and quiescence by nominal depth.
         let key = pos.hash;
-        let probe = self.tt.probe(key, ply, pos.halfmove);
+        // The remaining extension budget is part of the TT context: a stored bound was produced
+        // under a specific extension policy (EXT_BUDGET - ext_used plies still available), and
+        // reusing it in a node with a different remaining budget returns a value from a different
+        // policy. See the module docs in `tt.rs` and docs/Search_Correctness_2026-12-03.md.
+        let ext_remaining = (EXT_BUDGET - ext_used).clamp(0, 3) as u8;
+        let probe = self.tt.probe(key, ply, pos.halfmove, ext_remaining);
         let tt_move = probe.best_move;
         if let Some(score) = probe.score {
             if probe.depth >= depth && !is_pv && !fifty_claim {
@@ -1029,6 +1044,7 @@ impl<'a> Searcher<'a> {
                 bound: flag,
                 ply,
                 halfmove: pos.halfmove,
+                ext_remaining,
             });
         }
         best_score
@@ -1058,6 +1074,34 @@ impl<'a> Searcher<'a> {
             f &= f - 1;
         }
         true
+    }
+
+    /// A quiet move kept in quiescence only for a mate it delivers.
+    ///
+    /// Quiescence keeps captures, promotions, the attacked queen's flights and quiet moves that
+    /// attack an enemy queen. A **quiet mating move** matches none of those unless it happens to
+    /// start on the attacked square or to attack a queen, so at a queen-trap node (the only
+    /// nodes where the quiet layers are active) a mate one ply beyond the horizon could be
+    /// dropped. This predicate re-establishes the missing case. It is exactly the
+    /// "only move" mate-in-one filter, and it is *sound by construction* because the caller only
+    /// **extends** the candidate list with the move and lets the ordinary search score it: a
+    /// false positive costs one searched node, a false negative is the defect being fixed.
+    ///
+    /// Conditions, all cheap and deterministic:
+    ///   * the move is quiet (no capture, no en passant, no promotion);
+    ///   * after it, the enemy king is attacked by our side;
+    ///   * the enemy king, already attacked, has no escape square that is safe after the move;
+    ///   * and that verdict was reached **exactly**, by making the move and asking the real
+    ///     legality machinery rather than by geometry. One make/unmake per quiet move is spent
+    ///     only inside this check, and only when the two cheap preconditions already hold.
+    fn quiet_move_delivers_mate(pos: &mut Position, m: Move) -> bool {
+        if is_capture(pos, m) || m.promo != PROMO_NONE {
+            return false;
+        }
+        let undo = pos.make_move(m);
+        let mate = crate::movegen::in_check(pos) && !crate::movegen::has_legal_move(pos);
+        pos.unmake_move(m, &undo);
+        mate
     }
 
     /// Test-only convenience wrapper (the search itself calls `quiesce_with_moves`).
@@ -1222,6 +1266,36 @@ impl<'a> Searcher<'a> {
         } else {
             None
         };
+        // Quiet mates (FAILURE_LEDGER 2026-12-02 deferral): a quiet move that mates is not a
+        // capture, a promotion, a queen flight or a quiet queen threat, so the filter below would
+        // drop it. Keep it. The predicate makes the move and asks the real legality machinery, so
+        // it cannot manufacture a score; it only makes the mating move visible to be searched.
+        // Restricted to the queen-trap layers this milestone touches, where a quiet layer is
+        // already being searched, so ordinary capture-only quiescence keeps its exact tree.
+        let quiet_layers_active = queen_flight_mode || threat_mode;
+        let mut quiet_mates: Vec<Move> = Vec::new();
+        if !in_chk && quiet_layers_active {
+            for i in 0..moves.len {
+                let m = moves.moves[i];
+                if is_capture(pos, m) || m.promo != PROMO_NONE {
+                    continue;
+                }
+                if (queen_flight_mode && (queen_evasion & (1u64 << m.from)) != 0)
+                    || (threat_mode
+                        && quiet_move_attacks_queen(
+                            pos,
+                            us,
+                            m,
+                            &enemy_queen_squares[..n_enemy_queens],
+                        ))
+                {
+                    continue;
+                }
+                if Self::quiet_move_delivers_mate(pos, m) {
+                    quiet_mates.push(m);
+                }
+            }
+        }
         if !in_chk {
             let mut j = 0;
             for i in 0..moves.len {
@@ -1231,7 +1305,12 @@ impl<'a> Searcher<'a> {
                     && !is_capture(pos, m)
                     && m.promo == PROMO_NONE
                     && quiet_move_attacks_queen(pos, us, m, &enemy_queen_squares[..n_enemy_queens]);
-                if is_capture(pos, m) || m.promo != PROMO_NONE || is_queen_flight || is_quiet_threat
+                let is_quiet_mate = quiet_mates.contains(&m);
+                if is_capture(pos, m)
+                    || m.promo != PROMO_NONE
+                    || is_queen_flight
+                    || is_quiet_threat
+                    || is_quiet_mate
                 {
                     moves.moves[j] = moves.moves[i];
                     moves.scores[j] = moves.scores[i];
@@ -1251,7 +1330,10 @@ impl<'a> Searcher<'a> {
                 && !is_capture(pos, m)
                 && m.promo == PROMO_NONE
                 && quiet_move_attacks_queen(pos, us, m, &enemy_queen_squares[..n_enemy_queens]);
-            if let Some(sp) = stand_pat.filter(|_| !kept_quiet_threat) {
+            // A proven quiet mate must not be delta-pruned either: its material gain is zero by
+            // definition, so the margin test would compare a mate against an ordinary score.
+            let is_quiet_mate = quiet_mates.contains(&m);
+            if let Some(sp) = stand_pat.filter(|_| !kept_quiet_threat && !is_quiet_mate) {
                 let capture_gain = captured_piece(pos, m)
                     .map(|p| PIECE_VALUE_MG[p])
                     .unwrap_or(0);
@@ -1744,6 +1826,7 @@ mod draw_rule_tests {
             bound: BOUND_EXACT,
             ply: 0,
             halfmove: 0,
+            ext_remaining: 3,
         });
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
@@ -1921,8 +2004,9 @@ mod draw_rule_tests {
             bound: BOUND_EXACT,
             ply: 0,
             halfmove: 0,
+            ext_remaining: 3,
         });
-        assert_eq!(tt.probe(pos.hash, 0, 97).score, None);
+        assert_eq!(tt.probe(pos.hash, 0, 97, 3).score, None);
 
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
@@ -2556,6 +2640,56 @@ mod progress_tests {
         assert!(
             v > -INF_SCORE,
             "a node with captures must not return the alpha bound"
+        );
+    }
+
+    /// Quiet-mate quiescence regression (the 2026-12-02 documented deferral, resolved here).
+    ///
+    /// White: Kg1, Qa7, Rc4. Black: Kg8, Nb5. The knight attacks the queen on a7 and the queen has
+    /// legal flights, so the queen-trap quiet layer is active at this node. The mating move
+    /// `c4c8` is a QUIET non-capture from a non-attacked square and there is no enemy queen to
+    /// attack, so captures, promotions, queen flights and quiet queen threats all drop it.
+    /// Before the fix the node returned its static score (+?), counting the queen as alive; after
+    /// the fix it returns the mate. python-chess confirms `c4c8` is the unique mate in one.
+    #[test]
+    fn quiet_mate_is_kept_by_queen_flight_quiescence() {
+        let mut pos = Position::from_fen("6k1/Q7/8/1n6/2R5/8/8/6K1 w - - 0 1").expect("fen");
+        let (_drop, mut s) = searcher();
+        let v = s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0);
+        assert_eq!(
+            v,
+            MATE_SCORE - 1,
+            "quiescence must score the quiet mate in one (mate - ply), got {v}"
+        );
+    }
+
+    /// The same node without the black knight. `c4c8` still mates, but no quiet layer is active,
+    /// so capture-only quiescence is not required to find it. The assertion pins that boundary:
+    /// a later widening of the gate must not turn ordinary quiescence into a quiet search.
+    #[test]
+    fn quiet_mate_gate_is_bounded_to_the_queen_layers() {
+        let mut pos = Position::from_fen("6k1/Q7/8/8/2R5/8/8/6K1 w - - 0 1").expect("fen");
+        let (_drop, mut s) = searcher();
+        let v = s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0);
+        assert!(
+            v < MATE_BOUND,
+            "capture-only quiescence must not search quiet mates, got {v}"
+        );
+    }
+
+    /// Colour and board mirror of the regression above (`Board::mirror()`: colours swapped and
+    /// the board flipped vertically). Black Kg1, Qa2, Rc5; White Kg8, Nb4. The quiet mate is
+    /// `c5c1`, delivered by the black rook. The mirrored node must score the same mate, proving
+    /// the gate is colour-neutral and that it does not depend on absolute square numbering.
+    #[test]
+    fn quiet_mate_gate_is_colour_symmetric() {
+        let mut pos = Position::from_fen("6k1/8/8/2r5/1N6/8/q7/6K1 b - - 0 1").expect("fen");
+        let (_drop, mut s) = searcher();
+        let v = s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0);
+        assert_eq!(
+            v,
+            MATE_SCORE - 1,
+            "the mirrored node must score the mate too, got {v}"
         );
     }
 

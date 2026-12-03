@@ -69,11 +69,12 @@ fn mate_distance_is_normalised_for_every_reachable_distance() {
             bound: BOUND_EXACT,
             ply: 0,
             halfmove: 0,
+            ext_remaining: 0,
         });
         // Re-use the same entry at a deeper ply: the mate is that many plies
         // further away from the new root.
         for probe_ply in [1, 17, 64, MAX_PLY - 1] {
-            let got = tt.probe(key, probe_ply, 0).score.expect("entry present");
+            let got = tt.probe(key, probe_ply, 0, 0).score.expect("entry present");
             let expected = MATE_SCORE - (dist + probe_ply);
             assert_eq!(
                 got,
@@ -106,11 +107,12 @@ fn long_mate_distance_survives_a_transposition() {
         bound: BOUND_EXACT,
         ply: 0,
         halfmove: 0,
+        ext_remaining: 0,
     });
 
-    assert_eq!(tt.probe(key, 0, 0).score, Some(MATE_SCORE - dist));
+    assert_eq!(tt.probe(key, 0, 0, 0).score, Some(MATE_SCORE - dist));
     assert_eq!(
-        tt.probe(key, 50, 0).score,
+        tt.probe(key, 50, 0, 0).score,
         Some(MATE_SCORE - (dist + 50)),
         "the mate is {} plies further away when the entry is re-used at ply 50",
         50,
