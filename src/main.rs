@@ -211,6 +211,29 @@ fn cmd_bench() {
         dt,
         (total_nodes as f64 / dt.max(1e-9)) as u64
     );
+
+    // Evidence fingerprint (ENGINE identity evidence; PREREGISTRATION.md
+    // ENGINE-9 registration). The legacy `bench signature` above is kept
+    // byte-for-byte for existing parsers; this block is the stronger identity:
+    // two experiments with identical legacy signatures are still
+    // distinguishable by binary hash, source hash and node count. Match-based
+    // evidence additionally records time control, opening set and seed in its
+    // per-comparison manifest.
+    let binary_sha = std::env::current_exe()
+        .ok()
+        .and_then(|p| std::fs::read(p).ok())
+        .map(|bytes| flawless::sha256::sha256_hex(&bytes))
+        .unwrap_or_else(|| "unreadable".to_string());
+    flawless::out_line!("bench evidence fingerprint:");
+    flawless::out_line!("  fingerprint_version: 1");
+    flawless::out_line!("  binary_sha256: {binary_sha}");
+    flawless::out_line!("  source_sha: {}", env!("FLAWLESS_GIT_SHA"));
+    flawless::out_line!("  bench_signature: {signature:016x}");
+    flawless::out_line!("  nodes_total: {total_nodes}");
+    flawless::out_line!(
+        "  config: name=bench depth={DEPTH} positions={} threads=1 hash_mb=16 tt_entries=16M",
+        positions.len()
+    );
 }
 
 /// Batch mode: read FENs (one per line) from stdin; print the engine's legal moves for each.

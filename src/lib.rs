@@ -38,6 +38,7 @@ pub mod kpk;
 pub mod movegen;
 pub mod position;
 pub mod search;
+pub mod sha256;
 pub mod tt;
 pub mod types;
 pub mod uci;
