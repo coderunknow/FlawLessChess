@@ -129,6 +129,9 @@ pub struct Searcher<'a> {
     /// this piece that improve its PST placement get a bounded ordering bonus.
     /// Ordering-only: no pruning, no eval effect. Feature switch `progress`.
     progress_piece: Option<(crate::types::Square, usize)>,
+    /// The root side that owns `progress_piece`. The bonus applies only to that side's moves,
+    /// so an opponent piece on the same square never receives it.
+    progress_side: usize,
     /// HTN strategic plan (ROADMAP_DESIGN §3): root-move ordering candidates
     /// from the task analysis. Ordering-only; computed at root for depth >= 6;
     /// feature switch `htn`.
@@ -190,6 +193,7 @@ impl<'a> Searcher<'a> {
             ablate: crate::ablation::mask(),
             history: [[0; 64 * 64]; 2],
             progress_piece: None,
+            progress_side: WHITE,
             htn_moves: None,
             lmr: build_lmr_table(),
             nodes: 0,
@@ -354,7 +358,12 @@ impl<'a> Searcher<'a> {
         // bounded ordering preference among quiet moves — below killers,
         // never a pruning or eval effect.
         if let Some((wsq, wptype)) = self.progress_piece {
-            if m.from == wsq && m.promo == PROMO_NONE {
+            // The bonus belongs to the root side's worst-placed piece only. The origin
+            // square alone is not enough: at deeper plies the square can hold an opponent
+            // piece, so the mover's colour and type must match the root record.
+            let is_worst_piece = us == self.progress_side
+                && matches!(pos.piece_on(m.from), Some((c, pt)) if c == self.progress_side && pt == wptype);
+            if m.from == wsq && m.promo == PROMO_NONE && is_worst_piece {
                 // `worst_placed_piece` reads the table through the side-normalised square
                 // (sq ^ 56 for Black). The gain must use the same orientation: the PST is
                 // White-oriented, so a Black move read at raw squares scored the wrong way round.
@@ -420,6 +429,7 @@ impl<'a> Searcher<'a> {
         multi_pv: usize,
         cb: &mut dyn FnMut(&SearchProgress),
     ) -> SearchResult {
+        self.progress_side = pos.side;
         self.progress_piece = if crate::ablation::module_active(crate::ablation::PROGRESS) {
             crate::eval::worst_placed_piece(pos, pos.side)
         } else {
@@ -1235,7 +1245,13 @@ impl<'a> Searcher<'a> {
         for i in 0..moves.len {
             let m = moves.moves[i];
             // SEE is ordering-only; its approximate exchange model never prunes tactical captures.
-            if let Some(sp) = stand_pat {
+            // A quiet threat is kept for its tactical purpose, not for material. Exempt it from
+            // the delta test, which would otherwise prune it by its zero material gain.
+            let kept_quiet_threat = threat_mode
+                && !is_capture(pos, m)
+                && m.promo == PROMO_NONE
+                && quiet_move_attacks_queen(pos, us, m, &enemy_queen_squares[..n_enemy_queens]);
+            if let Some(sp) = stand_pat.filter(|_| !kept_quiet_threat) {
                 let capture_gain = captured_piece(pos, m)
                     .map(|p| PIECE_VALUE_MG[p])
                     .unwrap_or(0);
@@ -1633,11 +1649,14 @@ mod draw_rule_tests {
         for fen in POSITIONS {
             let mut pos = Position::from_fen(fen).expect("test FEN");
             let root = run(&mut pos, 2);
-            let (_best, best_move) = best_single_move(&mut pos.clone(), 2);
+            // Several moves can tie for the best exact score. Accept the root move when its
+            // own restricted value equals the best value; the value, not the move, is the claim.
+            let (best, _first_best) = best_single_move(&mut pos.clone(), 2);
+            let chosen = run_restricted(&mut pos.clone(), root.best_move, 2);
             assert_eq!(
-                root.best_move, best_move,
-                "root chose {} but the best move is {}",
-                root.best_move, best_move
+                chosen.score_cp, best,
+                "root chose {} scoring {} but the best score is {}",
+                root.best_move, chosen.score_cp, best
             );
         }
     }
@@ -2428,6 +2447,39 @@ mod progress_tests {
         assert!(gain > 0, "relocating toward the centre improves the PST");
     }
 
+    /// Review fix (PR #10, progress ordering): the worst-placed bonus belongs to the root side's
+    /// own piece of the recorded type. Black knight b2 improves to c4 (normalised PST gain +20,
+    /// bonus +40), so the move is a real bonus candidate. Against the same square recorded for
+    /// White, the mover is an opponent piece and must get no bonus. The check that matters is
+    /// the colour, so both cases are measured on the same move.
+    #[test]
+    fn progress_bonus_is_not_given_to_an_opponent_piece_on_the_square() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
+        let (_drop, mut s) = searcher();
+        let pos = Position::from_fen("4k3/8/8/8/8/8/1n6/4K3 b - - 0 1").expect("fen");
+        let improving = Move::from_uci("b2c4").expect("parse");
+        // Control: Black is the recorded root side, so its own knight earns the bonus.
+        s.progress_side = crate::types::BLACK;
+        s.progress_piece = Some((9, crate::types::KNIGHT));
+        let owner_bonus = s.move_order_score(&pos, improving, None, 0, None);
+        s.progress_piece = None;
+        let no_bonus = s.move_order_score(&pos, improving, None, 0, None);
+        assert!(
+            owner_bonus > no_bonus,
+            "the root side's own worst piece must earn the bonus"
+        );
+        // Defect case: White is the recorded root side. The Black knight on the same square is
+        // an opponent piece, so the bonus must not apply.
+        s.progress_side = crate::types::WHITE;
+        s.progress_piece = Some((9, crate::types::KNIGHT));
+        let opponent_score = s.move_order_score(&pos, improving, None, 0, None);
+        s.progress_piece = None;
+        assert_eq!(
+            opponent_score, no_bonus,
+            "an opponent knight on the recorded square must not receive the progress bonus"
+        );
+    }
+
     /// The progress gain is read in the side's own orientation. The PST is White-oriented and
     /// `worst_placed_piece` normalises Black squares with `sq ^ 56`, so the gain for a Black move
     /// must use the same mirror. Reading raw squares flipped the sign for these moves: a retreat
@@ -2440,6 +2492,7 @@ mod progress_tests {
         // A Black knight is the only non-king piece, so it is the worst-placed piece.
         let retreat_pos = Position::from_fen("4k3/8/8/8/8/8/1n6/4K3 b - - 0 1").expect("fen");
         let retreat = Move::from_uci("b2d1").expect("parse");
+        s.progress_side = crate::types::BLACK; // the root side owns the record
         s.progress_piece = Some((9, crate::types::KNIGHT));
         let with_tracking = s.move_order_score(&retreat_pos, retreat, None, 0, None);
         s.progress_piece = None;
@@ -2451,6 +2504,7 @@ mod progress_tests {
 
         let improve_pos = Position::from_fen("4k3/8/8/8/8/8/8/3nK3 b - - 0 1").expect("fen");
         let improve = Move::from_uci("d1b2").expect("parse");
+        s.progress_side = crate::types::BLACK; // the root side owns the record
         s.progress_piece = Some((3, crate::types::KNIGHT));
         let with_tracking = s.move_order_score(&improve_pos, improve, None, 0, None);
         s.progress_piece = None;
