@@ -6,9 +6,15 @@
 use std::process::Command;
 
 fn main() {
-    // Only re-run when HEAD moves (tracked via .git/HEAD and packed-refs is
-    // enough for this purpose; best-effort).
+    // Re-run when HEAD or the branch ref it points at moves. `.git/HEAD` is a
+    // symbolic ref (`ref: refs/heads/...`), so commits move the *target* file,
+    // not HEAD itself — both must be tracked or the embedded SHA goes stale.
     println!("cargo:rerun-if-changed=.git/HEAD");
+    if let Ok(head) = std::fs::read_to_string(".git/HEAD") {
+        if let Some(target) = head.trim().strip_prefix("ref: ") {
+            println!("cargo:rerun-if-changed=.git/{target}");
+        }
+    }
     let sha = Command::new("git")
         .args(["rev-parse", "HEAD"])
         .output()
