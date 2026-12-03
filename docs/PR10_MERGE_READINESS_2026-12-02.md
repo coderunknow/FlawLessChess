@@ -380,3 +380,89 @@ Still open, and not claimed:
 
 What would change the verdict: an independent review of `2cf6890` (or a later head) that finds nothing blocking, and a
 green hosted CI on the head that review covered. Any later push needs both repeated.
+
+## 12. Review triage and head `c582611` (supersedes §11 for head and findings)
+
+Head: `c582611` (pushed fast-forward from `9eb9719`; no history rewritten). Hosted CI on this exact head: CI
+`47042668722`, anchor-research, anchor-verify and concurrency-smoke all `success`; the anchor-verify step
+`Verify bench signature and hash` passed. Local: `cargo fmt --check` ok, `clippy -D warnings` ok, 265 Rust tests
+passed / 0 failed, 41/41 Python suites, all workflows parse.
+
+### 12.1 What changed (four code commits, each with its guarding test)
+
+| commit | change | guard | default-active? |
+|---|---|---|---|
+| `8d6a78e` | Progress bonus only for the root side's recorded piece (`progress_side`); quiet queen threats exempt from delta pruning; tie-tolerant root test | `progress_bonus_is_not_given_to_an_opponent_piece_on_the_square` (fails on the old square-only rule: 1000040 vs 1000000) | Quiet-threat change: **yes** (changes the search tree). Progress: module-only. |
+| `560fcdd` | Fortress F2 rejects a chain with a legal pawn capture | `fortress_rejects_a_chain_with_a_legal_pawn_capture` (fails with the capture check removed) | No (`fortress` is opt-in). |
+| `7587fa0` | `evidence_out` traversal rejected (normalised containment, shared rule in validator and bridge) | `test_evidence_out_rejects_traversal_under_the_prefix` (fails on the prefix rule) | n/a (tooling) |
+| `c582611` | Seed arithmetic uses `10#`; PR write scope narrowed to the two publishing jobs | verified: only `quick` and `extended-aggregate` call the publisher | n/a (workflow) |
+
+### 12.2 ENGINE-8 identity: an open question the owner must decide
+
+The bench signature is unchanged: `cb367fdefc74746e` on the 12 bench positions, locally and in hosted anchor-verify.
+The signature hashes only `(fen, depth, bestmove)` (`src/main.rs` L154–158), so it cannot see the search tree.
+The quiet-threat change does alter the tree. Bench node count moved **33,956,679 → 35,098,299** (depth 10, 12 positions).
+
+§2 and §5 above describe `cb367fdefc74746e` as the identity "on the final code (33,956,679 nodes)". That node
+count is now stale. The file `docs/PR10_MERGE_READINESS_2026-12-02.md` §2 and `FAILURE_LEDGER.md` (2026-12-02 addendum)
+(§7 of this document, the "Quiet-mate quiescence" entry, L375) says that a quiescence fix "changes the ENGINE-8
+identity and needs an explicit decision", citing FAILURE_LEDGER 2026-12-02. The phrase is in this document, not in
+FAILURE_LEDGER.md. This head is that
+change, in default-active code. The signature check alone does not show it, so this record does not claim the identity
+is unchanged in substance. **Owner decision required:** accept `c582611` as ENGINE-8 with the new tree, or treat it as
+a new identity needing its own verification. No campaign or gate is affected by this choice, because rating gates
+are not PR #10 requirements (§2). The code is not reverted: the quiet-threat fix corrects a real pruning defect.
+
+### 12.3 Findings: disposition
+
+Source: 142 parsed CodeRabbit items (115 follow-up, 27 review body) plus 1 inline comment. Each was checked against
+the current code before a decision. Severity labels are CodeRabbit's, not ours.
+
+**Fixed in this milestone**
+* `evidence-bridge.yml` L236–237, path traversal in `evidence_out` (`7587fa0`). Confirmed: prefix check passes
+  `benches/evidence/../../.github/workflows`.
+* `relative-benchmark.yml` seed arithmetic, L564 and L641 (`c582611`), in addition to L159 which already used `10#`.
+  The resolver already normalised the value. Valid seeds unchanged.
+* `relative-benchmark.yml` L46, PR write scope (`c582611`). Narrowed to `quick` and `extended-aggregate`.
+* `src/search.rs` progress bonus applied to any piece on the origin square (`8d6a78e`). Module-only.
+* `src/search.rs` quiet queen threat pruned by its zero material gain (`8d6a78e`). Default-active; see §12.2.
+* `src/search.rs` `root_move_is_the_best_move` required one tie-broken move (`8d6a78e`). Test now checks value.
+* `src/eval.rs` fortress F2 accepted a chain with a legal capture (`560fcdd`). Module-only.
+* `src/eval.rs` `locked_chains` test had a false positive case (`560fcdd`). The case was not a locked chain.
+
+**Already fixed before this milestone (verified in code; no change)**
+* `relative-benchmark.yml` L159 seed `10#` (first site) and the L148 digits-only seed guard. The pinned-baseline
+  provenance finding (`0e6299d51fb58a`) is in `scripts/relative_benchmark.py`: a pinned run must name
+  `PINNED_BASELINE_SHA`, and an empty value is refused (around L434).
+
+**Verified, not fixed here (deferred with reason)**
+* `src/search.rs` TT cutoff ignores the remaining check-extension budget (default-active). Changing it changes the
+  search tree and needs its own measured tactical case before a tree change. Deferred; see §12.2.
+* `src/search.rs` L1224 quiet mating replies in queen-flight mode (Major, `db4ee81427173f`). Same as Major 8 in
+  `FAILURE_LEDGER.md` (2026-12-02). Fix changes the search tree; not made silently.
+* `scripts/refresh_run_table.py` score range and grouping (Major). `BRANCH` is hard-coded to the legacy branch and
+  the script must not run with `--write` (mandate). Fixing the output without running it is not verifiable here.
+* `scripts/rating_estimator.py` joint-eligibility for combined bounds (Major). `combine_batches` already weights by
+  each batch's `eligible_anchors` and falls back to the full list only for legacy JSON. Verification needs a rerun
+  of the registered estimator, which is not part of this milestone.
+* `scripts/merge_batch_runs.py`, `scripts/verify_evidence.py`, `scripts/test_recovery_dispatch.py`, `scripts/rating-run.yml`
+  (Majors on campaign tooling). Not triaged further in this milestone: they affect the rating campaign, and the
+  campaign is not a PR #10 requirement (§2). Recorded for follow-up.
+* Minors on tooling and tests not individually verified in this milestone (the remaining ~90 Minors). They are
+  recorded, not resolved. None is a verdict blocker on its own, but none is claimed fixed.
+
+**Declined with reason**
+* `scripts/refresh_run_table.py` and any change that needs `--write`: not run (mandate).
+* CodeRabbit file-count skip: the 101 reviewable files are real code, workflows and config (75 scripts, 11 workflows,
+  10 `src/`, 3 tests, 2 root). Excluding them to fit the limit would remove review coverage the mandate requires.
+  The skip is a tool limit and is recorded as such. `.coderabbit.yaml` is unchanged.
+
+### 12.4 Campaign and advisory state (re-checked at this head)
+
+Unchanged by this milestone. No campaign run was cancelled or modified. Advisory `46868510958` remains the diagnostic
+result of §7 (35.0%, `NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE`), not a strength claim and not tuned against.
+
+### 12.5 Verdict (restated for head `c582611`)
+
+**NOT MERGE-READY.** The blockers are the owner decision on ENGINE-8 (§12.2), the unreviewed CodeRabbit findings
+(§12.3), independent review (M10, unavailable), branch protection (unreadable, §6), and the outpost revert (owner).
