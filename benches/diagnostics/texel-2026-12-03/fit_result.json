@@ -1,0 +1,96 @@
+{
+ "protocol": "docs/TEXEL_2026-12-03.md",
+ "term_order": [
+  "material",
+  "pst",
+  "mobility",
+  "passed",
+  "pawn_structure",
+  "rook_file",
+  "space",
+  "outpost",
+  "bishop_pair",
+  "king_safety",
+  "king_danger",
+  "king_attack",
+  "tempo"
+ ],
+ "cv_seed": 20261207,
+ "boot_seed": 20261208,
+ "lambda_grid": [
+  0.0,
+  0.001,
+  0.01
+ ],
+ "cv_per_fold_loss_diff_tuned_minus_base": {
+  "0.0": [
+   -0.06008578556248334,
+   -0.05463000163995446,
+   -0.05367543146168685,
+   -0.060110185636714664,
+   -0.05621239099530517
+  ],
+  "0.001": [
+   -0.056428975906828605,
+   -0.05216222181712582,
+   -0.051632851578042205,
+   -0.05627685875655131,
+   -0.05482849604466944
+  ],
+  "0.01": [
+   -0.05220093983675256,
+   -0.04796537666757561,
+   -0.04872528703104029,
+   -0.05123655604819699,
+   -0.05159312318057829
+  ]
+ },
+ "cv_mean": {
+  "0.0": -0.056942759059228895,
+  "0.001": -0.05426588082064347,
+  "0.01": -0.050344256552828745
+ },
+ "chosen_lambda": 0.0,
+ "weights_float": {
+  "material": 1.0,
+  "pst": 0.0,
+  "mobility": 3.0,
+  "passed": 0.5944821872981406,
+  "pawn_structure": 1.0,
+  "rook_file": 3.0,
+  "space": 0.7987166745572335,
+  "outpost": 0.0,
+  "bishop_pair": 1.1016176915388303,
+  "king_safety": 1.0,
+  "king_danger": 1.0,
+  "king_attack": 1.0,
+  "tempo": 2.1052233579588235
+ },
+ "weights_milli": {
+  "material": 1000,
+  "pst": 0,
+  "mobility": 3000,
+  "passed": 594,
+  "pawn_structure": 1000,
+  "rook_file": 3000,
+  "space": 799,
+  "outpost": 0,
+  "bishop_pair": 1102,
+  "king_safety": 1000,
+  "king_danger": 1000,
+  "king_attack": 1000,
+  "tempo": 2105
+ },
+ "c_tuned": 0.8170916414083998,
+ "c_baseline": 0.444375,
+ "heldout_loss_tuned": 0.5720319320254642,
+ "heldout_loss_base": 0.6338786895029647,
+ "heldout_diff_mean": -0.06184675747750038,
+ "heldout_bootstrap_95": [
+  -0.07111427146872266,
+  -0.053124639313040525
+ ],
+ "heldout_games": 651,
+ "heldout_positions": 28762,
+ "note": "heldout was observed for an earlier unconstrained fit; treat this check as post-selection"
+}

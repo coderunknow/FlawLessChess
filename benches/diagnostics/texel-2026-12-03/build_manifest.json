@@ -1,0 +1,19 @@
+{
+ "unique_games": 4108,
+ "illegal_move_games": 0,
+ "splits": {
+  "train": {
+   "positions": 125790,
+   "games": 2848
+  },
+  "val": {
+   "positions": 26151,
+   "games": 609
+  },
+  "heldout": {
+   "positions": 28762,
+   "games": 651
+  }
+ },
+ "rule": "counted, reason != flag, no engine_error, dedupe by move-list sha256, ply>=8, every 3rd ply, not in check"
+}

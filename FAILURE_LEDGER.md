@@ -1663,3 +1663,16 @@ Each entry records the defect, its detection, and its fix commit. None of them w
 - Decision (documented deferral): not changed in this milestone. A fix needs either a new engine identity with its own
   preregistration, or a dated addendum that records the deferral with the evidence above. The mandate requires one of
   those explicitly. It is an open owner decision and the PR body states it as not resolved.
+
+## 2026-12-03 — Texel-B evaluation weights REJECTED (outcome fit does not transfer to play)
+
+- Candidate: per-term weights fitted on benches/evidence outcomes (variant B: material anchored, bounds [0,3], λ=0 by
+  game-grouped CV). Held-out outcome log-loss fell from 0.6339 to 0.5720 (Δ −0.0618, game-clustered CI [−0.0711, −0.0531]).
+- Play: fixed 30k nodes, 50 paired batch-A openings, vs default build. 26 W / 17 D / 57 L, score 34.5%, Elo −111 [−184, −47].
+  Significant regression. Summary: `benches/diagnostics/texel-2026-12-03/match-summaries/`.
+- Diagnostic (not a new candidate): restoring PST to 1.0 gives −81 [−151, −18]. PST accounts for only part of the loss.
+  The remaining loss, from mobility ×3, rook_file ×3, tempo ×2.1 and the material-relative scale, was not isolated.
+- Decision: rejected. The table stays in code as opt-in only (`FLAWLESS_EVAL_WEIGHTS=texel-b`); the default is identity.
+  Lower outcome log-loss is not evidence of a stronger engine on this corpus. See `docs/TEXEL_2026-12-03.md`.
+- Protocol faults recorded in the same document: even-ply sampling produced White-only positions (v1 fit invalid); the
+  λ grid was mis-scaled; fit labels were wrong for columns 3, 5 and 9 (values correct); four terms are identically zero.

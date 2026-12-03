@@ -2354,3 +2354,7 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
 - 2026-12-02 (head `ed0d0c9`): quiet-mate quiescence Major triaged as a documented deferral (FAILURE_LEDGER entry). Bench
   `cb367fdefc74746e` / 33,956,679 nodes re-run and unchanged. UCI go-value policy pinned by a test (`acc2b2b`, fmt
   `ed0d0c9`). Engine-probe fail-closed fix `e056472`, with `test_engine_probe_pick.sh` (5/5; old block fails 3).
+- 2026-12-03 (engine-advancement): per-term weights and features subcommand committed (`f3aedd7`); Texel outcome fit run
+  with a corrected corpus; the fitted weights lost fixed-node matches (−111 Elo, CI [−184, −47]) and were rejected and left
+  opt-in. Gates at `f3aedd7`: fmt, clippy `-D warnings`, 269 Rust tests, 42/42 Python suites; bench `cb367fdefc74746e`
+  unchanged. Documentation: `docs/TEXEL_2026-12-03.md`, `benches/diagnostics/texel-2026-12-03/`.

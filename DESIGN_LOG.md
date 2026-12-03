@@ -820,3 +820,15 @@ At depth 7 on 92 deterministic random legal positions (seed 2112026), F-65 pre-r
 - The `king_danger_probe` referee comparison is corrected to use one point of view (White). It was wrong for every
   Black-to-move position. The committed report
   (`benches/diagnostics/king-danger-independent-2026-12-01/report.json`) is historical, and its values are not revised.
+
+## 2026-12-03 — Per-term evaluation weights and display accounting (addendum)
+
+- `eval` now has `TermWeights` (milli-units in `TERM_NAMES` order, plus tempo) and `breakdown_with`. Every total and
+  display field comes from the same weighted per-term sums. The default is the identity, selected by
+  `FLAWLESS_EVAL_WEIGHTS` (read once; unknown means identity). `term_vector` stays raw for the tuner.
+- Display correction: the `king_safety` field printed an unconditional score that did not enter the total when the module
+  was off. It now shows only contributing values. Totals are unchanged (300 FENs). The ENGINE-8 bench signature
+  `cb367fdefc74746e` and node count 35,098,299 are unchanged.
+- Rejected: the Texel-B table (see FAILURE_LEDGER 2026-12-03). It is opt-in only and is not a default change.
+- Tuning pipeline: `scripts/texel_fit.py` (engine-faithful features, exact reconstruction on every row, game-grouped CV,
+  held-out and bootstrap). Protocol and corrections: `docs/TEXEL_2026-12-03.md`.
