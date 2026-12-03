@@ -43,7 +43,7 @@ on:
 permissions:
   contents: read
   actions: read
-  pull-requests: write
+  pull-requests: read
 
 # Relative baseline fixed to the verified pre-PR #6 main tip. Do not silently track main:
 # advancing this SHA changes the comparison and requires a documented benchmark amendment.
@@ -330,6 +330,10 @@ jobs:
     # It is not a strength measurement: a 40-game fixed-movetime match swings by tens of points
     # between runs of an unchanged engine, so the screen only detects gross regressions.
     if: ${{ needs.request.outputs.run == 'true' && (github.event_name == 'workflow_dispatch' && inputs.profile == 'quick' || github.event_name == 'push' && (needs.request.outputs.profile == 'quick' || needs.request.outputs.profile == 'screen')) }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     strategy:
@@ -556,7 +560,8 @@ jobs:
         run: |
           set -euo pipefail
           case "$SEED_BASE" in *[!0-9]*|'') echo "invalid seed: $SEED_BASE"; exit 2 ;; esac
-          seed=$((SEED_BASE + RUN_INDEX - 1))
+          # 10# forces decimal: a leading zero (e.g. 08) would otherwise parse as octal.
+          seed=$((10#$SEED_BASE + RUN_INDEX - 1))
           suite_args=()
           IFS=',' read -ra suites <<< "$EXTENDED_SUITES"
           for suite in "${suites[@]}"; do
@@ -598,6 +603,10 @@ jobs:
     name: Extended aggregate (opening-clustered inference)
     if: always() && (github.event_name == 'workflow_dispatch' && inputs.profile == 'extended' || github.event_name == 'push' && needs.request.outputs.profile == 'extended')
     needs: [request, extended]
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -629,7 +638,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SEED_BASE" in *[!0-9]*|'') echo "invalid seed: $SEED_BASE"; exit 2 ;; esac
-          bootstrap_seed=$((SEED_BASE + 1000))
+          bootstrap_seed=$((10#$SEED_BASE + 1000))
           python scripts/relative_benchmark.py aggregate \
             --runs-root benchmark-artifacts \
             --out benchmark-aggregate \
