@@ -1431,3 +1431,69 @@ experiment; a quick relative benchmark is advisory only.
   strength claim. A quick run is expected to be INCONCLUSIVE at n = 40, and that outcome is recorded as is.
 * Not claimed: no strength gain, no official or CCRL/CEGT rating, no relation to the ENGINE-4 campaign or the
   rating gate.
+
+
+## ENGINE-9 registration 2026-12-03 (identity of the default-active quiet-threat behaviour; parent ENGINE-8)
+
+**Why a new identity.** Commit `8d6a78ef689c1080d7648fbe9110e9779d25e8ce` ("search: progress bonus owner, kept
+quiet threats, tie-tolerant root test") made the quiet queen-threat exemption default-active: a quiet move kept in
+quiescence for attacking the enemy queen is no longer pruned by the delta test. **This changes the search tree by
+default.** The legacy bench signature (FNV-1a over `fen|depth|bestmove`, the selected moves at depth <= 10 on 12
+positions) stayed identical at `cb367fdefc74746e`, and the node count moved 33,956,679 -> 35,098,299. An identical
+legacy signature is NOT an identical engine; that behaviour must not be presented as unchanged ENGINE-8. ENGINE-8's
+identity (`cb367fdefc74746e` @ `a2e9f3f`) and every historical record keep their exact meaning; nothing is re-labelled.
+
+**ENGINE-9 identity.**
+
+* Source: `8d6a78ef689c1080d7648fbe9110e9779d25e8ce` (exact anchor; ancestor of the milestone head).
+* Legacy bench signature: `cb367fdefc74746e` (same value as ENGINE-8 — the case that motivated the fingerprint below).
+* Evidence fingerprint (new mechanism, `bench evidence fingerprint` block; see docs/Search_Correctness_2026-12-03.md):
+  * `binary_sha256: 6b84dbf819ecc5f38e649a345579d66ef488612e19f650689d6b7d6b8d478ae9` (release build of the exact
+    source above; rust 1.99.0, `RUSTFLAGS=-Clink-self-contained=no -Clink-arg=-fuse-ld=bfd`,
+    x86_64-unknown-linux-gnu, local build — as for CLOCK-1, a hosted build identity is not claimed)
+  * `source_sha: 8d6a78ef689c1080d7648fbe9110e9779d25e8ce`
+  * `bench_signature: cb367fdefc74746e` (legacy, for cross-reference)
+  * `nodes_total: 35098299`
+  * `config: name=bench depth=10 positions=12 threads=1 hash_mb=16 tt_entries=16M`
+* The fingerprint distinguishes two experiments even when the legacy move signatures match: binary hash, source
+  commit and node count all differ between ENGINE-8, ENGINE-9 and later heads while the legacy signature does not.
+
+**Registered by:** the milestone on branch `arena/18c59da3-flawlesschess` (parent `ced0fc2`, branch
+`arena/3661c211-flawlesschess`), per the owner mandate of 2026-12-03.
+
+**Not claimed.** No strength gain, rating, or evidence transfer. ENGINE-8's records, the ENGINE-7/ENGINE-8 rating
+campaigns and all historical benchmark records are preserved exactly and remain scoped to their own identities. The
+milestone head (ENGINE-9 + the search-correctness work: quiet-mate quiescence fix, TT extension-budget context, KPK
+overlay) is a distinct fingerprint again and is identified by its exact source SHA in every benchmark manifest below;
+a future identity number for it is a maintainer decision and is not invented here.
+
+
+## 2026-12-03 — Preregistered relative benchmark of the search-correctness milestone (written before any result)
+
+**Status: pre-registered before any candidate-vs-baseline game is played or examined. Screening criteria are fixed
+here and will not be adjusted after results exist.**
+
+* Candidate: the milestone head of `arena/18c59da3-flawlesschess` (exact SHA recorded in each manifest; the binary
+  fingerprint block is copied into each evidence directory). Default configuration only: `FLAWLESS_MODULES` unset.
+* Baselines (never pooled; each comparison stands alone; identities are never exchanged):
+  * **A** `ced0fc2bbd2a8c9407c90438db71ebf9f716b1d2` (the parent head — the incremental comparison).
+  * **B** `98e5cd985df6a04a674673ff92b8ca167996cbca` (the historical comparison — the classical outpost
+    definition head used as the historical reference in earlier campaigns; DESIGN_LOG.md 2026-11-27).
+* Stage 1 (primary validation): the registered `quick` profile of `scripts/relative_benchmark.py` — 20 paired
+  openings from `benches/openings-20.txt`, colour-reversed, 40 games — one run per baseline, `--baseline-mode pinned`.
+  Seeds: **20261222** (vs A), **20261223** (vs B). Both seeds were checked against every seed used in this repository
+  (20261114-26, 20261130, 20261201, 20261203-06, 20261210, 20261217, 20261221) and are new.
+* Screening criterion (the existing registered classification of `scripts/relative_benchmark.py`, 95% bootstrap
+  interval of the score fraction): `SEVERE_REGRESSION` if the upper bound <= 0 or the Elo upper bound < -50;
+  `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` if the lower bound > 50%; `NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE` if the
+  upper bound < 50%; otherwise `INCONCLUSIVE`. **The screen is MET only by `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY`
+  (inconclusive is not a pass for strength improvement, per the registered manifest wording).** Any other outcome
+  stops that baseline's campaign and is reported as-is, including poor seeds.
+* Stage 2 (only for a baseline whose screen is MET): three further `quick` runs, 40 games each, seeds **20261224**,
+  **20261225**, **20261226** (checked unused above). Each seed is reported separately (no hidden seeds) and the
+  per-baseline aggregate is the classification over the combined 120 games of that baseline's four runs. Baselines
+  are still never pooled. The aggregate uses the same registered classification rule.
+* Interpretation limits: relative score fractions only; never CCRL/CEGT/FIDE/platform Elo; screening evidence only;
+  no tuning will be performed against these results; thresholds above are not revisited after results exist; the
+  milestone's quantitative claims rest on correctness evidence (0/662,704 KPK mismatches; node-efficiency 330.9M ->
+  239.6M on the fixed corpus; bench signature `cb367fdefc74746e` preserved), not on a strength claim.
