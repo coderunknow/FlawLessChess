@@ -233,7 +233,15 @@ jobs:
               # e.g. a confirmatory per-run dir. Without it the legacy screening
               # layout benches/evidence/{evidence_purpose}/{anchor_id} applies.
               out = ent.get("evidence_out") or f"benches/evidence/{ent['evidence_purpose']}/{ent['anchor_id']}"
-              if not out.startswith("benches/evidence/"):
+              # Same rule as scripts/validate_evidence_request.py:evidence_out_is_contained.
+              # Kept in step by scripts/test_evidence_request.py (both must agree).
+              segs = out.split("/") if isinstance(out, str) else []
+              contained = (isinstance(out, str) and bool(out) and "\\" not in out
+                           and not out.startswith("/")
+                           and all(s not in ("", ".", "..") for s in segs)
+                           and segs[0] == "benches" and out.startswith("benches/evidence/")
+                           and len(segs) > 2)
+              if not contained:
                   fail(f"evidence_out must live under benches/evidence/: {out!r}")
               os.makedirs(out, exist_ok=True)
               cmd = [

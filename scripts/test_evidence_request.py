@@ -187,6 +187,28 @@ class TestEvidenceRequestValidator(unittest.TestCase):
         ent["evidence_out"] = "src/engine/evidence"
         self.assert_invalid(base_request(entries=[ent]), "benches/evidence/")
 
+    def test_evidence_out_rejects_traversal_under_the_prefix(self) -> None:
+        # Review fix (evidence-bridge.yml L236-237): this value starts with the evidence prefix
+        # yet resolves to .github/workflows. The old prefix-only check accepted it.
+        for bad in [
+            "benches/evidence/../../.github/workflows",
+            "benches/evidence/../../../etc",
+            "benches/evidence/./x",
+            "benches/evidence//x",
+            "benches/evidence/x/",
+            "benches\\evidence\\x",
+            "/benches/evidence/x",
+        ]:
+            ent = base_entry()
+            ent["evidence_out"] = bad
+            self.assert_invalid(base_request(entries=[ent]), "benches/evidence/")
+
+    def test_evidence_out_accepts_a_contained_path(self) -> None:
+        import validate_evidence_request as v
+
+        self.assertTrue(v.evidence_out_is_contained("benches/evidence/confirmatory/x/run-1"))
+        self.assertFalse(v.evidence_out_is_contained("benches/evidence/../../.github/workflows"))
+
     def test_neither_evidence_out_nor_purpose(self) -> None:
         ent = base_entry()
         del ent["evidence_out"]

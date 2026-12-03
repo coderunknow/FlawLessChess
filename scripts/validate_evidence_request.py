@@ -42,6 +42,24 @@ class Invalid(Exception):
     pass
 
 
+EVIDENCE_ROOT = "benches/evidence"
+
+
+def evidence_out_is_contained(out: object) -> bool:
+    """True only for a relative path that stays under benches/evidence/ after normalisation.
+
+    A bare prefix test is not enough: "benches/evidence/../../.github/workflows" starts with the
+    prefix yet resolves outside the evidence tree (CodeRabbit, evidence-bridge.yml L236-237).
+    Absolute paths, backslashes and empty or dot segments are rejected outright.
+    """
+    if not isinstance(out, str) or not out or "\\" in out or out.startswith("/"):
+        return False
+    segments = out.split("/")
+    if any(seg in ("", ".", "..") for seg in segments):
+        return False
+    return segments[0] == "benches" and out.startswith(EVIDENCE_ROOT + "/") and len(segments) > 2
+
+
 def validate(req: dict, pool_keys: set[str]) -> list[str]:
     """Return a list of human-readable problems; empty list = valid."""
     problems: list[str] = []
@@ -109,7 +127,7 @@ def validate(req: dict, pool_keys: set[str]) -> list[str]:
             problems.append(f"{tag}: shard_count must be a positive int, got {count!r}")
         if "evidence_out" in ent:
             out = ent["evidence_out"]
-            if not isinstance(out, str) or not out.startswith("benches/evidence/"):
+            if not evidence_out_is_contained(out):
                 problems.append(f"{tag}: evidence_out must live under benches/evidence/: {out!r}")
         elif "evidence_purpose" not in ent:
             problems.append(f"{tag}: needs evidence_out or evidence_purpose")
