@@ -1,0 +1,69 @@
+{
+  "baseline_ablate": "",
+  "baseline_binary": {
+    "path": "/home/user/work/baseA/target/release/flawless",
+    "sha256": "8687e8a79b9c96e06766db6d3d4b26c538171e1e16c5243c907dc0041afa3259"
+  },
+  "baseline_commit": "ced0fc2bbd2a8c9407c90438db71ebf9f716b1d2",
+  "baseline_effective_modules": [],
+  "baseline_mode": "pinned",
+  "baseline_modules": "",
+  "baseline_reference": "ced0fc2bbd2a8c9407c90438db71ebf9f716b1d2",
+  "candidate_binary": {
+    "path": "/home/user/FlawLessChess/target/release/flawless",
+    "sha256": "fb4e226ff2849fb20862677c8a796fc9358780ee61c2dde1016da7dc23289e1f"
+  },
+  "candidate_commit": "bda45f3b883c5d198be889f7f9d654991f1e780a",
+  "candidate_effective_modules": [],
+  "candidate_modules": "",
+  "cargo": "cargo 1.99.0 (5f94df478 2026-08-27)",
+  "compile_profile": "Cargo release profile from each source revision (LTO=fat, codegen-units=1)",
+  "engine_options": {
+    "hash_mb": 64,
+    "ponder": false,
+    "threads": 1,
+    "threads_note": "Both revisions advertise UCI Threads (default 1, maximum 1); --threads 1 is explicitly sent"
+  },
+  "flawless_ablate": "",
+  "flawless_ablate_applies_to": "candidate only",
+  "flawless_modules": "",
+  "flawless_modules_applies_to": "candidate only",
+  "games_planned": 40,
+  "host": {
+    "cpu_model": "Intel(R) Xeon(R) Processor @ 2.60GHz",
+    "logical_cpus": 2,
+    "platform": "Linux-6.1.158+-x86_64-with-glibc2.36"
+  },
+  "kind": "relative_engine_match",
+  "match_directory": "/home/user/FlawLessChess/benches/evidence/milestone-screen-vs-a/match",
+  "match_manager": "scripts/match.py from the candidate checkout; same code and options manage both binaries",
+  "opening_count": 20,
+  "opening_order_file": "openings.used.txt",
+  "opening_order_sha256": "853455c2463b85a37108edde5e60e8ea54d9fd5c672e02b6d96cc1b68ac15d6f",
+  "opening_suites": [
+    {
+      "path": "/home/user/FlawLessChess/benches/openings-20.txt",
+      "sha256": "97f991eb3b827ffe5e3cb378ad7699a8d1dc860bec08ec939d08e611743fb23d"
+    }
+  ],
+  "paired_colors": "one candidate-as-White AB game and one candidate-as-Black BA game per opening",
+  "per_side_modules_applies_to": "candidate and baseline processes, per side",
+  "profile": "quick",
+  "python_chess_version": "1.11.2",
+  "randomization": "python random.Random(seed).shuffle of the frozen opening rows; engine itself is deterministic",
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "schema": 1,
+  "seed": 20261222,
+  "started_utc": "2026-12-03T15:59:49Z",
+  "statistics": {
+    "bootstrap_replicates": 10000,
+    "bootstrap_seed": 1607993664,
+    "cluster": "opening, retaining both color-reversed games",
+    "severe_regression_rule": "fail only if the upper 95% cluster-bootstrap relative-Elo bound is below -50, or if any correctness/provenance validation fails"
+  },
+  "status": "in_progress",
+  "time_control": {
+    "mode": "fixed UCI movetime",
+    "movetime_ms": 100
+  }
+}

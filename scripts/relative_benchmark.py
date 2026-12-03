@@ -43,8 +43,17 @@ SEVERE_REGRESSION_ELO = -50.0
 # per-variant sample has to be large enough to separate the terms), and "extended" is the
 # three-replicate tournament that pools 600 games.
 PROFILE_OPENING_COUNTS = {"quick": 20, "screen": 100, "extended": 100}
-# The frozen reference the baseline is pinned to, unless the run is a paired same-commit
-# comparison (see `resolve_baseline_identity`).
+# The frozen reference baselines a `pinned` run may compare against. Any other baseline
+# commit is refused, so a comparison can never silently drift away from a registered
+# reference. `6ab5b334` is `main` before PR #10 (the ENGINE-8 quick advisory baseline);
+# `ced0fc2` (A) and `98e5cd985df6a04a674673ff92b8ca167996cbca` (B) are the two independent
+# milestone baselines registered in PREREGISTRATION.md 2026-12-03. Baselines are never
+# pooled: each run names exactly one of these.
+PINNED_BASELINE_SHAS = {
+    "6ab5b3349264c6c0a740c433ce454f8e1fed698a": "main before PR #10",
+    "ced0fc2bbd2a8c9407c90438db71ebf9f716b1d2": "milestone baseline A (parent head)",
+    "98e5cd985df6a04a674673ff92b8ca167996cbca": "milestone baseline B (historical)",
+}
 PINNED_BASELINE_SHA = "6ab5b3349264c6c0a740c433ce454f8e1fed698a"
 
 
@@ -419,9 +428,11 @@ def resolve_baseline_identity(
 
     Two modes exist, and the difference is the whole point of a paired A/B run:
 
-    * ``pinned`` (the default) — the baseline is the frozen pre-PR reference commit
-      ``6ab5b3349264``. Any other baseline commit is refused, so the comparison can
-      never silently drift away from the registered reference.
+    * ``pinned`` (the default) — the baseline is one of the frozen reference commits in
+      ``PINNED_BASELINE_SHAS`` (``6ab5b3349264`` before PR #10, or milestone baselines
+      A ``ced0fc2`` / B ``98e5cd985df6a04a674673ff92b8ca167996cbca``). Any other
+      baseline commit is refused, so the comparison can never silently drift away from
+      a registered reference.
     * ``same-commit`` — the baseline is the CANDIDATE's own binary, run in a second
       configuration. The two engine processes are then the same executable, and the
       only difference between them is the module mask each one is handed. This is
@@ -433,10 +444,10 @@ def resolve_baseline_identity(
     if baseline_mode == "pinned":
         # Provenance: a pinned run must name the baseline commit it actually built. An empty value
         # would record a comparison nobody can check (CodeRabbit Major), so it is refused too.
-        if baseline_sha != PINNED_BASELINE_SHA:
+        if baseline_sha not in PINNED_BASELINE_SHAS:
             raise SystemExit(
-                "a pinned run needs the verified baseline commit "
-                f"{PINNED_BASELINE_SHA}; got {baseline_sha!r}"
+                "a pinned run needs one of the verified baseline commits "
+                f"{sorted(PINNED_BASELINE_SHAS)}; got {baseline_sha!r}"
             )
         # The frozen reference predates the module switch and ignores FLAWLESS_MODULES, so a
         # non-empty baseline mask would be recorded as if it had been applied. Refuse it.
@@ -448,7 +459,7 @@ def resolve_baseline_identity(
         return {
             "baseline_mode": baseline_mode,
             "baseline_commit": baseline_sha,
-            "baseline_reference": PINNED_BASELINE_SHA,
+            "baseline_reference": baseline_sha,
         }
 
     # same-commit: the baseline is the candidate's own binary.

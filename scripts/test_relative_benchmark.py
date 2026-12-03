@@ -722,6 +722,17 @@ def test_the_same_commit_baseline_identity_is_validated() -> None:
         check(refused(mode="pinned", candidate_sha=sha, baseline_sha=sha, cand=binary, base=binary),
               "the pinned mode refuses a baseline commit that is not the frozen reference")
 
+        # The milestone baselines (PREREGISTRATION.md 2026-12-03) are registered pins too.
+        for milestone_sha, label in (
+            ("ced0fc2bbd2a8c9407c90438db71ebf9f716b1d2", "A"),
+            ("98e5cd985df6a04a674673ff92b8ca167996cbca", "B"),
+        ):
+            pinned_milestone = identity("pinned", sha, milestone_sha, binary, other)
+            check(pinned_milestone["baseline_commit"] == milestone_sha,
+                  f"milestone baseline {label} is accepted as a pinned baseline")
+            check(pinned_milestone["baseline_reference"] == milestone_sha,
+                  f"milestone baseline {label} records its own reference")
+
         # The same-commit baseline needs the candidate commit, and it IS that commit.
         check(refused(mode="same-commit", candidate_sha=None, baseline_sha=None, cand=binary, base=binary),
               "the same-commit mode refuses a run without a candidate commit")

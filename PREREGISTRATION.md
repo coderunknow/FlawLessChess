@@ -1497,3 +1497,33 @@ here and will not be adjusted after results exist.**
   no tuning will be performed against these results; thresholds above are not revisited after results exist; the
   milestone's quantitative claims rest on correctness evidence (0/662,704 KPK mismatches; node-efficiency 330.9M ->
   239.6M on the fixed corpus; bench signature `cb367fdefc74746e` preserved), not on a strength claim.
+
+
+## 2026-12-03 — Texel dataset/objective validation protocol (preregistered before the runs; validation only)
+
+**Status: pre-registered before any validation fit is run. Validation-only: no weight set is adopted, the default
+evaluation weights stay frozen, no SPSA and no production tuning runs, no matches. The texel-b result
+(docs/TEXEL_2026-12-03.md: held-out log-loss improved but play regressed −111 Elo) is technical debt in the dataset
+and the objective; this protocol tests exactly those two, following the "what comes next" list there.**
+
+Questions (each gets its own recorded run; all outputs land under `/home/user/work/texel-validation/` plus a dated
+summary in docs/TEXEL_2026-12-03.md):
+
+1. **Reproducibility.** Re-run the texel-b recipe (mixed corpus, bounds [0,3], seeds 20261207/20261208) on a fresh
+   build of the corpus and compare against the recorded `benches/diagnostics/texel-2026-12-03/fit_result.json`.
+   Metric: identical `weights_milli`, `chosen_lambda`, and held-out statistics within 1e-6. A disagreement means the
+   pipeline is not reproducible and no further validation can be trusted.
+2. **Dataset (label noise).** Build a self-play-only corpus (`build --self-play-only`: Flawless-vs-Flawless games
+   only — the clean-label subset; the build manifest reports the label-source mix and per-class outcomes for the
+   mixed corpus). Fit the same bounded model on it. Report held-out metrics and weight changes versus the mixed fit.
+   Read-out rule (fixed now): the self-play subset is "materially cleaner" only if it holds at least 1,000 held-out
+   positions; otherwise the run is descriptive only.
+3. **Objective (bound artefacts).** Fit the mixed corpus with the box removed (`fit --unbounded`, free weights
+   ∈ [−10, 10], material fixed at 1.0, c ∈ (0, 10]). Read-out rule (fixed now): the box was binding if any free
+   weight lands outside [0, 3] in the unbounded fit. This is a diagnostic of the objective's stability, not a
+   candidate weight set.
+
+Interpretation limits fixed in advance: no weight set from any of these runs may be adopted, evaluated in matches,
+or presented as a tuning result; the runs validate dataset/objective machinery only. A cleaner read-out (for example
+a self-play fit with weights off bounds) is a hypothesis for a future, separately preregistered protocol — not a
+result of this one.
