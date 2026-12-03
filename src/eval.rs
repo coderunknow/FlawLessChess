@@ -974,6 +974,24 @@ fn is_fortress(pos: &Position) -> bool {
             if !(0..64).contains(&ahead) || (pawns >> (ahead as u64)) & 1 == 0 {
                 return false;
             }
+            // A locked chain has no pawn capture. An enemy pawn diagonally ahead is a
+            // legal capture that changes the structure, so it is not a fortress (review fix:
+            // the file-wrap-safe test below rejects such a position).
+            let enemy_pawns = if is_white_pawn {
+                black_pawns
+            } else {
+                white_pawns
+            };
+            let file = sq % 8;
+            for df in [-1i32, 1] {
+                let f = file + df;
+                if (0..8).contains(&f) {
+                    let diag = ahead + df;
+                    if (enemy_pawns >> (diag as u64)) & 1 == 1 {
+                        return false;
+                    }
+                }
+            }
         }
         return true;
     }
@@ -1101,11 +1119,29 @@ mod tests {
     }
 
     /// Fortress class F2: fully locked pawn chains with no heavy pieces.
+    /// Review fix (PR #10, fortress F2): a pawn with an enemy pawn diagonally ahead has a legal
+    /// capture, so the chain is not locked. `4k3/8/8/8/8/pp6/PP6/4K3 w` had every pawn blocked
+    /// (a2 by a3, b2 by b3) yet White can capture on a3 and b3. The old code classed it as a
+    /// fortress and clamped the score.
+    #[test]
+    fn fortress_rejects_a_chain_with_a_legal_pawn_capture() {
+        let _guard = crate::ablation::ModuleTestGuard::enable_all();
+        let capturable =
+            crate::position::Position::from_fen("4k3/8/8/8/8/pp6/PP6/4K3 w - - 0 1").expect("fen");
+        assert!(
+            !is_fortress(&capturable),
+            "a pawn capture is available, so the chain is not locked"
+        );
+    }
+
     #[test]
     fn fortress_recognizes_locked_chains() {
         let _guard = crate::ablation::ModuleTestGuard::enable_all();
+        // Review fix (PR #10): the former positive case `k7/8/8/8/8/ppp5/PPP5/K7` had four legal
+        // pawn captures, so it is not a locked chain. A genuinely locked a-file pair replaces it:
+        // each pawn is blocked and no pawn can capture.
         let locked =
-            crate::position::Position::from_fen("k7/8/8/8/8/ppp5/PPP5/K7 w - - 0 1").expect("fen");
+            crate::position::Position::from_fen("k7/8/8/8/8/p7/P7/K7 w - - 0 1").expect("fen");
         assert!(is_fortress(&locked), "every pawn has a pawn directly ahead");
         let broken =
             crate::position::Position::from_fen("k7/8/8/8/8/1pp5/PPP5/K7 w - - 0 1").expect("fen");
