@@ -21,6 +21,7 @@ fn main() {
         Some("divide") => cmd_divide(&args[2..]),
         Some("bench") => cmd_bench(),
         Some("eval") => cmd_eval(&args[2..]),
+        Some("features") => cmd_features(),
         Some("bench_eval") => cmd_bench_eval(),
         Some("moves") => cmd_moves(&args[2..]),
         Some("hash") => cmd_hash(&args[2..]),
@@ -298,6 +299,43 @@ fn cmd_hash(args: &[String]) {
             }
         }
     });
+}
+
+/// Batch feature dump for the Texel tuner (`scripts/texel_fit.py`). Reads one FEN per stdin
+/// line and writes one line per position:
+///
+///   `phase fortress tempo_stm total_stm mg0 eg0 mg1 eg1 ... mg11 eg11`
+///
+/// `mg*`/`eg*` are per-term values in [`flawless::eval::TERM_NAMES`] order, White minus Black,
+/// before phase interpolation. `fortress` is 1 when the fortress clamp applies. `total_stm` is
+/// the engine's own side-to-move score, so the tuner can check its reconstruction exactly.
+/// Module terms are reported only when enabled (`FLAWLESS_MODULES`), matching the engine.
+fn cmd_features() {
+    use std::io::BufRead;
+    flawless::attack::init_attacks();
+    let stdin = std::io::stdin();
+    for line in stdin.lock().lines() {
+        let Ok(fen) = line else { break };
+        let fen = fen.trim();
+        if fen.is_empty() {
+            continue;
+        }
+        let pos = match Position::from_fen(fen) {
+            Ok(p) => p,
+            Err(e) => {
+                flawless::err_line!("error: {e}: {fen}");
+                std::process::exit(1);
+            }
+        };
+        let b = flawless::eval::breakdown(&pos);
+        let terms = flawless::eval::term_vector(&pos);
+        let fortress = flawless::eval::fortress_recognized(&pos) as i32;
+        let mut row = format!("{} {} {} {}", b.phase, fortress, b.tempo, b.total);
+        for (mg, eg) in terms {
+            row.push_str(&format!(" {mg} {eg}"));
+        }
+        flawless::out_line!("{row}");
+    }
 }
 
 fn cmd_eval(args: &[String]) {

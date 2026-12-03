@@ -332,7 +332,100 @@ const KING_ATTACK_UNIT: [i32; 6] = [1, 2, 2, 3, 5, 1];
 /// (PREREGISTRATION: no fixture-fitting).
 const KING_DANGER_UNIT_CP: i32 = TEMPO;
 
+/// Number of separately reported evaluation terms (the linear features of the HCE).
+pub const NTERMS: usize = 12;
+
+/// Names of the evaluation terms, in the order of [`term_vector`]. Every term is linear in its
+/// own parameters before tapering, which is what makes a Texel-style fit over them well defined.
+pub const TERM_NAMES: [&str; NTERMS] = [
+    "material",
+    "pst",
+    "mobility",
+    "passed",
+    "pawn_structure",
+    "rook_file",
+    "space",
+    "outpost",
+    "bishop_pair",
+    "king_safety",
+    "king_danger",
+    "king_attack",
+];
+/// Per-term weights in milli-units (1000 = 1.0), in [`TERM_NAMES`] order, plus the tempo weight.
+///
+/// Weights scale each term's middlegame and endgame contribution before tapering, so every
+/// weighted term stays linear in its own parameter. The default is the identity, which leaves the
+/// shipped evaluation byte-identical. Alternative weight sets are selected by the read-once
+/// environment variable `FLAWLESS_EVAL_WEIGHTS`; an unknown value selects the default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TermWeights {
+    pub terms: [i32; NTERMS],
+    pub tempo: i32,
+}
+
+/// Identity weights: the shipped evaluation.
+pub const WEIGHTS_DEFAULT: TermWeights = TermWeights {
+    terms: [1000; NTERMS],
+    tempo: 1000,
+};
+
+/// Texel variant B, fitted on benches/evidence outcomes (docs/TEXEL_2026-12-03.md). Material is
+/// anchored at 1.0, and the other weights are box-bounded to [0, 3]. Terms that are identically
+/// zero in the corpus (`pawn_structure`, `king_safety`, `king_danger`, `king_attack`) are left at
+/// 1.0 because the data cannot identify them.
+pub const WEIGHTS_TEXEL_B: TermWeights = TermWeights {
+    terms: [
+        1000, 0, 3000, 594, 1000, 3000, 799, 0, 1102, 1000, 1000, 1000,
+    ],
+    tempo: 2105,
+};
+
+/// Maps a weight-set name to its weights. Unknown names select the identity weights.
+pub fn weights_from_spec(spec: &str) -> &'static TermWeights {
+    match spec.trim() {
+        "texel-b" => &WEIGHTS_TEXEL_B,
+        _ => &WEIGHTS_DEFAULT,
+    }
+}
+
+/// The process-wide weights, read once from `FLAWLESS_EVAL_WEIGHTS`.
+pub fn active_weights() -> &'static TermWeights {
+    static W: std::sync::OnceLock<&'static TermWeights> = std::sync::OnceLock::new();
+    W.get_or_init(|| weights_from_spec(&std::env::var("FLAWLESS_EVAL_WEIGHTS").unwrap_or_default()))
+}
+
+/// Applies a milli-unit weight to a term value. Integer division truncates toward zero.
+#[inline]
+fn scale_milli(v: i32, w: i32) -> i32 {
+    (v * w) / 1000
+}
+
+const T_MATERIAL: usize = 0;
+const T_PST: usize = 1;
+const T_MOBILITY: usize = 2;
+const T_PASSED: usize = 3;
+const T_PAWN_STRUCTURE: usize = 4;
+const T_ROOK_FILE: usize = 5;
+const T_SPACE: usize = 6;
+const T_OUTPOST: usize = 7;
+const T_BISHOP_PAIR: usize = 8;
+const T_KING_SAFETY: usize = 9;
+const T_KING_DANGER: usize = 10;
+const T_KING_ATTACK: usize = 11;
+
+/// Adds one term's middlegame and endgame contribution. The per-term record and the running
+/// totals are updated together, so the term decomposition always sums to `mg` and `eg`.
+#[inline]
+fn add_term(out: &mut ColorEval, t: usize, mg: i32, eg: i32) {
+    out.mg += mg;
+    out.eg += eg;
+    out.terms[t].0 += mg;
+    out.terms[t].1 += eg;
+}
+
 struct ColorEval {
+    /// Per-term (mg, eg) contributions, indexed by the `T_*` constants.
+    terms: [(i32, i32); NTERMS],
     mg: i32,
     eg: i32,
     material: i32,
@@ -355,6 +448,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
     // Ablation mask, read once per side so the hot path costs one atomic load and a bit test.
     let ablate = crate::ablation::mask();
     let mut out = ColorEval {
+        terms: [(0, 0); NTERMS],
         mg: 0,
         eg: 0,
         material: 0,
@@ -383,8 +477,13 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
             let tsq = if is_white { sq } else { mirror_sq(sq) } as usize;
             out.material += PIECE_VALUE_MG[piece];
             out.pst += PST_MG[piece][tsq];
-            out.mg += PIECE_VALUE_MG[piece] + PST_MG[piece][tsq];
-            out.eg += PIECE_VALUE_EG[piece] + PST_EG[piece][tsq];
+            add_term(
+                &mut out,
+                T_MATERIAL,
+                PIECE_VALUE_MG[piece],
+                PIECE_VALUE_EG[piece],
+            );
+            add_term(&mut out, T_PST, PST_MG[piece][tsq], PST_EG[piece][tsq]);
             if piece == BISHOP {
                 bishops += 1;
             } else if piece == KING {
@@ -429,8 +528,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         mobility_piece(sq, attack::queen_attacks(sq, occ), 1, 9);
     }
     out.mobility = mob_mg;
-    out.mg += mob_mg;
-    out.eg += mob_eg;
+    add_term(&mut out, T_MOBILITY, mob_mg, mob_eg);
 
     // pawn structure
     let pawns = pos.pieces[base + PAWN];
@@ -503,8 +601,8 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
     }
     out.pawns = pscore_mg;
     out.pawn_structure = struct_mg;
-    out.mg += pscore_mg + struct_mg;
-    out.eg += pscore_eg + struct_eg;
+    add_term(&mut out, T_PASSED, pscore_mg, pscore_eg);
+    add_term(&mut out, T_PAWN_STRUCTURE, struct_mg, struct_eg);
 
     // rooks: open/semi-open files, 7th rank
     let mut rfile_mg = 0i32;
@@ -534,8 +632,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         }
     }
     out.rook_file = rfile_mg;
-    out.mg += rfile_mg;
-    out.eg += rfile_eg;
+    add_term(&mut out, T_ROOK_FILE, rfile_mg, rfile_eg);
 
     // space: reward control of important squares, especially in the centre.
     // Squares are mirrored for black so the score is colour-symmetric.
@@ -594,8 +691,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
             add_space(attack::KING_ATTACKS[king_sq as usize]);
         }
         out.space = space_mg;
-        out.mg += space_mg;
-        out.eg += space_eg;
+        add_term(&mut out, T_SPACE, space_mg, space_eg);
     }
 
     // outpost: minor pieces standing on a protected square in the opponent's camp that no enemy
@@ -698,15 +794,13 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         outpost_piece!(BISHOP, OUTPOST_BISHOP_MG, OUTPOST_BISHOP_EG);
 
         out.outpost = outpost_mg;
-        out.mg += outpost_mg;
-        out.eg += outpost_eg;
+        add_term(&mut out, T_OUTPOST, outpost_mg, outpost_eg);
     }
 
     // bishop pair
     if bishops >= 2 {
         out.bishop_pair = 22;
-        out.mg += 22;
-        out.eg += 44;
+        add_term(&mut out, T_BISHOP_PAIR, 22, 44);
     }
 
     // king safety (midgame only, castled-side kings)
@@ -770,8 +864,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         kscore -= units * units / 14 + units * 2;
         out.king_safety = kscore;
         if crate::ablation::module_active(crate::ablation::KING_SAFETY) {
-            out.mg += kscore;
-            out.eg += kscore / 4;
+            add_term(&mut out, T_KING_SAFETY, kscore, kscore / 4);
         }
     }
 
@@ -880,8 +973,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         let danger_units = (attack_units - defense_units).max(0);
         let danger = -danger_units * KING_DANGER_UNIT_CP;
         out.king_danger = danger;
-        out.mg += danger;
-        out.eg += danger / 4;
+        add_term(&mut out, T_KING_DANGER, danger, danger / 4);
     }
 
     // king attack (module `king_attack`; second, independent follow-up to the
@@ -899,10 +991,23 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
     if crate::ablation::module_active(crate::ablation::KING_ATTACK) {
         let ka = crate::king_attack::danger(pos, color);
         out.king_attack = ka;
-        out.mg += ka;
-        out.eg += ka / 4;
+        add_term(&mut out, T_KING_ATTACK, ka, ka / 4);
     }
 
+    out
+}
+
+/// Per-term middlegame and endgame values, White minus Black, before phase interpolation,
+/// the fortress clamp and the tempo bonus. Under any module setting these satisfy
+/// `sum(mg) == breakdown(pos).mg` and `sum(eg) == breakdown(pos).eg` exactly, because they are
+/// accumulated by the same `add_term` calls that build the totals.
+pub fn term_vector(pos: &Position) -> [(i32, i32); NTERMS] {
+    let w = eval_color(pos, WHITE, true);
+    let b = eval_color(pos, BLACK, false);
+    let mut out = [(0i32, 0i32); NTERMS];
+    for (t, slot) in out.iter_mut().enumerate() {
+        *slot = (w.terms[t].0 - b.terms[t].0, w.terms[t].1 - b.terms[t].1);
+    }
     out
 }
 
@@ -1001,6 +1106,12 @@ fn is_fortress(pos: &Position) -> bool {
 /// Clamp `total` toward 0 within the ±30cp fortress corridor when the position
 /// is a recognized fortress and the feature is enabled. Returns the adjusted
 /// score and the applied delta for the breakdown.
+/// True when the fortress clamp applies to this position (the module is enabled and the
+/// position is a recognised fortress). The tuner needs this flag because the clamp is not linear.
+pub fn fortress_recognized(pos: &Position) -> bool {
+    crate::ablation::module_active(crate::ablation::FORTRESS) && is_fortress(pos)
+}
+
 fn fortress_adjust(pos: &Position, total: i32) -> (i32, i32) {
     if !crate::ablation::module_active(crate::ablation::FORTRESS) {
         return (total, 0);
@@ -1013,6 +1124,11 @@ fn fortress_adjust(pos: &Position, total: i32) -> (i32, i32) {
 }
 
 pub fn breakdown(pos: &Position) -> EvalBreakdown {
+    breakdown_with(pos, active_weights())
+}
+
+/// The evaluation under an explicit weight set. [`breakdown`] calls this with the active weights.
+pub fn breakdown_with(pos: &Position, wt: &TermWeights) -> EvalBreakdown {
     let mut phase = 0i32;
     for color in 0..2 {
         for (piece, &pw) in PHASE_WEIGHT.iter().enumerate() {
@@ -1024,8 +1140,18 @@ pub fn breakdown(pos: &Position) -> EvalBreakdown {
     let w = eval_color(pos, WHITE, true);
     let b = eval_color(pos, BLACK, false);
 
-    let mg = w.mg - b.mg;
-    let eg = w.eg - b.eg;
+    // Weighted per-term (mg, eg), White minus Black. The weighted terms are the single source of
+    // every total and display field below, so the sums and the breakdown cannot disagree.
+    let mut tv = [(0i32, 0i32); NTERMS];
+    for (t, slot) in tv.iter_mut().enumerate() {
+        let k = wt.terms[t];
+        *slot = (
+            scale_milli(w.terms[t].0 - b.terms[t].0, k),
+            scale_milli(w.terms[t].1 - b.terms[t].1, k),
+        );
+    }
+    let mg: i32 = tv.iter().map(|x| x.0).sum();
+    let eg: i32 = tv.iter().map(|x| x.1).sum();
     let tapered = (mg * phase + eg * (TOTAL_PHASE - phase)) / TOTAL_PHASE;
     // Side-relative score. The tempo bonus belongs to the side to move, so it is added after
     // the sign flip; writing it as a separate statement keeps that explicit and independent of
@@ -1034,23 +1160,24 @@ pub fn breakdown(pos: &Position) -> EvalBreakdown {
     // Fortress claim (ROADMAP_DESIGN §2.2) applies to the side-relative score,
     // before tempo: tempo is a real (small) advantage and stays outside the corridor.
     let (fortressed, fortress_delta) = fortress_adjust(pos, relative);
-    let total = fortressed + TEMPO;
+    let tempo = scale_milli(TEMPO, wt.tempo);
+    let total = fortressed + tempo;
 
     EvalBreakdown {
-        material: w.material - b.material,
-        pst: w.pst - b.pst,
-        mobility: w.mobility - b.mobility,
-        pawns: w.pawns - b.pawns,
-        pawn_structure: w.pawn_structure - b.pawn_structure,
-        king_safety: w.king_safety - b.king_safety,
-        king_danger: w.king_danger - b.king_danger,
-        king_attack: w.king_attack - b.king_attack,
-        bishop_pair: w.bishop_pair - b.bishop_pair,
-        rook_file: w.rook_file - b.rook_file,
-        space: w.space - b.space,
-        outpost: w.outpost - b.outpost,
+        material: tv[T_MATERIAL].0,
+        pst: tv[T_PST].0,
+        mobility: tv[T_MOBILITY].0,
+        pawns: tv[T_PASSED].0,
+        pawn_structure: tv[T_PAWN_STRUCTURE].0,
+        king_safety: tv[T_KING_SAFETY].0,
+        king_danger: tv[T_KING_DANGER].0,
+        king_attack: tv[T_KING_ATTACK].0,
+        bishop_pair: tv[T_BISHOP_PAIR].0,
+        rook_file: tv[T_ROOK_FILE].0,
+        space: tv[T_SPACE].0,
+        outpost: tv[T_OUTPOST].0,
         fortress: fortress_delta,
-        tempo: TEMPO,
+        tempo,
         mg,
         eg,
         phase,
@@ -1061,6 +1188,109 @@ pub fn breakdown(pos: &Position) -> EvalBreakdown {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The term decomposition must reproduce the engine's own middlegame and endgame totals
+    /// exactly, under the default module setting and with every module enabled. The tuner
+    /// depends on this identity: a term that is in the total but not in the vector (or the
+    /// reverse) would fit a different function from the one that plays.
+    #[test]
+    fn term_vector_sums_to_breakdown_totals() {
+        let fens = [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+            "4k3/8/8/8/8/pp6/PP6/4K3 w - - 0 1",
+            "6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 1",
+        ];
+        for all in [false, true] {
+            let _guard = if all {
+                Some(crate::ablation::ModuleTestGuard::enable_all())
+            } else {
+                None
+            };
+            for fen in fens {
+                let pos = Position::from_fen(fen).expect("fen");
+                let b = breakdown_with(&pos, &WEIGHTS_DEFAULT);
+                let terms = term_vector(&pos);
+                let mg: i32 = terms.iter().map(|t| t.0).sum();
+                let eg: i32 = terms.iter().map(|t| t.1).sum();
+                assert_eq!(mg, b.mg, "mg sum mismatch (all={all}) for {fen}");
+                assert_eq!(eg, b.eg, "eg sum mismatch (all={all}) for {fen}");
+            }
+        }
+    }
+
+    const WEIGHT_TEST_FENS: [&str; 5] = [
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+        "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+        "4k3/8/8/8/8/pp6/PP6/4K3 w - - 0 1",
+        "6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 1",
+    ];
+
+    /// Each breakdown display field must be the middlegame value of the term it names. The
+    /// weighted fields are built from the term indices, so a swapped index would silently
+    /// mis-attribute every fitted weight.
+    #[test]
+    fn display_fields_map_to_their_term_indices() {
+        for fen in WEIGHT_TEST_FENS {
+            let pos = Position::from_fen(fen).expect("fen");
+            let b = breakdown_with(&pos, &WEIGHTS_DEFAULT);
+            let t = term_vector(&pos);
+            assert_eq!(b.material, t[T_MATERIAL].0, "material {fen}");
+            assert_eq!(b.pst, t[T_PST].0, "pst {fen}");
+            assert_eq!(b.mobility, t[T_MOBILITY].0, "mobility {fen}");
+            assert_eq!(b.pawns, t[T_PASSED].0, "passed {fen}");
+            assert_eq!(
+                b.pawn_structure, t[T_PAWN_STRUCTURE].0,
+                "pawn_structure {fen}"
+            );
+            assert_eq!(b.rook_file, t[T_ROOK_FILE].0, "rook_file {fen}");
+            assert_eq!(b.space, t[T_SPACE].0, "space {fen}");
+            assert_eq!(b.outpost, t[T_OUTPOST].0, "outpost {fen}");
+            assert_eq!(b.bishop_pair, t[T_BISHOP_PAIR].0, "bishop_pair {fen}");
+            assert_eq!(b.king_safety, t[T_KING_SAFETY].0, "king_safety {fen}");
+            assert_eq!(b.king_danger, t[T_KING_DANGER].0, "king_danger {fen}");
+            assert_eq!(b.king_attack, t[T_KING_ATTACK].0, "king_attack {fen}");
+        }
+    }
+
+    /// Under the Texel weights each term's raw contribution is scaled by exactly its own weight
+    /// before tapering, and tempo by the tempo weight. Checked against the raw term vector.
+    #[test]
+    fn texel_weights_scale_each_term_by_its_own_weight() {
+        for fen in WEIGHT_TEST_FENS {
+            let pos = Position::from_fen(fen).expect("fen");
+            let raw = term_vector(&pos);
+            let got = breakdown_with(&pos, &WEIGHTS_TEXEL_B);
+            let mut mg = 0;
+            let mut eg = 0;
+            for (t, &(m, e)) in raw.iter().enumerate() {
+                let k = WEIGHTS_TEXEL_B.terms[t];
+                mg += scale_milli(m, k);
+                eg += scale_milli(e, k);
+            }
+            assert_eq!(got.mg, mg, "weighted mg {fen}");
+            assert_eq!(got.eg, eg, "weighted eg {fen}");
+            assert_eq!(
+                got.tempo,
+                scale_milli(TEMPO, WEIGHTS_TEXEL_B.tempo),
+                "tempo {fen}"
+            );
+            assert_eq!(got.tempo, 25, "tempo 12 * 2.105 truncates to 25");
+        }
+    }
+
+    /// Weight-set selection: named sets resolve, and anything else is the identity.
+    #[test]
+    fn weight_set_selection_defaults_to_identity() {
+        assert_eq!(*weights_from_spec("texel-b"), WEIGHTS_TEXEL_B);
+        assert_eq!(*weights_from_spec(" texel-b "), WEIGHTS_TEXEL_B);
+        assert_eq!(*weights_from_spec(""), WEIGHTS_DEFAULT);
+        assert_eq!(*weights_from_spec("texel-z"), WEIGHTS_DEFAULT);
+        assert_eq!(WEIGHTS_DEFAULT.terms, [1000; NTERMS]);
+        assert_eq!(WEIGHTS_DEFAULT.tempo, 1000);
+    }
 
     /// ENGINE-8 outpost regression. A knight on d5 is defended by a c4 pawn. The black
     /// pawn on e7 could reach e6 and attack d5 only by pushing, and a straight push is
