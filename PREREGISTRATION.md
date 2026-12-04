@@ -1527,3 +1527,59 @@ Interpretation limits fixed in advance: no weight set from any of these runs may
 or presented as a tuning result; the runs validate dataset/objective machinery only. A cleaner read-out (for example
 a self-play fit with weights off bounds) is a hypothesis for a future, separately preregistered protocol — not a
 result of this one.
+
+
+## 2026-12-04 — Context-aware move-ordering strength protocol (preregistered before any game is played)
+
+**Status: pre-registered before any experiment game is played. This is a NEW experiment — it is not mixed
+with ENGINE-7, ENGINE-8, ENGINE-9, the milestone stage-1 screens (seeds 20261222/23), or the reserved
+milestone stage-2 seeds (20261224/25/26, which remain unused and reserved to that stopped campaign).**
+
+* **Hypothesis.** Bounded continuation history (previous moving piece/destination × current moving
+  piece/destination) plus capture history (attacker × destination × victim, refining ordering inside
+  the SEE bands) with gravity updates, maluses for tried alternatives, and per-search aging improves
+  playing strength relative to the same engine without these histories, by ordering quiet and capture
+  moves better and cutting the tree.
+* **Candidate identity.** The working branch head that contains the move-ordering upgrade
+  (`arena/18c59da3-flawlesschess`), built release with the registered toolchain flags. The exact
+  candidate commit SHA and binary SHA-256 are recorded in each run's evidence manifest; the candidate
+  must be a descendant of the baseline commit and contain no other behavioural change (the upgrade
+  commit diff is limited to the history tables, their ordering/update integration, tests, and this
+  entry).
+* **Baseline.** Exactly PR #11 head `3a2324af6491f94a225434fde469f8bdcbeb8dd0` (binary SHA-256
+  `47668022affc278d64574494769eae333570a2b533b55ac94c3b9ad84c83acfe`, bench fingerprint recorded at
+  35,313,900 nodes / 321,448 nps), run via `--baseline-mode pinned` with that SHA in
+  `PINNED_BASELINE_SHAS`. The baseline binary is never rebuilt from a later tree.
+* **Methodology.** `scripts/relative_benchmark.py run --profile quick` (MOVETIME_MS=100, the
+  registered quick profile; fixed-node matching is not supported by the match harness, so the
+  registered time control is used), `benches/openings-20.txt`, paired colour-reversed games
+  (20 openings × 2 colours = 40 games), python-chess referee, identical binaries/hardware/conditions
+  for both sides. Executable hashes, source commits, and node/nps fingerprints are recorded in the
+  evidence manifest. Candidate and baseline are the only two engines in the match.
+* **Seeds.** Stage-1 screening seed **20262001** (checked unused). Stage-2 confirmation seeds (only
+  if the screen authorises) **20262002, 20262003, 20262004** — checked unused, one replicate of 40
+  games per seed, each seed reported separately. No other seeds may be played or reported; a
+  crashed or aborted run may be re-run only with the same seed and is reported with its full history.
+* **Stage-1 screen decision rule (fixed now, before results).** Classification of the 40-game screen
+  (cluster bootstrap CI over opening pairs):
+  * `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` — score-fraction CI lower bound > 50% → the screen is
+    MET and stage 2 (seeds 20262002/3/4, 40 games each) is run; the combined 160 games are then
+    classified with the same rule as the aggregate.
+  * `SEVERE_NEGATIVE_SIGNAL` — CI upper ≤ 0, or relative-Elo CI upper < −50 → stop and report.
+  * `NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE` — CI upper < 50% (but not severe) → stop and report.
+  * `INCONCLUSIVE` — otherwise → stop and report. **An inconclusive screen is not a strength
+    result** and authorises no stage 2.
+  In addition to the class: report W/D/L, score percentage, relative Elo estimate with 95% CI,
+  node count and NPS (from the fixed bench), bench depth/config, binary SHA-256 and source commit,
+  and whether the result is positive/negative/inconclusive.
+* **Decision rule for the implementation (fixed now).** Retain the upgrade only if the evidence does
+  not show harm: a `SEVERE_NEGATIVE_SIGNAL` (screen or aggregate) means the default-on histories must
+  be disabled or corrected before merge consideration; a `NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE` or
+  `INCONCLUSIVE` outcome keeps the correctness-validated implementation but makes **no strength
+  claim** and the PR/ledgers must say so. Diagnostic same-commit ablations
+  (`FLAWLESS_ABLATE=continuation_history`, `capture_history`, and both) may be run to attribute the
+  effect; they are diagnostic only and cannot substitute for the registered screen.
+* **Interpretation limits fixed in advance.** Relative score fractions only; never CCRL/CEGT/FIDE/
+  platform Elo; thresholds, seeds, baselines and acceptance criteria above are not revisited after
+  results exist; historical identities (ENGINE-7/8/9 and their records) are not reinterpreted or
+  pooled with this experiment.

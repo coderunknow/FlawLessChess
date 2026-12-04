@@ -41,6 +41,8 @@ FLAWLESS_ABLATE=space,outpost,typo ./target/release/flawless uci
 | `king_safety` | The attack-unit king-safety score contributes nothing to the score.      | `src/eval.rs`       |
 | `king_danger` | The attacker-weighted king-zone danger term contributes nothing.         | `src/eval.rs`       |
 | `king_attack` | The attacker-material-weighted king-sphere danger term contributes nothing. | `src/king_attack.rs` |
+| `continuation_history` | Continuation history is neither recorded nor used for quiet-move order (the previous move's context is ignored). | `src/history.rs`, `src/search.rs` |
+| `capture_history` | Capture history is neither recorded nor used; captures order by SEE alone inside their bands. | `src/history.rs`, `src/search.rs` |
 
 Unknown or empty names are ignored: a typo can never silently disable a different term. The
 shipped default (variable unset) disables nothing.
@@ -207,3 +209,4 @@ the artifact.
 * `src/eval.rs` — the `space` and `outpost` terms consult the mask.
 * `src/king_attack.rs` — the `king_attack` module term (attacker-material weighted king-sphere pressure).
 * `src/search.rs` — the counter-move heuristic consults the mask.
+* `src/history.rs` — the continuation- and capture-history tables and their gravity updates.

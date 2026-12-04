@@ -47,12 +47,14 @@ PROFILE_OPENING_COUNTS = {"quick": 20, "screen": 100, "extended": 100}
 # commit is refused, so a comparison can never silently drift away from a registered
 # reference. `6ab5b334` is `main` before PR #10 (the ENGINE-8 quick advisory baseline);
 # `ced0fc2` (A) and `98e5cd985df6a04a674673ff92b8ca167996cbca` (B) are the two independent
-# milestone baselines registered in PREREGISTRATION.md 2026-12-03. Baselines are never
-# pooled: each run names exactly one of these.
+# milestone baselines registered in PREREGISTRATION.md 2026-12-03. `3a2324a` is the
+# move-ordering-upgrade baseline (PR #11 head before the upgrade) registered in the
+# 2026-12-04 entry. Baselines are never pooled: each run names exactly one of these.
 PINNED_BASELINE_SHAS = {
     "6ab5b3349264c6c0a740c433ce454f8e1fed698a": "main before PR #10",
     "ced0fc2bbd2a8c9407c90438db71ebf9f716b1d2": "milestone baseline A (parent head)",
     "98e5cd985df6a04a674673ff92b8ca167996cbca": "milestone baseline B (historical)",
+    "3a2324af6491f94a225434fde469f8bdcbeb8dd0": "move-ordering baseline (PR #11 pre-upgrade head)",
 }
 PINNED_BASELINE_SHA = "6ab5b3349264c6c0a740c433ce454f8e1fed698a"
 

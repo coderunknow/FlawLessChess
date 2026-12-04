@@ -123,7 +123,10 @@ pub struct Searcher<'a> {
     /// heuristic is switched off completely when its bit is set: nothing is recorded and nothing
     /// is ordered above the killers.
     ablate: u32,
-    history: [[i32; 64 * 64]; 2],
+    /// Butterfly, continuation, and capture histories (see `crate::history`): bounded
+    /// gravity-updated tables. Continuation history orders quiet moves by how well they follow
+    /// the opponent's previous move; capture history refines ordering inside the SEE bands.
+    hist: crate::history::Histories,
     /// Positional progress (ROADMAP_DESIGN §2.3): the side-to-move's root
     /// worst-placed piece, tracked at each iterative-deepening root. Moves of
     /// this piece that improve its PST placement get a bounded ordering bonus.
@@ -160,9 +163,13 @@ pub struct Searcher<'a> {
 /// Move-ordering score bands (ENGINE-8). The bands are disjoint, so a change of score inside one
 /// band cannot reorder moves across bands. Descending order is: TT move, winning captures
 /// (SEE >= 0), quiet promotions, counter move, killer 1, killer 2, quiet moves, losing captures.
-/// Quiet moves occupy [BAND_QUIET, BAND_QUIET + 103_500): history <= 100_000, progress <= 1_500,
-/// HTN root bias 2_000. The previous overlapping values let a maximal-history quiet move outrank
-/// a winning capture. `BAND_SPAN` bounds the SEE offset inside the capture bands.
+/// Quiet moves occupy [BAND_QUIET − 20_000, BAND_QUIET + 123_500): butterfly history in
+/// [0, 100_000], continuation history in [−20_000, +20_000], progress <= 1_500, HTN root bias
+/// 2_000. Captures are offset from their band base by SEE (scaled, clamped to ±96_000) plus
+/// capture history (clamped to ±2_400), so capture history refines ordering inside the SEE band
+/// but can never move a capture across the winning/losing boundary or out of its band. The
+/// previous overlapping values let a maximal-history quiet move outrank a winning capture.
+/// `BAND_SPAN` bounds the combined offset inside the capture bands.
 const BAND_SPAN: i32 = 100_000;
 const BAND_TT: i32 = 4_000_000;
 const BAND_WINNING_CAPTURE: i32 = 3_000_000;
@@ -172,6 +179,27 @@ const BAND_KILLER_1: i32 = 1_800_000;
 const BAND_KILLER_2: i32 = 1_700_000;
 const BAND_QUIET: i32 = 1_000_000;
 const BAND_LOSING_CAPTURE: i32 = 500_000;
+
+/// Capture-band sub-ordering (capture history refinement): SEE is the primary term
+/// (`SEE_ORDER_UNIT` centipawns per SEE point, clamped to ±`SEE_ORDER_CLAMP_CP` so the scaled
+/// term stays inside ±96_000), capture history the secondary (clamped to ±`CAP_ORDER_CLAMP`).
+/// A SEE difference of more than `2 * CAP_ORDER_CLAMP / SEE_ORDER_UNIT` centipawns is never
+/// overturned by history, and the combined offset stays strictly inside `BAND_SPAN`.
+const SEE_ORDER_UNIT: i32 = 10;
+const SEE_ORDER_CLAMP_CP: i32 = 9_600;
+const CAP_ORDER_CLAMP: i32 = 2_400;
+
+// Compile-time band invariants (the disjoint-band contract, enforced at build time):
+// * the capture-band offset never leaves its band (`BAND_SPAN` bound);
+// * the quiet band stays between the losing-capture ceiling and the quiet-promotion floor
+//   (progress <= 1_500 and the HTN root bias 2_000 are the last two terms of a quiet score).
+const _: () = assert!(SEE_ORDER_CLAMP_CP * SEE_ORDER_UNIT + CAP_ORDER_CLAMP <= BAND_SPAN);
+const _: () =
+    assert!(BAND_LOSING_CAPTURE + CAP_ORDER_CLAMP < BAND_QUIET - crate::history::CONT_CAP);
+const _: () = assert!(
+    BAND_QUIET + crate::history::BUTTERFLY_CAP + crate::history::CONT_CAP + 1_500 + 2_000
+        < BAND_QUIET_PROMOTION
+);
 
 impl<'a> Searcher<'a> {
     pub fn new(
@@ -191,7 +219,7 @@ impl<'a> Searcher<'a> {
             killers: [[None; 2]; MAX_PLY as usize],
             counters: [[None; 64 * 64]; 2],
             ablate: crate::ablation::mask(),
-            history: [[0; 64 * 64]; 2],
+            hist: crate::history::Histories::new(),
             progress_piece: None,
             progress_side: WHITE,
             htn_moves: None,
@@ -320,13 +348,28 @@ impl<'a> Searcher<'a> {
         // Captures are banded by static exchange. SEE already counts promotion gain, so a
         // capture-promotion is scored once, here, and no separate promotion term is added.
         // Winning or equal exchanges rank above every quiet move; losing ones rank below every
-        // quiet move (ENGINE-8 bands; see the BAND_* constants).
+        // quiet move (ENGINE-8 bands; see the BAND_* constants). Within a SEE band, bounded
+        // capture history refines the order (see CAP_ORDER_CLAMP): it can never move a capture
+        // across the winning/losing boundary or out of its band.
         if is_capture(pos, m) {
             let see = static_exchange_eval(pos, m);
+            let see_term = see.clamp(-SEE_ORDER_CLAMP_CP, SEE_ORDER_CLAMP_CP) * SEE_ORDER_UNIT;
+            let mut hist_term = 0;
+            if (self.ablate & crate::ablation::CAPTURE_HISTORY) == 0 {
+                if let (Some((_c, attacker)), Some(victim)) =
+                    (pos.piece_on(m.from), captured_piece(pos, m))
+                {
+                    let key = crate::history::capture_key_raw(attacker, m.to, victim);
+                    hist_term = self
+                        .hist
+                        .capture_get(us, key)
+                        .clamp(-CAP_ORDER_CLAMP, CAP_ORDER_CLAMP);
+                }
+            }
             return if see >= 0 {
-                BAND_WINNING_CAPTURE + see.min(BAND_SPAN - 1)
+                BAND_WINNING_CAPTURE + see_term + hist_term
             } else {
-                BAND_LOSING_CAPTURE + see.max(1 - BAND_SPAN)
+                BAND_LOSING_CAPTURE + see_term + hist_term
             };
         }
         if m.promo != PROMO_NONE {
@@ -353,7 +396,23 @@ impl<'a> Searcher<'a> {
                 return BAND_KILLER_2;
             }
         }
-        let mut quiet = BAND_QUIET + self.history[us][(m.from as usize) * 64 + m.to as usize];
+        let mut quiet = BAND_QUIET
+            + self
+                .hist
+                .butterfly_get(us, (m.from as usize) * 64 + m.to as usize);
+        // Continuation history: how well this quiet move follows the opponent's previous
+        // move (previous moving piece/destination × current moving piece/destination).
+        // Bounded to ±CONT_CAP, so the quiet band stays disjoint (see the BAND_* docs).
+        if (self.ablate & crate::ablation::CONTINUATION_HISTORY) == 0 {
+            if let Some(pm) = prev_move {
+                if let (Some(pk), Some(ck)) = (
+                    crate::history::prev_move_key(pos, pm),
+                    crate::history::move_key_of(pos, m),
+                ) {
+                    quiet += self.hist.cont_get(us, pk, ck);
+                }
+            }
+        }
         // Positional progress (§2.3): improving our worst-placed piece is a
         // bounded ordering preference among quiet moves — below killers,
         // never a pruning or eval effect.
@@ -421,6 +480,64 @@ impl<'a> Searcher<'a> {
         }
     }
 
+    /// History updates for a quiet cutoff move at `depth` (gravity-style, bounded):
+    /// butterfly and continuation history reinforce `m`, and every quiet alternative
+    /// searched before it at this node (`tried`) gets a malus in both tables. Continuation
+    /// entries are keyed by the previous move's moving piece/destination and each move's
+    /// own piece/destination, so the reinforcement is per-context, not global. The step is
+    /// `depth * depth`, saturating inside each table's cap (see `crate::history::gravity`).
+    fn record_quiet_cutoff(
+        &mut self,
+        pos: &Position,
+        m: Move,
+        depth: i32,
+        prev_move: Option<Move>,
+        tried: &[Move],
+    ) {
+        let us = pos.side;
+        let bonus = depth * depth;
+        self.hist
+            .butterfly_update(us, (m.from as usize) * 64 + m.to as usize, bonus);
+        for q in tried {
+            self.hist
+                .butterfly_update(us, (q.from as usize) * 64 + q.to as usize, -bonus);
+        }
+        if (self.ablate & crate::ablation::CONTINUATION_HISTORY) != 0 {
+            return;
+        }
+        let prev_key = prev_move.and_then(|pm| crate::history::prev_move_key(pos, pm));
+        let Some(pk) = prev_key else { return };
+        if let Some(ck) = crate::history::move_key_of(pos, m) {
+            self.hist.cont_update(us, pk, ck, bonus);
+        }
+        for q in tried {
+            if let Some(qk) = crate::history::move_key_of(pos, *q) {
+                self.hist.cont_update(us, pk, qk, -bonus);
+            }
+        }
+    }
+
+    /// History updates for a capture cutoff move at `depth`: capture history reinforces
+    /// `m` and penalises the captures tried before it at this node (`tried`, precomputed
+    /// keys from `crate::history::capture_key_raw`). Killers, counters and butterfly
+    /// history are quiet-only; this mirrors the quiet scheme inside the capture category
+    /// without touching it. The same bounded `depth * depth` step applies.
+    fn record_capture_cutoff(&mut self, pos: &Position, m: Move, depth: i32, tried: &[usize]) {
+        if (self.ablate & crate::ablation::CAPTURE_HISTORY) != 0 {
+            return;
+        }
+        let us = pos.side;
+        let bonus = depth * depth;
+        if let (Some((_, attacker)), Some(victim)) = (pos.piece_on(m.from), captured_piece(pos, m))
+        {
+            let key = crate::history::capture_key_raw(attacker, m.to, victim);
+            self.hist.capture_update(us, key, bonus);
+        }
+        for k in tried {
+            self.hist.capture_update(us, *k, -bonus);
+        }
+    }
+
     /// Root search with iterative deepening. Invokes `cb` after each completed iteration.
     pub fn search_root(
         &mut self,
@@ -451,11 +568,9 @@ impl<'a> Searcher<'a> {
         self.killers = [[None; 2]; MAX_PLY as usize];
         self.counters = [[None; 64 * 64]; 2];
         self.root_best = None;
-        for side in 0..2 {
-            for v in self.history[side].iter_mut() {
-                *v /= 2;
-            }
-        }
+        // Age the history tables one generation (butterfly, continuation, capture): half-life
+        // decay keeps a previous search from dominating without discarding what it learned.
+        self.hist.decay();
 
         let legal = generate_legal(pos);
         let root_fifty_claim = legal.len > 0
@@ -911,6 +1026,11 @@ impl<'a> Searcher<'a> {
         self.ext_path[(ply + 1) as usize] = ext_used + extension;
 
         let mut quiet_tried: [Move; 32] = [Move::NULL; 32];
+        let mut quiet_tried_len: usize = 0;
+        // Capture-history keys of captures tried at this node (bounded; beyond 32 nothing is
+        // recorded — the malus list is a heuristic refinement, not a completeness requirement).
+        let mut capture_tried: [usize; 32] = [0; 32];
+        let mut capture_tried_len: usize = 0;
 
         for (searched_count_usize, i) in (0..moves.len).enumerate() {
             let m = moves.moves[i];
@@ -984,6 +1104,10 @@ impl<'a> Searcher<'a> {
                 alpha = score;
             }
             if alpha >= beta {
+                // Bounded history updates (gravity-style, `crate::history`): the cutoff move is
+                // reinforced, the alternatives searched before it at this node are penalised.
+                // The depth-scaled step saturates inside each table's cap, so updates are safe
+                // across depths and can never overflow.
                 if !capture {
                     let ply_idx = ply as usize;
                     self.killers[ply_idx][1] = self.killers[ply_idx][0];
@@ -996,24 +1120,30 @@ impl<'a> Searcher<'a> {
                                 Some(m);
                         }
                     }
-                    let h = &mut self.history[pos.side][(m.from as usize) * 64 + m.to as usize];
-                    *h = (*h + depth * depth).min(100_000);
-                    for q in quiet_tried.iter() {
-                        if *q == Move::NULL {
-                            break;
-                        }
-                        let h = &mut self.history[pos.side][(q.from as usize) * 64 + q.to as usize];
-                        *h = (*h - depth * depth).max(0);
-                    }
+                    self.record_quiet_cutoff(
+                        pos,
+                        m,
+                        depth,
+                        prev_move,
+                        &quiet_tried[..quiet_tried_len],
+                    );
+                } else {
+                    self.record_capture_cutoff(pos, m, depth, &capture_tried[..capture_tried_len]);
                 }
                 break;
             }
             if !capture {
-                for slot in quiet_tried.iter_mut() {
-                    if *slot == Move::NULL {
-                        *slot = m;
-                        break;
-                    }
+                if quiet_tried_len < quiet_tried.len() {
+                    quiet_tried[quiet_tried_len] = m;
+                    quiet_tried_len += 1;
+                }
+            } else if capture_tried_len < capture_tried.len() {
+                if let (Some((_, attacker)), Some(victim)) =
+                    (pos.piece_on(m.from), captured_piece(pos, m))
+                {
+                    capture_tried[capture_tried_len] =
+                        crate::history::capture_key_raw(attacker, m.to, victim);
+                    capture_tried_len += 1;
                 }
             }
         }
@@ -1430,7 +1560,10 @@ fn quiet_move_attacks_queen(pos: &Position, us: usize, m: Move, targets: &[u8]) 
     false
 }
 
-fn captured_piece(pos: &Position, m: Move) -> Option<usize> {
+/// The piece type captured by `m` in `pos` (including en passant, which captures the
+/// bypassed pawn), or `None` when the move is not a capture. Shared with
+/// `crate::history` for capture-history keys.
+pub fn captured_piece(pos: &Position, m: Move) -> Option<usize> {
     if let Some((_, p)) = pos.piece_on(m.to) {
         return Some(p);
     }
@@ -2704,7 +2837,7 @@ mod progress_tests {
         let (_drop, mut s) = searcher();
         let capture = Move::from_uci("e3d5").expect("parse");
         let quiet = Move::from_uci("e1d1").expect("parse");
-        s.history[WHITE][4 * 64 + 3] = 100_000;
+        s.hist.butterfly[WHITE][4 * 64 + 3] = 100_000;
         let sc = s.move_order_score(&pos, capture, None, 0, None);
         let sq = s.move_order_score(&pos, quiet, None, 0, None);
         assert!(
@@ -2755,6 +2888,342 @@ mod progress_tests {
             s.move_order_score(&pos, improve, None, 0, None),
             s.move_order_score(&pos, other, None, 0, None),
             "without tracking the quiet moves are history-equal"
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Context-aware move-ordering histories (continuation + capture history).
+    // -----------------------------------------------------------------------
+
+    /// Continuation history orders quiet moves by how well they follow the opponent's
+    /// previous move: after Black's h7-h5, a learned (h5-context, e2e4) entry promotes
+    /// e2e4 over the history-equal d2d4. Without a previous move the context is absent
+    /// and the two moves order equally.
+    #[test]
+    fn continuation_history_orders_reply_moves() {
+        let pos = Position::from_fen("rnbqkbnr/ppppppp1/8/7p/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 2")
+            .expect("fen");
+        let prev = Move::from_uci("h7h5").expect("parse");
+        let e4 = Move::from_uci("e2e4").expect("parse");
+        let d4 = Move::from_uci("d2d4").expect("parse");
+        let (_drop, mut s) = searcher();
+        let pk = crate::history::prev_move_key(&pos, prev).expect("prev key");
+        let e4k = crate::history::move_key_of(&pos, e4).expect("e4 key");
+        let d4k = crate::history::move_key_of(&pos, d4).expect("d4 key");
+        assert_ne!(e4k, d4k);
+        s.hist.cont_update(WHITE, pk, e4k, 15_000);
+        s.hist.cont_update(WHITE, pk, d4k, -15_000);
+        let s_e4 = s.move_order_score(&pos, e4, None, 0, Some(prev));
+        let s_d4 = s.move_order_score(&pos, d4, None, 0, Some(prev));
+        assert!(
+            s_e4 > s_d4,
+            "continuation context orders replies: {s_e4} vs {s_d4}"
+        );
+        // Same moves without a previous move: no context, equal ordering.
+        assert_eq!(
+            s.move_order_score(&pos, e4, None, 0, None),
+            s.move_order_score(&pos, d4, None, 0, None),
+            "without a previous move the context is absent"
+        );
+    }
+
+    /// Capture history refines ordering inside the SEE band: two equal-SEE pawn captures
+    /// swap order with the history, and even maximal history cannot move a losing capture
+    /// above a winning one (the SEE bands are hard boundaries).
+    #[test]
+    fn capture_history_refines_within_the_see_band() {
+        // White knights c3 and f5... (c3) can take a defended pawn on d5 (SEE < 0) and
+        // (f3) an undefended pawn on g5 (SEE > 0). Black pawn c6 defends d5.
+        let pos = Position::from_fen("4k3/8/2p5/3p2P1/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
+        let win = Move::from_uci("f3g5").expect("parse");
+        let lose = Move::from_uci("c3d5").expect("parse");
+        let (_drop, mut s) = searcher();
+        assert!(
+            static_exchange_eval(&pos, win) >= 0,
+            "Nf3xg5 must be a winning exchange"
+        );
+        assert!(
+            static_exchange_eval(&pos, lose) < 0,
+            "Nc3xd5 must be a losing exchange (c6 recaptures)"
+        );
+        // Maximal history pushes the losing capture up and the winning capture down.
+        s.hist.capture_update(
+            WHITE,
+            crate::history::capture_key_raw(KNIGHT, 35, PAWN),
+            8_000,
+        );
+        s.hist.capture_update(
+            WHITE,
+            crate::history::capture_key_raw(KNIGHT, 38, PAWN),
+            -8_000,
+        );
+        let s_win = s.move_order_score(&pos, win, None, 0, None);
+        let s_lose = s.move_order_score(&pos, lose, None, 0, None);
+        assert!(
+            s_win > s_lose,
+            "capture history must not lift a losing capture ({s_lose}) above a winning one ({s_win})"
+        );
+        // Within the winning band, history breaks the SEE tie: two undefended pawns.
+        let pos2 = Position::from_fen("4k3/8/8/3p2p1/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
+        let a = Move::from_uci("c3d5").expect("parse");
+        let b = Move::from_uci("f3g5").expect("parse");
+        let (_drop, mut s2) = searcher();
+        assert_eq!(
+            static_exchange_eval(&pos2, a),
+            static_exchange_eval(&pos2, b),
+            "both captures win a defended-nothing pawn"
+        );
+        s2.hist.capture_update(
+            WHITE,
+            crate::history::capture_key_raw(KNIGHT, 38, PAWN),
+            6_000,
+        );
+        let s_a = s2.move_order_score(&pos2, a, None, 0, None);
+        let s_b = s2.move_order_score(&pos2, b, None, 0, None);
+        assert!(
+            s_b > s_a,
+            "capture history breaks the SEE tie: {s_b} vs {s_a}"
+        );
+    }
+
+    /// Quiet cutoffs reinforce the cutoff move and penalise the earlier quiet tries in both
+    /// butterfly and continuation history (per-context), with the depth-scaled gravity step.
+    #[test]
+    fn quiet_cutoff_reinforces_the_move_and_penalises_the_tries() {
+        let pos = Position::from_fen("rnbqkbnr/ppppppp1/8/7p/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 2")
+            .expect("fen");
+        let prev = Move::from_uci("h7h5").expect("parse");
+        let good = Move::from_uci("e2e4").expect("parse");
+        let tried = Move::from_uci("d2d4").expect("parse");
+        let (_drop, mut s) = searcher();
+        s.record_quiet_cutoff(&pos, good, 4, Some(prev), &[tried]);
+        let pk = crate::history::prev_move_key(&pos, prev).expect("prev key");
+        let gk = crate::history::move_key_of(&pos, good).expect("good key");
+        let tk = crate::history::move_key_of(&pos, tried).expect("tried key");
+        assert_eq!(
+            s.hist.butterfly_get(WHITE, 12 * 64 + 28),
+            16,
+            "butterfly bonus is depth² (4²)"
+        );
+        assert_eq!(
+            s.hist.butterfly_get(WHITE, 12 * 64 + 27),
+            0,
+            "tried-move malus floors at zero"
+        );
+        assert_eq!(s.hist.cont_get(WHITE, pk, gk), 16, "continuation bonus");
+        assert_eq!(
+            s.hist.cont_get(WHITE, pk, tk),
+            -16,
+            "continuation malus goes negative (signed range)"
+        );
+        // The context is specific: a different previous move shares nothing.
+        let other_prev_key = crate::history::move_key(crate::types::KNIGHT, 2);
+        assert_eq!(s.hist.cont_get(WHITE, other_prev_key, gk), 0);
+    }
+
+    /// Capture cutoffs reinforce the cutoffting capture and penalise earlier capture tries
+    /// in capture history only — killers and butterfly stay quiet-only.
+    #[test]
+    fn capture_cutoff_updates_capture_history_only() {
+        let pos = Position::from_fen("4k3/8/2p5/3p2P1/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
+        let win = Move::from_uci("f3g5").expect("parse");
+        let (_drop, mut s) = searcher();
+        let tried_key = crate::history::capture_key_raw(KNIGHT, 35, PAWN);
+        s.record_capture_cutoff(&pos, win, 3, &[tried_key]);
+        assert_eq!(
+            s.hist
+                .capture_get(WHITE, crate::history::capture_key_raw(KNIGHT, 38, PAWN)),
+            9,
+            "cutoff capture reinforced with depth² (3²)"
+        );
+        assert_eq!(
+            s.hist.capture_get(WHITE, tried_key),
+            -9,
+            "tried capture penalised"
+        );
+        // Nothing leaked into the quiet tables or killers.
+        assert_eq!(s.hist.butterfly_get(WHITE, 21 * 64 + 38), 0);
+        assert_eq!(s.killers[0][0], None);
+    }
+
+    /// Saturation: repeated updates converge to each table's cap and never overflow,
+    /// and the ablation switch disables both context tables cleanly.
+    #[test]
+    fn history_updates_saturate_and_respect_ablation() {
+        let pos = Position::from_fen("rnbqkbnr/ppppppp1/8/7p/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 2")
+            .expect("fen");
+        let prev = Move::from_uci("h7h5").expect("parse");
+        let good = Move::from_uci("e2e4").expect("parse");
+        let (_drop, mut s) = searcher();
+        for _ in 0..1_000 {
+            s.record_quiet_cutoff(&pos, good, 30, Some(prev), &[]);
+        }
+        let bf = s.hist.butterfly_get(WHITE, 12 * 64 + 28);
+        let pk = crate::history::prev_move_key(&pos, prev).expect("prev key");
+        let gk = crate::history::move_key_of(&pos, good).expect("good key");
+        let ct = s.hist.cont_get(WHITE, pk, gk);
+        assert!(
+            (98_000..=crate::history::BUTTERFLY_CAP).contains(&bf),
+            "butterfly saturates inside its cap: {bf}"
+        );
+        assert!(
+            (19_000..=crate::history::CONT_CAP).contains(&ct),
+            "continuation saturates inside its cap: {ct}"
+        );
+        // Ablated: nothing context-recorded, nothing context-ordered. Butterfly is the
+        // legacy heuristic and stays on (its ablation does not exist).
+        let (_drop2, mut s2) = searcher();
+        s2.ablate = crate::ablation::CONTINUATION_HISTORY | crate::ablation::CAPTURE_HISTORY;
+        s2.record_quiet_cutoff(&pos, good, 30, Some(prev), &[]);
+        s2.record_capture_cutoff(&pos, good, 30, &[]); // quiet move: no capture key anyway
+        assert_eq!(
+            s2.hist.cont_get(WHITE, pk, gk),
+            0,
+            "ablated cont records nothing"
+        );
+        assert_eq!(
+            s2.hist.butterfly_get(WHITE, 12 * 64 + 28),
+            900,
+            "butterfly is the legacy heuristic and keeps updating"
+        );
+    }
+
+    /// Band invariants under extreme table values: even with maximal butterfly +
+    /// continuation on the quiet move and maximal capture history on the losing capture
+    /// (and minimal on the winning one), the disjoint bands hold:
+    /// winning capture > quiet > losing capture, and quiet promotions sit above every
+    /// quiet score but below every winning capture.
+    #[test]
+    fn ordering_bands_stay_disjoint_under_extreme_histories() {
+        // Black pawn h5 provides a real previous-move context (h7-h5).
+        let pos = Position::from_fen("4k3/8/2p5/3p2Pp/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
+        let prev = Move::from_uci("h7h5").expect("parse");
+        let win = Move::from_uci("f3g5").expect("parse");
+        let lose = Move::from_uci("c3d5").expect("parse");
+        let quiet = Move::from_uci("g5g6").expect("parse");
+        let (_drop, mut s) = searcher();
+        // Extreme quiet history: butterfly max, continuation max.
+        s.hist.butterfly[WHITE][(38) * 64 + 46] = crate::history::BUTTERFLY_CAP;
+        let pk = crate::history::prev_move_key(&pos, prev).expect("prev key");
+        let qk = crate::history::move_key_of(&pos, quiet).expect("quiet key");
+        s.hist.cont_update(WHITE, pk, qk, crate::history::CONT_CAP);
+        // Extreme capture history against the winning capture, for the losing one.
+        s.hist.capture_update(
+            WHITE,
+            crate::history::capture_key_raw(KNIGHT, 38, PAWN),
+            -8_000,
+        );
+        s.hist.capture_update(
+            WHITE,
+            crate::history::capture_key_raw(KNIGHT, 35, PAWN),
+            8_000,
+        );
+        let s_win = s.move_order_score(&pos, win, None, 0, Some(prev));
+        let s_quiet = s.move_order_score(&pos, quiet, None, 0, Some(prev));
+        let s_lose = s.move_order_score(&pos, lose, None, 0, Some(prev));
+        assert!(
+            s_win > s_quiet,
+            "winning capture above extreme quiet: {s_win} vs {s_quiet}"
+        );
+        assert!(
+            s_quiet > s_lose,
+            "extreme quiet above losing capture: {s_quiet} vs {s_lose}"
+        );
+        // Quiet promotion band placement with the maximal quiet score bound.
+        let pos2 = Position::from_fen("1r2k3/P7/8/8/8/8/8/4K3 w - - 0 1").expect("fen");
+        let promo = Move::from_uci("a7a8q").expect("parse");
+        let s_promo = s.move_order_score(&pos2, promo, None, 0, None);
+        assert!(
+            s_promo > BAND_QUIET + crate::history::BUTTERFLY_CAP + crate::history::CONT_CAP + 3_500,
+            "quiet promotion above every quiet score: {s_promo}"
+        );
+        assert!(
+            s_promo < BAND_WINNING_CAPTURE - 100_000 + 1,
+            "quiet promotion below every winning capture: {s_promo}"
+        );
+    }
+
+    /// The colour+vertical mirror of a position with mirrored history values must produce
+    /// identical ordering scores (S-14 family): the new tables are side-indexed and keyed
+    /// consistently, so a mirror never diverges.
+    #[test]
+    fn mirrored_positions_order_symmetrically() {
+        // White Ne3 takes d5; White Ke1-d1 is quiet.
+        let pos_a = Position::from_fen("4k3/8/8/3p4/8/4N3/8/4K3 w - - 0 1").expect("fen");
+        // Mirror (Board::mirror(): colours swapped, ranks flipped): Black Ne5 takes d4;
+        // Black Ke8-d8 is quiet.
+        let pos_b = Position::from_fen("4k3/8/8/4n3/3P4/8/8/4K3 b - - 0 1").expect("fen");
+        let cap_a = Move::from_uci("e3d5").expect("parse");
+        let cap_b = Move::from_uci("e5d4").expect("parse");
+        let quiet_a = Move::from_uci("e1d1").expect("parse");
+        let quiet_b = Move::from_uci("e8d8").expect("parse");
+        let (_drop, mut s) = searcher();
+        // Mirrored butterfly values (side-swapped, sq ^ 56).
+        s.hist.butterfly[WHITE][20 * 64 + 35] = 70_000;
+        s.hist.butterfly[BLACK][36 * 64 + 27] = 70_000;
+        s.hist.butterfly[WHITE][4 * 64 + 3] = 12_000;
+        s.hist.butterfly[BLACK][60 * 64 + 59] = 12_000;
+        // Mirrored capture-history values.
+        s.hist.capture_update(
+            WHITE,
+            crate::history::capture_key_raw(KNIGHT, 35, PAWN),
+            5_000,
+        );
+        s.hist.capture_update(
+            BLACK,
+            crate::history::capture_key_raw(KNIGHT, 27, PAWN),
+            5_000,
+        );
+        let a_cap = s.move_order_score(&pos_a, cap_a, None, 0, None);
+        let b_cap = s.move_order_score(&pos_b, cap_b, None, 0, None);
+        let a_quiet = s.move_order_score(&pos_a, quiet_a, None, 0, None);
+        let b_quiet = s.move_order_score(&pos_b, quiet_b, None, 0, None);
+        assert_eq!(a_cap, b_cap, "mirrored captures order identically");
+        assert_eq!(a_quiet, b_quiet, "mirrored quiets order identically");
+    }
+
+    /// Determinism: identical inputs search identically — same best move, same PV, and the
+    /// same node count. The new histories start empty per Searcher and update on the same
+    /// path in both runs, so they cannot introduce divergence.
+    #[test]
+    fn search_is_deterministic_under_identical_inputs() {
+        let run = || {
+            let tt = Box::leak(Box::new(TranspositionTable::new(4)));
+            let stop: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
+            let limits = Arc::new(Mutex::new(SearchLimits {
+                max_depth: 4,
+                ..SearchLimits::default()
+            }));
+            let mut s = Searcher::new(tt, stop, limits);
+            let mut pos = Position::from_fen(
+                "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 1",
+            )
+            .expect("fen");
+            s.search_root(&mut pos, None, 1, &mut |_| {})
+        };
+        let r1 = run();
+        let r2 = run();
+        assert_eq!(
+            r1.best_move, r2.best_move,
+            "identical inputs, identical best move"
+        );
+        assert_eq!(r1.pv, r2.pv, "identical inputs, identical PV");
+        assert_eq!(r1.nodes, r2.nodes, "identical inputs, identical node count");
+    }
+
+    /// History aging: `search_root` decays the tables before each new search. A depth-1
+    /// search performs no cutoff updates (the root window cannot fail high), so a seeded
+    /// entry must come out exactly halved.
+    #[test]
+    fn search_root_ages_histories_between_searches() {
+        let (_drop, mut s) = searcher();
+        s.hist.butterfly[BLACK][137] = 1_000;
+        let mut pos = Position::from_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1").expect("fen");
+        let _ = s.search_root(&mut pos, None, 1, &mut |_| {});
+        assert_eq!(
+            s.hist.butterfly_get(BLACK, 137),
+            500,
+            "the table is aged by one generation at search start"
         );
     }
 }

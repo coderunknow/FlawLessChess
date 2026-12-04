@@ -32,6 +32,7 @@ pub mod ablation;
 pub mod attack;
 pub mod endgame;
 pub mod eval;
+pub mod history;
 pub mod htn;
 pub mod king_attack;
 pub mod kpk;

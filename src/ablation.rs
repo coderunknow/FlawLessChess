@@ -17,7 +17,7 @@
 use std::sync::OnceLock;
 
 /// Term names understood by the switch. Keep in sync with `docs/ABLATIONS.md`.
-pub const TERMS: [&str; 10] = [
+pub const TERMS: [&str; 12] = [
     "space",
     "counter_move",
     "outpost",
@@ -28,6 +28,8 @@ pub const TERMS: [&str; 10] = [
     "king_safety",
     "king_danger",
     "king_attack",
+    "continuation_history",
+    "capture_history",
 ];
 
 /// Mask bit for the `space` evaluation term.
@@ -58,6 +60,15 @@ pub const KING_DANGER: u32 = 1 << 8;
 /// pressure on the 5x5 sphere around the king; ROADMAP follow-up to the known
 /// king-attack attribution weakness, see PREREGISTRATION.md).
 pub const KING_ATTACK: u32 = 1 << 9;
+/// Mask bit for the `continuation_history` ordering heuristic: quiet-move
+/// ordering and updates keyed by the previous moving piece/destination and the
+/// current moving piece/destination. When set, nothing is recorded and no
+/// continuation context is ordered.
+pub const CONTINUATION_HISTORY: u32 = 1 << 10;
+/// Mask bit for the `capture_history` ordering heuristic: capture ordering
+/// refinement inside the SEE bands and its updates. When set, nothing is
+/// recorded and captures order by SEE alone.
+pub const CAPTURE_HISTORY: u32 = 1 << 11;
 
 /// Maps a term name to its mask bit. Unknown names map to `0`, i.e. they disable nothing.
 pub fn term_bit(name: &str) -> u32 {
@@ -72,6 +83,8 @@ pub fn term_bit(name: &str) -> u32 {
         "king_safety" => KING_SAFETY,
         "king_danger" => KING_DANGER,
         "king_attack" => KING_ATTACK,
+        "continuation_history" => CONTINUATION_HISTORY,
+        "capture_history" => CAPTURE_HISTORY,
         _ => 0,
     }
 }
