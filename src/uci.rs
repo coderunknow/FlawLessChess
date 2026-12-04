@@ -41,6 +41,11 @@ pub struct UciEngine {
     /// `bestmove 0000` instead of searching a silently truncated position.
     position_invalid: bool,
     tt: Option<TranspositionTable>,
+    /// Whether this engine instance has completed its one-time initialization
+    /// (the KPK table warm-up at the first `isready`). Search state produced
+    /// before that point was evaluated without the overlay and must not leak
+    /// past it (review 2026-12-04).
+    kpk_warmed: bool,
     /// Butterfly/continuation/capture histories (see `crate::history`). Persist across `go`
     /// commands within a game so the ordering heuristics learn across moves; aged (halved) at
     /// each new search and reset on `ucinewgame`. Handed to the search thread and returned
@@ -297,6 +302,7 @@ impl UciEngine {
             pending_due_on_hit: false,
             last_clocks: None,
             stderr_log: false,
+            kpk_warmed: false,
         }
     }
 
@@ -359,7 +365,18 @@ impl UciEngine {
             "isready" => {
                 // One-time engine initialization that must not happen inside a
                 // search deadline: the KPK table build (see `kpk::warm_up`).
-                crate::kpk::warm_up();
+                if !self.kpk_warmed {
+                    self.kpk_warmed = true;
+                    crate::kpk::warm_up();
+                    // A `go` before the first `isready` searched with cold
+                    // evaluation (no KPK overlay) and stored those scores in the
+                    // TT. The TT key does not encode the evaluator state, so
+                    // those bounds are stale once the overlay is live: drop
+                    // them (review 2026-12-04).
+                    if let Some(tt) = self.tt.as_mut() {
+                        tt.clear();
+                    }
+                }
                 crate::out_line!("readyok");
                 let _ = std::io::stdout().flush();
             }
@@ -1366,5 +1383,54 @@ mod tests {
         assert!(s >= 1 && s <= h && h <= 1_000, "soft {s} hard {h}");
         let (s0, h0) = clock_limits(WHITE, 0, 0, 0, 0, Some(40));
         assert_eq!((s0, h0), (0, 0));
+    }
+}
+
+#[cfg(test)]
+mod init_tests {
+    use super::*;
+    use crate::tt::{StoreRequest, BOUND_EXACT, BOUND_NONE};
+
+    fn req() -> StoreRequest {
+        StoreRequest {
+            key: 0x1234_5678_9abc_def0,
+            best_move: None,
+            score: 42,
+            depth: 3,
+            bound: BOUND_EXACT,
+            ply: 0,
+            halfmove: 0,
+            ext_remaining: 3,
+        }
+    }
+
+    fn has_entry(engine: &mut UciEngine) -> bool {
+        let r = req();
+        engine
+            .tt
+            .as_mut()
+            .expect("tt allocated")
+            .probe(r.key, r.ply, r.halfmove, r.ext_remaining)
+            .bound
+            != BOUND_NONE
+    }
+
+    /// A `go` before the first `isready` stores cold-evaluation scores (no KPK
+    /// overlay) in the TT; the TT key does not encode the evaluator state. The
+    /// first `isready` of an engine must drop those entries (review 2026-12-04),
+    /// while later `isready` handshakes leave the TT alone.
+    #[test]
+    fn the_first_isready_drops_pre_init_search_state() {
+        let mut e = UciEngine::new();
+        e.tt.as_mut().expect("tt allocated").store(req());
+        assert!(has_entry(&mut e), "the pre-init search state is stored");
+        e.handle_line("isready");
+        assert!(
+            !has_entry(&mut e),
+            "the first isready invalidates pre-init entries"
+        );
+        e.tt.as_mut().expect("tt allocated").store(req());
+        e.handle_line("isready");
+        assert!(has_entry(&mut e), "a later isready keeps the TT intact");
     }
 }

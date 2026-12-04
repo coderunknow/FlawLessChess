@@ -200,21 +200,25 @@ fn adjacent(a: usize, b: usize) -> bool {
     (file(a) - file(b)).abs() <= 1 && (rank(a) - rank(b)).abs() <= 1 && a != b
 }
 
-/// Destination squares of a king on `from`, ignoring occupancy.
-fn king_targets(from: usize) -> Vec<usize> {
+/// Destination squares of a king on `from`, ignoring occupancy. Allocation-free
+/// by contract: the build path must stay abort-free under memory pressure, so the
+/// targets go in a fixed buffer and `(targets, len)` is returned.
+fn king_targets(from: usize) -> ([usize; 8], usize) {
     let (f, r) = (file(from), rank(from));
-    let mut out = Vec::with_capacity(8);
+    let mut out = [0usize; 8];
+    let mut n = 0usize;
     for dr in -1..=1i32 {
         for df in -1..=1i32 {
             if df == 0 && dr == 0 {
                 continue;
             }
             if on_board(f + df, r + dr) {
-                out.push(sq(f + df, r + dr));
+                out[n] = sq(f + df, r + dr);
+                n += 1;
             }
         }
     }
-    out
+    (out, n)
 }
 
 /// Does a White pawn on `pawn` attack `target`?
@@ -295,7 +299,8 @@ fn promotion_stalemates(wk: usize, bk: usize, promo: usize, queen: bool) -> bool
     if attacks(bk) {
         return false; // in check: checkmate or an evasion, never stalemate
     }
-    for to in king_targets(bk) {
+    let (bk_targets, bk_len) = king_targets(bk);
+    for &to in &bk_targets[..bk_len] {
         if to == wk || to == promo {
             continue;
         }
@@ -397,7 +402,8 @@ fn successors_into(
     };
     if !defender_to_move {
         // ---- Pawn side to move ----
-        for to in king_targets(wk) {
+        let (wk_targets, wk_len) = king_targets(wk);
+        for &to in &wk_targets[..wk_len] {
             if to == bk || to == pawn || adjacent(to, bk) {
                 continue;
             }
@@ -436,7 +442,8 @@ fn successors_into(
         }
     } else {
         // ---- Defender to move ----
-        for to in king_targets(bk) {
+        let (bk_targets, bk_len) = king_targets(bk);
+        for &to in &bk_targets[..bk_len] {
             if to == wk || to == pawn || adjacent(to, wk) {
                 continue;
             }
@@ -745,11 +752,10 @@ fn try_push<T>(v: &mut Vec<T>, x: T) -> Option<()> {
 /// build: the decision made here is final, so a search node can never trigger
 /// construction. A warm-up must never abort the engine.
 pub fn warm_up() {
-    if TABLE.get().is_some() {
-        return;
-    }
-    let built = build_table().map(|v| v.into_boxed_slice());
-    let _ = TABLE.set(built);
+    // `get_or_init` serialises concurrent warm-ups: exactly one build runs even
+    // when several callers arrive together, and a failed build is memoised as the
+    // final `disabled` state instead of being rebuilt or retried.
+    let _ = TABLE.get_or_init(|| build_table().map(|v| v.into_boxed_slice()));
 }
 
 // ---------------------------------------------------------------------------
@@ -931,10 +937,15 @@ pub fn search_score(pos: &Position) -> Option<i32> {
         KpkOutcome::Unsupported => None,
         KpkOutcome::Draw => Some(crate::eval::DRAW_SCORE),
         KpkOutcome::Win => {
-            // The fifty-move rule can be claimed before the forced promotion,
-            // unless the promoting move is next (plies == 1): it resets the
-            // clock before any claim position can arise.
-            if r.plies > 1 && pos.halfmove as i32 + r.plies as i32 > 99 {
+            // The fifty-move rule can be claimed only if the halfmove clock
+            // reaches 100 BEFORE the forced promotion resets it. The promoting
+            // move is a pawn move and resets the clock, so its ply must not
+            // count toward the quiet run (review 2026-12-04: in
+            // `8/4P3/8/7k/8/8/8/K7 b - - 98 40` Black's waiting move reaches 99
+            // and White's promotion resets the clock before any claim can
+            // arise — the win stands). The `plies == 1` case is subsumed: the
+            // promoting move is next and resets at any counter.
+            if r.plies > 1 && pos.halfmove as i32 + r.plies as i32 - 1 > 99 {
                 return None;
             }
             let white_pawn = pos.pieces[WHITE * 6 + PAWN] != 0;
@@ -1271,11 +1282,14 @@ mod tests {
         assert_eq!(search_score(&pos), Some(WIN_OVERLAY_BASE));
         let pos = Position::from_fen("8/4P1k1/8/8/8/8/8/K7 w - - 100 40").expect("fen");
         assert_eq!(search_score(&pos), Some(WIN_OVERLAY_BASE));
-        // A win that still needs the defender to move at a high clock can be
-        // claimed away: the overlay stays silent (conservative: it never turns
-        // a claimable draw into a win).
+        // The promotion ply resets the halfmove clock and must not count toward
+        // the quiet run (review 2026-12-04). At 98 Black's waiting move reaches
+        // only 99 and White's promotion resets the clock before any claim can
+        // arise: the win stands. At 99 the waiting move reaches 100 and Black
+        // claims the draw first: the overlay stays silent (conservative: it
+        // never turns a claimable draw into a win).
         let pos = Position::from_fen("8/4P3/8/7k/8/8/8/K7 b - - 98 40").expect("fen");
-        assert_eq!(search_score(&pos), None);
+        assert_eq!(search_score(&pos), Some(-(WIN_OVERLAY_BASE - 1)));
         let pos = Position::from_fen("8/4P3/8/7k/8/8/8/K7 b - - 99 40").expect("fen");
         assert_eq!(search_score(&pos), None);
         // Non-KPK material: no overlay, the ordinary evaluation decides.

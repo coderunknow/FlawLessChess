@@ -3065,7 +3065,7 @@ mod progress_tests {
     fn capture_history_refines_within_the_see_band() {
         // White knights c3 and f5... (c3) can take a defended pawn on d5 (SEE < 0) and
         // (f3) an undefended pawn on g5 (SEE > 0). Black pawn c6 defends d5.
-        let pos = Position::from_fen("4k3/8/2p5/3p2P1/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
+        let pos = Position::from_fen("4k3/8/2p5/3p2p1/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
         let win = Move::from_uci("f3g5").expect("parse");
         let lose = Move::from_uci("c3d5").expect("parse");
         let (_drop, s) = searcher();
@@ -3127,6 +3127,9 @@ mod progress_tests {
         let good = Move::from_uci("e2e4").expect("parse");
         let tried = Move::from_uci("d2d4").expect("parse");
         let (_drop, mut s) = searcher();
+        // Seed the tried entry so the malus has something to bite on: against an
+        // untouched (zero) entry the "floors at zero" assertion is vacuous.
+        s.hist.butterfly_update(WHITE, 11 * 64 + 27, 10);
         s.record_quiet_cutoff(&pos, good, 4, Some(prev), &[tried]);
         let pk = crate::history::prev_move_key(&pos, prev).expect("prev key");
         let gk = crate::history::move_key_of(&pos, good).expect("good key");
@@ -3137,9 +3140,9 @@ mod progress_tests {
             "butterfly bonus is depth² (4²)"
         );
         assert_eq!(
-            s.hist.butterfly_get(WHITE, 12 * 64 + 27),
+            s.hist.butterfly_get(WHITE, 11 * 64 + 27),
             0,
-            "tried-move malus floors at zero"
+            "tried-move malus floors at zero (seed 10 minus the depth² malus would go negative)"
         );
         assert_eq!(s.hist.cont_get(WHITE, pk, gk), 16, "continuation bonus");
         assert_eq!(
@@ -3156,7 +3159,7 @@ mod progress_tests {
     /// in capture history only — killers and butterfly stay quiet-only.
     #[test]
     fn capture_cutoff_updates_capture_history_only() {
-        let pos = Position::from_fen("4k3/8/2p5/3p2P1/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
+        let pos = Position::from_fen("4k3/8/2p5/3p2p1/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
         let win = Move::from_uci("f3g5").expect("parse");
         let (_drop, mut s) = searcher();
         let tried_key = crate::history::capture_key_raw(KNIGHT, 35, PAWN);
@@ -3227,14 +3230,14 @@ mod progress_tests {
     #[test]
     fn ordering_bands_stay_disjoint_under_extreme_histories() {
         // Black pawn h5 provides a real previous-move context (h7-h5).
-        let pos = Position::from_fen("4k3/8/2p5/3p2Pp/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
+        let pos = Position::from_fen("4k3/8/2p5/3p2pp/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
         let prev = Move::from_uci("h7h5").expect("parse");
         let win = Move::from_uci("f3g5").expect("parse");
         let lose = Move::from_uci("c3d5").expect("parse");
-        let quiet = Move::from_uci("g5g6").expect("parse");
+        let quiet = Move::from_uci("e1f1").expect("parse");
         let (_drop, s) = searcher();
         // Extreme quiet history: butterfly max, continuation max.
-        s.hist.butterfly[WHITE][(38) * 64 + 46] = crate::history::BUTTERFLY_CAP;
+        s.hist.butterfly[WHITE][(4) * 64 + 5] = crate::history::BUTTERFLY_CAP;
         let pk = crate::history::prev_move_key(&pos, prev).expect("prev key");
         let qk = crate::history::move_key_of(&pos, quiet).expect("quiet key");
         s.hist.cont_update(WHITE, pk, qk, crate::history::CONT_CAP);

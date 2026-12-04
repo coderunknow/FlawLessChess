@@ -470,6 +470,15 @@ def resolve_baseline_identity(
                 "the pinned baseline predates the module switch and cannot take a module mask "
                 f"(got {baseline_modules!r})"
             )
+        # A pinned run compares against the reference's DEFAULT, nothing-disabled
+        # configuration. Whether the reference even reads FLAWLESS_ABLATE depends on
+        # its commit, so a non-empty baseline mask would be recorded as if it had
+        # been applied (review 2026-12-04): refuse it.
+        if effective_ablation_terms(baseline_ablate):
+            raise SystemExit(
+                "the pinned baseline must play its default configuration; a non-empty "
+                f"--baseline-ablate ({baseline_ablate!r}) cannot be attributed to it"
+            )
         return {
             "baseline_mode": baseline_mode,
             "baseline_commit": baseline_sha,
@@ -488,15 +497,22 @@ def resolve_baseline_identity(
     # expansion are the same configuration, and an unknown term is refused, not ignored.
     # The two processes may differ on the module axis, the ablation axis, or both; if
     # neither axis differs the comparison would measure nothing.
-    if (
-        effective_module_terms(candidate_modules) == effective_module_terms(baseline_modules)
-        and effective_ablation_terms(candidate_ablate) == effective_ablation_terms(baseline_ablate)
-    ):
+    # Compare the EFFECTIVE ACTIVE configurations, not the axes in isolation: a
+    # term a side both enables (module) and ablates contributes nothing, so
+    # `modules={X}, ablate={X}` behaves exactly like `modules={}, ablate={}`.
+    # Active terms are the enabled module terms minus the ablated ones; non-module
+    # ablation terms are the ablations of default-on behaviour. If both sides
+    # agree on both sets, they run the same evaluation (review 2026-12-04).
+    cand_mod = effective_module_terms(candidate_modules)
+    base_mod = effective_module_terms(baseline_modules)
+    cand_abl = effective_ablation_terms(candidate_ablate)
+    base_abl = effective_ablation_terms(baseline_ablate)
+    if (cand_mod - cand_abl) == (base_mod - base_abl) and (cand_abl - cand_mod) == (base_abl - base_mod):
         raise SystemExit(
             "the same-commit comparison needs two different effective configurations "
             f"(candidate modules {candidate_modules!r} / ablate {candidate_ablate!r}, "
             f"baseline modules {baseline_modules!r} / ablate {baseline_ablate!r}); "
-            "identical configurations would measure nothing"
+            "identical effective-active configurations would measure nothing"
         )
     # The baseline must be the candidate's own binary: the same file, or a different
     # file with an identical digest. Either way the two engine processes are the same
@@ -855,11 +871,9 @@ def aggregate_runs(args: argparse.Namespace) -> int:
             f"replicate baseline references differ ({sorted(map(str, baseline_references))}); "
             "runs cannot be combined"
         )
+    # Raw spellings are display provenance only: `space,outpost` and `outpost, space`
+    # are one configuration. The EFFECTIVE pair compared above decides combinability.
     ablate_masks = {m.get("flawless_ablate", "") for m, _g, _s in runs}
-    if len(ablate_masks) != 1:
-        validation_errors.append(
-            f"replicate ablation masks differ ({sorted(ablate_masks)}); runs cannot be combined"
-        )
     # The same fact as an EFFECTIVE per-side pair (two spellings can denote one
     # configuration, so the term SETS are compared, not the raw strings). A mask that
     # cannot be parsed is a validation error, never a silent no-op.
@@ -882,11 +896,6 @@ def aggregate_runs(args: argparse.Namespace) -> int:
             "runs cannot be combined"
         )
     baseline_ablate = {m.get("baseline_ablate", "") for m, _g, _s in runs}
-    if len(baseline_ablate) != 1:
-        validation_errors.append(
-            f"replicate baseline ablation masks differ ({sorted(baseline_ablate)}); "
-            "runs cannot be combined"
-        )
     # Two records of the same fact, kept side by side: the mask the candidate
     # inherited from the runner (`flawless_modules`) and the EFFECTIVE per-side
     # masks the two engine processes were handed. Either one differing between

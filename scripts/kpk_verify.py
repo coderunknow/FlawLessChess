@@ -158,6 +158,11 @@ def main():
     lines = [l.split() for l in sys.stdin if len(l.split()) == 7]
     boards = {}
     for wk, bk, p, stm, pb, tag, plies in lines:
+        if stm not in ("0", "1") or pb not in ("0", "1"):
+            raise SystemExit(
+                f"invalid turn/pawn-color field in dump row: "
+                f"{wk} {bk} {p} {stm} {pb} {tag} {plies}"
+            )
         board = chess.Board(None)
         board.set_piece_at(int(wk), chess.Piece(chess.KING, chess.WHITE))
         board.set_piece_at(int(bk), chess.Piece(chess.KING, chess.BLACK))

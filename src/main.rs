@@ -53,6 +53,11 @@ fn print_help() {
     flawless::out_line!("  perft <depth> [fen]       count leaf nodes of the legal-move tree");
     flawless::out_line!("  divide <depth> [fen]      perft split by root move");
     flawless::out_line!("  bench                     fixed-depth search benchmark + signature");
+    flawless::out_line!(
+        "  kpk-init-status [mode]    KPK table state; modes: --probe-only, --cold-go, --warm-go"
+    );
+    #[cfg(feature = "profile-search")]
+    flawless::out_line!("  search-profile [depth]    search-counter profile over the bench set");
     flawless::out_line!("  eval [fen]                static evaluation breakdown");
     flawless::out_line!("  bench_eval                evaluation timing benchmark");
     flawless::out_line!("  moves                     read FENs on stdin, print legal moves");
@@ -294,6 +299,10 @@ fn cmd_search_profile(args: &[String]) {
             })
         })
         .unwrap_or(10);
+    if depth < 1 {
+        flawless::err_line!("search-profile: depth must be at least 1");
+        std::process::exit(2);
+    }
     flawless::attack::init_attacks();
     flawless::kpk::warm_up();
     let mut total = flawless::prof::Prof::default();
@@ -473,9 +482,8 @@ fn cmd_hash(args: &[String]) {
 /// the engine's own side-to-move score, so the tuner can check its reconstruction exactly.
 /// Module terms are reported only when enabled (`FLAWLESS_MODULES`), matching the engine.
 fn cmd_features() {
-    // Evaluate with the exact KPK overlay available (the pre-init-policy lazy build
-    // made it available on first use); keeps CLI output identical to historical runs.
-    flawless::kpk::warm_up();
+    // Pure HCE breakdown/term rows: the KPK overlay is never consulted here, so
+    // no table warm-up happens in this command (review 2026-12-04).
     use std::io::BufRead;
     flawless::attack::init_attacks();
     let stdin = std::io::stdin();
@@ -504,9 +512,8 @@ fn cmd_features() {
 }
 
 fn cmd_eval(args: &[String]) {
-    // Evaluate with the exact KPK overlay available (the pre-init-policy lazy build
-    // made it available on first use); keeps CLI output identical to historical runs.
-    flawless::kpk::warm_up();
+    // Pure HCE breakdown: the KPK overlay is never consulted here, so no table
+    // warm-up happens in this command (review 2026-12-04).
     let fen = args.first().map(|s| s.as_str());
     let pos = match fen {
         Some(f) => Position::from_fen(f).unwrap_or_else(|e| {

@@ -82,8 +82,16 @@ def opponent_class(rec):
     w = rec.get("white", "").lower()
     b = rec.get("black", "").lower()
     flawless_names = ("flawless", "candidate", "baseline")
-    w_f = any(n in w for n in flawless_names)
-    b_f = any(n in b for n in flawless_names)
+
+    def is_flawless(name: str) -> bool:
+        # Match the engine's name TOKEN, not a substring: an external engine
+        # called "superflawlessbot" is not Flawless (review 2026-12-04), while
+        # historical names like "flawless-308a3d4" or "candidate" still count.
+        head = re.split(r"[\s_\-]+", name.strip())[0] if name.strip() else ""
+        return head in flawless_names
+
+    w_f = is_flawless(w)
+    b_f = is_flawless(b)
     if w_f and b_f:
         return "selfplay"
     if w_f or b_f:

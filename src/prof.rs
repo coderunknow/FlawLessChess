@@ -189,7 +189,7 @@ pub fn report(p: &Prof, positions: usize, depth: i32, nodes_total: u64, nps: u64
         p.lmr_researches,
         100.0 * p.lmr_researches as f64 / p.lmr_reduced.max(1) as f64
     );
-    println!("prof: nodes_by_ply={:?}", &p.nodes_by_ply[..16]);
+    println!("prof: nodes_by_ply={:?}", &p.nodes_by_ply[..]);
 
     // Quiet-move history correlation: does history separate cutoff from non-cutoff moves
     // within one move-index bucket? Per bucket: tried, cutoff rate, avg history of all

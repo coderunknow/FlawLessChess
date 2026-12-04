@@ -1141,6 +1141,62 @@ def test_candidate_ablate_option_validates_and_fails_closed() -> None:
         check(not (tmp / "run2").exists(), "a refused baseline mask writes no evidence directory")
 
 
+def test_pinned_baseline_refuses_an_ablation_mask() -> None:
+    """A pinned reference plays its DEFAULT configuration or the run is refused.
+
+    Whether the reference even reads FLAWLESS_ABLATE depends on its commit, so a
+    non-empty --baseline-ablate on a pinned run would be recorded as if it had
+    been applied (review 2026-12-04).
+    """
+    with tempfile.TemporaryDirectory() as td:
+        stub = write_stub_engine(Path(td) / "stub_engine.py")
+        refused = False
+        try:
+            rb.resolve_baseline_identity(
+                "pinned", "a" * 40, rb.PINNED_BASELINE_SHA,
+                stub, stub, "", "", "", "space",
+            )
+        except SystemExit as exc:
+            refused = "default configuration" in str(exc)
+        check(refused, "a pinned run refuses a non-empty --baseline-ablate")
+
+        # The default empty mask keeps working.
+        ident = rb.resolve_baseline_identity(
+            "pinned", "a" * 40, rb.PINNED_BASELINE_SHA, stub, stub, "", "", "", "",
+        )
+        check(ident["baseline_mode"] == "pinned", "the empty baseline mask is still accepted")
+
+
+def test_same_commit_refuses_identical_active_configurations() -> None:
+    """Modules and ablation are ONE configuration: a term both enabled and
+    ablated contributes nothing, so `modules={X}, ablate={X}` is the same
+    evaluation as `modules={}, ablate={}` and must be refused (review 2026-12-04).
+    """
+    with tempfile.TemporaryDirectory() as td:
+        stub = write_stub_engine(Path(td) / "stub_engine.py")
+        refused = False
+        try:
+            rb.resolve_baseline_identity(
+                "same-commit", "a" * 40, "a" * 40,
+                stub, stub, "king_attack", "", "king_attack", "",
+            )
+        except SystemExit as exc:
+            refused = "measure nothing" in str(exc)
+        check(refused, "a module the same side ablates is not a difference")
+
+        # A real difference on either axis is still accepted.
+        ident = rb.resolve_baseline_identity(
+            "same-commit", "a" * 40, "a" * 40,
+            stub, stub, "", "", "", "space",
+        )
+        check(ident["baseline_mode"] == "same-commit", "an ablation-axis A/B is accepted")
+        ident = rb.resolve_baseline_identity(
+            "same-commit", "a" * 40, "a" * 40,
+            stub, stub, "king_attack", "", "", "",
+        )
+        check(ident["baseline_mode"] == "same-commit", "a module-axis A/B is accepted")
+
+
 def test_ablation_axis_same_commit_e2e_env_isolation() -> None:
     """End to end on the ablation axis: one binary, two processes, isolated masks.
 
