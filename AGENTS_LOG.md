@@ -2446,3 +2446,60 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
   0 failed (no-fail-fast); Python suites 42/42 (after restoring the sandbox: `pyyaml` in the venv,
   unshallowing the clone — the review sandbox had a shallow `.git/shallow` that hid pre-`ced0fc2`
   history from `test_workflow_concurrency`).
+
+
+## 2026-12-04 (arena session, continued) — Move-ordering strength upgrade: context-aware histories with cross-move persistence (+27 Elo measured)
+
+### Design and implementation
+- Focused strength upgrade to move ordering (spec: continuation history + capture history + bounded
+  gravity updates with aging), merged only in ways that preserve the documented ordering bands and
+  every mate/repetition/fifty-move safeguard. New `src/history.rs`: `gravity(delta)` updater with
+  explicit caps (butterfly ±100,000, continuation ±20,000, capture ±8,000), boxed fixed tables, zero
+  hot-path allocation (≈1.13 MiB per search session + ≈18 KiB capture table). Continuation keys =
+  (previous moved piece, its destination) × (moving piece, destination); capture keys = (attacker
+  type, destination, captured type) with promotion/en-passant handled. Capture history refines order
+  ONLY inside the SEE bands (winning captures always outrank losing ones); the quiet band adds
+  continuation (+20,000) after killers/counter. Cutoff updates: butterflies ±depth², continuation
+  ±depth², capture ±depth²; searched quiet alternatives get malus; losing-capture entries decay
+  explicitly. `search_root` ages all tables (halving) before each search.
+- **Persistence (the decisive piece):** the UCI engine owns the `Histories` and hands them to each
+  search thread (take/return with the TT), so learning carries across the game's moves instead of
+  dying at every `go`. `ucinewgame` resets them (no learning leaks between games). Ablation bits
+  (FLAWLESS_ABLATE 1<<10 continuation, 1<<11 capture) isolate the two heuristics.
+- Bench at depth 10 (12 positions): baseline `3a2324a` 35,313,900 nodes / 321,448 nps / 109.86s vs
+  upgrade 27,295,392 / 325,049 nps / 83.97s — **−22.7% nodes**; bench signature `cb367fdefc74746e`
+  identical (same PVs). Ablation isolation: continuation-off 32,970,853; capture-off 43,461,935;
+  both-off 35,313,900 (= baseline exactly).
+- Validation: Rust release **315/0** (includes 20 new history/ordering/persistence tests: key
+  coverage incl. promotion/en-passant capture keys, gravity saturation, decay, stable band
+  invariants, colour mirroring, determinism, persistence+aging across searches); Python **42/42**;
+  `cargo fmt` 0; `cargo clippy --all-targets -- -D warnings` 0.
+
+### Registered experiments (all frozen in PREREGISTRATION.md BEFORE their games; append-only)
+- **Protocol 1 — screening** (seed 20262001, 40 games quick vs frozen baseline `3a2324a`):
+  13/12/15 = 47.5%, Elo [−127.0, +88.7] — **INCONCLUSIVE** at the registered stop rule
+  (seeds 20262002/20262003/20262004 reserved unrun). Evidence: `benches/evidence/move-order-screen-20262001/`.
+- **Protocol 2 — per-`go`-histories confirmation** (3 × 200 extended, seeds 20262021-23):
+  pooled 208/170/222 = 48.8% (293.0/600), Elo −8.1 [−32.5, +15.6] — **INCONCLUSIVE** (CI straddles
+  50%). This closed the gap in the original spec: histories died at every `go`. Evidence:
+  `benches/evidence/move-order-confirm-2026-12-04/`.
+- **Protocol 3 — persistent-history confirmation** (3 × 200 extended, seeds 20262031-33, candidate
+  `308a3d4`, binary `45c05091…`, same frozen baseline): per replicate 84/52/64 = 55.0%,
+  70/69/61 = 52.2%, 83/52/65 = 54.5%; **pooled 237/173/190 = 53.9% (323.5/600), relative Elo
+  +27.3 [95% CI +1.2, +52.5]**, score CI [50.17%, 57.5%] (cluster bootstrap over opening clusters,
+  bootstrap seed 20262031) → **POSITIVE_STRENGTH_SIGNAL_SUPPORTED** per the pre-registered
+  acceptance criterion (CI lower bound > 50%). The harness labels the same evidence
+  `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` (its tier label for 3-replicate evidence); the result is
+  a time-control- and opponent-specific relative claim, never an absolute Elo claim. Evidence:
+  `benches/evidence/move-order-persist-2026-12-04/`.
+- Pre-registration discipline held throughout: every entry (protocol designs AND the interim
+  protocol-3 design commit) was pushed BEFORE its first game. Seeds consumed: 20262001, 20262021-23,
+  20262031-33 (aggregate bootstrap reuses 20262031). Reserved, unrun: 20262002-04.
+
+### Engine identities and integrity
+- Registered **ENGINE-10 = `308a3d4`** (binary `45c05091661b8b2beb78d4693220f3e263f0bc70b3a962b4d9a0f0102a5cbf9c`),
+  bench anchor 27,295,392 nodes, signature `cb367fdefc74746e` at the standard bench config. The
+  frozen candidate of protocol 3. (Protocol 1/2 candidate `cebb878`/`bbf4bd79…` superseded by
+  ENGINE-10 once persistence landed; its runs stand as recorded.)
+- ENGINE-7/8/9, historical rating campaigns, runs_manifest.py, and the `arena/247fe7df` test-run
+  table untouched. All old results preserved as-is. Nothing merged or closed; PR #11 stays OPEN.
