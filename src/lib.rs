@@ -38,6 +38,8 @@ pub mod king_attack;
 pub mod kpk;
 pub mod movegen;
 pub mod position;
+#[cfg(feature = "profile-search")]
+pub mod prof;
 pub mod search;
 pub mod sha256;
 pub mod tt;

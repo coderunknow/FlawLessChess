@@ -160,6 +160,9 @@ pub struct Searcher<'a> {
     /// counts every extension granted to reach this node; a node may extend only while the total
     /// stays under [`EXT_BUDGET`] (bounded-extension rule, see that constant).
     ext_path: [i32; MAX_PLY as usize + 1],
+    /// Profiling counters (feature `profile-search` only; see `src/prof.rs`).
+    #[cfg(feature = "profile-search")]
+    pub prof: crate::prof::Prof,
 }
 
 /// Move-ordering score bands (ENGINE-8). The bands are disjoint, so a change of score inside one
@@ -235,6 +238,8 @@ impl<'a> Searcher<'a> {
             root_moves: None,
             root_best: None,
             null_move_search: false,
+            #[cfg(feature = "profile-search")]
+            prof: crate::prof::Prof::default(),
         }
     }
 
@@ -659,10 +664,18 @@ impl<'a> Searcher<'a> {
                         break;
                     }
                     if score <= alpha {
+                        #[cfg(feature = "profile-search")]
+                        {
+                            self.prof.asp_fail_low += 1;
+                        }
                         alpha = (alpha - (beta - alpha) * 3 - 20).max(-INF_SCORE);
                         continue;
                     }
                     if score >= beta {
+                        #[cfg(feature = "profile-search")]
+                        {
+                            self.prof.asp_fail_high += 1;
+                        }
                         beta = (beta + (beta - alpha) * 3 + 20).min(INF_SCORE);
                         continue;
                     }
@@ -823,6 +836,11 @@ impl<'a> Searcher<'a> {
             return alpha;
         }
         self.nodes += 1;
+        #[cfg(feature = "profile-search")]
+        {
+            self.prof.nodes += 1;
+            self.prof.nodes_by_ply[(ply as usize).min(31)] += 1;
+        }
         if ply as usize >= self.seldepth as usize {
             self.seldepth = ply;
         }
@@ -885,14 +903,25 @@ impl<'a> Searcher<'a> {
         // policy. See the module docs in `tt.rs` and docs/Search_Correctness_2026-12-03.md.
         let ext_remaining = (EXT_BUDGET - ext_used).clamp(0, 3) as u8;
         let probe = self.tt.probe(key, ply, pos.halfmove, ext_remaining);
+        #[cfg(feature = "profile-search")]
+        {
+            self.prof.tt_probes += 1;
+        }
         let tt_move = probe.best_move;
         if let Some(score) = probe.score {
             if probe.depth >= depth && !is_pv && !fifty_claim {
-                match probe.bound {
-                    BOUND_EXACT => return score,
-                    BOUND_LOWER if score >= beta => return score,
-                    BOUND_UPPER if score <= alpha => return score,
-                    _ => {}
+                let tt_cutoff = match probe.bound {
+                    BOUND_EXACT => true,
+                    BOUND_LOWER if score >= beta => true,
+                    BOUND_UPPER if score <= alpha => true,
+                    _ => false,
+                };
+                if tt_cutoff {
+                    #[cfg(feature = "profile-search")]
+                    {
+                        self.prof.tt_cutoffs += 1;
+                    }
+                    return score;
                 }
             }
         }
@@ -945,6 +974,10 @@ impl<'a> Searcher<'a> {
         {
             let prev_ep = pos.ep;
             let prev_ep_included = pos.ep_included;
+            #[cfg(feature = "profile-search")]
+            {
+                self.prof.nmp_tries += 1;
+            }
             pos.make_null_move();
             let reduction = 2 + depth / 4;
             let was_null_move_search = self.null_move_search;
@@ -964,6 +997,10 @@ impl<'a> Searcher<'a> {
                 return alpha;
             }
             if score >= beta {
+                #[cfg(feature = "profile-search")]
+                {
+                    self.prof.nmp_cutoffs += 1;
+                }
                 return beta;
             }
         }
@@ -978,6 +1015,10 @@ impl<'a> Searcher<'a> {
         if depth <= 2 && !in_chk && !is_pv && !fifty_claim && alpha.abs() < MATE_BOUND && !sparse {
             let s = self.static_eval(pos);
             if s + 150 * depth <= alpha {
+                #[cfg(feature = "profile-search")]
+                {
+                    self.prof.futility_prunes += 1;
+                }
                 return self.quiesce_with_moves(
                     pos,
                     alpha,
@@ -1011,6 +1052,10 @@ impl<'a> Searcher<'a> {
                     qbb &= qbb - 1;
                 }
                 if !queen_attacked {
+                    #[cfg(feature = "profile-search")]
+                    {
+                        self.prof.rfp_prunes += 1;
+                    }
                     return beta;
                 }
             }
@@ -1026,6 +1071,10 @@ impl<'a> Searcher<'a> {
         } else {
             0
         };
+        #[cfg(feature = "profile-search")]
+        if extension == 1 {
+            self.prof.check_extensions += 1;
+        }
         self.ext_path[(ply + 1) as usize] = ext_used + extension;
 
         let mut quiet_tried: [Move; 32] = [Move::NULL; 32];
@@ -1038,6 +1087,45 @@ impl<'a> Searcher<'a> {
         for (searched_count_usize, i) in (0..moves.len).enumerate() {
             let m = moves.moves[i];
             let capture = is_capture(pos, m);
+            // Quiet history score at order time, for the profiling correlation
+            // buckets (feature `profile-search` only).
+            #[cfg(feature = "profile-search")]
+            let quiet_hist_score: Option<i32> = if !capture && m.promo == PROMO_NONE {
+                #[cfg(feature = "profile-search")]
+                {
+                    self.prof.moves_tried += 1;
+                    self.prof.quiet_tried += 1;
+                }
+                let us = pos.side;
+                let mut h = self
+                    .hist
+                    .butterfly_get(us, (m.from as usize) * 64 + m.to as usize);
+                if (self.ablate & crate::ablation::CONTINUATION_HISTORY) == 0 {
+                    if let Some(pm) = prev_move {
+                        if let (Some(pk), Some(ck)) = (
+                            crate::history::prev_move_key(pos, pm),
+                            crate::history::move_key_of(pos, m),
+                        ) {
+                            h += self.hist.cont_get(us, pk, ck);
+                        }
+                    }
+                }
+                #[cfg(feature = "profile-search")]
+                self.prof
+                    .record_quiet(depth, searched_count_usize as i32, h);
+                Some(h)
+            } else {
+                #[cfg(feature = "profile-search")]
+                {
+                    self.prof.moves_tried += 1;
+                    if m.promo != PROMO_NONE {
+                        self.prof.promo_tried += 1;
+                    } else {
+                        self.prof.capture_tried += 1;
+                    }
+                }
+                None
+            };
             let undo = pos.make_move(m);
 
             // Late move reductions (quiet moves, not in check, late in the list). Do not reduce a
@@ -1071,6 +1159,14 @@ impl<'a> Searcher<'a> {
             let score = if searched_count == 0 {
                 -self.search(pos, depth - 1 + extension, -beta, -alpha, ply + 1, Some(m))
             } else {
+                #[cfg(feature = "profile-search")]
+                let h = quiet_hist_score.unwrap_or(0);
+                if reduction > 0 {
+                    #[cfg(feature = "profile-search")]
+                    {
+                        self.prof.lmr_reduced += 1;
+                    }
+                }
                 let mut s = -self.search(
                     pos,
                     depth - 1 - reduction + extension,
@@ -1080,6 +1176,12 @@ impl<'a> Searcher<'a> {
                     Some(m),
                 );
                 if reduction > 0 && s > alpha {
+                    #[cfg(feature = "profile-search")]
+                    {
+                        self.prof.lmr_failhigh += 1;
+                        self.prof.lmr_researches += 1;
+                        self.prof.record_reduced(depth, searched_count, h, true);
+                    }
                     s = -self.search(
                         pos,
                         depth - 1 + extension,
@@ -1088,6 +1190,11 @@ impl<'a> Searcher<'a> {
                         ply + 1,
                         Some(m),
                     );
+                } else if reduction > 0 {
+                    #[cfg(feature = "profile-search")]
+                    {
+                        self.prof.record_reduced(depth, searched_count, h, false);
+                    }
                 }
                 if s > alpha && s < beta {
                     s = -self.search(pos, depth - 1 + extension, -beta, -alpha, ply + 1, Some(m));
@@ -1107,6 +1214,17 @@ impl<'a> Searcher<'a> {
                 alpha = score;
             }
             if alpha >= beta {
+                #[cfg(feature = "profile-search")]
+                {
+                    self.prof.cutoffs += 1;
+                    if searched_count_usize == 0 {
+                        self.prof.first_move_cutoffs += 1;
+                    }
+                    if let Some(h) = quiet_hist_score {
+                        self.prof
+                            .record_cutoff(depth, searched_count_usize as i32, h);
+                    }
+                }
                 // Bounded history updates (gravity-style, `crate::history`): the cutoff move is
                 // reinforced, the alternatives searched before it at this node are penalised.
                 // The depth-scaled step saturates inside each table's cap, so updates are safe
@@ -1297,6 +1415,10 @@ impl<'a> Searcher<'a> {
     ) -> i32 {
         if self.node_cap_reached() {
             return alpha;
+        }
+        #[cfg(feature = "profile-search")]
+        {
+            self.prof.qnodes += 1;
         }
         self.nodes += 1;
         if ply as usize >= self.seldepth as usize {

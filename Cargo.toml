@@ -11,6 +11,12 @@ publish = false
 [dependencies]
 # Zero external dependencies by design (offline build; minimal audit surface).
 
+[features]
+# Diagnostic search instrumentation (src/prof.rs). Off by default: the production build
+# compiles none of it and the hot path pays nothing. Enable with
+# `cargo build --release --features profile-search` for `flawless search-profile`.
+profile-search = []
+
 [profile.release]
 lto = "fat"
 codegen-units = 1

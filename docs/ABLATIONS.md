@@ -43,6 +43,7 @@ FLAWLESS_ABLATE=space,outpost,typo ./target/release/flawless uci
 | `king_attack` | The attacker-material-weighted king-sphere danger term contributes nothing. | `src/king_attack.rs` |
 | `continuation_history` | Continuation history is neither recorded nor used for quiet-move order (the previous move's context is ignored). | `src/history.rs`, `src/search.rs` |
 | `capture_history` | Capture history is neither recorded nor used; captures order by SEE alone inside their bands. | `src/history.rs`, `src/search.rs` |
+| `history_lmr` | Late-move reductions use the plain log-log table only; the bounded ±1 ply history refinement is not applied (captures/promotions are never affected either way). | `src/search.rs` |
 
 Unknown or empty names are ignored **by the engine**: a typo can never silently disable a
 different term. The shipped default (variable unset) disables nothing. The benchmark harness

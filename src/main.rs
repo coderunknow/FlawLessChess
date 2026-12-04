@@ -26,6 +26,8 @@ fn main() {
         Some("moves") => cmd_moves(&args[2..]),
         Some("hash") => cmd_hash(&args[2..]),
         Some("kpk-init-status") => cmd_kpk_init_status(&args[2..]),
+        #[cfg(feature = "profile-search")]
+        Some("search-profile") => cmd_search_profile(&args[2..]),
         Some("--version") | Some("version") => {
             flawless::out_line!("{ENGINE_NAME} {ENGINE_VERSION}")
         }
@@ -128,6 +130,22 @@ fn cmd_divide(args: &[String]) {
 /// signature over (fen, depth, bestmove) — a deterministic regression signature
 /// for the search implementation on this machine. Timing varies by machine;
 /// node counts and the signature should not change for identical engine code.
+/// The fixed bench position set (12 FENs; identical to every historical bench record).
+const BENCH_POSITIONS: [&str; 12] = [
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+    "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+    "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
+    "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
+    "rn1q1rk1/pb4pp/1p2pn2/3p2b1/2PP3B/2N2N2/PP2QPPP/R2R1K2 w - - 2 16",
+    "2rr3k/pp3pp1/1nnqbN1p/3pN3/2pP4/2P3Q1/PPB4P/R4RK1 w - - 0 1",
+    "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
+    "3r2k1/ppq2pp1/2n1pn1p/3p2P1/2PP2P1/P1N2N2/1PQ1R2P/2R3K1 w - - 7 22",
+    "8/8/8/8/8/8/8/K6k w - - 0 1",
+    "6k1/8/6K1/8/8/8/8/1Q6 w - - 0 1",
+    "r1b1kb1r/pp1p1ppp/2n2n2/q1pp4/3P4/2PB1N2/PP3PPP/RNBQ1RK1 w kq - 0 1",
+];
+
 fn cmd_bench() {
     use flawless::search::{SearchLimits, Searcher};
     use flawless::tt::TranspositionTable;
@@ -135,22 +153,13 @@ fn cmd_bench() {
     use std::sync::{Arc, Mutex};
 
     const DEPTH: i32 = 10;
-    let positions = [
-        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-        "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
-        "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
-        "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
-        "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
-        "rn1q1rk1/pb4pp/1p2pn2/3p2b1/2PP3B/2N2N2/PP2QPPP/R2R1K2 w - - 2 16",
-        "2rr3k/pp3pp1/1nnqbN1p/3pN3/2pP4/2P3Q1/PPB4P/R4RK1 w - - 0 1",
-        "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
-        "3r2k1/ppq2pp1/2n1pn1p/3p2P1/2PP2P1/P1N2N2/1PQ1R2P/2R3K1 w - - 7 22",
-        "8/8/8/8/8/8/8/K6k w - - 0 1",
-        "6k1/8/6K1/8/8/8/8/1Q6 w - - 0 1",
-        "r1b1kb1r/pp1p1ppp/2n2n2/q1pp4/3P4/2PB1N2/PP3PPP/RNBQ1RK1 w kq - 0 1",
-    ];
+    let positions = BENCH_POSITIONS;
 
     flawless::attack::init_attacks();
+    // The bench historically paid the (lazy) KPK table build on first use and then had the
+    // overlay available. Initializing before the loop preserves the exact node counts of
+    // every historical bench record.
+    flawless::kpk::warm_up();
     let t = Instant::now();
     let mut total_nodes = 0u64;
     let mut signature: u64 = 0xcbf29ce484222325;
@@ -264,6 +273,62 @@ fn for_each_stdin_line(mut f: impl FnMut(Option<String>)) {
             },
         }
     }
+}
+
+/// Run the fixed bench set with search-profiling counters (feature `profile-search`).
+/// Usage: `flawless search-profile [depth]` (default depth 10). Prints one report over
+/// all 12 positions: engine totals plus the quiet-move history correlation buckets.
+#[cfg(feature = "profile-search")]
+fn cmd_search_profile(args: &[String]) {
+    use flawless::search::{SearchLimits, Searcher};
+    use flawless::tt::TranspositionTable;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{Arc, Mutex};
+
+    let depth: i32 = args
+        .first()
+        .map(|s| {
+            s.parse().unwrap_or_else(|_| {
+                flawless::err_line!("search-profile: depth must be an integer");
+                std::process::exit(2);
+            })
+        })
+        .unwrap_or(10);
+    flawless::attack::init_attacks();
+    flawless::kpk::warm_up();
+    let mut total = flawless::prof::Prof::default();
+    let mut total_nodes = 0u64;
+    let t = Instant::now();
+    for fen in BENCH_POSITIONS {
+        let mut pos = Position::from_fen(fen).expect("bench FEN");
+        let stop = Arc::new(AtomicBool::new(false));
+        let limits = Arc::new(Mutex::new(SearchLimits {
+            max_depth: depth,
+            max_nodes: u64::MAX,
+            soft_ms: u64::MAX,
+            hard_ms: u64::MAX,
+            infinite: false,
+            ponder: false,
+            fixed_time: false,
+            clock_origin: None,
+            rebase_nodes_on_hit: false,
+        }));
+        let mut tt = TranspositionTable::new(16);
+        let mut hist = flawless::history::Histories::new();
+        let mut searcher = Searcher::new(&mut tt, &stop, limits, &mut hist);
+        let result = searcher.search_root(&mut pos, None, 1, &mut |_| {});
+        total_nodes += result.nodes;
+        total.add_from(&searcher.prof);
+    }
+    let dt = t.elapsed().as_secs_f64();
+    flawless::prof::report(
+        &total,
+        BENCH_POSITIONS.len(),
+        depth,
+        total_nodes,
+        (total_nodes as f64 / dt.max(1e-9)) as u64,
+        dt,
+    );
 }
 
 /// Diagnostics for the KPK table initialization policy (see `src/kpk.rs`).
@@ -408,6 +473,9 @@ fn cmd_hash(args: &[String]) {
 /// the engine's own side-to-move score, so the tuner can check its reconstruction exactly.
 /// Module terms are reported only when enabled (`FLAWLESS_MODULES`), matching the engine.
 fn cmd_features() {
+    // Evaluate with the exact KPK overlay available (the pre-init-policy lazy build
+    // made it available on first use); keeps CLI output identical to historical runs.
+    flawless::kpk::warm_up();
     use std::io::BufRead;
     flawless::attack::init_attacks();
     let stdin = std::io::stdin();
@@ -436,6 +504,9 @@ fn cmd_features() {
 }
 
 fn cmd_eval(args: &[String]) {
+    // Evaluate with the exact KPK overlay available (the pre-init-policy lazy build
+    // made it available on first use); keeps CLI output identical to historical runs.
+    flawless::kpk::warm_up();
     let fen = args.first().map(|s| s.as_str());
     let pos = match fen {
         Some(f) => Position::from_fen(f).unwrap_or_else(|e| {
@@ -466,6 +537,9 @@ fn cmd_eval(args: &[String]) {
 }
 
 fn cmd_bench_eval() {
+    // Evaluate with the exact KPK overlay available (the pre-init-policy lazy build
+    // made it available on first use); keeps CLI output identical to historical runs.
+    flawless::kpk::warm_up();
     flawless::attack::init_attacks();
     let fens = [
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",

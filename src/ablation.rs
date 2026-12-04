@@ -17,7 +17,7 @@
 use std::sync::OnceLock;
 
 /// Term names understood by the switch. Keep in sync with `docs/ABLATIONS.md`.
-pub const TERMS: [&str; 12] = [
+pub const TERMS: [&str; 13] = [
     "space",
     "counter_move",
     "outpost",
@@ -30,6 +30,7 @@ pub const TERMS: [&str; 12] = [
     "king_attack",
     "continuation_history",
     "capture_history",
+    "history_lmr",
 ];
 
 /// Mask bit for the `space` evaluation term.
@@ -69,6 +70,10 @@ pub const CONTINUATION_HISTORY: u32 = 1 << 10;
 /// refinement inside the SEE bands and its updates. When set, nothing is
 /// recorded and captures order by SEE alone.
 pub const CAPTURE_HISTORY: u32 = 1 << 11;
+/// Mask bit for the history-aware LMR refinement: a bounded ±1 ply adjustment
+/// of the log-log reduction by the move's quiet history score at order time.
+/// When set, reductions use the plain log-log table only.
+pub const HISTORY_LMR: u32 = 1 << 12;
 
 /// Maps a term name to its mask bit. Unknown names map to `0`, i.e. they disable nothing.
 pub fn term_bit(name: &str) -> u32 {
@@ -85,6 +90,7 @@ pub fn term_bit(name: &str) -> u32 {
         "king_attack" => KING_ATTACK,
         "continuation_history" => CONTINUATION_HISTORY,
         "capture_history" => CAPTURE_HISTORY,
+        "history_lmr" => HISTORY_LMR,
         _ => 0,
     }
 }
