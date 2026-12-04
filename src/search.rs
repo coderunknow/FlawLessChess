@@ -1087,10 +1087,9 @@ impl<'a> Searcher<'a> {
         for (searched_count_usize, i) in (0..moves.len).enumerate() {
             let m = moves.moves[i];
             let capture = is_capture(pos, m);
-            // Quiet history score at order time — the input of the history-aware LMR
-            // refinement (`history_lmr`) and of the profiling correlation buckets.
-            // Computed before `make_move`: both keys read the pre-move position. Only
-            // quiet non-promotions can use it, so captures and promotions pay nothing.
+            // Quiet history score at order time, for the profiling correlation
+            // buckets (feature `profile-search` only).
+            #[cfg(feature = "profile-search")]
             let quiet_hist_score: Option<i32> = if !capture && m.promo == PROMO_NONE {
                 #[cfg(feature = "profile-search")]
                 {
@@ -1154,21 +1153,6 @@ impl<'a> Searcher<'a> {
                     && generate_legal(pos).len <= 11
                 {
                     reduction = 0;
-                }
-                // History-aware refinement (ablation `history_lmr`): the move's quiet
-                // history at order time refines the log-log reduction by a bounded ±1
-                // ply. Profiling (`docs/SEARCH_PROFILE_2026-12-04.md`) showed history
-                // separates reduced fail-highs from silent moves WITHIN one move-index
-                // bucket (idx 3: avg 790 vs 154) — information the ordering's index
-                // does not already encode, not a double count of it. Applied only where
-                // a reduction already exists and after the root guard (which stays
-                // authoritative), clamped to `[0, depth - 1]`; never for captures or
-                // promotions (`quiet_hist_score` is `None` there) and never in sparse
-                // positions (no reductions there at all).
-                if reduction > 0 && (self.ablate & crate::ablation::HISTORY_LMR) == 0 {
-                    if let Some(h) = quiet_hist_score {
-                        reduction = apply_hist_adjust(reduction, depth, h);
-                    }
                 }
             }
 
@@ -1869,81 +1853,6 @@ pub fn is_capture(pos: &Position, m: Move) -> bool {
 #[cfg(test)]
 pub(crate) fn leaked_hist() -> &'static mut crate::history::Histories {
     Box::leak(Box::new(crate::history::Histories::new()))
-}
-
-/// History points per LMR reduction ply of the history-aware refinement.
-const HIST_LMR_UNIT: i32 = 512;
-
-/// Bounded LMR adjustment for a quiet history score `h` (butterfly + continuation
-/// at order time): historically good moves lose one reduction ply, historically bad
-/// moves gain one, clamped to ±1 ply so the adjustment can never dominate the
-/// log-log table it refines.
-fn lmr_hist_adjust(h: i32) -> i32 {
-    (h / HIST_LMR_UNIT).clamp(-1, 1)
-}
-
-/// Applies [`lmr_hist_adjust`] to `reduction`, clamped to the legal range
-/// `[0, depth - 1]`.
-fn apply_hist_adjust(reduction: i32, depth: i32, h: i32) -> i32 {
-    (reduction - lmr_hist_adjust(h)).clamp(0, depth - 1)
-}
-
-#[cfg(test)]
-mod history_lmr_tests {
-    use super::{apply_hist_adjust, lmr_hist_adjust, HIST_LMR_UNIT};
-
-    #[test]
-    fn adjust_is_bounded_and_scales_with_one_unit_per_ply() {
-        assert_eq!(lmr_hist_adjust(0), 0);
-        assert_eq!(lmr_hist_adjust(HIST_LMR_UNIT - 1), 0);
-        assert_eq!(lmr_hist_adjust(HIST_LMR_UNIT), 1);
-        assert_eq!(lmr_hist_adjust(-HIST_LMR_UNIT), -1);
-        // Clamped to ±1 ply regardless of how strong the history is.
-        assert_eq!(lmr_hist_adjust(100_000), 1);
-        assert_eq!(lmr_hist_adjust(-100_000), -1);
-        // Sign symmetry around zero.
-        for v in [1, 7, 511, 512, 1023, 1024, 8192, 60_000] {
-            assert_eq!(lmr_hist_adjust(-v), -lmr_hist_adjust(v), "v = {v}");
-        }
-    }
-
-    #[test]
-    fn adjustment_never_escapes_reduction_bounds() {
-        for depth in 3..8i32 {
-            for reduction in 0..depth {
-                for h in [
-                    -100_000,
-                    -513,
-                    -512,
-                    -1,
-                    0,
-                    1,
-                    512,
-                    513,
-                    100_000,
-                    i32::MIN,
-                    i32::MAX,
-                ] {
-                    let r = apply_hist_adjust(reduction, depth, h);
-                    assert!(
-                        (0..depth).contains(&r),
-                        "d={depth} r={reduction} h={h} -> {r}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn historically_bad_moves_reduce_one_ply_more_and_good_moves_less() {
-        // A reduction of 2 at depth 6: good history -> 1, bad history -> 3, neutral -> 2.
-        assert_eq!(apply_hist_adjust(2, 6, 512), 1);
-        assert_eq!(apply_hist_adjust(2, 6, -512), 3);
-        assert_eq!(apply_hist_adjust(2, 6, 0), 2);
-        // The clamp holds at the edges: never below 0, never at/over depth.
-        assert_eq!(apply_hist_adjust(0, 6, -512), 1);
-        assert_eq!(apply_hist_adjust(5, 6, -512), 5); // depth-1 ceiling
-    }
 }
 
 fn build_lmr_table() -> [[i32; 256]; MAX_PLY as usize + 1] {

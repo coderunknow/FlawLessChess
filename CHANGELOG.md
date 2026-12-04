@@ -472,3 +472,14 @@ Product name: FlawLessChess. UCI engine name: Flawless. Cargo package: `flawless
   `FLAWLESS_ABLATE` and pins each engine process's mask explicitly; manifests record effective
   term sets on both sides; aggregation refuses mixed masks; unknown terms fail closed in the
   harness.
+
+## 2026-12-04 — Protocol 4 outcome (history-aware LMR)
+
+### Removed
+- **History-aware LMR refinement (default behaviour reverted):** the pre-registered same-commit
+  ablation A/B (protocol 4, 3 × 200 paired games) measured 50.17% (301.0/600), relative Elo
+  +1.2 [−18.0, +20.3], score CI [47.42%, 52.92%] — INCONCLUSIVE per the frozen decision rule,
+  so the experimental default-on behaviour is removed from the engine. The commit history keeps
+  the implementation (`9ae847c`) for future study; the profiling analysis and the symmetric
+  `--baseline-ablate` harness remain. The engine default is again the exact historical bench
+  behaviour (27,295,392 nodes / `cb367fdefc74746e`).

@@ -2548,3 +2548,25 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
   NEGATIVE or INCONCLUSIVE reverts/disables the behaviour. Outcome recorded in the next entry.
 - Review-thread replies/resolutions: 12/12 done this session. Historical records untouched beyond
   appends; PR #11 stays OPEN and UNMERGED throughout.
+
+## 2026-12-04 (3) — Protocol 4 outcome: INCONCLUSIVE; refinement reverted per the frozen rule
+
+- **Protocol 4 — history-aware LMR, same-commit ablation A/B** (prereg 2026-12-04 (4), committed
+  before play as `aca9e74`; candidate commit `9ae847c`, binary `04069def…`, one binary both sides,
+  `history_lmr` on vs off; seeds 20262041/42/43; 3 × 200 extended paired openings, exact colour
+  reversal; cluster bootstrap 10,000 reps, aggregate seed 20262044):
+  * per replicate W/D/L — rep1 71/58/71 = 50.0% (100.0/200), rep2 71/53/76 = 48.75% (97.5/200),
+    rep3 75/57/68 = 51.75% (103.5/200);
+  * **pooled 217/168/215 = 301.0/600 = 50.17%**, relative Elo **+1.2 [95% CI −18.0, +20.3]**,
+    score CI **[47.42%, 52.92%]** (100 opening clusters); zero validation errors; both sides the
+    same binary SHA-256; candidate bench 26,960,346 / `229ee7ea7e0e6f4b`, control bench
+    27,295,392 / `cb367fdefc74746e` exact.
+  * **Verdict per the pre-registered criterion: `INCONCLUSIVE`** (the 95% CI straddles 50%; the
+    point estimate is noise-level, consistent with the pre-stated ≈17% power for +10 Elo).
+- **Decision rule applied (frozen before play):** INCONCLUSIVE → the experimental behaviour is
+  **reverted** (commit below): the history-aware LMR refinement is removed from the engine; the
+  correctness work (Phases 2–3), the profiling instrumentation and its analysis (Phase 4), and the
+  symmetric `--baseline-ablate` harness interface (used by this protocol) all remain. The finding
+  is documented: at 100 ms/move the bounded history-aware reduction refinement shows no credible
+  strength signal either way. ENGINE-10 (persistent-history move ordering) remains the registered
+  validated improvement. Seeds consumed: +20262041-43 (aggregate reuses 20262044).

@@ -786,12 +786,12 @@ def test_the_module_environment_isolates_the_two_sides() -> None:
     check("FLAWLESS_ABLATE=" in same,
           "the same-commit baseline is pinned to the empty ablation mask")
 
-    ab = rb.module_env_args("same-commit", "", "", "", "history_lmr")
-    check("FLAWLESS_ABLATE=history_lmr" in ab,
+    ab = rb.module_env_args("same-commit", "", "", "", "space")
+    check("FLAWLESS_ABLATE=space" in ab,
           "the baseline side can be pinned to a non-empty ablation mask: one binary, one "
           "term off for the baseline and on for the candidate, nothing else differing")
     black = [t for t in ab if t.startswith("FLAWLESS_ABLATE=")]
-    check(black.count("FLAWLESS_ABLATE=history_lmr") == 1 and "FLAWLESS_ABLATE=" in black,
+    check(black.count("FLAWLESS_ABLATE=space") == 1 and "FLAWLESS_ABLATE=" in black,
           f"each side gets exactly its own explicit mask ({black})")
 
 
@@ -1047,7 +1047,7 @@ def test_baseline_ablate_runs_one_binary_on_the_ablation_axis() -> None:
                 candidate_modules="",
                 baseline_modules="",
                 candidate_ablate="",
-                baseline_ablate="history_lmr",
+                baseline_ablate="space",
             ))
         finally:
             rb.PROFILE_OPENING_COUNTS.clear()
@@ -1062,16 +1062,16 @@ def test_baseline_ablate_runs_one_binary_on_the_ablation_axis() -> None:
         check(code == 0, f"the ablation-axis A/B run completes ({summary.get('validation_errors')})")
         check(manifest["candidate_ablate"] == "",
               "the manifest records the candidate ablation mask as empty")
-        check(manifest["baseline_ablate"] == "history_lmr",
+        check(manifest["baseline_ablate"] == "space",
               "the manifest records the baseline ablation mask")
         check(manifest["candidate_effective_ablate_terms"] == [],
               "the manifest records the candidate effective terms as none")
-        check(manifest["baseline_effective_ablate_terms"] == ["history_lmr"],
+        check(manifest["baseline_effective_ablate_terms"] == ["space"],
               "the manifest records the baseline effective terms")
-        check(summary["candidate_ablate"] == "" and summary["baseline_ablate"] == "history_lmr",
+        check(summary["candidate_ablate"] == "" and summary["baseline_ablate"] == "space",
               "the summary records both ablation masks")
         seen = {line.strip() for line in log.read_text(encoding="utf-8").splitlines() if line.strip()}
-        check(seen == {"modules=|ablate=", "modules=|ablate=history_lmr"},
+        check(seen == {"modules=|ablate=", "modules=|ablate=space"},
               f"the two engine processes got the two configurations ({sorted(seen)})")
 
 
@@ -1132,7 +1132,7 @@ def test_candidate_ablate_option_validates_and_fails_closed() -> None:
                 opening_suite=[str(suite)], seed=7, out=str(tmp / "run2"),
                 candidate_sha="a" * 40, baseline_sha="a" * 40,
                 baseline_mode="same-commit", candidate_modules="", baseline_modules="",
-                candidate_ablate="", baseline_ablate="history_lmr,bogus",
+                candidate_ablate="", baseline_ablate="space,bogus",
             ))
         except SystemExit as exc:
             refused = "unknown ablation term" in str(exc)

@@ -801,3 +801,16 @@ UCI/search/fuzz/perft probes). No merge, tag, or release performed.
   (benchmark suite 145 checks incl. real-subprocess e2e); `cargo fmt --check` 0;
   `cargo clippy --all-targets --all-features -- -D warnings` 0; KPK oracle 662,704/0/0;
   bench (control) 27,295,392 / `cb367fdefc74746e` exact.
+
+## 2026-12-04 (3) — Protocol 4 result and decision
+
+- **Protocol 4 (history-aware LMR `history_lmr`, same-commit ablation A/B at 100 ms/move):**
+  per rep 71/58/71 (50.0%) / 71/53/76 (48.75%) / 75/57/68 (51.75%); **pooled 217/168/215 =
+  50.17% (301.0/600), relative Elo +1.2 [−18.0, +20.3], score CI [47.42%, 52.92%]** (cluster
+  bootstrap over 100 opening clusters) → **INCONCLUSIVE** per the pre-registered criterion.
+  Evidence: `benches/evidence/hist-lmr-ab-2026-12-04/` (3 reps + aggregate).
+- **Decision (frozen rule):** the refinement is reverted; the engine default is the ablated
+  behaviour (bench 27,295,392 / `cb367fdefc74746e`, i.e. the corrected historical engine).
+  Correctness fixes, instrumentation and the harness interface remain. No strength claim is made
+  for or against the refinement; the profiling analysis (`docs/SEARCH_PROFILE_2026-12-04.md`)
+  stands as the mechanism record. ENGINE-10 remains the registered improvement of PR #11.

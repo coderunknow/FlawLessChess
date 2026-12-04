@@ -43,7 +43,6 @@ FLAWLESS_ABLATE=space,outpost,typo ./target/release/flawless uci
 | `king_attack` | The attacker-material-weighted king-sphere danger term contributes nothing. | `src/king_attack.rs` |
 | `continuation_history` | Continuation history is neither recorded nor used for quiet-move order (the previous move's context is ignored). | `src/history.rs`, `src/search.rs` |
 | `capture_history` | Capture history is neither recorded nor used; captures order by SEE alone inside their bands. | `src/history.rs`, `src/search.rs` |
-| `history_lmr` | Late-move reductions use the plain log-log table only; the bounded ±1 ply history refinement is not applied (captures/promotions are never affected either way). | `src/search.rs` |
 
 Unknown or empty names are ignored **by the engine**: a typo can never silently disable a
 different term. The shipped default (variable unset) disables nothing. The benchmark harness
@@ -112,15 +111,15 @@ python scripts/relative_benchmark.py run --profile quick \
   --candidate-sha "$CANDIDATE_SHA" --baseline-sha "$BASELINE_SHA" \
   --candidate-ablate space --out bench/no-space
 
-# Same-commit ablation A/B on the search refinement `history_lmr`: ONE binary,
-# the candidate runs with the term on, the baseline with the term ablated. This
-# is the protocol-4 design (PREREGISTRATION.md, 2026-12-04 (4)).
+# Same-commit ablation A/B on any term: ONE binary, the candidate runs with the
+# term on, the baseline with the term ablated. This is the protocol-4 design
+# (PREREGISTRATION.md, 2026-12-04 (4), which measured `history_lmr` this way).
 python scripts/relative_benchmark.py run --profile extended \
   --candidate ./target/release/flawless --baseline ./target/release/flawless \
   --opening-suite benches/rating-openings-100-batchA.txt \
   --opening-suite benches/rating-openings-100-batchB.txt \
   --candidate-sha "$CANDIDATE_SHA" --baseline-mode same-commit \
-  --baseline-ablate history_lmr --seed 20262041 --out bench/hist-lmr
+  --baseline-ablate space --seed 20262041 --out bench/term-ab
 ```
 
 The two runs use the same seed and the same opening suite, so the schedule is identical and the
