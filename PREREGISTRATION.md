@@ -1583,3 +1583,58 @@ milestone stage-2 seeds (20261224/25/26, which remain unused and reserved to tha
   platform Elo; thresholds, seeds, baselines and acceptance criteria above are not revisited after
   results exist; historical identities (ENGINE-7/8/9 and their records) are not reinterpreted or
   pooled with this experiment.
+
+
+## 2026-12-04 (2) — Higher-powered move-ordering confirmation (preregistered before any game of this protocol is played)
+
+**Status: pre-registered before any game of this protocol is played. The first protocol (entry above,
+seed 20262001) is CLOSED at its registered stop rule: its 40-game screen was INCONCLUSIVE
+(13/12/15, 47.5%, Elo CI [−127.0, +88.7]) and that result is reported as-is; its games are NEVER
+pooled with the games of this protocol. This entry does not alter that protocol's thresholds, seeds,
+baselines, or criteria — it is a new, separately analysed, higher-powered replication of the same
+hypothesis against the same frozen baseline, registered before its own evidence exists. It is not
+mixed with ENGINE-7/8/9 or any historical campaign.**
+
+* **Hypothesis (unchanged).** The context-aware move-ordering upgrade (continuation history +
+  capture history, default-on) increases playing strength against the pre-upgrade engine. The
+  supporting mechanism evidence already measured on the fixed bench corpus (depth 10, 12 positions):
+  27,295,392 nodes vs 35,313,900 for the baseline (−22.7%), with the same bench signature
+  (`cb367fdefc74746e`); ablation isolation confirms both-off reproduces the baseline node count
+  exactly (35,313,900).
+* **Candidate.** Exactly the binary recorded in the first protocol's manifest:
+  commit `cebb87806975bc1f55784ee56697c473c673513c`, binary SHA-256
+  `bbf4bd79f823c17a7b552d4a73adf369584c9aeae5dcc610c722bb794259cd00`. The candidate is frozen for
+  this protocol; no code changes between the two protocols.
+* **Baseline.** Identical frozen baseline as protocol 1: `3a2324af6491f94a225434fde469f8bdcbeb8dd0`
+  (binary `47668022affc278d64574494769eae333570a2b533b55ac94c3b9ad84c83acfe`), `--baseline-mode
+  pinned`.
+* **Methodology.** Three independent `scripts/relative_benchmark.py run --profile extended`
+  replicates (MOVETIME_MS=100 as registered for every profile; 100 openings × 2 colours = 200 games
+  each; python-chess referee; paired colour-reversed games), opening suite
+  `benches/rating-openings-100-batchA.txt` for all three replicates (identical openings and
+  conditions across replicates; the replicate seeds shuffle the opening order). The three artifacts
+  are combined ONLY by the repository's `aggregate` subcommand (pooled cluster bootstrap over
+  opening clusters, 6 games per cluster), the established paired methodology. Each replicate is
+  also reported separately.
+* **Seeds.** Replicate seeds **20262021, 20262022, 20262023** (checked unused; distinct from
+  protocol 1 seed 20262001 and its stopped stage-2 seeds 20262002/03/04, which remain unused and
+  reserved). A crashed replicate may be re-run only with the same seed and is reported with its
+  full history.
+* **Acceptance criteria (fixed now, before results).** On the pooled aggregate:
+  * `POSITIVE_STRENGTH_SIGNAL_SUPPORTED` — score-fraction 95% CI lower bound > 50% → the upgrade
+    may be described as stronger than the baseline at this time control (relative Elo with CI is
+    reported; no absolute Elo claims).
+  * `NEGATIVE_STRENGTH_SIGNAL` — score-fraction 95% CI upper bound < 50% → the upgrade may not be
+    described as stronger; the ledgers report the deficit honestly and the decision rule below
+    applies.
+  * `INCONCLUSIVE` — otherwise → no strength claim either way.
+  Report in every case: per-replicate and pooled W/D/L, score percentage, relative Elo with 95% CI,
+  node count and NPS from the fixed bench, bench depth/config, binary SHA-256 and source commit,
+  and the positive/negative/inconclusive verdict.
+* **Decision rule (fixed now).** Retain the upgrade as default-on if the pooled outcome is
+  `POSITIVE_STRENGTH_SIGNAL_SUPPORTED` or `INCONCLUSIVE` (the −22.7% node evidence stands either
+  way and the implementation is correctness-validated); a `NEGATIVE_STRENGTH_SIGNAL` pooled outcome
+  means the default-on heuristic set must be revisited (diagnostic ablations already isolate both
+  tables) before any merge consideration, and the PR must say so. No threshold, seed, baseline or
+  criterion above is revisited after results exist. Diagnostic same-commit ablations
+  (`FLAWLESS_ABLATE=continuation_history` / `capture_history`) remain diagnostic only.
