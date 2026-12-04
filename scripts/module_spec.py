@@ -11,6 +11,36 @@ MODULE_VOCABULARY = (
     "pawn_structure", "fortress", "progress", "htn", "king_safety", "king_danger", "king_attack",
 )
 
+# The ablation vocabulary (src/ablation.rs TERMS). Keep in sync with the engine. The ENGINE
+# ignores unknown names in FLAWLESS_ABLATE (a typo can never silently disable a different
+# term); the HARNESS fails closed instead, so a typo can never silently run the full engine
+# and record it as an ablation.
+ABLATION_VOCABULARY = (
+    "space", "counter_move", "outpost", "pawn_structure", "fortress", "progress", "htn",
+    "king_safety", "king_danger", "king_attack", "continuation_history", "capture_history",
+)
+
+
+def effective_ablation_terms(spec: str | None) -> frozenset[str]:
+    """The ablation terms a ``FLAWLESS_ABLATE`` / ``--candidate-ablate`` value disables.
+
+    Mirrors the engine's parser (trim, empty tokens ignored) but fails closed on any
+    unknown term: the engine would ignore the typo and run the full evaluation while the
+    manifest claimed an ablation. Comparison and pooling are made on this effective set.
+    """
+    text = (spec or "").strip()
+    if text == "":
+        return frozenset()
+    terms: set[str] = set()
+    for raw in text.split(","):
+        name = raw.strip()
+        if not name:
+            continue
+        if name not in ABLATION_VOCABULARY:
+            raise SystemExit(f"unknown ablation term {name!r} in ablation spec {spec!r}")
+        terms.add(name)
+    return frozenset(terms)
+
 
 def effective_module_terms(spec: str | None) -> frozenset[str]:
     """The module terms an engine process ACTUALLY enables for a ``FLAWLESS_MODULES`` value.

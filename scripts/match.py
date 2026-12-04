@@ -1030,6 +1030,12 @@ def main() -> int:
             "white": white_env.get("FLAWLESS_MODULES", os.environ.get("FLAWLESS_MODULES", "")),
             "black": black_env.get("FLAWLESS_MODULES", os.environ.get("FLAWLESS_MODULES", "")),
         },
+        # The EFFECTIVE ablation mask of each engine process (the override wins over an
+        # inherited runner value, matching how the process is actually started).
+        "flawless_ablate_effective": {
+            "white": white_env.get("FLAWLESS_ABLATE", os.environ.get("FLAWLESS_ABLATE", "")),
+            "black": black_env.get("FLAWLESS_ABLATE", os.environ.get("FLAWLESS_ABLATE", "")),
+        },
         "anchor_pool": anchor_pool,
         "color_pairs": "AB/BA alternating per (opening, repetition) (exact color reversal)",
         "adjudication": "FIDE termination via python-chess outcome(claim_draw=True) (50-move/3-fold "

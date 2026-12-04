@@ -6,6 +6,7 @@ import json
 import os
 import random
 import shutil
+import subprocess
 import sys
 import tempfile
 from argparse import Namespace
@@ -772,8 +773,12 @@ def test_the_module_environment_isolates_the_two_sides() -> None:
           "the candidate module mask is handed to the white engine process")
     check("FLAWLESS_MODULES=" in pinned,
           "the baseline module mask is handed to the black engine process")
-    check(not any(item.startswith("FLAWLESS_ABLATE") for item in pinned),
-          "the pinned baseline is never given an ablation mask: it predates the switch")
+    check("FLAWLESS_ABLATE=space" in pinned,
+          "the candidate ablation mask is handed to the white engine process explicitly")
+    check("FLAWLESS_ABLATE=" in pinned,
+          "the pinned baseline is pinned to the EXPLICIT empty ablation mask: baselines that "
+          "honour the switch (ced0fc2/98e5cd9/3a2324a) can never be altered by the runner "
+          "environment")
 
     same = rb.module_env_args("same-commit", "king_attack", "", "space")
     check("FLAWLESS_ABLATE=space" in same,
@@ -804,9 +809,10 @@ def test_a_same_commit_run_pairs_one_binary_in_two_configurations() -> None:
         saved_counts = dict(rb.PROFILE_OPENING_COUNTS)
         saved_env = {key: os.environ.get(key) for key in ("STUB_ENV_LOG", "FLAWLESS_ABLATE")}
         os.environ["STUB_ENV_LOG"] = str(log)
-        # A same-commit comparison carries NO ablation: the baseline is pinned to the empty
-        # ablation mask, so an ablated candidate would differ from it in more than the module
-        # (refused by run_benchmark; see test_same_commit_refuses_an_ablated_candidate).
+        # This comparison measures the MODULE axis: the ablation axis is held at empty on
+        # both sides. (An ablated same-commit comparison is legitimate on the ablation axis;
+        # what is refused is a runner-level FLAWLESS_ABLATE — the explicit --candidate-ablate
+        # option is the only interface. See test_same_commit_refuses_an_ablated_candidate.)
         os.environ["FLAWLESS_ABLATE"] = ""
         # Two openings keep the end-to-end run short: the harness itself is exercised,
         # not the sample size (the sample size is checked by the opening-count tests).
@@ -825,6 +831,7 @@ def test_a_same_commit_run_pairs_one_binary_in_two_configurations() -> None:
                 baseline_mode="same-commit",
                 candidate_modules="king_attack",
                 baseline_modules="",
+                candidate_ablate="",
             ))
         finally:
             rb.PROFILE_OPENING_COUNTS.clear()
@@ -941,7 +948,7 @@ def test_same_commit_refuses_an_ablated_candidate() -> None:
                 opening_suite=[str(suite)], seed=7, out=str(tmp / "run"),
                 candidate_sha="a" * 40, baseline_sha="a" * 40,
                 baseline_mode="same-commit", candidate_modules="king_attack",
-                baseline_modules="",
+                baseline_modules="", candidate_ablate="",
             ))
         except SystemExit as exc:
             refused = "refuses a non-empty FLAWLESS_ABLATE" in str(exc)
@@ -977,7 +984,7 @@ def test_module_masks_are_compared_by_effective_configuration() -> None:
             "all", explicit,
         )
     except SystemExit as exc:
-        same = "two different effective module configurations" in str(exc)
+        same = "two different effective configurations" in str(exc)
     check(same, "same-commit masks that name one configuration are refused")
     pinned_refused = False
     try:
@@ -988,6 +995,184 @@ def test_module_masks_are_compared_by_effective_configuration() -> None:
     except SystemExit:
         pinned_refused = True
     check(pinned_refused, "the pinned baseline refuses a module mask it cannot honour")
+
+
+
+def test_candidate_ablate_option_validates_and_fails_closed() -> None:
+    """The explicit --candidate-ablate option is validated before anything starts.
+
+    Unknown or malformed specs are refused (the ENGINE ignores unknown names, the
+    HARNESS must not: a typo would run the full engine while the manifest claims an
+    ablation), and a runner-level FLAWLESS_ABLATE is refused with a pointer to the
+    option — inherited environment can never silently alter either engine.
+    """
+    from module_spec import effective_ablation_terms as eff  # noqa: WPS433 (test-local import)
+
+    check(eff("space,outpost") == frozenset({"space", "outpost"}),
+          "known ablation terms are accepted")
+    check(eff("") == eff(None) == eff("  ") == frozenset(), "empty specs are the OFF mask")
+    check(eff(" space , space ,") == frozenset({"space"}), "stray separators and duplicates collapse")
+    check(eff("continuation_history,capture_history") == frozenset(
+        {"continuation_history", "capture_history"}), "the history terms are in the vocabulary")
+    for bad in ("bogus", "space,bogus", "ALL", "all"):
+        refused = False
+        try:
+            eff(bad)
+        except SystemExit:
+            refused = True
+        check(refused, f"unknown/malformed ablation spec {bad!r} is refused, not ignored")
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        stub = write_stub_engine(tmp / "stub_engine.py")
+        openings = mate_in_one_openings(1, 17)
+        suite = tmp / "openings.txt"
+        suite.write_text("".join(f"{n}|{' '.join(m)}\n" for n, m in openings), encoding="utf-8")
+        saved_counts = dict(rb.PROFILE_OPENING_COUNTS)
+        rb.PROFILE_OPENING_COUNTS["quick"] = len(openings)
+        refused = False
+        try:
+            rb.run_benchmark(Namespace(
+                profile="quick", candidate=str(stub), baseline=str(stub),
+                opening_suite=[str(suite)], seed=7, out=str(tmp / "run"),
+                candidate_sha="a" * 40, baseline_sha=rb.PINNED_BASELINE_SHA,
+                baseline_mode="pinned", candidate_modules="", baseline_modules="",
+                candidate_ablate="bogus",
+            ))
+        except SystemExit as exc:
+            refused = "unknown ablation term" in str(exc)
+        finally:
+            rb.PROFILE_OPENING_COUNTS.clear()
+            rb.PROFILE_OPENING_COUNTS.update(saved_counts)
+        check(refused, "run_benchmark refuses an unknown --candidate-ablate term")
+        check(not (tmp / "run").exists(), "a refused run writes no evidence directory")
+
+
+def test_ablation_axis_same_commit_e2e_env_isolation() -> None:
+    """End to end on the ablation axis: one binary, two processes, isolated masks.
+
+    The candidate process receives the requested ablation EXPLICITLY and the baseline
+    process the explicit empty mask — through real subprocesses, with a runner-level
+    FLAWLESS_ABLATE set to something ELSE, proving the inherited environment cannot
+    alter either engine.
+    """
+    if shutil.which("rustc") is None:
+        print("SKIP: the ablation end-to-end run needs the Rust toolchain on PATH")
+        return
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        stub = write_stub_engine(tmp / "stub_engine.py")
+        openings = mate_in_one_openings(2, 909)
+        suite = tmp / "openings.txt"
+        suite.write_text(
+            "".join(f"{name}|{' '.join(moves)}\n" for name, moves in openings), encoding="utf-8"
+        )
+        log = tmp / "engine-env.log"
+        saved_counts = dict(rb.PROFILE_OPENING_COUNTS)
+        saved_env = {key: os.environ.get(key) for key in ("STUB_ENV_LOG", "FLAWLESS_ABLATE")}
+        os.environ["STUB_ENV_LOG"] = str(log)
+        rb.PROFILE_OPENING_COUNTS["quick"] = len(openings)
+        out = tmp / "run"
+        try:
+            code = rb.run_benchmark(Namespace(
+                profile="quick", candidate=str(stub), baseline=str(stub),
+                opening_suite=[str(suite)], seed=91, out=str(out),
+                candidate_sha="a" * 40, baseline_sha="a" * 40,
+                baseline_mode="same-commit",
+                candidate_modules="", baseline_modules="",
+                candidate_ablate="space",
+            ))
+        finally:
+            rb.PROFILE_OPENING_COUNTS.clear()
+            rb.PROFILE_OPENING_COUNTS.update(saved_counts)
+            for key, value in saved_env.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+        manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+        summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+        check(code == 0, f"the ablation same-commit run completes ({summary.get('validation_errors')})")
+        check(manifest["candidate_ablate"] == "space",
+              "the manifest records the candidate ablation mask")
+        check(manifest["flawless_ablate"] == "space",
+              "the legacy identity field records the candidate ablation mask")
+        check(manifest["baseline_ablate"] == "",
+              "the manifest records the baseline ablation mask as empty")
+        check(manifest["candidate_effective_ablate_terms"] == ["space"],
+              "the manifest records the effective candidate ablation terms")
+        seen = {line.strip() for line in log.read_text(encoding="utf-8").splitlines() if line.strip()}
+        check(seen == {"modules=|ablate=space", "modules=|ablate="},
+              f"the two processes got the two ablation configurations ({sorted(seen)})")
+
+
+def test_runner_env_ablate_refusal_is_end_to_end() -> None:
+    """A real subprocess with FLAWLESS_ABLATE set in its environment is refused.
+
+    The refusal names the explicit interface and no evidence directory is created.
+    """
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        out = tmp / "run"
+        env = dict(os.environ)
+        env["FLAWLESS_ABLATE"] = "space"
+        proc = subprocess.run(
+            [sys.executable, str(HERE / "relative_benchmark.py"), "run",
+             "--profile", "quick",
+             "--candidate", sys.executable, "--baseline", sys.executable,
+             "--opening-suite", str(ROOT / "benches" / "openings-20.txt"),
+             "--seed", "1", "--out", str(out),
+             "--candidate-sha", "a" * 40, "--baseline-sha", rb.PINNED_BASELINE_SHA],
+            capture_output=True, text=True, env=env, timeout=120,
+        )
+        combined = proc.stdout + proc.stderr
+        check(proc.returncode != 0, "a runner-level FLAWLESS_ABLATE refuses the run")
+        check("--candidate-ablate" in combined,
+              f"the refusal names the explicit per-engine option ({combined[-300:]!r})")
+        check(not out.exists(), "a refused run writes no evidence directory")
+
+
+def test_aggregate_refuses_unparseable_ablate_mask() -> None:
+    """A replicate manifest whose ablation mask cannot be parsed is a validation
+    error, never a silently ignored no-op."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "runs"
+        suite_lines = random_legal_opening_lines(100, 7)
+        for run_no in range(1, 4):
+            run = root / f"replicate-{run_no}"
+            match = run / "match"
+            match.mkdir(parents=True)
+            rb.write_openings(run / "openings.used.txt", suite_lines, 20261123 + run_no)
+            games: list[dict] = []
+            for index, (name, _moves) in enumerate(suite_lines):
+                pair = make_pair(name, "1-0", "1/2-1/2")
+                for row in pair:
+                    row["schedule_index"] = index * 2 + (0 if row["color_pair"] == "AB" else 1)
+                games.extend(pair)
+            (match / "games.jsonl").write_text(
+                "".join(json.dumps(row) + "\n" for row in games), encoding="utf-8"
+            )
+            (run / "summary.json").write_text(json.dumps({"valid": True}), encoding="utf-8")
+            manifest = {
+                "kind": "relative_engine_match", "profile": "extended", "status": "completed",
+                "seed": 20261123 + run_no, "candidate_commit": "candidate-sha",
+                "baseline_commit": "baseline-sha",
+                "candidate_binary": {"sha256": "c" * 64}, "baseline_binary": {"sha256": "b" * 64},
+                "opening_suites": [{"path": "suite.txt", "sha256": "a" * 64}],
+                "opening_order_file": "openings.used.txt",
+                "opening_order_sha256": rb.sha256_file(run / "openings.used.txt"),
+                "flawless_ablate": "" if run_no != 2 else "bogus_term",
+                "elapsed_seconds": 1.0,
+            }
+            (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        out = Path(td) / "aggregate-unparseable"
+        code = rb.aggregate_runs(Namespace(runs_root=str(root), out=str(out), bootstrap_seed=74))
+        result = json.loads((out / "aggregate-summary.json").read_text(encoding="utf-8"))
+        check(code != 0, "an unparseable ablation mask invalidates the aggregate")
+        check(not result["valid"], "an unparseable ablation mask cannot be pooled")
+        check(any("unparseable ablation mask" in e for e in result["validation_errors"]),
+              "the unparseable mask is reported as a validation error")
 
 
 def main() -> int:
@@ -1012,6 +1197,10 @@ def main() -> int:
     test_a_same_commit_run_pairs_one_binary_in_two_configurations()
     test_same_commit_refuses_an_ablated_candidate()
     test_module_masks_are_compared_by_effective_configuration()
+    test_candidate_ablate_option_validates_and_fails_closed()
+    test_ablation_axis_same_commit_e2e_env_isolation()
+    test_runner_env_ablate_refusal_is_end_to_end()
+    test_aggregate_refuses_unparseable_ablate_mask()
     test_replicates_with_different_baseline_modes_cannot_be_combined()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
