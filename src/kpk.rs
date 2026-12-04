@@ -1296,8 +1296,13 @@ mod tests {
             rebase_nodes_on_hit: false,
         }));
         let mut tt = TranspositionTable::new(16);
-        let result =
-            Searcher::new(&mut tt, &stop, limits).search_root(&mut pos, None, 1, &mut |_| {});
+        let result = Searcher::new(
+            &mut tt,
+            &stop,
+            limits,
+            &mut crate::history::Histories::new(),
+        )
+        .search_root(&mut pos, None, 1, &mut |_| {});
         assert_eq!(
             result.best_move.to_uci(),
             "e7e8q",

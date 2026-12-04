@@ -1,0 +1,440 @@
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "1"]
+[White "candidate"]
+[Black "baseline"]
+[Result "1-0"]
+[Opening "Philidor"]
+
+1. e4 e5 2. Nf3 d6 3. d4 exd4 4. Nxd4 Nc6 5. Nc3 Nf6 6. Bb5 Bd7 7. O-O Qe7 8. Re1 Nxd4 9. Bxd7+ Kxd7 10. Qxd4 Qe5 11. Qa4+ Kc8 12. Be3 Kb8 13. Bd4 Qe7 14. Nd5 Qe6 15. Rad1 Be7 16. f3 c6 17. Nxe7 Qxe7 18. e5 dxe5 19. Bxe5+ Kc8 20. Bd4 Qc7 21. Bxa7 Rd8 22. Rxd8+ Qxd8 23. Qa3 Nd5 24. Re4 Kc7 25. Qc5 Qf6 26. Qd4 Qg5 27. Re1 b6 28. f4 Qf5 29. c4 Rxa7 30. cxd5 Rxa2 31. d6+ Kb7 32. d7 Ra8 33. d8=Q Rxd8 34. Qxd8 c5 35. Qd6 Ka6 36. Qc6 c4 37. Qxc4+ Qb5 38. Ra1+ Kb7 39. Qxb5 f6 40. Qd5+ Kb8 41. Qg8+ Kc7 42. Qxg7+ Kc6 43. Qxf6+ Kb5 44. Ra7 h5 45. Rb7 Kc5 46. Qxb6+ Kd5 47. Rd7+ Ke4 48. Qf6 Ke3 49. Qe5# 1-0
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "2"]
+[White "baseline"]
+[Black "candidate"]
+[Result "1/2-1/2"]
+[Opening "Philidor"]
+
+1. e4 e5 2. Nf3 d6 3. d4 exd4 4. Nxd4 Nc6 5. Nc3 Nf6 6. Bb5 Bd7 7. Be3 Nxd4 8. Qxd4 Bxb5 9. Nxb5 a6 10. Nc3 c5 11. Qd3 Qe7 12. Nd5 Nxd5 13. Qxd5 O-O-O 14. O-O-O Re8 15. Qf5+ Kc7 16. f3 Qe6 17. Qd5 Qf6 18. Bg5 Qe6 19. Bf4 Qxd5 20. Rxd5 Kc6 21. Rhd1 Re6 22. Rf5 f6 23. Kd2 Be7 24. Kc3 Bd8 25. Kc4 Bb6 26. Rh5 g5 27. Be3 g4 28. Rg1 Re7 29. Rd5 Bc7 30. h3 gxf3 31. gxf3 Rhe8 32. Rf5 Rf7 33. Rg2 Re5 34. Rgg5 Bb6 35. Kc3 Ba5+ 36. Kd3 Bb4 37. Kc4 Ba5 38. Rh5 Rg7 39. Rxe5 fxe5 40. Rg5 Rf7 41. Rg3 Be1 42. Rg1 Bh4 43. Rf1 Rg7 44. Rg1 Rf7 45. Rf1 Rg7 46. Rg1 1/2-1/2
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "3"]
+[White "candidate"]
+[Black "baseline"]
+[Result "1/2-1/2"]
+[Opening "Queen's Gambit Declined"]
+
+1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 Nc6 6. Bd3 h6 7. Bxf6 gxf6 8. Nf3 O-O 9. O-O Nb4 10. cxd5 exd5 11. a3 Nxd3 12. Qxd3 Re8 13. Rac1 Be6 14. e4 dxe4 15. Nxe4 Rc8 16. Rc3 Qd5 17. Re1 Qf5 18. Qe3 Bd5 19. Ng3 Qg6 20. Re2 Kf8 21. Nh4 Qg5 22. Qxg5 hxg5 23. Nhf5 Bd6 24. Nxd6 cxd6 25. Rxe8+ Rxe8 26. Kf1 Ke7 27. Re3+ Kd7 28. Rxe8 Kxe8 29. Nf5 Kd7 30. Ne3 Be4 31. Ke2 Ke6 32. Kd2 f5 33. f3 Bc6 34. Nc2 g4 35. fxg4 fxg4 36. Ne3 Be4 37. Kc3 Ke7 38. d5 Kd7 39. Kd4 f5 40. g3 Bb1 41. Nd1 Be4 42. Nc3 Bg2 43. Nb5 a6 44. Nc3 Bf3 45. Nb1 Bd1 46. Nd2 Bc2 47. Nf1 Bb1 48. Ne3 Kd8 49. Kc3 Kd7 50. Nc4 Be4 51. Kd4 Bb1 52. Ke3 Ba2 53. Kd3 Bb1+ 54. Kd4 Be4 55. Ne3 Bb1 56. Nd1 Be4 57. Nf2 Bf3 58. Nd3 Be4 59. Nf4 Kd8 60. Ne6+ Ke7 61. Kc4 Bf3 62. Ng5 Bh1 63. Kd4 Bg2 64. a4 Kf6 65. Nh7+ Kf7 66. Ng5+ Kf6 67. Ne6 Ke7 68. Kc4 Be4 69. Kd4 Bg2 70. Kc4 Be4 71. Kd4 1/2-1/2
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "4"]
+[White "baseline"]
+[Black "candidate"]
+[Result "1/2-1/2"]
+[Opening "Queen's Gambit Declined"]
+
+1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 Nc6 6. Nf3 Ne4 7. Bxe7 Qxe7 8. Qb3 Qb4 9. cxd5 Nxc3 10. dxc6 Nxa2+ 11. Qxb4 Nxb4 12. cxb7 Bxb7 13. Kd2 Ke7 14. Bc4 Rhd8 15. Rhc1 Rd6 16. Be2 Rc6 17. Ne5 Rxc1 18. Rxc1 Rc8 19. Ra1 Ra8 20. Bh5 f6 21. Bf3 Bxf3 22. Nxf3 Kd6 23. Kc3 Nd5+ 24. Kc2 Nb4+ 25. Kc3 Nd5+ 26. Kc2 Nb4+ 1/2-1/2
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "5"]
+[White "candidate"]
+[Black "baseline"]
+[Result "0-1"]
+[Opening "Nimzo-Indian"]
+
+1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 4. Nf3 d5 5. cxd5 Nxd5 6. Qd3 Nd7 7. Bg5 f6 8. Bd2 O-O 9. e4 Nxc3 10. Bxc3 Bd6 11. O-O-O Qe8 12. Qe3 Qh5 13. Be2 Qh6 14. Qxh6 gxh6 15. e5 fxe5 16. dxe5 Bc5 17. Bd4 Be7 18. Be3 Rf5 19. g4 Rxf3 20. Bxf3 Nxe5 21. Be2 Kg7 22. Bf4 Bd6 23. Rd4 Nf7 24. Bxd6 Nxd6 25. Bf3 e5 26. Rd2 e4 27. Be2 Bd7 28. Kb1 Rf8 29. Rc1 Bc6 30. Ba6 Rf7 31. Rc3 e3 32. fxe3 Ne4 33. Rdc2 Nxc3+ 34. Rxc3 Rf2 35. Bxb7 Bxb7 36. Rxc7+ Rf7 37. Rc4 Bd5 38. Ra4 Kf6 39. Kc2 Rc7+ 40. Kd3 Be6 41. Ra6 Rd7+ 42. Kc2 Re7 43. h3 Ke5 44. Kd3 Rd7+ 45. Kc3 Bd5 46. Rxh6 Ke4 47. Ra6 Kxe3 48. Kb4 Kd4 49. Ka3 Rf7 50. Ra4+ Ke5 51. Ra5 Re7 52. Ra4 Bg2 53. h4 Bd5 54. Kb4 Rc7 55. b3 Kf4 56. g5 Kg3 57. Ka5 Re7 58. Kb5 Be4 59. Kc5 Kxh4 60. Kd6 Re8 61. Kd7 Kh5 62. Kxe8 Bc6+ 63. Kd8 Bxa4 64. bxa4 Kxg5 65. Kc7 h5 66. a5 h4 67. Kb7 h3 68. Kxa7 h2 69. Kb8 h1=Q 70. a6 Qh8+ 71. Kb7 Qb2+ 72. Ka8 Qb6 73. a3 Qxa6+ 74. Kb8 Qxa3 75. Kc7 Qc5+ 76. Kd8 Qd6+ 77. Ke8 Qc7 78. Kf8 Kf6 79. Ke8 Qc8# 0-1
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "6"]
+[White "baseline"]
+[Black "candidate"]
+[Result "1-0"]
+[Opening "Nimzo-Indian"]
+
+1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 4. Nf3 d5 5. cxd5 exd5 6. Ne5 Nc6 7. Qa4 Bd7 8. Nxc6 Bxc3+ 9. bxc3 Bxc6 10. Qb4 a5 11. Qa3 Ne4 12. Bf4 Qf6 13. e3 Nxf2 14. Kxf2 g5 15. g3 Kd7 16. Bd3 gxf4 17. exf4 a4 18. Rhe1 Rae8 19. Kg1 Re6 20. Qb2 Kc8 21. Rab1 h6 22. Qc2 Rxe1+ 23. Rxe1 Re8 24. Re5 Rxe5 25. dxe5 Qe7 26. Qf2 Qa3 27. Qd2 Qc5+ 28. Kf1 Bb5 29. Qe2 Bd7 30. Qe1 d4 31. cxd4 Qxd4 32. Qb1 Kd8 33. Qc2 Bh3+ 34. Ke2 Be6 35. Bb5 a3 36. Bd3 Qb2 37. Qxb2 axb2 38. Bb1 Bd7 39. Kd2 Bc6 40. Kc3 Ke7 41. Kxb2 Bd5 42. Kc3 c5 43. Kd2 Kd8 44. a3 Kc7 45. Ke3 Kd7 46. Bf5+ Kc6 47. Kd3 Kb5 48. Bd7+ Kb6 49. Ke3 Kc7 50. Bg4 Kc6 51. f5 Kd7 52. f6+ Be6 53. Bh5 Bd5 54. Kf4 Ke8 55. Bg4 Kf8 56. Bf5 Ke8 57. Kg4 c4 58. Kh5 c3 59. Kxh6 Bb3 60. Kg7 Kd8 61. g4 Be6 62. Bxe6 c2 63. Bxf7 c1=Q 64. e6 Qxa3 65. e7+ Qxe7 66. fxe7+ Kxe7 67. h4 b5 68. h5 Kd6 69. h6 Ke5 70. h7 Kf4 71. h8=Q Kxg4 72. Be6+ Kf4 73. Qb8+ Ke4 74. Qxb5 Kd4 75. Qd5+ Ke3 76. Kf6 Ke2 77. Ke5 Ke1 78. Qd3 Kf2 79. Kf4 Kg2 80. Qg3+ Kf1 81. Bc4# 1-0
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "7"]
+[White "candidate"]
+[Black "baseline"]
+[Result "1/2-1/2"]
+[Opening "Queen's Gambit Accepted"]
+
+1. d4 d5 2. c4 dxc4 3. Nf3 Nf6 4. e4 e5 5. Nc3 Bb4 6. Nxe5 Nc6 7. Bxc4 Nxe5 8. dxe5 Bxc3+ 9. bxc3 Qxd1+ 10. Kxd1 Nxe4 11. Be3 Nxc3+ 12. Kc2 Na4 13. Bd3 Nb6 14. Rhd1 Bg4 15. f3 Be6 16. Be4 Nc4 17. Bc5 Nxe5 18. Bxb7 Rb8 19. Be4 a6 20. Rab1 Rxb1 21. Kxb1 Nd7 22. Bc6 Kd8 23. Bb7 Bf5+ 24. Kb2 a5 25. Rd5 Be6 26. Rd2 Rg8 27. Be4 g6 28. Bc6 Re8 29. Bb5 Bf5 30. g4 Be6 31. Kc3 Kc8 32. Re2 Rg8 33. Bd4 Nb6 34. Kd3 Rd8 35. Rc2 Nd5 36. a3 Rd6 37. Rc5 Kb7 38. Ke4 f5+ 39. gxf5 Bxf5+ 40. Ke5 Nb6 41. a4 Re6+ 42. Kf4 c6 43. Bf1 Re1 44. Bg2 Nxa4 45. Rxa5 Nb6 46. Kg3 Rd1 47. Be3 Rd3 48. Bf2 Rd2 49. f4 Rd3+ 50. Kh4 Nd5 51. Ra7+ Kb8 52. Ra5 Nxf4 53. Bg3 Rxg3 54. Kxg3 Nxg2 55. Kxg2 Be4+ 56. Kf2 Bd5 57. Ra1 Kb7 58. Re1 Kb6 59. Re7 h6 60. Ke3 Bb3 61. Kd2 Ba2 62. Ke3 Kc5 63. Rh7 h5 64. Re7 Bb1 65. Kf4 Kd6 66. Re8 Bf5 67. Rd8+ Ke6 68. Re8+ Kd7 69. Ra8 c5 70. Ke5 Kc6 71. Ra6+ Kb5 72. Ra7 Kb6 73. Rf7 c4 74. Kd4 Bd3 75. Rf6+ Kc7 76. Rf7+ Kd6 77. Rg7 Ke6 78. Rc7 Kf5 79. Rf7+ Kg5 80. Rf3 Kg4 81. Rf2 Kh3 82. Kc3 g5 83. Kd4 g4 84. Ke3 h4 85. Kf4 c3 86. Ke3 c2 87. Kd2 g3 88. hxg3 Kxg3 89. Rf7 h3 90. Re7 Kf4 91. Re1 Be4 92. Re2 Bg6 93. Kc1 Kf3 94. Rd2 Be4 95. Kb2 Kg3 96. Rd8 h2 97. Rg8+ Kf3 98. Rh8 Kg2 99. Rg8+ Kf2 100. Rh8 Kg1 101. Rg8+ Kh1 102. Rg7 Bf5 103. Rg5 Bd3 104. Rg3 Bf1 105. Kxc2 Bg2 106. Rg8 Bh3 107. Kc3 Bf5 108. Rh8 Kg2 109. Rxh2+ Kxh2 1/2-1/2
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "8"]
+[White "baseline"]
+[Black "candidate"]
+[Result "0-1"]
+[Opening "Queen's Gambit Accepted"]
+
+1. d4 d5 2. c4 dxc4 3. Nf3 Nf6 4. e4 e5 5. Nc3 Bb4 6. Nxe5 Nc6 7. Bxc4 Nxe5 8. dxe5 Bxc3+ 9. bxc3 Qxd1+ 10. Kxd1 Nxe4 11. Be3 Nxc3+ 12. Kc2 Na4 13. Bd3 Nb6 14. Be4 Nc4 15. Bf4 c6 16. Kc3 Be6 17. Rhd1 Nb6 18. Bg5 Bd5 19. Rd4 Bxe4 20. Rxe4 h6 21. Bd2 O-O-O 22. Rae1 Nd5+ 23. Kc2 Nc7 24. Ra4 Kb8 25. Be3 b6 26. Rf4 Rd7 27. Rg4 Ne6 28. Rc4 Kb7 29. Rc1 Rhd8 30. Kc3 Rd3+ 31. Kb2 c5 32. Rg4 R3d5 33. Re4 Kc6 34. Kc2 Nd4+ 35. Kb2 Nf5 36. Bf4 Rd4 37. Rce1 Rxe4 38. Rxe4 Rd4 39. Rxd4 cxd4 40. g4 Nh4 41. e6 fxe6 42. Be5 g5 43. Kc2 Nf3 44. Bg3 Kd5 45. Bb8 e5 46. h3 Ng1 47. Bxa7 Nxh3 48. f3 Ng1 49. Bxb6 Nxf3 50. a4 Nh2 51. a5 Kc6 52. Kd3 Nxg4 53. Ke4 Kd6 54. a6 Nf6+ 55. Kf5 Nd5 56. Ba5 Ne7+ 57. Kg4 Nc6 58. Be1 Kc7 59. Kh5 Kb6 60. Kxh6 Kxa6 61. Kxg5 e4 62. Kf4 e3 63. Ke4 Kb5 64. Kd3 Kc5 65. Bh4 Kd5 66. Bg3 Ne5+ 67. Bxe5 Kxe5 68. Ke2 Ke4 69. Ke1 d3 70. Kf1 Kf3 71. Ke1 d2+ 72. Kd1 Kf2 73. Kc2 Ke1 74. Kd3 e2 75. Kc3 d1=Q 76. Kc4 Kf2 77. Kc5 e1=Q 78. Kc4 Qa4+ 79. Kc5 Qe7+ 80. Kd5 Qae4# 0-1
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "9"]
+[White "candidate"]
+[Black "baseline"]
+[Result "1-0"]
+[Opening "Alekhine"]
+
+1. e4 Nf6 2. e5 Nd5 3. d4 d6 4. c4 Nb4 5. Qa4+ N4c6 6. Nf3 Nd7 7. exd6 exd6 8. Nc3 Nb6 9. Qc2 Be6 10. d5 Qe7 11. dxe6 Qxe6+ 12. Qe4 Qxe4+ 13. Nxe4 d5 14. cxd5 Bb4+ 15. Bd2 Bxd2+ 16. Kxd2 Nxd5 17. Bc4 Nf4 18. Nc5 O-O-O+ 19. Kc2 Rhe8 20. g3 Nh3 21. Rae1 Nxf2 22. Rhf1 Rxe1 23. Nxe1 Ng4 24. Ng2 b6 25. Rxf7 Nd4+ 26. Kc3 bxc5 27. Rxg7 Nf6 28. Ba6+ Kb8 29. Nf4 Nf5 30. Rf7 Ne4+ 31. Kb3 Nd4+ 32. Ka3 Nc2+ 33. Ka4 Ng5 34. Rg7 h6 35. h4 Ne4 36. Ne6 Nb4 37. Nxd8 Nxa6 38. Rg8 Nb4 39. Ne6+ Kb7 40. Nxc5+ Nxc5+ 41. Kxb4 Nd3+ 42. Kc3 Nc1 43. h5 Nxa2+ 44. Kc4 Nc1 45. Re8 Na2 46. Re6 Nc1 47. g4 Ka8 48. g5 hxg5 49. h6 Kb7 50. h7 a6 51. h8=Q Na2 52. Kc5 Nb4 53. Qh1+ Ka7 54. Kxb4 g4 55. Re8 a5+ 56. Kxa5 g3 57. Qa8# 1-0
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "10"]
+[White "baseline"]
+[Black "candidate"]
+[Result "0-1"]
+[Opening "Alekhine"]
+
+1. e4 Nf6 2. e5 Nd5 3. d4 d6 4. c4 Nb4 5. Qa4+ N4c6 6. Nf3 Nd7 7. exd6 exd6 8. Nc3 Nb6 9. Qc2 Be6 10. d5 Qd7 11. dxc6 bxc6 12. b3 Be7 13. Bd3 d5 14. cxd5 Nxd5 15. Nxd5 cxd5 16. Bb2 Bb4+ 17. Kf1 f6 18. Bxh7 O-O-O 19. Rd1 Qd6 20. Kg1 Kb8 21. Nd4 Rde8 22. Nc6+ Kb7 23. Nxb4 Qxb4 24. Bg6 Re7 25. Bc3 Qd6 26. Qe2 a6 27. Qf3 Rh6 28. Bd3 Bd7 29. Bc2 Bc6 30. Rd4 Qc5 31. Bf5 Re8 32. Rb4+ Ka8 33. Qd3 Bb5 34. Qd4 Qd6 35. Bd2 c5 36. Qf4 Re5 37. Rxb5 Re1+ 38. Bxe1 Qxf4 39. Rxc5 Qxf5 40. Rc1 d4 41. Bb4 Rh8 42. Bd2 Ka7 43. Be1 Kb7 44. Bd2 Ka7 45. f3 Kb6 46. Kf2 d3 47. Rc4 Qd7 48. Be3+ Kb5 49. Kg3 Qd6+ 50. Bf4 Qd5 51. Re1 Rh5 52. Rd1 Qf5 53. Rd4 Qh7 54. R4xd3 Rxh2 55. Rd5+ Kb6 56. Rd6+ Kb7 57. Rd7+ Ka8 58. Rd8+ Ka7 59. R1d7+ Kb6 60. Rb8+ Kc6 61. Rd6+ Kc5 62. b4+ Kc4 63. Kf2 Rh4 64. Rc6+ Kd5 65. Rc5+ Ke6 66. Rb6+ Kf7 67. Rc7+ Kg6 68. Bd6 Rh1 69. Rc4 Qh5 70. Rxa6 Qd5 71. Rg4+ Kh7 72. Re4 Ra1 73. a4 Ra2+ 74. Kg3 Qg5+ 75. Rg4 Qd5 76. Bc5 Qe5+ 77. Kh3 Qe1 78. Bd6 Rd2 79. Bf4 Rd5 80. Rh4+ Kg6 81. b5 Rd4 82. Rg4+ Kf5 83. Bg3 Qh1+ 84. Bh2 Rxg4 85. fxg4+ Kg6 86. Ra7 Qc1 87. Bb8 Qe3+ 88. Kh4 Qb6 89. Kh3 Qxb8 90. Ra6 Kg5 91. Ra5 Qh8+ 92. Kg3 Qh4+ 93. Kf3 Qxg4+ 94. Kf2 Qd4+ 95. Ke2 Qc4+ 96. Kf2 Qc2+ 97. Kf1 Qd1+ 98. Kf2 Qd2+ 99. Kf3 Qxa5 100. Ke3 Qxa4 101. b6 Qb3+ 102. Ke2 Qxb6 103. Kf3 Kh4 104. Ke2 Kg3 105. Kd3 Qd6+ 106. Ke3 Kxg2 107. Ke4 Qc5 108. Kd3 Kf3 109. Kd2 Qc4 110. Kd1 Ke3 111. Ke1 Qe2# 0-1
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "11"]
+[White "candidate"]
+[Black "baseline"]
+[Result "0-1"]
+[Opening "Ruy Lopez"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bc4 Nf6 5. Nc3 Nxe4 6. Nxe4 d5 7. d4 dxc4 8. dxe5 Bf5 9. Qe2 Qd5 10. Nc3 Bb4 11. Bd2 Bxc3 12. Bxc3 O-O-O 13. Rd1 Qc5 14. O-O h6 15. Rxd8+ Rxd8 16. Rd1 Rxd1+ 17. Qxd1 Qe7 18. Qd2 Qd7 19. Qxd7+ Kxd7 20. e6+ Kxe6 21. Bxg7 Bxc2 22. Bxh6 Kf5 23. Be3 Bb1 24. a3 Bd3 25. Nd4+ Nxd4 26. Bxd4 Ke4 27. Be3 Kf5 28. h3 Be4 29. Kh2 Bd3 30. Kg3 Ke6 31. Bf4 c6 32. Kf3 Kd5 33. Be3 Be4+ 34. Kg3 Bd3 35. h4 c3 36. bxc3 Kc4 37. Bd4 Kb3 38. h5 Kxa3 39. h6 Kb3 40. Kf4 a5 41. Ke3 Kc4 42. Kd2 a4 43. Bc5 Bh7 44. Bb4 Kb3 45. Bd6 a3 46. Bxa3 Kxa3 47. Ke3 c5 48. Ke2 Kb3 49. Kd2 Bg6 50. g3 Kc4 51. g4 Kb3 52. f3 c4 53. f4 Bh7 54. f5 b5 55. f6 Kb2 56. Ke2 Kxc3 57. Ke3 b4 58. Kf4 b3 59. Ke5 b2 60. Kd6 b1=Q 61. g5 Bg6 62. Ke7 Qb4+ 63. Ke8 Qb5+ 64. Kf8 Qxg5 65. h7 Qh6+ 66. Ke7 Qxh7 67. Kd7 Qh3+ 68. Kd8 Kb4 69. Kc7 c3 70. Kd8 c2 71. Ke7 c1=Q 72. Ke8 Qhc8+ 73. Ke7 Q1c7# 0-1
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "12"]
+[White "baseline"]
+[Black "candidate"]
+[Result "1/2-1/2"]
+[Opening "Ruy Lopez"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bc4 Nf6 5. Nc3 Nxe4 6. Nxe4 d5 7. d4 dxc4 8. dxe5 Bf5 9. Qe2 Qd5 10. Nc3 Bb4 11. Bd2 Bxc3 12. Bxc3 O-O-O 13. Rd1 Qc5 14. O-O h6 15. Rxd8+ Rxd8 16. Rd1 Rxd1+ 17. Qxd1 Qe7 18. Qd2 Qd7 19. e6 fxe6 20. Qxd7+ Kxd7 21. Bxg7 Bxc2 22. Bxh6 Bb1 23. a3 Kd6 24. h4 Bg6 25. Kh2 Kd5 26. Kg3 e5 27. Bg7 Bh5 28. Kh3 Ke4 29. Ng5+ Kf5 30. Bf8 Bg4+ 31. Kh2 Kf4 32. Bh6 Kf5 33. Bg7 Bh5 34. Bf8 Nd4 35. Be7 Nc6 36. Bc5 Nd4 37. Bb4 Kg4 38. g3 Bg6 39. Ba5 b6 40. Bd2 Be8 41. Kg2 Bc6+ 42. Kf1 Bd5 43. Bc3 Kf5 44. Ke1 Bc6 45. Kd1 Bd5 46. Kd2 Kg4 47. Ke3 Nf5+ 48. Ke2 Nd4+ 49. Kd2 Kf5 50. Bb4 Nb3+ 51. Ke3 Nd4 52. Be7 Nc6 53. Bf8 Nd4 54. Kd2 Kf6 55. g4 Nb3+ 56. Ke3 Nd4 57. Bb4 Nc2+ 58. Kd2 Nd4 59. Bc3 Bc6 60. Ke3 Nc2+ 61. Ke2 Nd4+ 62. Kd2 Bb7 63. Ke3 Nc2+ 64. Ke2 Nd4+ 65. Kf1 Bc6 66. Ke1 Nc2+ 67. Kd1 Nd4 68. Kc1 Ne2+ 69. Kc2 Nd4+ 70. Kb1 Bd7 71. Ne4+ Ke7 72. f4 Bxg4 73. fxe5 Ne2 74. Ng5 Bf5+ 75. Ka2 Nc1+ 76. Ka1 Nb3+ 77. Ka2 Nc1+ 78. Ka1 Nb3+ 79. Ka2 1/2-1/2
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "13"]
+[White "candidate"]
+[Black "baseline"]
+[Result "1-0"]
+[Opening "London System"]
+
+1. d4 d5 2. Bf4 Nf6 3. e3 c5 4. Nf3 Nc6 5. Nc3 e6 6. Bb5 a6 7. Bxc6+ bxc6 8. O-O Qb6 9. Na4 Qb5 10. Nxc5 Bxc5 11. dxc5 Qxb2 12. Qd3 Ne4 13. Be5 Qb4 14. Bxg7 Nxc5 15. Qd4 Qxd4 16. Bxd4 Nb3 17. axb3 Rg8 18. Ra4 Bb7 19. Rd1 Rg4 20. Ne5 Rg7 21. Nxc6 Bxc6 22. Bxg7 Bxa4 23. bxa4 Rc8 24. c3 Rc4 25. Ra1 Kd7 26. Be5 Ke7 27. Ra3 Re4 28. Bd4 Kd6 29. Bg7 Rg4 30. Bf8+ Ke5 31. Bc5 Rc4 32. Bb4 Kf6 33. Ra1 Ke5 34. Rd1 Kf6 35. Rd4 Rxd4 36. cxd4 Kf5 37. Kf1 Kg6 38. Ke2 Kf5 39. Be7 Kg6 40. Bd6 Kg5 41. Bf4+ Kg4 42. Kd3 Kh5 43. Kc3 Kg6 44. Kb4 Kf5 45. Ka5 Ke4 46. Kxa6 Kd3 47. a5 f6 48. Kb5 e5 49. dxe5 fxe5 50. Bxe5 Ke2 51. a6 Kxf2 52. a7 Kxg2 53. Bf4 Kf3 54. a8=Q Ke4 55. Qa7 Kf3 56. Qxh7 d4 57. Qh5+ Ke4 58. Kc4 dxe3 59. Bh6 e2 60. Qd5# 1-0
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "14"]
+[White "baseline"]
+[Black "candidate"]
+[Result "0-1"]
+[Opening "London System"]
+
+1. d4 d5 2. Bf4 Nf6 3. e3 c5 4. Nf3 Nc6 5. Nc3 e6 6. Bb5 a6 7. Bxc6+ bxc6 8. O-O Qb6 9. Na4 Qb5 10. Nxc5 Bxc5 11. dxc5 Qxb2 12. Qd3 Qb4 13. Qd4 Qxd4 14. Nxd4 Ne4 15. Nxc6 Bd7 16. Nd4 Rc8 17. Rab1 Rxc5 18. Rb6 Bc8 19. Rfb1 Nc3 20. R1b2 Na4 21. Rb1 Nxb6 22. Rxb6 Rc4 23. Kf1 Rg8 24. Ke2 Ke7 25. Bd6+ Kf6 26. Bf4 Rd8 27. Kd3 Rd7 28. Nf3 Ra4 29. Be5+ Ke7 30. Bxg7 Rxa2 31. Nd4 Rb7 32. Nc6+ Ke8 33. Rxb7 Bxb7 34. Nd4 a5 35. Be5 Ba6+ 36. Kd2 Bf1 37. g3 Bc4 38. Nc6 Bb3 39. Nd4 a4 40. Bf6 Kd7 41. Kc3 Bc4 42. Nf3 Ke8 43. Ng5 h5 44. Nf3 a3 45. Nd2 Rb2 46. Nxc4 dxc4 47. Bd4 Rb1 48. Kxc4 a2 49. f3 a1=Q 50. Bxa1 Rxa1 51. Kd3 Rh1 52. h4 Rh3 53. g4 hxg4 54. fxg4 Rxh4 55. g5 Ke7 56. Kc3 Rg4 57. g6 Rxg6 58. Kc4 Rg4+ 59. Kd3 Kd6 60. Kd2 Rg2+ 61. Kd3 Kd5 62. c3 Rg3 63. c4+ Kc5 64. Ke2 Kxc4 65. Kf2 Rh3 66. Ke2 Kc3 67. Kf2 Kd3 68. Kg2 Rxe3 69. Kf2 e5 70. Kg2 e4 71. Kh2 Re2+ 72. Kg3 e3 73. Kh3 Rc2 74. Kg3 Ke4 75. Kg4 e2 76. Kg5 e1=Q 77. Kf6 Qh4+ 78. Kg7 Qg5+ 79. Kf8 Rc7 80. Ke8 Qg8# 0-1
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "15"]
+[White "candidate"]
+[Black "baseline"]
+[Result "0-1"]
+[Opening "French Advance"]
+
+1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6 6. Be2 f6 7. O-O Bd7 8. dxc5 Bxc5 9. b4 Be7 10. exf6 Nxf6 11. Be3 Qc7 12. Na3 a6 13. Bd3 O-O 14. Qc2 Rac8 15. Ng5 h6 16. Nf3 Ne5 17. Nxe5 Qxe5 18. Bd4 Qf4 19. Qc1 Ne4 20. Qxf4 Rxf4 21. Rac1 Bd6 22. Rfd1 e5 23. Bxe4 Rxe4 24. Ba7 d4 25. cxd4 Rxc1 26. Rxc1 exd4 27. f3 Bf4 28. Rd1 Be3+ 29. Kh1 Ba4 30. fxe4 Bxd1 31. Nc4 Bc2 32. e5 Bf2 33. e6 Bb1 34. Nd6 Kf8 35. Nxb7 d3 36. Bxf2 d2 37. Bc5+ Kg8 38. a3 d1=Q+ 39. Bg1 Qc1 40. a4 Bc2 41. b5 axb5 42. axb5 Qb2 43. Nd6 Qe5 44. e7 Qxe7 45. Nc8 Qb7 46. Na7 Be4 47. h4 Qd7 48. Kh2 Qg4 49. g3 Qf3 50. Kh3 Qf1+ 51. Kg4 Qf5# 0-1
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "16"]
+[White "baseline"]
+[Black "candidate"]
+[Result "1/2-1/2"]
+[Opening "French Advance"]
+
+1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6 6. Be2 f6 7. O-O cxd4 8. cxd4 fxe5 9. dxe5 Nge7 10. Nc3 Ng6 11. Bb5 Bc5 12. Qe2 a6 13. Bxc6+ Qxc6 14. Be3 O-O 15. Rac1 Nf4 16. Qd2 Bxe3 17. fxe3 Ng6 18. Qd4 Bd7 19. e4 dxe4 20. Nxe4 Qd5 21. Qxd5 exd5 22. Nd6 Bg4 23. Rfe1 Bxf3 24. gxf3 Nh4 25. Re2 Nxf3+ 26. Kg2 b6 27. Re3 Nh4+ 28. Kg3 Nf5+ 29. Nxf5 Rxf5 30. Rd1 Rg5+ 31. Kh3 Rd8 32. e6 Re8 33. e7 Rf5 34. Rde1 Kf7 35. R3e2 d4 36. Kg4 Rf6 37. Kg5 d3 38. Rd2 Rxe7 39. Rxe7+ Kxe7 40. Rxd3 Rf2 41. Rb3 b5 42. h3 Ke6 43. Kg4 Ke5 44. Rb4 Kd5 45. Rb3 Kd6 46. Kg3 Rc2 47. Ra3 Ke5 48. Rxa6 Rxb2 49. Ra5 Ke4 50. Ra7 g6 51. Rxh7 Rxa2 52. Rb7 Rb2 53. Kg4 Kd4 54. Kg5 Rg2+ 55. Kh4 g5+ 56. Kh5 Kc4 57. Rc7+ Kb4 58. Rh7 Rg3 59. Kg6 g4 60. hxg4 Rxg4+ 61. Kf5 Rg2 62. Rd7 Kc5 63. Ke5 b4 64. Rb7 Rb2 65. Ke4 Kc6 66. Rb8 Kc7 67. Rb5 b3 68. Kd4 Kc6 69. Kc4 Rc2+ 70. Kxb3 Rg2 71. Rf5 Kd6 72. Rf6+ Kd5 73. Kc3 Rg3+ 74. Kc2 Rg7 75. Kd3 Ke5 76. Rf8 Rg3+ 77. Ke2 Kd6 78. Rf6+ Kd5 79. Rf7 Ke6 80. Rc7 Kd6 81. Rf7 Rb3 82. Kd2 Ra3 83. Ke2 Ke6 84. Rc7 Rb3 85. Kd2 Kd6 86. Rf7 Ke6 87. Rc7 Kd6 1/2-1/2
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "17"]
+[White "candidate"]
+[Black "baseline"]
+[Result "0-1"]
+[Opening "Queen's Indian"]
+
+1. d4 Nf6 2. c4 e6 3. Nf3 b6 4. Nc3 Bd6 5. e4 Bb4 6. Bd3 Bb7 7. d5 exd5 8. cxd5 Qe7 9. Qe2 c6 10. dxc6 Nxc6 11. Bf4 O-O-O 12. O-O-O d6 13. a3 Bc5 14. Bc4 Ne5 15. Nxe5 dxe5 16. Be3 Bd4 17. Nd5 Nxd5 18. exd5 Qh4 19. Qc2 Kb8 20. Bxd4 exd4 21. Qf5 Rhe8 22. Qxf7 Rc8 23. Kb1 Re7 24. Rxd4 Qxd4 25. Qxe7 Rxc4 26. d6 Bxg2 27. d7 Qe4+ 28. Qxe4 Bxe4+ 29. Ka1 Rd4 30. Re1 Kc7 31. Ka2 Bd5+ 32. Kb1 Kxd7 33. Rg1 Be4+ 34. Kc1 Bg6 35. Rd1 Rxd1+ 36. Kxd1 Kd6 37. Kd2 Bf5 38. Ke2 Ke5 39. Ke3 Kd5 40. Kf3 Kc4 41. Kg3 Kb3 42. Kf4 Bc2 43. Ke5 Kxb2 44. Ke6 Kxa3 45. Kf7 g6 46. Kg7 h5 47. Kf6 b5 48. Ke5 Bf5 49. Kd6 b4 50. Kc7 b3 51. Kb8 b2 52. Kxa7 b1=Q 53. f4 Bc8 54. f5 Qb7# 0-1
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "18"]
+[White "baseline"]
+[Black "candidate"]
+[Result "1-0"]
+[Opening "Queen's Indian"]
+
+1. d4 Nf6 2. c4 e6 3. Nf3 b6 4. Nc3 Bd6 5. e4 Bb4 6. Bd3 Bb7 7. d5 O-O 8. e5 exd5 9. exf6 Bxc3+ 10. bxc3 Re8+ 11. Be3 dxc4 12. Bxc4 Qxf6 13. Rc1 Bxf3 14. Qxf3 Qxf3 15. gxf3 Re7 16. Rd1 Nc6 17. Rg1 Ne5 18. Be2 Rae8 19. Rd5 Kh8 20. f4 Ng6 21. Rg4 Kg8 22. f5 Ne5 23. Rg3 Kh8 24. Rd4 d6 25. Bb5 c6 26. Be2 d5 27. Kf1 Nd7 28. Rdg4 f6 29. Kg2 Nc5 30. Rh3 Ne4 31. Rgh4 Ng5 32. Bxg5 Rxe2 33. Rxh7+ Kg8 34. Bxf6 Kf7 35. Bxg7 Rg8 36. Rg3 Ke8 37. f6 d4 38. Bh6 Rf8 39. Rxa7 Rxa2 40. Re7+ Kd8 41. Bxf8 Rd2 42. f7 dxc3 43. Re8+ Kc7 44. Bh6 Rd7 45. f8=Q b5 46. Rxc3 Rd4 47. Qg7+ Rd7 48. Bf4+ Kb6 49. Rb8+ Rb7 50. Qc7+ Ka7 51. Qxb7# 1-0
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "19"]
+[White "candidate"]
+[Black "baseline"]
+[Result "0-1"]
+[Opening "Italian"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. d3 d6 5. Nc3 Nf6 6. Be3 O-O 7. Bxc5 dxc5 8. Bd5 Nxd5 9. exd5 Nb4 10. Nxe5 Re8 11. f4 f6 12. Qe2 fxe5 13. fxe5 Qh4+ 14. g3 Qd4 15. e6 Nxd5 16. Nxd5 Rxe6 17. Ne7+ Kh8 18. Nxc8 Rxe2+ 19. Kxe2 Qxb2 20. Kd2 Qb4+ 21. Kc1 Qa3+ 22. Kd1 Rxc8 23. Re1 Qb2 24. Kd2 Qb4+ 25. Ke2 Qc3 26. Rac1 Qa5 27. Ra1 Re8+ 28. Kf1 Rf8+ 29. Kg1 Qa4 30. c4 Qd7 31. Red1 Qd4+ 32. Kh1 Rf2 33. Rf1 Rxf1+ 34. Rxf1 Kg8 35. Rf3 Qa1+ 36. Kg2 Qxa2+ 37. Rf2 Qb3 38. Rf3 Qc2+ 39. Kh3 Qe2 40. Rf5 Qe6 41. g4 Qh6+ 42. Rh5 Qe3+ 43. Kh4 Qf4 44. Rd5 Qxh2+ 45. Kg5 Kf8 46. Kf5 Qg3 47. Kg5 c6 48. Rd8+ Ke7 49. Ra8 Qe5+ 50. Kh4 Qh2+ 51. Kg5 a6 52. Kf5 Qf2+ 53. Ke4 g5 54. d4 Qxd4+ 55. Kf3 Qf4+ 56. Ke2 Qxg4+ 57. Ke1 Qxc4 58. Kf2 Qd4+ 59. Kg2 c4 60. Kf3 c3 61. Rb8 Qf4+ 62. Ke2 Qxb8 63. Kd3 g4 64. Kxc3 g3 65. Kc2 g2 66. Kb2 Qe5+ 67. Kb3 g1=Q 68. Kc2 Qe4+ 69. Kb3 Qgb1+ 70. Ka3 Qeb4# 0-1
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "20"]
+[White "baseline"]
+[Black "candidate"]
+[Result "0-1"]
+[Opening "Italian"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. d3 d6 5. Nc3 Nf6 6. Be3 O-O 7. Bxc5 dxc5 8. Bd5 Ne7 9. Bc4 Nc6 10. Bd5 Qd6 11. Nb5 Qe7 12. O-O Rd8 13. Nc3 Nb4 14. Qe2 Nfxd5 15. exd5 f6 16. Qe4 Nxc2 17. Rac1 Nd4 18. Nxd4 cxd4 19. Nb5 f5 20. Qe2 Rd7 21. Rxc7 Rxc7 22. d6 Qf6 23. dxc7 a6 24. Na3 e4 25. Rc1 exd3 26. Qe8+ Qf8 27. Qd8 d2 28. Qxf8+ Kxf8 29. Rd1 Be6 30. Nc2 Bxa2 31. Nxd4 Rc8 32. b3 Kf7 33. Kf1 Rxc7 34. Rxd2 Bb1 35. Ne2 Bc2 36. Nd4 Be4 37. Rd1 Kf6 38. Ne2 Bc2 39. Rc1 Rc6 40. b4 Ke5 41. Ra1 Rc4 42. Rc1 Bd3 43. Rxc4 Bxc4 44. Ke1 Bd5 45. Kf1 Bc6 46. Ng3 g6 47. Ne2 Kd5 48. Nf4+ Kc4 49. Ne6 Bd5 50. Nf8 Bg8 51. Nd7 Kxb4 52. Kg1 Bf7 53. Nf6 h6 54. Nd7 a5 55. Ne5 a4 56. Kf1 Bc4+ 57. Nxc4 Kxc4 58. g4 fxg4 59. Kg2 a3 60. Kg3 a2 61. Kxg4 a1=Q 62. h4 Qg1+ 63. Kf3 Kd3 64. Kf4 Qxf2+ 65. Ke5 Qxh4 66. Ke6 Qe4+ 67. Kd6 g5 68. Kd7 g4 69. Kc7 g3 70. Kd7 g2 71. Kc7 g1=Q 72. Kc8 Qb6 73. Kb8 Qe8# 0-1
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "21"]
+[White "candidate"]
+[Black "baseline"]
+[Result "0-1"]
+[Opening "Catalan"]
+
+1. d4 d5 2. c4 e6 3. g3 Nf6 4. Nf3 Be7 5. Nc3 Nc6 6. cxd5 exd5 7. e3 Bf5 8. Bd3 Ne4 9. O-O O-O 10. Rb1 Qd7 11. Nxe4 dxe4 12. g4 Bg6 13. Ne1 exd3 14. Nxd3 Bxd3 15. Qxd3 Qxg4+ 16. Kh1 Nb4 17. f3 Qxf3+ 18. Rxf3 Nxd3 19. e4 Nxc1 20. Rxc1 c6 21. Rc4 Rfe8 22. Rb3 Rab8 23. Kg2 Bf6 24. Kf3 Red8 25. e5 Bg5 26. Ke4 Re8 27. Ra4 a6 28. Rab4 b5 29. Rg3 Bh4 30. Rg2 Rb7 31. Rb3 Re6 32. Ra3 Ra7 33. Rf3 Ra8 34. Rc3 Be7 35. Rcg3 Bf8 36. Rf3 Rd8 37. Rc3 Rh6 38. Rcg3 Rh4+ 39. Rg4 Rxg4+ 40. Rxg4 Bb4 41. Rg5 Ba5 42. Rg3 Bb6 43. Rd3 Kf8 44. Rd1 Ke7 45. Rd3 Ke6 46. b4 Ke7 47. Rd2 Rd7 48. Ke3 Rd5 49. Ke4 Kd8 50. Rd1 Rd7 51. Rd3 Ke7 52. Rd2 Rd5 53. Rd1 Ke6 54. Rd3 Ba7 55. Rd1 Rd8 56. Rd3 Bb6 57. Rd2 Rd7 58. Rd1 g6 59. Rd2 Rd5 60. Rd1 Ke7 61. Rd3 Rd7 62. Rd1 Rd8 63. Rd2 Kd7 64. Rc2 Kc7 65. Rd2 Kc8 66. Rd3 Kd7 67. Rd1 Ke6 68. Rd3 g5 69. Rd1 Ke7 70. Rd2 Rd5 71. Rd3 Rd7 72. Rd1 Ke6 73. Rd2 Ba7 74. Rd1 Rd8 75. Rd2 Rd5 76. Rd1 Bb6 77. Rd3 g4 78. Rd2 Rd8 79. Rd3 Ke7 80. Rd1 Rd7 81. Rd2 Rd5 82. Rd3 Ba7 83. Rd2 Ke6 84. Rd1 Kd7 85. Rd3 Bb6 86. Rd1 Kd8 87. Rd2 Ke8 88. Rd3 Ke7 89. Rd1 Kd7 90. Rd3 Ba7 91. Rd2 Ke7 92. Rd3 Rd8 93. Rd1 Bb6 94. Rd2 Rd7 95. Rd1 Kf8 96. Rd3 Kg7 97. Rd2 Kg6 98. Rd1 Kg5 99. Rd3 Kh4 100. Ke3 Kh3 101. Rd2 Rxd4 102. Rxd4 Kxh2 103. Kf4 Bxd4 104. e6 Be3+ 105. Kxg4 fxe6 106. Kf3 Bd2 107. Ke4 Bc3 108. Kf4 h6 109. Kg4 Bxb4 110. Kh5 Bd2 111. Kg6 c5 112. Kf6 c4 113. Kxe6 c3 114. Kd5 c2 115. Kc5 c1=Q+ 116. Kb6 Qa3 117. Kb7 Qxa2 118. Kb8 b4 119. Kc7 b3 120. Kd6 b2 121. Kc5 b1=Q 122. Kd6 Qb6+ 123. Ke7 Qc7+ 124. Kf6 Qaf7# 0-1
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "22"]
+[White "baseline"]
+[Black "candidate"]
+[Result "1-0"]
+[Opening "Catalan"]
+
+1. d4 d5 2. c4 e6 3. g3 Nf6 4. Nf3 Be7 5. Nc3 Nc6 6. cxd5 exd5 7. e3 Bf5 8. Bd3 Ne4 9. O-O O-O 10. Bxe4 Bxe4 11. Qe2 Qd7 12. Rd1 Qe6 13. Nxe4 dxe4 14. Nd2 Rfd8 15. f3 exf3 16. Nxf3 Rd5 17. e4 Rad8 18. Qe3 Rh5 19. d5 Qg4 20. Rf1 Nb4 21. Rf2 Rd6 22. a3 Na6 23. Bd2 Rb6 24. b4 c5 25. dxc6 bxc6 26. Qd3 Bf6 27. Rc1 Qg6 28. Nd4 c5 29. Nf5 Nxb4 30. axb4 Bg5 31. Rxc5 Qe6 32. Nxg7 Kxg7 33. Bxg5 Kg6 34. Rf6+ Qxf6 35. Bxf6 Rxf6 36. e5+ Rff5 37. h4 Kg7 38. g4 Rxe5 39. gxh5 Re6 40. Qd4+ Kh6 41. Qf4+ Kg7 42. Qg5+ Kf8 43. Rc8+ Re8 44. Qh6+ Ke7 45. Rc7+ Kd8 46. Qd6# 1-0
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "23"]
+[White "candidate"]
+[Black "baseline"]
+[Result "1/2-1/2"]
+[Opening "Petroff"]
+
+1. e4 e5 2. Nf3 Nf6 3. Nxe5 d6 4. Nf3 Nxe4 5. Qe2 Qe7 6. Nc3 Nxc3 7. dxc3 Qxe2+ 8. Bxe2 Nc6 9. Be3 Be7 10. Bd3 Be6 11. O-O O-O 12. Ng5 Bxg5 13. Bxg5 Ne5 14. Bb5 Bc4 15. Bxc4 Nxc4 16. Rfd1 Rae8 17. Rd4 Nb6 18. Be3 Re5 19. Rad1 Ra5 20. Ra1 Re5 21. Rb4 Rfe8 22. Rd1 Ra5 23. Ra1 Rae5 24. Rd1 Ra5 25. Ra1 1/2-1/2
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "24"]
+[White "baseline"]
+[Black "candidate"]
+[Result "0-1"]
+[Opening "Petroff"]
+
+1. e4 e5 2. Nf3 Nf6 3. Nxe5 d6 4. Nf3 Nxe4 5. Qe2 Qe7 6. Nc3 Nxc3 7. dxc3 Qxe2+ 8. Bxe2 Nc6 9. Be3 Be7 10. Bd3 Be6 11. O-O O-O 12. Rfd1 Rfe8 13. Ng5 Bxg5 14. Bxg5 Ne5 15. Be4 Nc6 16. Re1 Rab8 17. Bf4 Ra8 18. Re3 Rab8 19. b3 Ne5 20. Rd1 Ng6 21. Bg3 Ne5 22. Bxe5 dxe5 23. Rg3 Red8 24. Rgd3 Rxd3 25. Rxd3 g6 26. Kf1 Kg7 27. Ke2 Bg4+ 28. Ke3 Be6 29. Bd5 Bf5 30. Rd2 Kf6 31. Be4 Be6 32. Bf3 Bf5 33. Bd5 Bg4 34. Bc4 Bf5 35. Be2 Rc8 36. Bb5 Rh8 37. Kf3 Rf8 38. Be2 Rc8 39. Bc4 Ra8 40. Kg3 Rc8 41. Be2 Re8 42. Bg4 Ke6 43. Kf3 Rg8 44. Rd1 Ra8 45. Kg3 Rg8 46. Kh3 Re8 47. Kh4 Ra8 48. Rd2 Rg8 49. Bf3 e4 50. Be2 Ke5 51. Bc4 Kf6 52. Kg3 g5 53. Bd5 Re8 54. Bc4 Rg8 55. Bb5 Ra8 56. Rd1 e3 57. fxe3 Bxc2 58. Rd7 Re8 59. Rxc7 Rxe3+ 60. Kf2 Re7 61. Rxe7 Kxe7 62. Ke3 Bb1 63. a3 Bf5 64. Kd4 Kd6 65. Be2 Bd7 66. Bf3 Bc6 67. Bxc6 bxc6 68. Kc4 Kd7 69. b4 Kd6 70. b5 cxb5+ 71. Kxb5 Kd5 72. c4+ Ke5 73. c5 Kd5 74. c6 Kd6 75. a4 f5 76. a5 g4 77. g3 h5 78. Ka6 Kxc6 79. Kxa7 Kc7 80. Ka6 h4 81. Kb5 f4 82. gxf4 g3 83. hxg3 hxg3 84. a6 g2 85. a7 Kb7 86. a8=R Kxa8 87. Kc4 g1=Q 88. Kd5 Qg8+ 89. Ke5 Qb8+ 90. Ke4 Kb7 91. f5 Qd6 92. Kf3 Qd4 93. Kg3 Qe4 94. f6 Qg6+ 95. Kf3 Qxf6+ 96. Ke3 Qe5+ 97. Kd3 Kc6 98. Kc4 Qe4+ 99. Kb3 Qd4 100. Kc2 Kd5 101. Kb3 Qc4+ 102. Kb2 Kd4 103. Ka3 Qb5 104. Ka2 Kc3 105. Ka3 Qb3# 0-1
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "25"]
+[White "candidate"]
+[Black "baseline"]
+[Result "1-0"]
+[Opening "Scandinavian"]
+
+1. e4 d5 2. exd5 Qxd5 3. Nc3 Qa5 4. d4 e6 5. Nf3 Nc6 6. Bd2 Nf6 7. Bd3 Bb4 8. a3 Bxc3 9. Bxc3 Qd5 10. O-O Ne4 11. Bxe4 Qxe4 12. Re1 Qd5 13. Qd2 Bd7 14. Qf4 Rc8 15. Rad1 O-O 16. Ne5 f6 17. Nxd7 Qxd7 18. Qe4 Rce8 19. Rd3 Re7 20. Rh3 f5 21. Qh4 h6 22. Qf4 Qd5 23. Qf3 Qd6 24. Qg3 f4 25. Qg4 Rf6 26. Rd3 Rf5 27. d5 Rxd5 28. Rxd5 Qxd5 29. Qxf4 Rd7 30. Qg4 e5 31. Qf5 Re7 32. Qc8+ Nd8 33. Qg4 Nc6 34. Rd1 Qb5 35. Qc8+ Kh7 36. Qf5+ Kg8 37. Rd3 Rf7 38. Qc8+ Kh7 39. Rd7 Rxd7 40. Qxd7 Qb6 41. Qf5+ Kg8 42. Qe6+ Kh7 43. a4 Kh8 44. Qc8+ Kh7 45. Qf5+ Kg8 46. Qd7 Kh7 47. a5 Qb5 48. Qf5+ Kg8 49. Qc8+ Kh7 50. Qd7 Qe2 51. Qf5+ Kg8 52. g3 Qd1+ 53. Kg2 Qd5+ 54. Kh3 Nxa5 55. Qxe5 Qd7+ 56. Kg2 Nc4 57. Qc5 Nb6 58. Be5 Qd5+ 59. Qxd5+ Nxd5 60. Kf3 Kf7 61. b3 Nb4 62. c3 Na2 63. Bxc7 Nxc3 64. Bb8 Nb5 65. Be5 Na3 66. Ke4 Nb1 67. Ke3 Na3 68. Kd4 Nc2+ 69. Kc4 Ne1 70. Bd4 Nf3 71. Bxa7 Nxh2 72. Kb5 Nf3 73. Be3 Ne5 74. Kb6 Nc6 75. Kc7 Na5 76. b4 Nc6 77. b5 Na5 78. Kb6 Nc4+ 79. Kxb7 Nxe3 80. fxe3 Ke6 81. Kc6 Kf5 82. b6 Ke4 83. b7 Kxe3 84. b8=Q Kf3 85. Qf8+ Kxg3 86. Qxg7+ Kf3 87. Qxh6 Ke4 88. Qh4+ Ke3 89. Kd5 Ke2 90. Qd4 Ke1 91. Qe3+ Kd1 92. Qf2 Kc1 93. Kc4 Kd1 94. Kb3 Kc1 95. Qe1# 1-0
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "26"]
+[White "baseline"]
+[Black "candidate"]
+[Result "1-0"]
+[Opening "Scandinavian"]
+
+1. e4 d5 2. exd5 Qxd5 3. Nc3 Qa5 4. d4 e6 5. Nf3 Nc6 6. d5 exd5 7. Qxd5 Qxd5 8. Nxd5 Bd6 9. Bf4 Bxf4 10. Nxf4 Nf6 11. Bc4 Bf5 12. O-O-O O-O 13. Nd4 Nxd4 14. Rxd4 Ng4 15. Nd5 Rae8 16. Nxc7 Re5 17. Nd5 Rfe8 18. f3 Ne3 19. Nxe3 Rxe3 20. Rhd1 Kf8 21. Rd6 Ke7 22. R6d5 Be6 23. R5d4 Bxc4 24. Rxc4 Re2 25. Rc7+ Kf6 26. Rd6+ R8e6 27. Rdd7 Re7 28. Rxe7 Rxe7 29. Rxe7 Kxe7 30. Kd2 Kd6 31. Ke3 Ke5 32. Kd3 Kd5 33. f4 Kc5 34. Ke4 Kd6 35. Kd4 Ke6 36. Kd3 Kd5 37. Ke3 Kc5 38. Kf3 Kd4 39. g3 Kc5 40. Ke3 Kc4 41. Ke4 Kc5 42. Ke5 Kc6 43. f5 Kc5 44. f6 g6 45. Kf4 Kd4 46. Kg5 h5 47. Kh6 Ke5 48. Kg7 Ke6 49. h4 b6 50. b3 a6 51. a3 a5 52. a4 g5 53. hxg5 b5 54. axb5 Kf5 55. b6 Kg4 56. b7 h4 57. gxh4 Kxh4 58. g6 fxg6 59. b8=Q g5 60. f7 Kh3 61. f8=Q Kg2 62. Qb6 g4 63. Qff2+ Kh3 64. Qh6# 1-0
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "27"]
+[White "candidate"]
+[Black "baseline"]
+[Result "1/2-1/2"]
+[Opening "Scotch"]
+
+1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4 d5 5. Nc3 Nf6 6. Bb5 Qd7 7. exd5 Nxd5 8. Nxd5 Qxd5 9. Nxc6 Qe6+ 10. Qe2 Qxe2+ 11. Kxe2 a6 12. Nd4+ axb5 13. Nxb5 Bd6 14. Nxd6+ cxd6 15. Rd1 Bg4+ 16. f3 Bf5 17. Rxd6 Bxc2 18. Bf4 Bb3 19. a3 Ke7 20. Re1 Rhc8 21. Kd2+ Kf8 22. Rb6 Rd8+ 23. Kc3 Bd5 24. Rd6 Rac8+ 25. Kb4 Be6 26. Red1 Rc4+ 27. Kb5 Rdc8 28. Rxe6 fxe6 29. Bd6+ Ke8 30. Kb6 Rd8 31. Kxb7 Rc2 32. b4 Rxg2 33. h3 Rc2 34. Rd3 Rh2 35. b5 Rxh3 36. b6 Rxd6 37. Rxd6 Rxf3 38. Rxe6+ Kf7 39. Re2 Rxa3 40. Kc7 Rc3+ 41. Kd8 Rb3 42. Kc7 Ra3 43. b7 Rc3+ 44. Kb6 Rb3+ 45. Kc7 Rc3+ 46. Kb6 Rb3+ 47. Kc7 1/2-1/2
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "28"]
+[White "baseline"]
+[Black "candidate"]
+[Result "1-0"]
+[Opening "Scotch"]
+
+1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4 d5 5. Nc3 Nf6 6. Bb5 Qd7 7. exd5 Nxd5 8. O-O Be7 9. Re1 Nxc3 10. bxc3 a6 11. Bxc6 bxc6 12. Ba3 Bb7 13. Bxe7 Rg8 14. Rb1 Qd5 15. Rxb7 Qxa2 16. Rxc7 Qd5 17. Bd6+ Qe6 18. Nxe6 fxe6 19. Rxe6+ Kd8 20. Bg3# 1-0
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "29"]
+[White "candidate"]
+[Black "baseline"]
+[Result "1/2-1/2"]
+[Opening "Reti"]
+
+1. Nf3 d5 2. c4 d4 3. g3 Nf6 4. d3 e6 5. Bf4 Bb4+ 6. Nbd2 Nc6 7. Bh3 Nh5 8. Bg5 f6 9. a3 Be7 10. g4 O-O 11. gxh5 fxg5 12. Ne4 Rf4 13. Rg1 h6 14. e3 dxe3 15. fxe3 Rxf3 16. Qxf3 Qxd3 17. Nd2 Ne5 18. Qe2 Bd7 19. Bg2 Rd8 20. Be4 Qxe2+ 21. Kxe2 Be8 22. Nf3 Bxh5 23. Rac1 Bd6 24. h3 Rf8 25. Rgf1 Nxf3 26. Bxf3 Rxf3 27. Rxf3 g4 28. hxg4 Bxg4 29. Rd1 Bxf3+ 30. Kxf3 h5 31. Rh1 g6 32. Ke4 Kf8 33. Rg1 Kf7 34. Rf1+ Kg7 35. Rc1 h4 36. c5 Bg3 37. c6 b6 38. Rg1 g5 39. Kf3 Kg6 40. Kg4 Bf2 41. Rd1 Bxe3 42. Re1 Bd4 43. Rxe6+ Kf7 44. Re2 Kf6 45. Rd2 Be5 46. Rf2+ Ke7 47. Kxg5 h3 48. Kf5 h2 49. Rf1 Bxb2 50. Rh1 Bxa3 51. Rxh2 Bb4 52. Rh6 b5 53. Re6+ Kf7 54. Rf6+ Ke8 55. Ke6 Bd6 56. Rf7 b4 57. Rd7 Bg3 58. Rg7 Bd6 59. Rd7 Bg3 60. Rg7 Bd6 1/2-1/2
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "30"]
+[White "baseline"]
+[Black "candidate"]
+[Result "0-1"]
+[Opening "Reti"]
+
+1. Nf3 d5 2. c4 d4 3. g3 Nf6 4. d3 e6 5. Bf4 Bb4+ 6. Nbd2 Nc6 7. Bg2 O-O 8. O-O Bd6 9. Ne4 Bxf4 10. gxf4 Nxe4 11. dxe4 Qf6 12. Qc1 Rd8 13. Rd1 b6 14. c5 Bb7 15. Qc4 Qxf4 16. cxb6 axb6 17. Nxd4 Rxd4 18. Rxd4 Nxd4 19. Qxd4 Bc6 20. e3 Qg5 21. Rd1 Bb5 22. a3 Be2 23. f4 Qb5 24. Rc1 c5 25. Qd2 Qd3 26. Rc2 Qxd2 27. Rxd2 Bb5 28. e5 Rc8 29. Kf2 Rb8 30. Bf3 Kf8 31. Be4 Ke7 32. Kg3 g6 33. Rd6 Bc4 34. Kh4 Bb5 35. Kg5 Kf8 36. Kf6 Kg8 37. Bf3 Kf8 38. Bg4 Ba4 39. Bxe6 fxe6 40. Kxe6 Kg7 41. Kd5 Kf7 42. e4 Rb7 43. f5 gxf5 44. exf5 Bc2 45. f6 Bf5 46. Kc4 Rb8 47. Rc6 Kg6 48. Kd5 Rd8+ 49. Rd6 Rxd6+ 50. Kxd6 Kf7 51. a4 c4 52. Kd5 Bd3 53. h4 Bc2 54. Kxc4 Bxa4 55. Kc3 Be8 56. Kd3 Ke6 57. Ke4 Bg6+ 58. Kf4 Kd5 59. b3 Ke6 60. b4 Kd5 61. f7 Bxf7 62. Kf5 Be6+ 63. Kf6 h5 64. Kg5 Bg4 65. Kf4 Kd4 66. b5 Kd5 67. e6 Kxe6 68. Ke3 Ke5 69. Kd3 Bd7 70. Kc4 Ke4 71. Kb4 Kd4 72. Kb3 Bxb5 73. Kb2 Ke5 74. Kc2 Kf5 75. Kb3 Kg4 76. Kb4 Bc6 77. Kc4 Kxh4 78. Kd4 Kg3 79. Ke5 h4 80. Kd6 Ba4 81. Kc7 b5 82. Kd6 h3 83. Kc6 h2 84. Kd6 h1=Q 85. Ke5 b4 86. Kd4 b3 87. Kc3 Qc6+ 88. Kd4 b2 89. Ke3 Qc5+ 90. Kd2 b1=Q 91. Ke2 Qf2# 0-1
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "31"]
+[White "candidate"]
+[Black "baseline"]
+[Result "0-1"]
+[Opening "Sicilian Dragon"]
+
+1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 g6 6. Bb5+ Bd7 7. Bg5 Bxb5 8. Ndxb5 Nc6 9. O-O Bg7 10. Be3 O-O 11. Re1 Qd7 12. Qd3 Ng4 13. Bd4 Nxd4 14. Nxd4 Ne5 15. Qf1 Rac8 16. Ndb5 a6 17. Na3 Rc5 18. Rad1 e6 19. f4 Nc6 20. e5 d5 21. Nc4 f6 22. Ne4 Rxc4 23. Qxc4 fxe5 24. Qc5 Rxf4 25. g3 Rf3 26. Re3 Rxe3 27. Qxe3 Qe7 28. Nf2 e4 29. c3 Qf8 30. Rf1 Bh6 31. Qb6 Qg7 32. Qc5 Bd2 33. Ng4 Bg5 34. Rf2 Qe7 35. Qb6 e5 36. Ne3 d4 37. Qb3+ Kh8 38. Nd5 Qd7 39. Rf8+ Kg7 40. Nb6 Be3+ 41. Kg2 Qc7 42. Nd5 Qd6 43. Rf6 Qd7 44. Nb6 Qe8 45. Nd5 Qc8 46. Rf1 Bg5 47. Nb6 Qg8 48. Nc4 Kh6 49. h4 Be7 50. cxd4 exd4 51. Rc1 Qc8 52. Ne5 d3 53. Qb6 Qf5 54. Qe3+ Kg7 55. Nxc6 bxc6 56. Rxc6 Qe5 57. Kh3 a5 58. g4 Bd6 59. Rxd6 Qxd6 60. Qxe4 d2 61. Qb7+ Kf8 62. Qa8+ Ke7 63. Qe4+ Kf7 64. Qf3+ Ke8 65. Qa8+ Kd7 66. Qa7+ Kc6 67. Qa6+ Kd5 68. Qd3+ Kc5 69. Qc2+ Kb6 70. Qb3+ Qb4 71. Qe6+ Kc7 72. Qe5+ Kc6 73. Qe6+ Qd6 74. Qc4+ Qc5 75. Qe6+ Kc7 76. Qf7+ Kd8 77. Qg8+ Kd7 78. Qf7+ Qe7 79. Qd5+ Qd6 80. Qf7+ Kd8 81. Qg8+ Kc7 82. Qc4+ Kb7 83. Qb5+ Kc8 84. Qc4+ Qc7 85. Qe6+ Kb8 86. Qg8+ Qc8 87. Qd5 Qc2 88. Qb5+ Kc8 89. Qe8+ Kc7 90. Qe7+ Kc6 91. Qe6+ Kb5 92. Qd5+ Kb6 93. Qd6+ Ka7 94. Qd7+ Ka6 95. Qe6+ Kb7 96. Qd7+ Ka8 97. Qd5+ Kb8 98. Qb5+ Kc7 99. Qxa5+ Kd6 100. Qd8+ Ke5 101. Qe7+ Kd4 102. Qg7+ Kd3 103. Qd7+ Ke2 104. Qe7+ Kd1 105. Qxh7 Kc1 106. Qh6 Kxb2 107. Qg7+ Qc3+ 108. Qxc3+ Kxc3 109. h5 gxh5 110. gxh5 d1=Q 111. Kh4 Qd8+ 112. Kg4 Qf6 113. a4 Kb4 114. h6 Qxh6 115. Kf5 Kxa4 116. Ke5 Qe3+ 117. Kd6 Qd4+ 118. Ke6 Kb4 119. Kf7 Kc4 120. Ke6 Qd5+ 121. Ke7 Kd4 122. Ke8 Qe6+ 123. Kd8 Qf7 124. Kc8 Kc5 125. Kd8 Kb6 126. Kc8 Qe8# 0-1
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "32"]
+[White "baseline"]
+[Black "candidate"]
+[Result "1-0"]
+[Opening "Sicilian Dragon"]
+
+1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 g6 6. Bg5 Nc6 7. Bb5 Bd7 8. O-O Nxd4 9. Qxd4 Bxb5 10. Nxb5 e5 11. Qa4 Kd7 12. Nxd6+ Ke7 13. Qb3 Qxd6 14. Qxb7+ Ke6 15. Qxa8 Qc7 16. Bxf6 Kxf6 17. Rac1 Bg7 18. Qd5 Rd8 19. Qb3 Bh6 20. Rcd1 Bd2 21. c3 Qc6 22. Rfe1 Rd6 23. Re2 Qd7 24. Qc2 Bf4 25. Rxd6+ Qxd6 26. Qa4 Bg5 27. Qb3 Bf4 28. Qd5 Qa6 29. c4 Kg7 30. g3 Bg5 31. a3 Qf6 32. c5 Qa6 33. Kf1 Bf6 34. c6 Qb6 35. Rc2 Bd8 36. Qxe5+ Bf6 37. Qd5 Qc7 38. Qd7 Be5 39. f4 Bxf4 40. gxf4 Qxf4+ 41. Rf2 Qc1+ 42. Kg2 Qg5+ 43. Kf3 Qb5 44. Qd4+ Kg8 45. c7 Qh5+ 46. Ke3 Qg5+ 47. Kd3 Qb5+ 48. Qc4 Qd7+ 49. Kc2 Qe8 50. Rxf7 Qxf7 51. c8=Q+ Kg7 52. Qd4+ Kh6 53. Qh3+ Kg5 54. Qe5+ Qf5 55. exf5 h5 56. fxg6+ Kxg6 57. Qhxh5# 1-0
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "33"]
+[White "candidate"]
+[Black "baseline"]
+[Result "0-1"]
+[Opening "Sicilian Najdorf"]
+
+1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Be3 e5 7. Nf5 Be6 8. Bd3 g6 9. Ng3 Nc6 10. O-O Nd4 11. Nge2 Nc6 12. a3 Qc7 13. Qe1 O-O-O 14. Rd1 d5 15. exd5 Nxd5 16. Nxd5 Rxd5 17. Bc4 Rxd1 18. Bxe6+ fxe6 19. Qxd1 Bg7 20. Qd3 Rd8 21. Qc4 Qf7 22. Nc3 Kb8 23. Qe4 Nd4 24. Rd1 Ne2+ 25. Kf1 Rxd1+ 26. Nxd1 Nd4 27. Nc3 Qc7 28. Ke1 Bf6 29. Bxd4 exd4 30. Qxe6 dxc3 31. Qxf6 cxb2 32. Qh8+ Ka7 33. Qxb2 Qxh2 34. Qd4+ Kb8 35. Qd8+ Ka7 36. Qg5 Qd6 37. Qe3+ Ka8 38. Qc3 Qe7+ 39. Kd1 Kb8 40. Qg3+ Qc7 41. Qxc7+ Kxc7 42. Kd2 Kd6 43. Ke3 Ke5 44. Kd3 Kd5 45. Ke3 Kc4 46. Kd2 Kd4 47. Kd1 Kc3 48. Kc1 a5 49. f3 a4 50. g3 g5 51. f4 gxf4 52. gxf4 h5 53. Kd1 Kd4 54. f5 Ke5 55. f6 Kxf6 56. Ke2 Kf5 57. Kf3 h4 58. c3 Kg5 59. c4 Kf5 60. Ke3 Ke5 61. c5 Kd5 62. Kf3 Kxc5 63. Kg4 Kc4 64. Kxh4 Kb3 65. Kg5 Kxa3 66. Kf5 Kb4 67. Ke6 a3 68. Kd6 a2 69. Kc7 b5 70. Kd6 Kc4 71. Ke6 b4 72. Kf5 b3 73. Kg5 a1=Q 74. Kg6 b2 75. Kf7 b1=Q 76. Ke6 Qg7 77. Kd6 Qb6# 0-1
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "34"]
+[White "baseline"]
+[Black "candidate"]
+[Result "1/2-1/2"]
+[Opening "Sicilian Najdorf"]
+
+1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Be3 e5 7. Nf5 Be6 8. Bd3 g6 9. Ng3 Nc6 10. O-O Rc8 11. Be2 Bg7 12. Nd5 O-O 13. c3 Re8 14. Bc4 Nd4 15. Nxf6+ Bxf6 16. Bxa6 bxa6 17. cxd4 d5 18. Re1 Rc4 19. b3 Rc3 20. dxe5 Bxe5 21. Bd4 Bg4 22. Qxg4 Bxd4 23. exd5 Rxe1+ 24. Rxe1 Qxd5 25. Re8+ Kg7 26. Ne2 Rd3 27. Nxd4 Rxd4 28. f4 Rd1+ 29. Kf2 Qd4+ 30. Kg3 Rd3+ 31. Kh4 Qf2+ 32. g3 Qxh2+ 33. Qh3 Qxa2 34. b4 Rd4 35. Qh1 Rxb4 36. Qg1 Qa5 37. Qd1 Qf5 38. Qg4 Kf6 39. Ra8 Qxg4+ 40. Kxg4 Rb6 41. Rh8 Kg7 42. Ra8 Rc6 43. f5 Kf6 44. fxg6 Kxg6 45. Kf4 Kf6 46. Ra7 Ke6 47. Kg5 Rc5+ 48. Kh6 a5 49. Kxh7 Kf6 50. Kg8 Rc8+ 51. Kh7 Rc3 52. Ra6+ Ke7 53. Ra7+ Ke6 54. Ra6+ Kd7 55. Ra7+ Kd6 56. Ra6+ Rc6 57. Rxa5 Ke7 58. Ra3 Rc5 59. Ra7+ Ke8 60. Ra8+ Kd7 61. Kg7 Rg5+ 62. Kxf7 Rxg3 63. Ra7+ Kd6 64. Ra6+ Kc5 65. Ra5+ Kb4 66. Ra2 Kc5 67. Rc2+ Kd4 68. Rd2+ Ke4 69. Re2+ Kd5 70. Rd2+ Ke5 71. Re2+ Kd5 72. Rd2+ Ke5 73. Re2+ 1/2-1/2
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "35"]
+[White "candidate"]
+[Black "baseline"]
+[Result "1-0"]
+[Opening "Caro-Kann"]
+
+1. e4 c6 2. d4 d5 3. e5 Bf5 4. g4 Be4 5. Nf3 Nh6 6. h3 e6 7. Nc3 Bb4 8. Bd3 Nd7 9. O-O Bxc3 10. bxc3 Qa5 11. Rb1 Qxc3 12. Rxb7 Bxf3 13. Qxf3 Qxd4 14. Bb2 Qa4 15. g5 Ng8 16. Rb1 Ne7 17. a3 Nb6 18. Rd1 Nc4 19. Rb4 Qxb4 20. axb4 Nxb2 21. Ra1 Nxd3 22. Qxd3 Ng6 23. Qd4 O-O 24. Ra5 Rfc8 25. Kg2 Rc7 26. Ra3 Rb7 27. Kg3 Rab8 28. Ra4 Rb5 29. c3 Ne7 30. Qxa7 Nf5+ 31. Kg2 R5b7 32. Qxb7 Rf8 33. Qxc6 Nh4+ 34. Kg3 Nf5+ 35. Kf3 d4 36. b5 dxc3 37. Qxc3 Ne7 38. b6 Nd5 39. Qb2 Rb8 40. b7 Nc7 41. Rc4 g6 42. Rxc7 Kg7 43. Rc8 h6 44. Rxb8 hxg5 45. Rc8 g4+ 46. Kxg4 Kh7 47. b8=Q Kg7 48. Q8b7 Kh6 49. Qxf7 g5 50. Rh8# 1-0
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "36"]
+[White "baseline"]
+[Black "candidate"]
+[Result "1/2-1/2"]
+[Opening "Caro-Kann"]
+
+1. e4 c6 2. d4 d5 3. e5 Bf5 4. g4 Be4 5. Nf3 Nh6 6. h3 e6 7. Nc3 Bb4 8. Bd3 Nd7 9. O-O Bxc3 10. bxc3 Qa5 11. Rb1 Qxc3 12. Rxb7 Bxf3 13. Qxf3 Qxd4 14. Bb2 Qa4 15. g5 Ng8 16. Rb1 Ne7 17. a3 Rb8 18. Rxb8+ Nxb8 19. Bc1 Nd7 20. Rb4 Qa5 21. Qe3 d4 22. Rxd4 Qxe5 23. Rxd7 Qxe3 24. Rxe7+ Kxe7 25. Bxe3 Kd6 26. Bxa7 c5 27. Be4 Ke5 28. f3 Kd4 29. a4 g6 30. a5 Rd8 31. Bb6 Rd6 32. Kf2 e5 33. Ke2 Re6 34. Kd1 Kc4 35. Kd2 Kb4 36. Bd3 c4 37. Be4 Rd6+ 38. Ke2 Kb5 39. Ke3 Rd7 40. Kf2 Rd6 41. Ke2 Rd7 42. Ke3 Rd6 43. Bc7 Rd1 44. Ke2 Rd7 45. Bxe5 Kxa5 46. Bc3+ Kb5 47. Ke3 Kc5 48. Bb2 Rd1 49. Kf4 Rh1 50. Kg3 Rg1+ 51. Kh4 Rg2 52. Bc3 Kd6 53. Ba1 Ke6 54. Bf6 Kd6 55. Bc3 Kc5 56. Be5 Rg1 57. Bb8 Rg2 58. Ba7+ Kd6 59. Bd4 Rd2 60. Bb6 Rg2 61. Ba7 Ke5 62. Bc5 Re2 63. Kg3 Rxe4 64. fxe4 Kxe4 65. Kf2 Kf5 66. Ke3 Kxg5 67. Be7+ Kh5 68. Kd4 g5 69. Kxc4 f5 70. Kd5 Kh4 71. c4 f4 72. Ke4 Kg3 73. c5 f3 74. Bd6+ Kg2 75. c6 f2 76. c7 f1=Q 77. c8=Q Qe2+ 78. Kd4 Qf2+ 79. Kd5 Qf3+ 80. Kc4 Qe4+ 81. Kb5 Qd3+ 82. Kc6 Qxh3 83. Qe8 Qf3+ 84. Kb6 g4 85. Qh5 Qe3+ 86. Kc7 g3 87. Qf5 Qa7+ 88. Kc8 Qd4 89. Kc7 Qa7+ 90. Kc6 Qa6+ 91. Kd7 Qa4+ 92. Ke7 Qh4+ 93. Ke8 Qd4 94. Qc2+ Kf1 95. Qb1+ Kg2 96. Qc2+ Kf1 97. Qb1+ Kf2 98. Qf5+ Kg2 1/2-1/2
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "37"]
+[White "candidate"]
+[Black "baseline"]
+[Result "1-0"]
+[Opening "English"]
+
+1. c4 e5 2. Nc3 Nf6 3. Nf3 Nc6 4. d4 exd4 5. Nxd4 Bc5 6. e3 d6 7. Nxc6 bxc6 8. Bd3 O-O 9. O-O Qe8 10. Qf3 Bg4 11. Qf4 Qe5 12. Qxe5 dxe5 13. Ne4 Nxe4 14. Bxe4 Be2 15. Bxc6 Rab8 16. Bd5 Bxf1 17. Kxf1 Rb6 18. b3 Re8 19. Bb2 Ra6 20. Ke2 e4 21. Bd4 Bxd4 22. exd4 c6 23. Bxc6 Rxc6 24. d5 Rg6 25. Rg1 Re5 26. Ke3 Rh5 27. h3 Rxh3+ 28. Kxe4 Rh4+ 29. Kf3 Rf6+ 30. Ke3 Rh5 31. f3 Ra6 32. Ra1 Rh2 33. Kf2 Rg6 34. Rg1 Kf8 35. a3 Ra6 36. Ra1 Rb6 37. Rb1 Rh5 38. Ke3 Re5+ 39. Kd3 Rg5 40. Rb2 Rg3 41. c5 Rb7 42. c6 Rc7 43. Kc4 Ke7 44. Kc5 Kd8 45. Rc2 Rg5 46. Kd4 Ke7 47. f4 Rf5 48. Kc5 Kf8 49. g3 Rc8 50. Kd4 Ke7 51. Kc5 Kf6 52. Rh2 h6 53. Rd2 Rh5 54. Rc2 Kg6 55. Re2 Rh3 56. Re3 Rh2 57. Re7 Rc2+ 58. Kd6 Rb8 59. b4 Ra8 60. c7 Rc3 61. Kd7 Rxg3 62. c8=Q Rxc8 63. Kxc8 Rc3+ 64. Rc7 Rd3 65. Rc6+ Kf5 66. d6 Rxa3 67. d7 Rd3 68. d8=Q Rxd8+ 69. Kxd8 Kxf4 70. Rc7 f5 71. Rxg7 a6 72. Rg6 h5 73. Rxa6 h4 74. b5 h3 75. b6 h2 76. Ra1 h1=Q 77. Rxh1 Ke4 78. Rh4+ f4 79. b7 Ke3 80. b8=Q f3 81. Qf4+ Ke2 82. Qe4+ Kf2 83. Qc2+ Kg1 84. Rh2 Kf1 85. Rh1# 1-0
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "38"]
+[White "baseline"]
+[Black "candidate"]
+[Result "0-1"]
+[Opening "English"]
+
+1. c4 e5 2. Nc3 Nf6 3. Nf3 Nc6 4. d4 exd4 5. Nxd4 Bc5 6. Be3 Ng4 7. Nd5 Nxe3 8. fxe3 O-O 9. g3 Re8 10. Bg2 d6 11. O-O Qg5 12. Qd3 Bg4 13. Nxc6 bxc6 14. h4 Rxe3 15. Nxe3 Qxe3+ 16. Qxe3 Bxe3+ 17. Kh2 Rb8 18. Bf3 Bd7 19. Rab1 Bd4 20. b3 Re8 21. Rbd1 Bc5 22. Bh5 Re7 23. Kg2 Be3 24. Rd3 g6 25. Bf3 Re5 26. Rfd1 Kf8 27. Rf1 Ke8 28. h5 g5 29. g4 Ke7 30. Kh2 Be6 31. Kg3 Bf4+ 32. Kf2 Ra5 33. Rg1 f5 34. Bxc6 Rxa2 35. Bd5 Bc8 36. Bf3 Bd7 37. gxf5 Bxf5 38. Rd5 Kf6 39. Rb5 Bh2 40. Rg2 Be5 41. Ke3 Ra1 42. Rb8 Bh3 43. Rf2 Bf4+ 44. Kd3 Bg3 45. Rf8+ Ke7 46. Be4 Bxf2 47. Rxf2 h6 48. Bd5 Be6 49. Be4 g4 50. Rg2 Kf6 51. Kd2 Ke5 52. Bg6 Rh1 53. Kd3 Rb1 54. Kc3 Rc1+ 55. Kd2 Ra1 56. Kd3 Rh1 57. Kc3 Rh3+ 58. Kc2 Re3 59. Bd3 g3 60. Rg1 Kd4 61. Kd2 d5 62. cxd5 Bxd5 63. Ra1 g2 64. Ra4+ Kc5 65. Rg4 Re8 66. Bf5 Rd8 67. Kc3 Rb8 68. Bc2 Kd6 69. Rg6+ Ke5 70. e3 Rf8 71. Bd3 Rg8 72. Rxg2 Rxg2 73. Bc2 Bf7 74. Bd3 Bxh5 75. Bf1 Rg3 76. Kd2 Bf7 77. b4 h5 78. Ba6 h4 79. Bb7 h3 80. Ke2 h2 81. Kd3 Bd5 82. Bxd5 Kxd5 83. Kd2 h1=Q 84. Kc3 Qc1+ 85. Kb3 Qxe3+ 86. Ka4 Qa3+ 87. Kb5 a6# 0-1
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "39"]
+[White "candidate"]
+[Black "baseline"]
+[Result "1/2-1/2"]
+[Opening "Slav"]
+
+1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 e6 5. e3 Nbd7 6. Bd3 dxc4 7. Bxc4 Bd6 8. Qb3 Nd5 9. Ne4 N7b6 10. Bd3 O-O 11. Nxd6 Qxd6 12. Bd2 Bd7 13. O-O f6 14. Rac1 Rae8 15. e4 Ne7 16. Bb4 Qc7 17. Qa3 Nbc8 18. e5 fxe5 19. Nxe5 Rf4 20. Rfd1 Nd5 21. Bc5 b6 22. g3 Rf6 23. Bb4 Nxb4 24. Qxb4 Ne7 25. Qa4 Rd8 26. Rc3 Be8 27. Be4 Nd5 28. Bxd5 exd5 29. Re1 c5 30. Qc2 c4 31. Qd2 Bd7 32. Nxd7 Qxd7 33. Rce3 Qa4 34. Re7 Rf5 35. g4 Rf6 36. a3 Rf7 37. Rxf7 Kxf7 38. Qg5 Qd7 39. Re3 Qd6 40. Re5 Qd7 41. Kg2 Kf8 42. Kf3 Kf7 43. Kg3 Kf8 44. Kf4 Kf7 45. Qf5+ Qxf5+ 46. Kxf5 Rf8 47. Kf4 Rd8 48. Rh5 Kg6 49. Rf5 b5 50. Rg5+ Kf6 51. Re5 Rd7 52. Re3 Rf7 53. Re8 Rb7 54. g5+ Kf7 55. Re5 Rd7 56. Kf5 Rd6 57. Re3 Rd8 58. Kf4 Rf8 59. Re5 Rd8 60. Kf3 Rd7 61. Kg4 Rd8 62. Re2 Rf8 63. Kg3 Rb8 64. Kf3 b4 65. axb4 Rxb4 66. Kg4 Kg6 67. Kf4 Rb8 68. Kg4 Rb4 69. Re6+ Kf7 70. Re2 1/2-1/2
+
+[Event "benchmark match relative-quick-seed-20262001"]
+[Site "local"]
+[Date "2026.12.04"]
+[Round "40"]
+[White "baseline"]
+[Black "candidate"]
+[Result "1-0"]
+[Opening "Slav"]
+
+1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 e6 5. e3 Nbd7 6. Bd3 dxc4 7. Bxc4 Bd6 8. Qb3 Nd5 9. Ne4 N7b6 10. Nxd6+ Qxd6 11. Bd3 Nb4 12. Be4 f5 13. Bd2 N6d5 14. Bxd5 Nxd5 15. Ne5 O-O 16. O-O a5 17. Rac1 a4 18. Qd3 Bd7 19. Rfe1 Rad8 20. Rc4 Ra8 21. Rc5 b6 22. Rc4 Rfd8 23. e4 fxe4 24. Rxe4 a3 25. b3 Rf8 26. Qg3 b5 27. Rc5 Ra6 28. Bh6 Rf7 29. Nxf7 Qxg3 30. hxg3 Kxf7 31. Bf4 Nb4 32. Re2 Nd3 33. Rh5 Kg6 34. Rg5+ Kf6 35. Rg4 Nxf4 36. Rxf4+ Ke7 37. Rh4 h6 38. Rg4 Kf7 39. Re5 Kf6 40. Kf1 Ra7 41. Ke2 Ra8 42. Kd3 Rd8 43. Kc3 Be8 44. Rc5 Rc8 45. Kb4 Ra8 46. Re4 Bd7 47. Rce5 Kf7 48. Kc5 Ke7 49. Rg4 Kf7 50. Kd6 Ra7 51. Rf4+ Ke8 52. Re3 Ra5 53. Ref3 Kd8 54. Rf8+ Be8 55. R3f7 Ra7 56. Rxa7 g6 57. Ra8# 1-0
+

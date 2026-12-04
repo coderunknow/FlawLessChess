@@ -178,8 +178,13 @@ fn cmd_bench() {
             rebase_nodes_on_hit: false,
         }));
         let mut tt = TranspositionTable::new(16);
-        let result =
-            Searcher::new(&mut tt, &stop, limits).search_root(&mut pos, None, 1, &mut |_| {});
+        let result = Searcher::new(
+            &mut tt,
+            &stop,
+            limits,
+            &mut flawless::history::Histories::new(),
+        )
+        .search_root(&mut pos, None, 1, &mut |_| {});
         total_nodes += result.nodes;
         let bm = result.best_move.to_uci();
         fnv(fen.as_bytes());

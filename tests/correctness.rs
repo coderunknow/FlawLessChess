@@ -348,7 +348,13 @@ fn search_score(
             .map(|s| flawless::types::Move::from_uci(s).unwrap())
             .collect::<Vec<_>>()
     });
-    Searcher::new(&mut tt, &stop, limits).search_root(&mut pos, moves, 1, &mut |_| {})
+    Searcher::new(
+        &mut tt,
+        &stop,
+        limits,
+        &mut flawless::history::Histories::new(),
+    )
+    .search_root(&mut pos, moves, 1, &mut |_| {})
 }
 
 // FIDE: checkmate ends the game immediately — it takes precedence over the
@@ -388,12 +394,13 @@ fn mate_beats_repetition_rule() {
         rebase_nodes_on_hit: false,
     }));
     let mut tt = flawless::tt::TranspositionTable::new(4);
-    let result = flawless::search::Searcher::new(&mut tt, &stop, limits).search_root(
-        &mut pos,
-        None,
-        1,
-        &mut |_| {},
-    );
+    let result = flawless::search::Searcher::new(
+        &mut tt,
+        &stop,
+        limits,
+        &mut flawless::history::Histories::new(),
+    )
+    .search_root(&mut pos, None, 1, &mut |_| {});
     assert_eq!(
         result.score_cp, -30_000,
         "checkmate must outrank a repetition draw"
@@ -860,7 +867,8 @@ fn fresh_search(fen: &str, max_depth: i32, max_nodes: u64) -> (i32, u64, Move) {
         max_nodes,
         ..SearchLimits::default()
     };
-    let mut s = Searcher::new(&mut tt, &stop, Arc::new(Mutex::new(limits)));
+    let mut hist = flawless::history::Histories::new();
+    let mut s = Searcher::new(&mut tt, &stop, Arc::new(Mutex::new(limits)), &mut hist);
     let r = s.search_root(&mut pos, None, 1, &mut |_| {});
     (r.score_cp, s.nodes(), r.best_move)
 }

@@ -41,6 +41,11 @@ pub struct UciEngine {
     /// `bestmove 0000` instead of searching a silently truncated position.
     position_invalid: bool,
     tt: Option<TranspositionTable>,
+    /// Butterfly/continuation/capture histories (see `crate::history`). Persist across `go`
+    /// commands within a game so the ordering heuristics learn across moves; aged (halved) at
+    /// each new search and reset on `ucinewgame`. Handed to the search thread and returned
+    /// with the TT.
+    histories: Option<crate::history::Histories>,
     hash_mb: usize,
     multi_pv: usize,
     worker: Option<WorkerHandle>,
@@ -259,7 +264,7 @@ fn print_bestmove(result: &SearchResult) {
 
 struct WorkerHandle {
     join: thread::JoinHandle<()>,
-    done: Receiver<(SearchResult, TranspositionTable)>,
+    done: Receiver<(SearchResult, TranspositionTable, crate::history::Histories)>,
     stop: Arc<AtomicBool>,
     limits: Arc<Mutex<SearchLimits>>,
     /// True while `go infinite` / `go ponder` / a bare `go` is waiting for an external
@@ -284,6 +289,7 @@ impl UciEngine {
             pos: Position::startpos(),
             position_invalid: false,
             tt: Some(tt),
+            histories: Some(crate::history::Histories::new()),
             hash_mb,
             multi_pv: 1,
             worker: None,
@@ -362,6 +368,8 @@ impl UciEngine {
                 if let Some(tt) = self.tt.as_mut() {
                     tt.clear();
                 }
+                // Histories are game state: learning must not leak between games.
+                self.histories = Some(crate::history::Histories::new());
                 self.pos = Position::startpos();
                 self.position_invalid = false;
             }
@@ -666,6 +674,7 @@ impl UciEngine {
         let multi_pv = self.multi_pv;
         let start_instant = Instant::now();
         let (tx, rx) = channel();
+        let mut histories = self.histories.take().unwrap_or_default();
 
         let limits_for_thread = shared_limits.clone();
         let hold_for_thread = hold.clone();
@@ -676,8 +685,12 @@ impl UciEngine {
             .spawn(move || {
             let mut tt = tt;
             let searched = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let mut searcher =
-                    Searcher::new(&mut tt, &stop_for_search, limits_for_thread.clone());
+                let mut searcher = Searcher::new(
+                    &mut tt,
+                    &stop_for_search,
+                    limits_for_thread.clone(),
+                    &mut histories,
+                );
                 searcher.search_root(&mut pos, search_moves, multi_pv, &mut |progress: &SearchProgress| {
                     let elapsed = start_instant.elapsed().as_millis() as u64;
                     let nps = nps_of(progress.nodes, elapsed);
@@ -711,7 +724,7 @@ impl UciEngine {
                         print_bestmove(&result);
                         let _ = std::io::stdout().flush();
                     }
-                    let _ = tx.send((result, tt));
+                    let _ = tx.send((result, tt, histories));
                 }
                 Err(_) => {
                     // Search thread panicked; unblock the GUI with a legal fallback.
@@ -834,9 +847,10 @@ impl UciEngine {
             // If the search already ended while bestmove was held (rare, e.g. hit max_depth
             // territory before the GUI reacted), flush the suppressed result now.
             match worker.done.try_recv() {
-                Ok((result, tt)) => {
+                Ok((result, tt, hist)) => {
                     worker.consumed.store(true, Ordering::Relaxed);
                     self.tt = Some(tt);
+                    self.histories = Some(hist);
                     if !worker.printed.swap(true, Ordering::AcqRel) {
                         print_bestmove(&result);
                         let _ = std::io::stdout().flush();
@@ -964,8 +978,9 @@ impl UciEngine {
         let worker = self.worker.take().unwrap();
         let _ = worker.join.join();
         match worker.done.recv() {
-            Ok((result, tt)) => {
+            Ok((result, tt, hist)) => {
                 self.tt = Some(tt);
+                self.histories = Some(hist);
                 if !worker.printed.swap(true, Ordering::AcqRel) {
                     print_bestmove(&result);
                 }
@@ -978,6 +993,9 @@ impl UciEngine {
                     let (tt, mb) = allocate_tt(self.hash_mb);
                     self.hash_mb = mb;
                     self.tt = Some(tt);
+                }
+                if self.histories.is_none() {
+                    self.histories = Some(crate::history::Histories::new());
                 }
                 if !worker.printed.swap(true, Ordering::AcqRel) {
                     match worker.fallback {

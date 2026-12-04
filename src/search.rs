@@ -126,7 +126,9 @@ pub struct Searcher<'a> {
     /// Butterfly, continuation, and capture histories (see `crate::history`): bounded
     /// gravity-updated tables. Continuation history orders quiet moves by how well they follow
     /// the opponent's previous move; capture history refines ordering inside the SEE bands.
-    hist: crate::history::Histories,
+    /// Borrowed from the engine (UCI) so the tables persist across `go` commands within a
+    /// game and age between searches (`search_root` decays them); `ucinewgame` resets them.
+    hist: &'a mut crate::history::Histories,
     /// Positional progress (ROADMAP_DESIGN §2.3): the side-to-move's root
     /// worst-placed piece, tracked at each iterative-deepening root. Moves of
     /// this piece that improve its PST placement get a bounded ordering bonus.
@@ -206,6 +208,7 @@ impl<'a> Searcher<'a> {
         tt: &'a mut TranspositionTable,
         stop: &'a AtomicBool,
         limits: Arc<Mutex<SearchLimits>>,
+        hist: &'a mut crate::history::Histories,
     ) -> Self {
         let node_cap = match limits.lock() {
             Ok(l) => l.max_nodes,
@@ -219,7 +222,7 @@ impl<'a> Searcher<'a> {
             killers: [[None; 2]; MAX_PLY as usize],
             counters: [[None; 64 * 64]; 2],
             ablate: crate::ablation::mask(),
-            hist: crate::history::Histories::new(),
+            hist,
             progress_piece: None,
             progress_side: WHITE,
             htn_moves: None,
@@ -1724,6 +1727,12 @@ pub fn is_capture(pos: &Position, m: Move) -> bool {
     captured_piece(pos, m).is_some()
 }
 
+/// A leaked, empty history table for tests that build a Searcher directly.
+#[cfg(test)]
+pub(crate) fn leaked_hist() -> &'static mut crate::history::Histories {
+    Box::leak(Box::new(crate::history::Histories::new()))
+}
+
 fn build_lmr_table() -> [[i32; 256]; MAX_PLY as usize + 1] {
     let mut t = [[0i32; 256]; MAX_PLY as usize + 1];
     for (depth, row) in t.iter_mut().enumerate().skip(3) {
@@ -1804,7 +1813,7 @@ mod draw_rule_tests {
             max_depth: depth,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         s.search_root(pos, Some(vec![mv]), 1, &mut |_| {})
     }
 
@@ -1883,7 +1892,7 @@ mod draw_rule_tests {
             max_depth: depth,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         s.search_root(pos, None, 1, &mut |_| {})
     }
 
@@ -1900,7 +1909,7 @@ mod draw_rule_tests {
             max_depth: 2,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let illegal = Move::from_uci("e2e5").expect("parse");
         let r = s.search_root(&mut pos, Some(vec![illegal]), 1, &mut |_| {});
         assert_eq!(
@@ -1924,7 +1933,7 @@ mod draw_rule_tests {
             max_depth: 3,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let named = vec![
             Move::from_uci("a2a3").expect("parse"),
             Move::from_uci("h2h4").expect("parse"),
@@ -1963,7 +1972,7 @@ mod draw_rule_tests {
         });
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut searcher = Searcher::new(&mut tt, &stop, limits);
+        let mut searcher = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let _ = searcher.search(&mut pos, 2, -100, -99, 1, None);
         assert!(
             searcher.nodes() > 1,
@@ -1993,7 +2002,7 @@ mod draw_rule_tests {
         let mut tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut searcher = Searcher::new(&mut tt, &stop, limits);
+        let mut searcher = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         searcher.null_move_search = true;
         let _ = searcher.search(&mut pos, 0, -INF_SCORE, INF_SCORE, 1, None);
         assert!(
@@ -2044,7 +2053,7 @@ mod draw_rule_tests {
                 max_depth: 1,
                 ..SearchLimits::default()
             }));
-            let mut s = Searcher::new(&mut tt, &stop, limits);
+            let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
             s.search_root(&mut pos, Some(vec![check]), 1, &mut |_| {})
         };
         assert_eq!(r.best_move, check);
@@ -2064,7 +2073,7 @@ mod draw_rule_tests {
             max_depth: 2,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let mut progress = Vec::new();
         let r = s.search_root(&mut pos, Some(vec![pawn_move]), 2, &mut |p| {
             progress.push(p.clone());
@@ -2087,7 +2096,7 @@ mod draw_rule_tests {
             max_depth: 1,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let r = s.search_root(&mut pos, None, 2, &mut |_| {});
         assert!(r.score_cp > DRAW_SCORE, "positive score was lost: {r:?}");
     }
@@ -2111,7 +2120,7 @@ mod draw_rule_tests {
                 max_depth: 1,
                 ..SearchLimits::default()
             }));
-            let mut s = Searcher::new(&mut tt, &stop, limits);
+            let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
             let capture = Move::from_uci("e7d7").expect("capture");
             let r = s.search_root(&mut pos, Some(vec![capture]), 2, &mut |_| {});
             assert_eq!(r.best_move, capture);
@@ -2143,7 +2152,7 @@ mod draw_rule_tests {
 
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let _ = s.search(&mut pos, 1, MATE_BOUND, MATE_BOUND + 1, 0, None);
         assert!(
             s.nodes() > 1,
@@ -2160,7 +2169,7 @@ mod draw_rule_tests {
         let mut tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let mut claim =
             Position::from_fen("8/6p1/6p1/6B1/6rP/1k4K1/4q3/8 w - - 99 40").expect("claim fen");
         assert_eq!(s.quiesce(&mut claim, -INF_SCORE, INF_SCORE, 1), DRAW_SCORE);
@@ -2221,7 +2230,7 @@ mod queen_trap_tests {
             max_depth: depth,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         s.search_root(&mut pos, None, 1, &mut |_| {})
     }
 
@@ -2233,7 +2242,7 @@ mod queen_trap_tests {
             max_depth: 1,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let sp = s.static_eval(&pos);
         let q = s.quiesce(&mut pos, -MATE_BOUND, MATE_BOUND, 0);
         (sp, q)
@@ -2400,7 +2409,7 @@ mod queen_trap_tests {
             max_depth: depth,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         s.search_root(&mut pos, Some(only), 1, &mut |_| {}).score_cp
     }
 
@@ -2448,7 +2457,7 @@ mod queen_trap_tests {
             max_depth: 3,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let sp = s.static_eval(&pos);
         let beta = sp - 200;
         let score = s.search(&mut pos, 1, beta - 1, beta, 0, None);
@@ -2470,7 +2479,7 @@ mod queen_trap_tests {
             max_depth: 3,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let sp = s.static_eval(&pos);
         let beta = sp - 500;
         let score = s.search(&mut pos, 3, beta - 1, beta, 0, None);
@@ -2626,7 +2635,7 @@ mod queen_trap_tests {
             max_depth: 2,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let illegal = Move::from_uci("e2e5").expect("parse");
         let r = s.search_root(&mut pos, Some(vec![illegal]), 1, &mut |_| {});
         assert_eq!(r.best_move, Move::NULL);
@@ -2646,7 +2655,7 @@ mod progress_tests {
             max_depth: 1,
             ..SearchLimits::default()
         }));
-        let s = Searcher::new(tt, stop, limits);
+        let s = Searcher::new(tt, stop, limits, leaked_hist());
         (TranspositionTable::new(0), s)
     }
 
@@ -2834,7 +2843,7 @@ mod progress_tests {
     fn winning_capture_outranks_a_maximal_history_quiet() {
         // White Ne3 takes an undefended pawn on d5; the king's d1 move is quiet.
         let pos = Position::from_fen("4k3/8/8/3p4/8/4N3/8/4K3 w - - 0 1").expect("fen");
-        let (_drop, mut s) = searcher();
+        let (_drop, s) = searcher();
         let capture = Move::from_uci("e3d5").expect("parse");
         let quiet = Move::from_uci("e1d1").expect("parse");
         s.hist.butterfly[WHITE][4 * 64 + 3] = 100_000;
@@ -2906,7 +2915,7 @@ mod progress_tests {
         let prev = Move::from_uci("h7h5").expect("parse");
         let e4 = Move::from_uci("e2e4").expect("parse");
         let d4 = Move::from_uci("d2d4").expect("parse");
-        let (_drop, mut s) = searcher();
+        let (_drop, s) = searcher();
         let pk = crate::history::prev_move_key(&pos, prev).expect("prev key");
         let e4k = crate::history::move_key_of(&pos, e4).expect("e4 key");
         let d4k = crate::history::move_key_of(&pos, d4).expect("d4 key");
@@ -2937,7 +2946,7 @@ mod progress_tests {
         let pos = Position::from_fen("4k3/8/2p5/3p2P1/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
         let win = Move::from_uci("f3g5").expect("parse");
         let lose = Move::from_uci("c3d5").expect("parse");
-        let (_drop, mut s) = searcher();
+        let (_drop, s) = searcher();
         assert!(
             static_exchange_eval(&pos, win) >= 0,
             "Nf3xg5 must be a winning exchange"
@@ -2967,7 +2976,7 @@ mod progress_tests {
         let pos2 = Position::from_fen("4k3/8/8/3p2p1/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
         let a = Move::from_uci("c3d5").expect("parse");
         let b = Move::from_uci("f3g5").expect("parse");
-        let (_drop, mut s2) = searcher();
+        let (_drop, s2) = searcher();
         assert_eq!(
             static_exchange_eval(&pos2, a),
             static_exchange_eval(&pos2, b),
@@ -3101,7 +3110,7 @@ mod progress_tests {
         let win = Move::from_uci("f3g5").expect("parse");
         let lose = Move::from_uci("c3d5").expect("parse");
         let quiet = Move::from_uci("g5g6").expect("parse");
-        let (_drop, mut s) = searcher();
+        let (_drop, s) = searcher();
         // Extreme quiet history: butterfly max, continuation max.
         s.hist.butterfly[WHITE][(38) * 64 + 46] = crate::history::BUTTERFLY_CAP;
         let pk = crate::history::prev_move_key(&pos, prev).expect("prev key");
@@ -3157,7 +3166,7 @@ mod progress_tests {
         let cap_b = Move::from_uci("e5d4").expect("parse");
         let quiet_a = Move::from_uci("e1d1").expect("parse");
         let quiet_b = Move::from_uci("e8d8").expect("parse");
-        let (_drop, mut s) = searcher();
+        let (_drop, s) = searcher();
         // Mirrored butterfly values (side-swapped, sq ^ 56).
         s.hist.butterfly[WHITE][20 * 64 + 35] = 70_000;
         s.hist.butterfly[BLACK][36 * 64 + 27] = 70_000;
@@ -3194,7 +3203,7 @@ mod progress_tests {
                 max_depth: 4,
                 ..SearchLimits::default()
             }));
-            let mut s = Searcher::new(tt, stop, limits);
+            let mut s = Searcher::new(tt, stop, limits, leaked_hist());
             let mut pos = Position::from_fen(
                 "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 1",
             )
@@ -3224,6 +3233,65 @@ mod progress_tests {
             s.hist.butterfly_get(BLACK, 137),
             500,
             "the table is aged by one generation at search start"
+        );
+    }
+
+    /// Persistence across searches on one table (the UCI engine hands the SAME table to
+    /// consecutive `go` commands and resets it only on `ucinewgame`): learning from the
+    /// first search survives into the next, aged by one generation — the second search
+    /// here is depth 1 and performs no cutoff updates, so the butterfly sum must come out
+    /// exactly halved, not cleared and not re-learned.
+    #[test]
+    fn histories_persist_and_age_across_searches_on_a_shared_table() {
+        let tt = Box::leak(Box::new(TranspositionTable::new(4)));
+        let stop: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
+        let mut hist = crate::history::Histories::new();
+        let limits = Arc::new(Mutex::new(SearchLimits {
+            max_depth: 4,
+            ..SearchLimits::default()
+        }));
+        let mut s = Searcher::new(tt, stop, limits, &mut hist);
+        // A tactical position where cutoffs at ply >= 1 are certain to occur.
+        let mut pos =
+            Position::from_fen("r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 1")
+                .expect("fen");
+        let _ = s.search_root(&mut pos, None, 1, &mut |_| {});
+        let sum: i64 = s
+            .hist
+            .butterfly
+            .iter()
+            .flat_map(|r| r.iter())
+            .map(|&v| v as i64)
+            .sum();
+        assert!(
+            sum > 0,
+            "the first search must leave learning behind (sum {sum})"
+        );
+        drop(s);
+        // Expected after one aging generation: every entry halved, truncating toward zero.
+        let expected: i64 = (0..2)
+            .flat_map(|side| hist.butterfly[side].iter())
+            .map(|&v| (v / 2) as i64)
+            .sum();
+        // Second search on the same table, depth 1: aging only (no cutoffs possible).
+        let limits = Arc::new(Mutex::new(SearchLimits {
+            max_depth: 1,
+            ..SearchLimits::default()
+        }));
+        let mut s2 = Searcher::new(tt, stop, limits, &mut hist);
+        let mut quiet = Position::from_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1").expect("fen");
+        let _ = s2.search_root(&mut quiet, None, 1, &mut |_| {});
+        let sum2: i64 = s2
+            .hist
+            .butterfly
+            .iter()
+            .flat_map(|r| r.iter())
+            .map(|&v| v as i64)
+            .sum();
+        assert_eq!(
+            sum2, expected,
+            "the table persists between searches and is aged by exactly one generation \
+             (not cleared, not re-learned)"
         );
     }
 }

@@ -307,7 +307,12 @@ fn mate_distance_is_stable_when_the_table_is_reused() {
             max_depth: depth,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(tt, &stop, limits);
+        let mut s = Searcher::new(
+            tt,
+            &stop,
+            limits,
+            Box::leak(Box::new(flawless::history::Histories::new())),
+        );
         s.search_root(pos, None, 1, &mut |_| {}).score_cp
     }
 
