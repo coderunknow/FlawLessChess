@@ -231,7 +231,7 @@ fn cmd_bench() {
     flawless::out_line!("  bench_signature: {signature:016x}");
     flawless::out_line!("  nodes_total: {total_nodes}");
     flawless::out_line!(
-        "  config: name=bench depth={DEPTH} positions={} threads=1 hash_mb=16 tt_entries=16M",
+        "  config: name=bench depth={DEPTH} positions={} threads=1 hash_mb=16 tt_entries=2097152",
         positions.len()
     );
 }

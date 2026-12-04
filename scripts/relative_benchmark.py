@@ -511,13 +511,16 @@ def run_benchmark(args: argparse.Namespace) -> int:
     # Validate BOTH masks before anything is started (unknown terms are refused).
     candidate_terms = effective_module_terms(candidate_modules)
     baseline_terms = effective_module_terms(baseline_modules)
-    if args.baseline_mode == "same-commit" and os.environ.get("FLAWLESS_ABLATE", "").strip():
-        # The same-commit baseline is pinned to the empty ablation mask, so a non-empty
-        # ablation would change the candidate's ABLATION as well as its module mask and the
-        # comparison could no longer isolate the module.
+    if os.environ.get("FLAWLESS_ABLATE", "").strip():
+        # Each engine process inherits the runner environment unless overridden, and a
+        # pinned baseline has no override: a runner-level FLAWLESS_ABLATE would silently
+        # change what the baseline executes (milestone baselines A and B read the
+        # variable) while the manifest records no ablation. Refuse instead of recording
+        # an identity that does not describe the process that ran.
         raise SystemExit(
-            "the same-commit comparison refuses a non-empty FLAWLESS_ABLATE: the baseline is "
-            "pinned to the empty ablation mask, so the two sides would differ in more than the module"
+            "a benchmark run refuses a non-empty FLAWLESS_ABLATE in the runner environment: "
+            "it would reach the engine processes unnoticed (the same-commit comparison is "
+            "pinned to the empty ablation mask, and a pinned baseline inherits the runner's)"
         )
     out = Path(args.out).resolve()
     if out.exists():

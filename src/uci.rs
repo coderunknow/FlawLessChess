@@ -351,6 +351,9 @@ impl UciEngine {
                 let _ = std::io::stdout().flush();
             }
             "isready" => {
+                // One-time engine initialization that must not happen inside a
+                // search deadline: the KPK table build (see `kpk::warm_up`).
+                crate::kpk::warm_up();
                 crate::out_line!("readyok");
                 let _ = std::io::stdout().flush();
             }

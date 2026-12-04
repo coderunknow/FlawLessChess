@@ -2409,3 +2409,40 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
 - Gates at the benchmark commit `d9d0259`: fmt clean; clippy `-D warnings` clean; Rust tests 292 passed / 0 failed
   (158 lib incl. 19 KPK + 2 SHA-256 + TT regression), Python suites 103/103 (relative_benchmark) + full tooling set.
 
+### Review round (2026-12-03, CodeRabbit on PR #11)
+
+- CodeRabbit reviewed at `4e9f1e5`: **1 Major, 11 Minor**. Copilot/qodo/Codex were quota- or
+  billing-blocked (recorded; never retried beyond the documented policy).
+- **Major — KPK overlay outranked its own realized promotion.** `search_score` scored wins just
+  below `MATE_BOUND`, so the static eval preferred "shuffle the king" over playing the verified
+  promotion: `8/4P3/8/8/7k/8/8/K7 w` at depth 1 played `a1b1` instead of `e7e8q` (reproduced with
+  a synchronous UCI driver). Fix: wins score `WIN_OVERLAY_BASE − (plies − 1)` = 500-based, strictly
+  below the realized promotion material (queen won minus any recapture), preserving faster-win
+  preference. Regression tests: `win_overlay_never_outranks_its_own_promotion` (including the
+  value-of-delaying property) and `search_promotes_instead_of_shuffling_the_king` (depth-1 bestmove
+  is `e7e8q`). KPK suite 21/21.
+- **Warm-up regression caught by the suite (root-caused, not papered over).** The Minor fix "build
+  the KPK table at `isready`, not inside a search deadline" initially made the engine abort under
+  the protocol regression tests' 50 MB address limits: the builder's growth allocations abort the
+  process on refusal. Three probe designs were tried (single `try_reserve` block; `black_box`
+  guard; single `alloc_zeroed` block) — all unreliable (allocator/layout effects let a big probe
+  "succeed" while the build's real 4 MB steps then die; measured build peak growth ≈ 60 MB).
+  Final fix: a chunked hold-and-release memory rehearsal (16 × 4 MiB zeroed, the build's actual
+  allocation class) with graceful skip → lazy build stays intact; a warm-up can never abort the
+  engine. Verified: 51/51 protocol_regressions, full Rust suite 296 passed / 0 failed.
+- **Minors fixed:** `material_is_kpk` per-color king counts (mirrors the move generator); `assert`
+  that promotion wins fit the 16-bit ply encoding; `isready` warm-up with the rehearsal above;
+  `kpk_dump` header documents all 7 columns; `kpk_verify.py` fails on duplicate rows and on
+  verdict tags outside {W, D}; pinned relative-benchmark runs refuse a non-empty `FLAWLESS_ABLATE`
+  in the inherited environment (any run mode); `texel_fit.py` `opponent_class` counts the engine
+  names the harness actually logs ('candidate'/'baseline'); fingerprint config string spells out
+  `tt_entries=2097152`; `build.rs` reruns on `tests/` and `examples/` changes.
+- **Revalidation after the fixes:** `kpk_dump` → `scripts/kpk_verify.py` (hardened): independent
+  enumeration 662,704 = dump (0 missing / 0 spurious), compared 662,704 against the
+  python-chess-based oracle: **0 verdict mismatches, 0 ply mismatches**; terminal statistics
+  unchanged (promotion edges 104,672; recapture 3,008; promo wins 101,664; stalemate squares 4;
+  geometric rule 0; retrograde 34 rounds; 445,128 win states, max distance 38).
+- **Gates at the review-fix commit:** fmt clean; clippy `-D warnings` clean; Rust 296 passed /
+  0 failed (no-fail-fast); Python suites 42/42 (after restoring the sandbox: `pyyaml` in the venv,
+  unshallowing the clone — the review sandbox had a shallow `.git/shallow` that hid pre-`ced0fc2`
+  history from `test_workflow_concurrency`).

@@ -164,7 +164,13 @@ def main():
         color = chess.BLACK if pb == "1" else chess.WHITE
         board.set_piece_at(int(p), chess.Piece(chess.PAWN, color))
         board.turn = chess.WHITE if stm == "0" else chess.BLACK
-        boards[key(board)] = (tag, int(plies), board.fen(), board.is_valid())
+        k = key(board)
+        if k in boards:
+            raise SystemExit(
+                f"duplicate state row in dump: {wk} {bk} {p} {stm} {pb} (a conflicting "
+                "second row must not overwrite the first)"
+            )
+        boards[k] = (tag, int(plies), board.fen(), board.is_valid())
 
     print("positions:", len(boards), file=sys.stderr)
     invalid = [k for k, v in boards.items() if not v[3]]
@@ -304,6 +310,8 @@ def main():
             continue
         compared += 1
         ref = verdict.get(k, DRAW)
+        if tag not in ("W", "D"):
+            raise SystemExit(f"unexpected dump tag {tag!r} at {fen}: only W and D are accepted")
         got = WIN if tag == "W" else DRAW
         if ref != got:
             bad += 1

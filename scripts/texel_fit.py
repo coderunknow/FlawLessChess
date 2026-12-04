@@ -77,11 +77,13 @@ def include_game(rec):
 def opponent_class(rec):
     """Label-source class of one game: `selfplay` (Flawless vs Flawless — the clean-label
     subset), `vs_other` (one Flawless and one other engine — mixed-opponent labels add noise
-    to the outcome), `other_vs_other` (neither side is Flawless)."""
+    to the outcome), `other_vs_other` (neither side is Flawless). `scripts/relative_benchmark.py`
+    names its two Flawless processes `candidate` and `baseline`, so those names count too."""
     w = rec.get("white", "").lower()
     b = rec.get("black", "").lower()
-    w_f = "flawless" in w
-    b_f = "flawless" in b
+    flawless_names = ("flawless", "candidate", "baseline")
+    w_f = any(n in w for n in flawless_names)
+    b_f = any(n in b for n in flawless_names)
     if w_f and b_f:
         return "selfplay"
     if w_f or b_f:

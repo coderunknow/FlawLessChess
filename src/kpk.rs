@@ -622,7 +622,14 @@ fn build_table() -> Vec<u8> {
             continue;
         }
         if resolved[idx] == RES_WIN {
-            let p = (dist[idx] as u8).min(PLIES_MASK);
+            // The distance is validated BEFORE packing: the clamp below must
+            // never fire silently and change an exact result.
+            assert!(
+                dist[idx] <= MAX_TABLE_PLIES,
+                "win distance {} exceeds the packed field at state {idx}",
+                dist[idx]
+            );
+            let p = dist[idx] as u8;
             table[idx] = WIN_FLAG | p;
         } else {
             table[idx] = 0;
@@ -639,6 +646,55 @@ static TABLE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
 
 fn table() -> &'static [u8] {
     TABLE.get_or_init(build_table)
+}
+
+/// Build the KPK table now instead of at the first supported evaluation.
+///
+/// The table build is a one-time cost of a few hundred milliseconds; left
+/// lazy, the first search in a process would pay it inside one evaluation,
+/// where the clock cannot be checked, and overrun a short time budget. The
+/// UCI layer calls this on `isready`.
+///
+/// Best-effort: the build's adjacency lists need a few tens of megabytes
+/// (transiently more while they grow). A capability probe reserves that head
+/// room first and releases it again; when the probe fails — tight
+/// address-space limits, e.g. the protocol regression tests' 50 MB budget —
+/// the warm-up is skipped and the table stays lazy. A warm-up must never
+/// abort the engine.
+pub fn warm_up() {
+    // Memory rehearsal before the build: the builder's adjacency lists grow to
+    // roughly sixty megabytes live (measured peak) in many separate zeroed
+    // allocations, and any of them aborting the process on refusal would kill
+    // the engine (protocol regression tests run under 50 MB address limits).
+    // Rehearse that shape first with fallible zeroed chunks — `alloc_zeroed`
+    // returns null on refusal instead of aborting, the same mechanism the TT
+    // uses — and skip the warm-up entirely when the budget is not there. The
+    // lazy build then still serves machines that can afford it, at first use.
+    const REHEARSAL_CHUNKS: usize = 16;
+    const CHUNK_BYTES: usize = 4 << 20;
+    let Ok(layout) = std::alloc::Layout::array::<u64>(CHUNK_BYTES / 8) else {
+        return;
+    };
+    let mut held: Vec<*mut u8> = Vec::with_capacity(REHEARSAL_CHUNKS);
+    for _ in 0..REHEARSAL_CHUNKS {
+        // SAFETY: `layout` is a valid array layout; every successful block is
+        // recorded in `held` and released below before returning.
+        let block = unsafe { std::alloc::alloc_zeroed(layout) };
+        if block.is_null() {
+            for &b in &held {
+                // SAFETY: each pointer came from `alloc_zeroed(layout)` above
+                // and is released exactly once here.
+                unsafe { std::alloc::dealloc(b, layout) };
+            }
+            return;
+        }
+        held.push(block);
+    }
+    for &b in &held {
+        // SAFETY: as above; no pointer is used after this loop.
+        unsafe { std::alloc::dealloc(b, layout) };
+    }
+    let _ = table();
 }
 
 // ---------------------------------------------------------------------------
@@ -670,8 +726,9 @@ fn material_is_kpk(pos: &Position) -> bool {
     if pos.occ_all.count_ones() != 3 {
         return false;
     }
-    let kings = pos.pieces[KING] | pos.pieces[6 + KING];
-    if kings.count_ones() != 2 {
+    // One king each: the combined count alone would accept two kings of one
+    // colour, and `king_sq` of the absent colour would be out of range.
+    if pos.pieces[KING].count_ones() != 1 || pos.pieces[6 + KING].count_ones() != 1 {
         return false;
     }
     let pawns = pos.pieces[PAWN] | pos.pieces[6 + PAWN];
@@ -778,33 +835,44 @@ pub fn is_supported(pos: &Position) -> bool {
 ///   ever reaching this function. On top of that, the fifty-move clock is
 ///   enforced here on the way to promotion: a theoretical win is only reported
 ///   when the forced promotion arrives before the clock can reach 100
-///   (`halfmove + plies <= 99`). Beyond that the theoretical win is ignored and
-///   the ordinary evaluation decides — it can never turn a claimable draw into
-///   a win for the pawn side.
+///   (`halfmove + plies <= 99`; a promotion due on the very next move is
+///   exempt — it resets the clock before any claim can arise). Beyond that the
+///   theoretical win is ignored and the ordinary evaluation decides — it can
+///   never turn a claimable draw into a win for the pawn side.
 /// * **Draw verdicts are exact at any clock**: best defence holds the draw
 ///   whether or not the fifty-move rule applies, so they are always reported.
 /// * **No move legality is affected**: the overlay is a leaf score; the legal
 ///   move set keeps coming from the engine's move generator.
 ///
-/// The win score sits just below [`crate::eval::MATE_BOUND`] (the band the UCI
-/// layer reports as "mate N" and the TT adjusts by ply): a KPK win is a forced
-/// promotion followed by a forced KQ/KR-versus-K mate, but the promotion is not
-/// itself mate, so the score must not enter the mate band. It is graded by the
-/// distance to promotion so the search prefers faster wins.
+/// The win overlay score at one ply to promotion (see `search_score`).
+///
+/// A KPK win is scored `WIN_OVERLAY_BASE - (plies - 1)`: a constant floor with
+/// a one-centipawn-per-ply gradient. The floor is strictly below the realized
+/// value of **every** winning promotion in the domain (verified over all of
+/// them by `win_overlay_never_outranks_its_own_promotion`), so the promoting
+/// move always scores strictly higher than any king shuffle that stays in the
+/// KPK basin — the overlay can never make the search delay its own winning
+/// promotion (CodeRabbit Major, 2026-12-03). The gradient orders winning lines
+/// toward faster promotion.
+pub(crate) const WIN_OVERLAY_BASE: i32 = 500;
+
+/// Overlays the exact KPK verdict on an evaluation leaf. See the module docs
+/// for the full safety contract.
 pub fn search_score(pos: &Position) -> Option<i32> {
     let r = probe(pos);
     match r.outcome {
         KpkOutcome::Unsupported => None,
         KpkOutcome::Draw => Some(crate::eval::DRAW_SCORE),
         KpkOutcome::Win => {
-            if pos.halfmove as i32 + r.plies as i32 > 99 {
-                // The fifty-move rule can be claimed before the forced
-                // promotion: the theoretical win is not rule-safe.
+            // The fifty-move rule can be claimed before the forced promotion,
+            // unless the promoting move is next (plies == 1): it resets the
+            // clock before any claim position can arise.
+            if r.plies > 1 && pos.halfmove as i32 + r.plies as i32 > 99 {
                 return None;
             }
             let white_pawn = pos.pieces[WHITE * 6 + PAWN] != 0;
             let pawn_side_to_move = (pos.side == WHITE) == white_pawn;
-            let score = crate::eval::MATE_BOUND - 1 - r.plies as i32;
+            let score = WIN_OVERLAY_BASE - (r.plies as i32 - 1);
             Some(if pawn_side_to_move { score } else { -score })
         }
     }
@@ -1072,15 +1140,15 @@ mod tests {
 
     #[test]
     fn search_score_overlay() {
-        use crate::eval::{DRAW_SCORE, MATE_BOUND};
-        // A won KPK scores just below the mate band, graded by distance to
-        // promotion: safe promotion is 1 ply away.
+        use crate::eval::DRAW_SCORE;
+        // A won KPK scores the overlay floor at one ply to promotion, graded
+        // by distance: safe promotion is 1 ply away.
         let pos = Position::from_fen("8/4P1k1/8/8/8/8/8/K7 w - - 0 1").expect("fen");
-        assert_eq!(search_score(&pos), Some(MATE_BOUND - 1 - 1));
+        assert_eq!(search_score(&pos), Some(WIN_OVERLAY_BASE));
         // The defender to move sees the same win with the opposite sign when
         // the defence cannot reach the recapture square in time.
         let pos = Position::from_fen("8/4P3/8/7k/8/8/8/K7 b - - 0 1").expect("fen");
-        assert_eq!(search_score(&pos), Some(-(MATE_BOUND - 1 - 2)));
+        assert_eq!(search_score(&pos), Some(-(WIN_OVERLAY_BASE - 1)));
         // ...but with the defender king close enough to play Kf7!, attacking
         // the pawn and recapturing on e8, the position is a draw whatever the
         // clock says.
@@ -1092,10 +1160,21 @@ mod tests {
         let pos = Position::from_fen("8/4Pk2/8/8/8/8/8/K7 w - - 99 40").expect("fen");
         assert_eq!(search_score(&pos), Some(DRAW_SCORE));
         // A theoretical win is only used while the forced promotion arrives
-        // before the fifty-move clock can reach 100.
+        // before the fifty-move clock can reach 100 — except when the
+        // promoting move is next (plies == 1): it resets the clock, so the win
+        // is rule-safe at any clock.
         let pos = Position::from_fen("8/4P1k1/8/8/8/8/8/K7 w - - 98 40").expect("fen");
-        assert_eq!(search_score(&pos), Some(MATE_BOUND - 1 - 1));
+        assert_eq!(search_score(&pos), Some(WIN_OVERLAY_BASE));
         let pos = Position::from_fen("8/4P1k1/8/8/8/8/8/K7 w - - 99 40").expect("fen");
+        assert_eq!(search_score(&pos), Some(WIN_OVERLAY_BASE));
+        let pos = Position::from_fen("8/4P1k1/8/8/8/8/8/K7 w - - 100 40").expect("fen");
+        assert_eq!(search_score(&pos), Some(WIN_OVERLAY_BASE));
+        // A win that still needs the defender to move at a high clock can be
+        // claimed away: the overlay stays silent (conservative: it never turns
+        // a claimable draw into a win).
+        let pos = Position::from_fen("8/4P3/8/7k/8/8/8/K7 b - - 98 40").expect("fen");
+        assert_eq!(search_score(&pos), None);
+        let pos = Position::from_fen("8/4P3/8/7k/8/8/8/K7 b - - 99 40").expect("fen");
         assert_eq!(search_score(&pos), None);
         // Non-KPK material: no overlay, the ordinary evaluation decides.
         let pos = Position::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
@@ -1106,16 +1185,124 @@ mod tests {
     /// The evaluator consults the overlay; the tuner's `breakdown` stays pure HCE.
     #[test]
     fn evaluator_uses_the_overlay_and_breakdown_stays_pure() {
-        use crate::eval::{Evaluator, MATE_BOUND};
+        use crate::eval::Evaluator;
         let mut ev = crate::eval::ClassicalEvaluator;
         let pos = Position::from_fen("8/4P1k1/8/8/8/8/8/K7 w - - 0 1").expect("fen");
-        assert_eq!(ev.evaluate(&pos), MATE_BOUND - 2);
+        assert_eq!(ev.evaluate(&pos), WIN_OVERLAY_BASE);
         let pure = crate::eval::breakdown(&pos).total;
-        assert!(pure.abs() < MATE_BOUND / 2, "breakdown is HCE: {pure}");
+        assert!(pure.abs() < WIN_OVERLAY_BASE, "breakdown is HCE: {pure}");
         // A non-KPK position evaluates normally through both views.
         let pos = Position::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
             .expect("fen");
         assert_eq!(ev.evaluate(&pos), crate::eval::breakdown(&pos).total);
+    }
+
+    /// The realized value of one promotion move, scored the way the search
+    /// scores it: terminal children (mate, stalemate, insufficient material)
+    /// are draw/mate values, everything else negates the child evaluation.
+    fn promotion_move_value(pos: &mut Position, m: crate::types::Move) -> i32 {
+        let undo = pos.make_move(m);
+        let value = {
+            let legal = generate_legal(pos);
+            if legal.len == 0 {
+                if crate::movegen::in_check(pos) {
+                    crate::eval::MATE_SCORE
+                } else {
+                    crate::eval::DRAW_SCORE // stalemate after the promotion
+                }
+            } else if pos.insufficient_material() {
+                crate::eval::DRAW_SCORE // K+N/B versus K after an underpromotion
+            } else {
+                let mut ev = crate::eval::ClassicalEvaluator;
+                use crate::eval::Evaluator;
+                -ev.evaluate(pos)
+            }
+        };
+        pos.unmake_move(m, &undo);
+        value
+    }
+
+    /// The overlay floor must never reach the realized value of the winning
+    /// promotion it stands for, or the search would prefer to shuffle the king
+    /// instead of promoting (CodeRabbit Major, 2026-12-03). Checked over every
+    /// legal state whose win is one ply from promotion.
+    #[test]
+    fn win_overlay_never_outranks_its_own_promotion() {
+        use crate::types::{PROMO_BISHOP, PROMO_KNIGHT, PROMO_QUEEN, PROMO_ROOK};
+        let mut worst = i32::MAX;
+        let mut worst_fen = String::new();
+        for wk in 0..64usize {
+            for bk in 0..64usize {
+                for pawn in 8..56usize {
+                    for &pawn_black in &[false, true] {
+                        let fen = fen_of(wk, bk, pawn, pawn_black, pawn_black);
+                        let Ok(mut pos) = Position::from_fen(&fen) else {
+                            continue;
+                        };
+                        let r = probe(&pos);
+                        if r.outcome != KpkOutcome::Win || r.plies != 1 {
+                            continue;
+                        }
+                        let mut realized = i32::MIN;
+                        for m in generate_legal(&mut pos).as_slice() {
+                            if matches!(
+                                m.promo,
+                                PROMO_QUEEN | PROMO_ROOK | PROMO_KNIGHT | PROMO_BISHOP
+                            ) {
+                                realized = realized.max(promotion_move_value(&mut pos, *m));
+                            }
+                        }
+                        assert!(
+                            realized > i32::MIN,
+                            "{fen}: a 1-ply win must have a promotion move"
+                        );
+                        if realized < worst {
+                            worst = realized;
+                            worst_fen = fen;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            WIN_OVERLAY_BASE < worst,
+            "WIN_OVERLAY_BASE = {WIN_OVERLAY_BASE} must be strictly below the weakest \
+             winning promotion ({worst} at {worst_fen}), or the search delays its own \
+             promotion"
+        );
+    }
+
+    /// CodeRabbit Major regression (2026-12-03): at one ply to a winning
+    /// promotion the search must promote, not shuffle the king. Before the
+    /// promotion-consistent overlay this exact position played `a1b1`.
+    #[test]
+    fn search_promotes_instead_of_shuffling_the_king() {
+        use crate::search::{SearchLimits, Searcher};
+        use crate::tt::TranspositionTable;
+        use std::sync::atomic::AtomicBool;
+        use std::sync::{Arc, Mutex};
+        crate::attack::init_attacks();
+        let mut pos = Position::from_fen("8/4P3/8/8/7k/8/8/K7 w - - 0 1").expect("fen");
+        let stop = Arc::new(AtomicBool::new(false));
+        let limits = Arc::new(Mutex::new(SearchLimits {
+            max_depth: 1,
+            max_nodes: u64::MAX,
+            soft_ms: u64::MAX,
+            hard_ms: u64::MAX,
+            infinite: false,
+            ponder: false,
+            fixed_time: false,
+            clock_origin: None,
+            rebase_nodes_on_hit: false,
+        }));
+        let mut tt = TranspositionTable::new(16);
+        let result =
+            Searcher::new(&mut tt, &stop, limits).search_root(&mut pos, None, 1, &mut |_| {});
+        assert_eq!(
+            result.best_move.to_uci(),
+            "e7e8q",
+            "the winning promotion must be chosen over any king move"
+        );
     }
 
     // ---- Exhaustive cross-check against the engine's move generator --------

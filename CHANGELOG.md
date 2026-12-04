@@ -418,3 +418,26 @@ Product name: FlawLessChess. UCI engine name: Flawless. Cargo package: `flawless
   config) alongside the preserved legacy bench signature; ENGINE-9 identity registered.
 - Add: Texel dataset/objective validation tooling (label-source reporting, self-play corpus
   option, unbounded-fit diagnostic) — validation only; default evaluation weights unchanged.
+
+## [Unreleased] — review fixes (2026-12-03)
+
+### Fixed
+- **KPK win overlay vs promotion value (review Major):** wins now score `500 − (plies − 1)`
+  instead of just below `MATE_BOUND`, so a verified promotion (material won minus any recapture)
+  always outranks delaying it; the search promotes instead of shuffling the winning king
+  (`8/4P3/8/8/7k/8/8/K7 w` depth 1 now plays `e7e8q`). Added regression tests for the
+  value-of-delaying property and the depth-1 bestmove.
+- **Fifty-move edge in the overlay:** a win realized on the very next ply applies at any
+  halfmove counter; wins of two plies or more drop out only when `halfmove + plies > 99`.
+- **`isready` warm-up can no longer abort the engine:** the KPK table build moved out of the
+  first search deadline (deadline-overrun review item) behind a chunked memory rehearsal that
+  degrades to the lazy build under tight address-space limits (protocol regression tests'
+  50 MB budget).
+- `material_is_kpk` counts one king per color, matching the move generator's legality.
+- Pinned relative-benchmark runs refuse a non-empty `FLAWLESS_ABLATE` in the inherited
+  environment in every run mode (not just same-commit), so pinned comparisons cannot silently
+  run ablated engines.
+- `texel_fit.py` `opponent_class` recognizes the 'candidate'/'baseline' engine names the harness
+  logs. Evidence fingerprint config string reports `tt_entries=2097152` exactly. `build.rs`
+  reruns when `tests/` or `examples/` change. `kpk_dump` documents all seven columns;
+  `kpk_verify.py` rejects duplicate rows and verdict tags outside {W, D}.

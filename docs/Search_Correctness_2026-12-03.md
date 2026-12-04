@@ -147,17 +147,24 @@ evaluation (the tuner's `breakdown` stays pure HCE):
 * rule-based draws are decided in `search()` *before* the evaluator runs
   (insufficient material, repetition, fifty-move/claimable draw) and are never
   overridden;
-* a theoretical win is only used while the forced promotion arrives before the
-  fifty-move clock can reach 100 (`halfmove + plies <= 99`) — beyond that the
-  ordinary evaluation decides, and a theoretical win can never turn a
-  claimable draw into a win;
+* a theoretical win of two plies or more is only used while the forced
+  promotion arrives before the fifty-move clock can reach 100
+  (`plies > 1 && halfmove + plies > 99` drops it) — beyond that the ordinary
+  evaluation decides, and a theoretical win can never turn a claimable draw
+  into a win; a win realized on the very next ply applies at any counter,
+  since making the move ends the game before a claim could matter;
 * draw verdicts are exact at any clock and always reported;
-* the win score sits just below `MATE_BOUND` (the "mate N" band), graded by
-  distance to promotion so faster wins are preferred;
+* a win scores `WIN_OVERLAY_BASE − (plies − 1)` centipawns (base 500), graded
+  by distance to promotion so faster wins are preferred. The base sits
+  strictly below the material value of the realized promotion: the verified
+  promotion plan must always outrank the score of delaying it, so the search
+  promotes the pawn instead of shuffling the winning king. (Review found the
+  original scale — just below `MATE_BOUND` — failed exactly this property at
+  depth 1; the promotion-preferring behavior is a tested regression now.)
 * no move legality is affected — the legal move set keeps coming from the
   engine's move generator.
 
-**Tests.** 19 unit tests in `src/kpk.rs` (semantic regressions with
+**Tests.** 21 unit tests in `src/kpk.rs` (semantic regressions with
 hand-verified lines, symmetries, geometry, overlay contract) plus
 `successors_match_engine_movegen_on_every_legal_state`: the solver's successor
 lists agree move-for-move with `crate::movegen` on every one of the 662,704

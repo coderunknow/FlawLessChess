@@ -2,7 +2,7 @@
 //! implementation (python-chess). Not part of the shipped binary; used by
 //! `scripts/kpk_verify.py` and by the exhaustive test in `src/kpk.rs`.
 //!
-//! Output: one line per legal state, `wk bk pawn stm outcome plies`.
+//! Output: one line per legal state, `wk bk pawn stm pawn_black outcome plies`.
 use flawless::kpk;
 use flawless::position::Position;
 

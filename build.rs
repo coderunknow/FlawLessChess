@@ -15,6 +15,11 @@ fn main() {
             println!("cargo:rerun-if-changed=.git/{target}");
         }
     }
+    // Source edits must refresh the `-dirty` marker even when no watched Git
+    // ref moves (explicit rerun inputs disable Cargo's package-wide tracking).
+    println!("cargo:rerun-if-changed=src");
+    println!("cargo:rerun-if-changed=examples");
+    println!("cargo:rerun-if-changed=tests");
     let sha = Command::new("git")
         .args(["rev-parse", "HEAD"])
         .output()
