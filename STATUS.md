@@ -767,3 +767,37 @@ UCI/search/fuzz/perft probes). No merge, tag, or release performed.
   untouched. Evidence: `benches/evidence/move-order-{screen-20262001,confirm-2026-12-04,persist-2026-12-04}/`.
 - **Merge plan:** PR #11 stays OPEN and UNMERGED pending review; nothing merged, closed, renamed, or
   force-pushed; no workflow/release/branch-protection changes; append-only records preserved.
+
+## 2026-12-04 (2) — Integration hardening (PR-11 integration plan, Phases 0–6)
+
+- **Review disposition (Phase 1):** all 12 CodeRabbit threads on PR #11 verified, answered with
+  dispositions, and RESOLVED. #7 (KPK build inside a search deadline) was VALID → fixed;
+  #5 (runner env isolation) PARTIAL → fixed; 10 verified already fixed at `ca19c08`.
+- **KPK init (Phase 2, `7d1e2fe`):** genuinely fallible `build_table()` behind
+  `OnceLock<Option<Box<[u8]>>>`; `table()` never builds; search falls back cleanly; oracle
+  re-verified **662,704 / 0 / 0**. Memory-constrained runs: disabled (ulimit 25 000, exit 0) /
+  ready (30 000).
+- **Ablation interface (Phase 3, `628d2ae`):** `--candidate-ablate` sole interface; both engine
+  processes pinned explicitly; effective masks in manifests; aggregate refuses mixed masks;
+  unknown terms fail closed. Extended in `92e4d5b` with symmetric `--baseline-ablate` for
+  same-commit ablation A/Bs.
+- **Search profiling (Phase 4, `8a0e984`):** `profile-search` instrumentation (search-neutral,
+  bench nodes identical); analysis `docs/SEARCH_PROFILE_2026-12-04.md` — qsearch 89% of nodes,
+  TT cutoffs 6.4%, LMR re-search 0.084%, first-move cutoffs 97.8%; history separates reduced
+  fail-highs within index buckets (idx 3: 790 vs 154). Bench semantics regression from Phase 2
+  found and fixed (`warm_up()` on searching CLI commands; 27,295,392 / `cb367fdefc74746e`
+  restored exactly).
+- **History-aware LMR (Phase 5, `9ae847c`):** bounded ±1 ply reduction refinement by quiet
+  history (`HIST_LMR_UNIT` = 512), ablation term `history_lmr`. Ablated bench reproduces the
+  historical engine exactly (27,295,392 / `cb367fdefc74746e`); active bench 26,960,346 /
+  `229ee7ea7e0e6f4b`. Rust 324/0; Python 42/42; fmt/clippy 0.
+- **Protocol 4 (Phase 6):** preregistered 2026-12-04 (4) BEFORE play (commit `aca9e74`):
+  same-commit ablation A/B of `history_lmr` at 100 ms/move, seeds 20262041-43, 3 × 200 extended
+  paired openings with exact colour reversal, cluster bootstrap; power analysis pre-stated
+  (≈17% power for +10 Elo at N = 600). Decision rule frozen: POSITIVE retains default-on;
+  NEGATIVE/INCONCLUSIVE reverts the behaviour (correctness work stays). Results and the applied
+  decision follow in the next entry.
+- Validations so far (at `9ae847c`/`92e4d5b`): Rust **324/0**; Python **42/42** files
+  (benchmark suite 145 checks incl. real-subprocess e2e); `cargo fmt --check` 0;
+  `cargo clippy --all-targets --all-features -- -D warnings` 0; KPK oracle 662,704/0/0;
+  bench (control) 27,295,392 / `cb367fdefc74746e` exact.

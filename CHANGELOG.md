@@ -441,3 +441,34 @@ Product name: FlawLessChess. UCI engine name: Flawless. Cargo package: `flawless
   logs. Evidence fingerprint config string reports `tt_entries=2097152` exactly. `build.rs`
   reruns when `tests/` or `examples/` change. `kpk_dump` documents all seven columns;
   `kpk_verify.py` rejects duplicate rows and verdict tags outside {W, D}.
+
+## 2026-12-04 — Integration hardening (PR #11)
+
+### Added
+- **Search profiling instrumentation** (feature `profile-search`, `src/prof.rs`): per-Searcher
+  counters plus (depth, index) history-correlation buckets; `flawless search-profile` runs the
+  fixed bench set under the counters. The default binary compiles none of it and is provably
+  search-neutral (bench nodes unchanged). Analysis: `docs/SEARCH_PROFILE_2026-12-04.md`.
+- **History-aware LMR refinement** (ablation term `history_lmr`, `src/search.rs`): a bounded
+  ±1 ply adjustment of the log-log reduction by the quiet history score at order time
+  (`HIST_LMR_UNIT` = 512 points per ply). Applied only where a reduction already exists, after
+  the root guard; never for captures, promotions, or sparse positions. With the term ablated the
+  engine reproduces the historical bench exactly (27,295,392 nodes / `cb367fdefc74746e`).
+- **Symmetric per-engine ablation interface** (`--baseline-ablate` alongside `--candidate-ablate`):
+  one binary can be compared with one ablation term on for the candidate and off for the control;
+  manifests record both masks and both EFFECTIVE term sets; fail-closed on unknown terms on both
+  sides (145-check suite incl. real-subprocess e2e). `docs/ABLATIONS.md` updated.
+
+### Fixed
+- **KPK table initialization is genuinely fallible** (review #7): `table()` never builds; the
+  build is one fallible one-scratch `build_table()` behind `OnceLock<Option<Box<[u8]>>>`;
+  evaluations without a table fall back cleanly; `flawless kpk-init-status` documents the states;
+  memory-constrained processes degrade to disabled instead of aborting. Oracle re-verified:
+  662,704 states, 0 verdict/ply mismatches.
+- **Bench semantics restored** after the KPK init change: the searching CLI commands
+  (`bench`, `search-profile`, `features`, `eval`, `bench-eval`) warm the KPK table first, so the
+  historical fixed-depth bench (27,295,392 nodes / `cb367fdefc74746e`) is reproduced exactly.
+- **Ablation isolation truthfulness** (review #5, Phase 3): the runner refuses a runner-level
+  `FLAWLESS_ABLATE` and pins each engine process's mask explicitly; manifests record effective
+  term sets on both sides; aggregation refuses mixed masks; unknown terms fail closed in the
+  harness.

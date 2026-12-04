@@ -2503,3 +2503,48 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
   ENGINE-10 once persistence landed; its runs stand as recorded.)
 - ENGINE-7/8/9, historical rating campaigns, runs_manifest.py, and the `arena/247fe7df` test-run
   table untouched. All old results preserved as-is. Nothing merged or closed; PR #11 stays OPEN.
+
+## 2026-12-04 (2) — Integration-hardening session (Phases 0–6 of the PR-11 integration plan)
+
+- **Phase 0 — state verification.** PR #11 OPEN/MERGEABLE/CLEAN vs base `arena/3661c211` (`ced0fc2`);
+  PR #10 CLOSED unmerged (main integration is an OWNER decision — see `docs/INTEGRATION_STATE_2026-12-04.md`).
+  All 12 CodeRabbit review threads fetched and triaged.
+- **Phase 1 — review disposition.** 12/12 threads answered with verified dispositions and RESOLVED
+  (GitHub thread IDs replied + resolved via API). #7 (KPK synchronous in-search build) VALID → fixed
+  in Phase 2; #5 (runner env isolation) PARTIAL → fixed in Phase 3; the other 10 verified already
+  fixed at `ca19c08` (build.rs ref reruns, kpk_dump 7-field header, kpk_verify dup-row/tag
+  rejection, texel flawless_names, material_is_kpk per-colour kings, `plies == 1` fifty exemption,
+  WIN_OVERLAY_BASE=500, pre-cast dist bound, bench `tt_entries=2097152`).
+- **Phase 2 — KPK fallible init (commit `7d1e2fe`).** `OnceLock<Option<Box<[u8]>>>` trichotomy
+  (not-initialized/disabled/ready); `table()` never builds; `warm_up()` is the sole initializer
+  (`isready`); cold probe→Unsupported, cold search falls back cleanly; `kpk-init-status` CLI;
+  ulimit 25 000 → disabled exit 0 / 30 000 → ready. **KPK oracle re-run PASSED: 662,704 states,
+  0 verdict mismatches, 0 ply mismatches.** Rust 321/0 at that point.
+- **Phase 3 — ablation interface (commit `628d2ae`).** `--candidate-ablate` is the sole interface
+  (runner-env FLAWLESS_ABLATE refused); `module_env_args` pins BOTH processes explicitly;
+  manifests record raw + EFFECTIVE term sets both sides; same-commit identity resolver compares
+  both axes; aggregate refuses mixed masks; unknown terms fail closed in the harness (the ENGINE
+  still ignores unknowns — spec). Real-subprocess e2e tests. 120/0 at that commit.
+- **Phase 4 — search audit + profiling (commit `8a0e984`).** `profile-search` feature
+  (`src/prof.rs`, cfg-gated hooks, `flawless search-profile`) proven search-neutral (bench nodes
+  identical: 27,295,392 / `cb367fdefc74746e`). Analysis in `docs/SEARCH_PROFILE_2026-12-04.md`:
+  qsearch 89% of nodes; TT cutoffs 6.4%; LMR re-search rate 0.084%; first-move cutoffs 97.8%.
+  **Answer to the history-vs-ordering question:** within one move-index bucket, quiet history
+  separates reduced fail-highs from silent moves (idx 3: avg 790 vs 154) — independent
+  information, justifying one bounded history-aware LMR refinement. Also fixed the bench-semantics
+  regression Phase 2 introduced (cold CLI tools lost the KPK overlay): `warm_up()` added to the
+  searching CLI commands; historical bench count restored exactly.
+- **Phase 5 — history-aware LMR (commit `9ae847c`).** ±1 ply bounded adjustment of the log-log
+  reduction by the quiet history score (`HIST_LMR_UNIT` = 512), only where a reduction exists,
+  after the root guard, never for captures/promotions/sparse positions. Ablation term
+  `history_lmr` (13 terms now). Falsification: `FLAWLESS_ABLATE=history_lmr` reproduces the
+  historical bench EXACTLY (27,295,392 / `cb367fdefc74746e`); candidate bench 26,960,346 /
+  `229ee7ea7e0e6f4b`. Rust 324/0, Python 42/42 (145 checks in the benchmark suite), fmt/clippy 0.
+- **Phase 6 — protocol 4 (prereg commit `aca9e74`, harness `92e4d5b`).** Same-commit ablation A/B
+  (ONE binary, `history_lmr` on vs off) via the new symmetric `--baseline-ablate` pinning;
+  PREREGISTRATION.md 2026-12-04 (4) frozen BEFORE play: seeds 20262041-43, 3 × 200 extended,
+  paired openings, exact colour reversal, cluster bootstrap, power analysis (≈17% power for
+  +10 Elo at N=600 — stated before results), decision rule: POSITIVE retains default-on;
+  NEGATIVE or INCONCLUSIVE reverts/disables the behaviour. Outcome recorded in the next entry.
+- Review-thread replies/resolutions: 12/12 done this session. Historical records untouched beyond
+  appends; PR #11 stays OPEN and UNMERGED throughout.
