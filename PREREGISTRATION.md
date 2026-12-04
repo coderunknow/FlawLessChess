@@ -1687,3 +1687,65 @@ historical campaign.**
   strength claim); `NEGATIVE_STRENGTH_SIGNAL` requires revisiting the default-on heuristic set before
   any merge consideration, stated in the PR. No threshold, seed, baseline or criterion above is
   revisited after results exist.
+
+
+## 2026-12-04 (4) — History-aware LMR refinement, same-commit ablation A/B (preregistered before any game of this protocol is played)
+
+**Status: pre-registered before any game of this protocol is played. Protocols 1–3 are CLOSED at
+their registered stop rules and reported as-is; their games are never pooled with this protocol's.
+This protocol uses a different design than 1–3: the two sides are ONE binary — the same commit's
+engine with exactly one ablation term on for the candidate and off for the control — so the
+comparison isolates the history-aware LMR refinement (`history_lmr`) and nothing else.**
+
+* **Hypothesis.** The bounded history-aware LMR refinement (a ±1 ply adjustment of the log-log
+  reduction by the quiet history score at order time, `HIST_LMR_UNIT` = 512) increases playing
+  strength at the registered time control against the same engine with the refinement ablated.
+  Mechanism evidence (Phase 4 profiling, `docs/SEARCH_PROFILE_2026-12-04.md`): within one
+  move-index bucket, quiet history separates reduced fail-highs from silent moves (idx 3:
+  avg 790 vs 154), i.e. information the ordering's index does not already encode.
+* **Candidate.** Commit `9ae847c46f0e235496e07b4e60c8f429f96340af`, binary SHA-256
+  `04069defe8b4f19d8a8e13512a69be9f80657af4cc9f0c4edb2e2942d3dbce5a` (release, registered
+  toolchain), `FLAWLESS_ABLATE` empty (all terms on). Bench 26,960,346 nodes /
+  signature `229ee7ea7e0e6f4b`. Frozen for this protocol.
+* **Control (baseline).** The SAME binary (identical SHA-256) run with `FLAWLESS_ABLATE=history_lmr`
+  pinned explicitly on the baseline process (`--baseline-mode same-commit --baseline-ablate
+  history_lmr`). Falsification anchor: with the term ablated, the bench reproduces the historical
+  engine EXACTLY (27,295,392 nodes / `cb367fdefc74746e`), so the control is the corrected engine
+  at its historical behaviour. This is the control build the mission requires: the corrected
+  engine itself (NOT `3a2324a`, which protocols 1–3 used as their reference).
+* **Methodology.** Three independent `scripts/relative_benchmark.py run --profile extended`
+  replicates (MOVETIME_MS=100 as registered; 100 openings × 2 colours = 200 games each;
+  python-chess referee; **paired openings with exact colour reversal**: one candidate-as-White
+  game and one candidate-as-Black game per opening). Opening suites
+  `benches/rating-openings-100-batchA.txt` + `benches/rating-openings-100-batchB.txt` (the
+  registered extended profile). Replicates run sequentially (the host has 2 cores; one game at a
+  time keeps the 100 ms/move condition free of CPU contention). The three artifacts are combined
+  ONLY by the repository `aggregate` subcommand (pooled **cluster bootstrap** over opening
+  clusters, retaining both colour-reversed games, 10,000 bootstrap replicates, frozen bootstrap
+  seeds per manifest). Each replicate is also reported separately.
+* **Seeds.** Replicate seeds **20262041, 20262042, 20262043** (checked unused; distinct from all
+  prior and reserved seeds: 20262001, 20262002–04 reserved, 20262021–23, 20262031–33). A crashed
+  replicate may be re-run only with the same seed and is reported with its full history.
+* **Power analysis and target effect size (fixed now).** Target effect ≈ **+10 Elo** at
+  100 ms/move. With 600 pooled games near even score, SE(relative Elo) ≈ 347/√N ≈ 14.2 Elo, so
+  the 95% CI half-width is ≈ ±28 Elo: power to detect +10 Elo at one-sided α = 0.05 is only
+  ≈ 17% (≈ 55% for +25 Elo, ≈ 75% for +35 Elo). The design is therefore honest about its
+  resolution: it reliably detects only large effects, and its confidence interval — not its
+  point estimate — is the result. Detecting +10 Elo at conventional power would need
+  ≈ 4,500+ games, far beyond this session's runtime budget; the frozen design above is the
+  registered trade-off, stated before results exist.
+* **Acceptance criteria (fixed now, before results).** On the pooled aggregate:
+  * `POSITIVE_STRENGTH_SIGNAL_SUPPORTED` — score-fraction 95% CI lower bound > 50% (cluster
+    bootstrap over opening clusters) → the refinement may be described as stronger than its
+    ablated control at this time control (relative Elo with CI reported; no absolute Elo claims).
+  * `NEGATIVE_STRENGTH_SIGNAL` — score-fraction 95% CI upper bound < 50% → not stronger;
+    the deficit is reported honestly.
+  * `INCONCLUSIVE` — otherwise → no strength claim either way.
+  Report in every case: per-replicate and pooled W/D/L, score percentage, relative Elo with 95%
+  CI, nodes/NPS/depth from the fixed bench, bench depth/config, binary SHA-256 and source commit,
+  and the verdict.
+* **Decision rule (fixed now).** `POSITIVE_STRENGTH_SIGNAL_SUPPORTED` retains the refinement as
+  default-on. `NEGATIVE_STRENGTH_SIGNAL` or `INCONCLUSIVE` means the experimental behaviour is
+  **disabled/reverted by default** (the correctness work and the profiling instrumentation remain;
+  the finding is documented either way). No threshold, seed, control or criterion above is
+  revisited after results exist.
