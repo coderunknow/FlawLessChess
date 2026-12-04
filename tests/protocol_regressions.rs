@@ -1864,25 +1864,43 @@ fn run_flawless_cmd_under_address_limit(
     args: &[&str],
 ) -> (String, Option<i32>) {
     use std::io::Read;
-    let mut script = String::new();
-    if let Some(kb) = limit_kb {
-        script.push_str(&format!("ulimit -v {kb} && "));
-    }
-    script.push_str("exec \"$0\" \"$@\"");
-    let mut child = Command::new("sh");
-    child
-        .arg("-c")
-        .arg(script)
-        .arg(env!("CARGO_BIN_EXE_flawless"));
-    for a in args {
-        child.arg(a);
-    }
-    let mut child = child
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn sh");
+    // Without an address limit the engine is spawned DIRECTLY: the `sh` wrapper
+    // exists only for the `ulimit` path, is unavailable on Windows, and must not
+    // gate the plain diagnostics (`kpk-init-status` without a limit runs there).
+    let mut child = match limit_kb {
+        None => {
+            let mut c = Command::new(env!("CARGO_BIN_EXE_flawless"));
+            for a in args {
+                c.arg(a);
+            }
+            c.stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn flawless")
+        }
+        Some(kb) => {
+            #[cfg(unix)]
+            {
+                let script = format!("ulimit -v {kb} && exec \"$0\" \"$@\"");
+                let mut c = Command::new("sh");
+                c.arg("-c").arg(script).arg(env!("CARGO_BIN_EXE_flawless"));
+                for a in args {
+                    c.arg(a);
+                }
+                c.stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .expect("spawn sh")
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = kb;
+                panic!("address-space limits require a unix shell");
+            }
+        }
+    };
     let mut stdout = child.stdout.take().expect("stdout piped");
     let (tx, rx) = channel::<String>();
     thread::spawn(move || {
