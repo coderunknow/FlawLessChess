@@ -79,12 +79,14 @@ always wins over `FLAWLESS_MODULES`: a term listed in both is disabled.
 * **Process-wide and read once.** The mask is computed once from the environment and cached in a
   `OnceLock`. The evaluation reads one bit mask per side and the search captures it once per
   `Searcher`, so the hot path pays an atomic load and a bit test — never a string comparison.
-* **Baseline unaffected.** Whether a pinned baseline honours `FLAWLESS_ABLATE` depends on its
+* **Each side pinned explicitly.** Whether a baseline honours `FLAWLESS_ABLATE` depends on its
   commit: `6ab5b33` predates the switch and ignores it entirely, while the milestone baselines
   `ced0fc2` / `98e5cd9` and the move-ordering baseline `3a2324a` DO read it. The harness
-  therefore pins the baseline process to the **explicit empty** ablation mask in every mode
-  (`--black-env FLAWLESS_ABLATE=`), so no baseline can ever be altered by the runner
-  environment: every baseline plays its full, nothing-disabled evaluation exactly as registered.
+  therefore pins each engine process to an **explicit** ablation mask (`--candidate-ablate` for
+  the candidate, `--baseline-ablate` for the baseline, default the **explicit empty** mask), so
+  no side can ever be altered by the runner environment: every baseline plays its full,
+  nothing-disabled evaluation exactly as registered unless a run deliberately asks for a
+  same-commit ablation A/B (one binary, one term on for one side and off for the other).
 * **Deterministic.** The switch only changes which terms contribute to the score. It never
   changes the search's determinism or the move ordering contract of the remaining heuristics.
 
@@ -103,12 +105,22 @@ python scripts/relative_benchmark.py run --profile quick \
   --candidate-sha "$CANDIDATE_SHA" --baseline-sha "$BASELINE_SHA" --out bench/full
 
 # Same games, with the space term switched off in the candidate process
-# (the baseline process always runs with the explicit empty ablation mask).
+# (the baseline process keeps the explicit empty ablation mask unless told otherwise).
 python scripts/relative_benchmark.py run --profile quick \
   --candidate ./target/release/flawless --baseline ./baseline/flawless \
   --opening-suite benches/openings-20.txt --seed 20261124 \
   --candidate-sha "$CANDIDATE_SHA" --baseline-sha "$BASELINE_SHA" \
   --candidate-ablate space --out bench/no-space
+
+# Same-commit ablation A/B on the search refinement `history_lmr`: ONE binary,
+# the candidate runs with the term on, the baseline with the term ablated. This
+# is the protocol-4 design (PREREGISTRATION.md, 2026-12-04 (4)).
+python scripts/relative_benchmark.py run --profile extended \
+  --candidate ./target/release/flawless --baseline ./target/release/flawless \
+  --opening-suite benches/rating-openings-100-batchA.txt \
+  --opening-suite benches/rating-openings-100-batchB.txt \
+  --candidate-sha "$CANDIDATE_SHA" --baseline-mode same-commit \
+  --baseline-ablate history_lmr --seed 20262041 --out bench/hist-lmr
 ```
 
 The two runs use the same seed and the same opening suite, so the schedule is identical and the
@@ -210,8 +222,8 @@ that make the comparison honest are enforced, not documented-and-hoped-for:
 * the harness refuses a same-commit run whose baseline is a *different* executable: the baseline
   must be the same file, or a copy with an identical SHA-256 digest;
 * the baseline commit and the baseline reference of a same-commit run are the candidate commit,
-  and the baseline's ablation mask is pinned to the empty mask while the candidate keeps the
-  ablation it was asked for;
+  and each side is handed its own explicit ablation mask (the baseline defaults to the empty
+  mask; `--baseline-ablate` exists for a deliberate same-commit ablation A/B);
 * the aggregation refuses to pool a pinned replicate with a same-commit replicate: they measure
   different things and must never become one number.
 
