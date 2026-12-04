@@ -39,6 +39,14 @@ fn fen_of(wk: u8, bk: u8, p: u8, side: usize, pawn_black: bool) -> String {
 }
 
 fn main() {
+    // The dump must come from the exact table the oracle compares against: build
+    // it up front and fail loudly when the build is refused (a dump of `U` rows
+    // from an uninitialized table would silently "verify" garbage).
+    kpk::warm_up();
+    if !kpk::is_ready() {
+        eprintln!("kpk table initialization failed (memory refused); cannot dump");
+        std::process::exit(1);
+    }
     let mut n = 0u64;
     let mut bad = 0u64;
     for wk in 0..64u8 {

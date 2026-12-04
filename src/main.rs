@@ -25,6 +25,7 @@ fn main() {
         Some("bench_eval") => cmd_bench_eval(),
         Some("moves") => cmd_moves(&args[2..]),
         Some("hash") => cmd_hash(&args[2..]),
+        Some("kpk-init-status") => cmd_kpk_init_status(&args[2..]),
         Some("--version") | Some("version") => {
             flawless::out_line!("{ENGINE_NAME} {ENGINE_VERSION}")
         }
@@ -263,6 +264,74 @@ fn for_each_stdin_line(mut f: impl FnMut(Option<String>)) {
             },
         }
     }
+}
+
+/// Diagnostics for the KPK table initialization policy (see `src/kpk.rs`).
+///
+/// * (no args) — initialize, then report the resulting state (`ready` /
+///   `disabled`).
+/// * `--probe-only` — probe a legal KPK position WITHOUT initializing, then
+///   report the state. A correct engine answers `not-initialized`: probing
+///   must never build the table.
+/// * `--cold-go` / `--warm-go` — run a small fixed-depth search over legal KPK
+///   positions (the evaluation overlay reads the table during search) without /
+///   with initializing first, then report the state and elapsed milliseconds.
+///   A correct engine answers `not-initialized` for `--cold-go` and `ready`
+///   for `--warm-go`: a search node must never build the table. The pair of
+///   timings shows the (absent) cold/warm `go movetime 1` overrun.
+fn cmd_kpk_init_status(args: &[String]) {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{Arc, Mutex};
+
+    const KPK_FENS: &[&str] = &[
+        "8/4P3/8/8/7k/8/8/K7 w - - 0 1",
+        "8/8/8/8/K7/8/3P4/2k5 w - - 0 1",
+    ];
+    let mode = args.first().map(|s| s.as_str()).unwrap_or("");
+    match mode {
+        "" => flawless::kpk::warm_up(),
+        "--probe-only" => {
+            let pos = Position::from_fen(KPK_FENS[0]).expect("known-legal KPK fen");
+            let _ = flawless::kpk::probe(&pos);
+        }
+        "--cold-go" | "--warm-go" => {
+            if mode == "--warm-go" {
+                flawless::kpk::warm_up();
+            }
+            flawless::attack::init_attacks();
+            let t = Instant::now();
+            for fen in KPK_FENS {
+                let mut pos = Position::from_fen(fen).expect("known-legal KPK fen");
+                let stop = Arc::new(AtomicBool::new(false));
+                let limits = Arc::new(Mutex::new(flawless::search::SearchLimits {
+                    max_depth: 4,
+                    max_nodes: u64::MAX,
+                    soft_ms: u64::MAX,
+                    hard_ms: u64::MAX,
+                    infinite: false,
+                    ponder: false,
+                    fixed_time: false,
+                    clock_origin: None,
+                    rebase_nodes_on_hit: false,
+                }));
+                let mut tt = flawless::tt::TranspositionTable::new(4);
+                let result = flawless::search::Searcher::new(
+                    &mut tt,
+                    &stop,
+                    limits,
+                    &mut flawless::history::Histories::new(),
+                )
+                .search_root(&mut pos, None, 1, &mut |_| {});
+                flawless::out_line!("kpk-go move={}", result.best_move.to_uci());
+            }
+            flawless::out_line!("kpk-go elapsed_ms={}", t.elapsed().as_millis());
+        }
+        other => {
+            flawless::err_line!("kpk-init-status: unknown mode {other}");
+            std::process::exit(2);
+        }
+    }
+    flawless::out_line!("kpk-init: {}", flawless::kpk::init_state());
 }
 
 fn cmd_moves(_args: &[String]) {

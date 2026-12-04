@@ -1846,3 +1846,138 @@ fn sparse_quiet_mate_in_three_is_found_at_depth_six() {
         e.quit_and_expect_exit(Duration::from_secs(10));
     }
 }
+
+// ---------------------------------------------------------------------------
+// KPK table initialization policy (CodeRabbit 4788237499; src/kpk.rs docs).
+//
+// The table build must happen before search deadlines (`isready`), must be
+// genuinely fallible, and must NEVER be deferred into a search node: a probe
+// or search on a cold or disabled process answers the unsupported/None
+// fallback instead. The `kpk-init-status` diagnostic exposes the state.
+// ---------------------------------------------------------------------------
+
+/// Runs the engine with an optional address-space limit (`sh`'s `ulimit -v`),
+/// the given CLI subcommand and arguments, and returns stdout plus the exit
+/// code. Bounded and reaped exactly like `run_under_address_limit`.
+fn run_flawless_cmd_under_address_limit(
+    limit_kb: Option<u64>,
+    args: &[&str],
+) -> (String, Option<i32>) {
+    use std::io::Read;
+    let mut script = String::new();
+    if let Some(kb) = limit_kb {
+        script.push_str(&format!("ulimit -v {kb} && "));
+    }
+    script.push_str("exec \"$0\" \"$@\"");
+    let mut child = Command::new("sh");
+    child
+        .arg("-c")
+        .arg(script)
+        .arg(env!("CARGO_BIN_EXE_flawless"));
+    for a in args {
+        child.arg(a);
+    }
+    let mut child = child
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn sh");
+    let mut stdout = child.stdout.take().expect("stdout piped");
+    let (tx, rx) = channel::<String>();
+    thread::spawn(move || {
+        let mut s = String::new();
+        let _ = stdout.read_to_string(&mut s);
+        let _ = tx.send(s);
+    });
+    let out = match rx.recv_timeout(Duration::from_secs(60)) {
+        Ok(s) => s,
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("kpk-init-status did not finish");
+        }
+    };
+    let _ = child.kill();
+    let status = child.wait().expect("reap kpk-init-status");
+    (out, status.code())
+}
+
+/// A fresh process initializes the KPK table on demand and reports `ready`,
+/// exiting cleanly.
+#[test]
+fn kpk_init_status_ready_by_default() {
+    let (out, code) = run_flawless_cmd_under_address_limit(None, &["kpk-init-status"]);
+    assert!(out.contains("kpk-init: ready"), "out={out:?}");
+    assert_eq!(code, Some(0), "out={out:?}");
+}
+
+/// Under an address space far below the build's footprint the warm-up must
+/// fail cleanly: the overlay is disabled for the process, the binary exits 0
+/// and does not abort, and nothing is left to build later.
+#[cfg(target_os = "linux")]
+#[test]
+fn kpk_init_falls_back_cleanly_under_constrained_memory() {
+    let (out, code) = run_flawless_cmd_under_address_limit(Some(25_000), &["kpk-init-status"]);
+    assert!(out.contains("kpk-init: disabled"), "out={out:?}");
+    assert_eq!(code, Some(0), "out={out:?}");
+}
+
+/// Probing and searching a cold process must NOT build the table (the exact
+/// CodeRabbit 4788237499 defect: the first probe used to pay the full build
+/// inside the search). The warm run afterwards shows `ready`.
+#[test]
+fn kpk_probe_and_cold_search_never_build_the_table() {
+    let (out, code) =
+        run_flawless_cmd_under_address_limit(None, &["kpk-init-status", "--probe-only"]);
+    assert!(
+        out.contains("kpk-init: not-initialized"),
+        "probe built the table: {out:?}"
+    );
+    assert_eq!(code, Some(0), "out={out:?}");
+
+    let (out, code) = run_flawless_cmd_under_address_limit(None, &["kpk-init-status", "--cold-go"]);
+    assert!(out.contains("kpk-go move="), "cold search ran: {out:?}");
+    assert!(
+        out.contains("kpk-go elapsed_ms="),
+        "cold timing reported: {out:?}"
+    );
+    assert!(
+        out.contains("kpk-init: not-initialized"),
+        "the cold search built the table: {out:?}"
+    );
+    assert_eq!(code, Some(0), "out={out:?}");
+
+    let (out, code) = run_flawless_cmd_under_address_limit(None, &["kpk-init-status", "--warm-go"]);
+    assert!(
+        out.contains("kpk-init: ready"),
+        "warm run initializes: {out:?}"
+    );
+    assert_eq!(code, Some(0), "out={out:?}");
+}
+
+/// A cold `go movetime 1` on a KPK position answers a legal move promptly:
+/// with the lazy build gone there is no initialization cost hidden in the
+/// first search.
+#[test]
+fn kpk_cold_go_movetime_1_answers_promptly() {
+    let mut e = Engine::start();
+    e.send("uci");
+    e.read_until("uciok", search_budget(Duration::from_secs(5)));
+    // No `isready` first: the first `go` is a genuinely cold search.
+    e.send("position fen 8/4P3/8/8/7k/8/8/K7 w - - 0 1");
+    let t = Instant::now();
+    e.send("go movetime 1");
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(5)));
+    let elapsed = t.elapsed();
+    let mv = bestmove_line(&lines);
+    assert!(
+        mv.starts_with("bestmove "),
+        "cold go movetime 1: no move: {lines:?}"
+    );
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "cold go movetime 1 took {elapsed:?}; a table build leaked into the search"
+    );
+    e.quit_and_expect_exit(Duration::from_secs(10));
+}

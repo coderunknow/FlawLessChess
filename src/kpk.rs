@@ -368,10 +368,32 @@ fn legal(wk: usize, bk: usize, pawn: usize, defender_to_move: bool) -> bool {
 /// The state passed in must already be in canonical (unmirrored-pawn) form, which
 /// is how `build_table` enumerates it. Successors are canonicalised through
 /// [`canonical_index`], so a mirrored successor is stored at its mirror's index.
+/// Test-facing wrapper over [`successors_into`] (the table build uses the
+/// fallible kernel with a reused scratch buffer directly).
+#[cfg(test)]
 fn successors(wk: usize, bk: usize, pawn: usize, defender_to_move: bool) -> Vec<Option<usize>> {
-    let mut out = Vec::with_capacity(12);
+    let mut out = Vec::new();
+    let _ = successors_into(&mut out, wk, bk, pawn, defender_to_move);
+    out
+}
+
+/// Fallible kernel of [`successors`], writing into a caller-owned scratch
+/// buffer (cleared at entry) so the table build never allocates per state.
+/// KPK states have at most a dozen successors, so one reserved buffer is
+/// reused for the whole build.
+fn successors_into(
+    out: &mut Vec<Option<usize>>,
+    wk: usize,
+    bk: usize,
+    pawn: usize,
+    defender_to_move: bool,
+) -> Option<()> {
+    out.clear();
+    if out.capacity() < 12 {
+        out.try_reserve_exact(12).ok()?;
+    }
     let push = |out: &mut Vec<Option<usize>>, w: usize, b: usize, p: usize, dtm: bool| {
-        out.push(Some(canonical_index(w, b, p, dtm)));
+        try_push(out, Some(canonical_index(w, b, p, dtm)))
     };
     if !defender_to_move {
         // ---- Pawn side to move ----
@@ -379,7 +401,7 @@ fn successors(wk: usize, bk: usize, pawn: usize, defender_to_move: bool) -> Vec<
             if to == bk || to == pawn || adjacent(to, bk) {
                 continue;
             }
-            push(&mut out, to, bk, pawn, true);
+            push(out, to, bk, pawn, true)?;
         }
         // Pawn moves. A push from the seventh rank promotes; promotion is never a
         // state in the table, so it is a leaf edge: a win when the fresh queen
@@ -396,19 +418,19 @@ fn successors(wk: usize, bk: usize, pawn: usize, defender_to_move: bool) -> Vec<
                 // king move. A *winning* promotion is an immediate terminal
                 // win at 1 ply, seeded by `build_table`; it is not a state
                 // successor.
-                out.push(None);
+                try_push(out, None)?;
             }
         } else {
             // Single push.
             if ahead != bk && ahead != wk {
-                push(&mut out, wk, bk, ahead, true);
+                push(out, wk, bk, ahead, true)?;
             }
             // Double push from the second rank.
             if rank(pawn) == 1 {
                 let two = pawn + 16;
                 let mid = pawn + 8;
                 if mid != bk && mid != wk && two != bk && two != wk {
-                    push(&mut out, wk, bk, two, true);
+                    push(out, wk, bk, two, true)?;
                 }
             }
         }
@@ -421,7 +443,7 @@ fn successors(wk: usize, bk: usize, pawn: usize, defender_to_move: bool) -> Vec<
             if defender_in_check(to, pawn) {
                 continue;
             }
-            push(&mut out, wk, to, pawn, false);
+            push(out, wk, to, pawn, false)?;
         }
         // Capturing the pawn leaves K versus K: a draw leaf. The capture is only
         // legal when the pawn is undefended -- if the pawn-side king is adjacent
@@ -429,10 +451,10 @@ fn successors(wk: usize, bk: usize, pawn: usize, defender_to_move: bool) -> Vec<
         // (Marking such a state as a draw is the classic KPK tablebase bug: it
         // makes every escorted pawn look drawn.)
         if adjacent(bk, pawn) && !adjacent(wk, pawn) {
-            out.push(None);
+            try_push(out, None)?;
         }
     }
-    out
+    Some(())
 }
 
 // ---------------------------------------------------------------------------
@@ -444,10 +466,16 @@ const RES_UNKNOWN: u8 = 0;
 const RES_WIN: u8 = 1;
 const RES_DRAW: u8 = 2;
 
-fn build_table() -> Vec<u8> {
-    let mut resolved = vec![RES_UNKNOWN; TABLE_STATES];
-    let mut dist = vec![0u16; TABLE_STATES];
-    let mut legal_mask = vec![false; TABLE_STATES];
+/// Build the exact KPK table, or `None` when any allocation is refused.
+///
+/// Every allocation here is fallible ([`try_vec`]/[`try_push`]); a refusal
+/// unwinds cleanly to `None` and the caller disables the overlay. Successive
+/// passes share one successor scratch buffer, so the build allocates
+/// per-state storage only for the predecessor lists.
+fn build_table() -> Option<Vec<u8>> {
+    let mut resolved = try_vec(TABLE_STATES, RES_UNKNOWN)?;
+    let mut dist = try_vec::<u16>(TABLE_STATES, 0)?;
+    let mut legal_mask = try_vec(TABLE_STATES, false)?;
 
     // ---- Enumerate legal states ----
     for slot in 0..PAWN_SQUARES {
@@ -463,10 +491,16 @@ fn build_table() -> Vec<u8> {
         }
     }
 
-    // ---- Successor lists and predecessor lists ----
-    let mut succ: Vec<Vec<Option<usize>>> = vec![Vec::new(); TABLE_STATES];
-    let mut preds: Vec<Vec<usize>> = vec![Vec::new(); TABLE_STATES];
-    let mut remaining: Vec<u16> = vec![0; TABLE_STATES];
+    // ---- Successor counts and predecessor lists ----
+    // Successors are produced into one reused scratch buffer and kept only as a
+    // count (`succ_len`); the predecessor lists are the one per-state structure
+    // the propagation actually needs.
+    let mut scratch: Vec<Option<usize>> = Vec::new();
+    let mut succ_len = try_vec::<u16>(TABLE_STATES, 0)?;
+    let mut preds: Vec<Vec<usize>> = Vec::new();
+    preds.try_reserve_exact(TABLE_STATES).ok()?;
+    preds.resize_with(TABLE_STATES, Vec::new);
+    let mut remaining: Vec<u16> = try_vec(TABLE_STATES, 0u16)?;
 
     for slot in 0..PAWN_SQUARES {
         let pawn = pawn_from_slot(slot);
@@ -477,7 +511,8 @@ fn build_table() -> Vec<u8> {
                     if !legal_mask[idx] {
                         continue;
                     }
-                    let s = successors(wk, bk, pawn, defender_to_move);
+                    successors_into(&mut scratch, wk, bk, pawn, defender_to_move)?;
+                    let s = &scratch;
                     // A `None` edge leaves the table with a forced draw. For the
                     // defender ("KxP") one drawing continuation is enough to draw
                     // the state outright. For the pawn side a `None` edge is a
@@ -489,7 +524,7 @@ fn build_table() -> Vec<u8> {
                     } else if defender_to_move {
                         remaining[idx] = s.len() as u16;
                     }
-                    for &t in &s {
+                    for &t in s {
                         if let Some(t) = t {
                             // Every successor flips the side to move, so its index
                             // differs from `idx` (the side is the low bit). The
@@ -497,11 +532,11 @@ fn build_table() -> Vec<u8> {
                             // were its own predecessor would decrement the
                             // defender's move counter twice.
                             if t != idx {
-                                preds[t].push(idx);
+                                try_push(&mut preds[t], idx)?;
                             }
                         }
                     }
-                    succ[idx] = s;
+                    succ_len[idx] = s.len() as u16;
                 }
             }
         }
@@ -512,7 +547,9 @@ fn build_table() -> Vec<u8> {
     // that makes the first discovery the shortest win for the pawn side and the
     // last one the longest defence for the defender.
     let max_dist = MAX_TABLE_PLIES as usize;
-    let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); max_dist + 2];
+    let mut buckets: Vec<Vec<usize>> = Vec::new();
+    buckets.try_reserve_exact(max_dist + 2).ok()?;
+    buckets.resize_with(max_dist + 2, Vec::new);
 
     for slot in 0..PAWN_SQUARES {
         let pawn = pawn_from_slot(slot);
@@ -524,10 +561,10 @@ fn build_table() -> Vec<u8> {
                         continue;
                     }
                     if resolved[idx] == RES_DRAW {
-                        buckets[0].push(idx);
+                        try_push(&mut buckets[0], idx)?;
                         continue;
                     }
-                    let plies = succ[idx].len();
+                    let plies = succ_len[idx] as usize;
                     if defender_to_move {
                         if plies == 0 {
                             // No legal move for the defender: mate if it is in
@@ -535,10 +572,10 @@ fn build_table() -> Vec<u8> {
                             if defender_in_check(bk, pawn) {
                                 resolved[idx] = RES_WIN;
                                 dist[idx] = 1;
-                                buckets[1].push(idx);
+                                try_push(&mut buckets[1], idx)?;
                             } else {
                                 resolved[idx] = RES_DRAW;
-                                buckets[0].push(idx);
+                                try_push(&mut buckets[0], idx)?;
                             }
                             continue;
                         }
@@ -558,7 +595,7 @@ fn build_table() -> Vec<u8> {
                     if promotion_available(pawn, wk, bk) && promotion_wins(wk, bk, pawn + 8) {
                         resolved[idx] = RES_WIN;
                         dist[idx] = 1;
-                        buckets[1].push(idx);
+                        try_push(&mut buckets[1], idx)?;
                         continue;
                     }
                     if plies == 0 {
@@ -567,7 +604,7 @@ fn build_table() -> Vec<u8> {
                         // was handled above or is a draw leaf in `succ`, so `plies`
                         // counts it: this branch is reached only with no moves.
                         resolved[idx] = RES_DRAW;
-                        buckets[0].push(idx);
+                        try_push(&mut buckets[0], idx)?;
                         continue;
                     }
                     // Otherwise the state resolves through backward induction; if
@@ -597,26 +634,26 @@ fn build_table() -> Vec<u8> {
                         if remaining[p] == 0 {
                             resolved[p] = RES_WIN;
                             dist[p] = dist[v] + 1;
-                            buckets[(dist[p] as usize).min(max_dist)].push(p);
+                            try_push(&mut buckets[(dist[p] as usize).min(max_dist)], p)?;
                         }
                     } else {
                         // The pawn side needs one winning move: the first found in
                         // increasing distance order is the shortest.
                         resolved[p] = RES_WIN;
                         dist[p] = dist[v] + 1;
-                        buckets[(dist[p] as usize).min(max_dist)].push(p);
+                        try_push(&mut buckets[(dist[p] as usize).min(max_dist)], p)?;
                     }
                 } else if p_defender_to_move {
                     // One drawing continuation is enough for the defender.
                     resolved[p] = RES_DRAW;
-                    buckets[d].push(p);
+                    try_push(&mut buckets[d], p)?;
                 }
             }
         }
     }
 
     // ---- Materialise ----
-    let mut table = vec![UNREACHED; TABLE_STATES];
+    let mut table = try_vec(TABLE_STATES, UNREACHED)?;
     for idx in 0..TABLE_STATES {
         if !legal_mask[idx] {
             continue;
@@ -635,66 +672,84 @@ fn build_table() -> Vec<u8> {
             table[idx] = 0;
         }
     }
-    table
+    Some(table)
 }
 
 /// Upper bound on the ply distance stored in the table. The measured maximum for
 /// KPK is far below this (see `max_win_plies` in the tests).
 const MAX_TABLE_PLIES: u16 = PLIES_MASK as u16;
 
-static TABLE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+/// The process-wide table state, fixed at first initialization:
+///
+/// * `get() == None` — not yet initialized (cold process; nothing has asked
+///   for the build),
+/// * `Some(&None)` — initialization was attempted and **failed** (memory
+///   refused); the KPK overlay is disabled for this process,
+/// * `Some(&Some(t))` — ready.
+static TABLE: std::sync::OnceLock<Option<Box<[u8]>>> = std::sync::OnceLock::new();
 
-fn table() -> &'static [u8] {
-    TABLE.get_or_init(build_table)
+/// The table if it is ready. **Never builds**: probing or evaluating with an
+/// uninitialized or disabled table answers the empty/unsupported result
+/// instead, so a search node can never trigger the expensive build (or an
+/// allocation failure) mid-search.
+fn table() -> Option<&'static [u8]> {
+    TABLE.get().and_then(|o| o.as_deref())
+}
+
+/// Initialization state, for diagnostics and tests.
+pub fn init_state() -> &'static str {
+    match TABLE.get() {
+        None => "not-initialized",
+        Some(None) => "disabled",
+        Some(Some(_)) => "ready",
+    }
+}
+
+/// True when the table is built and the KPK overlay is active.
+pub fn is_ready() -> bool {
+    table().is_some()
+}
+
+/// Fallible fixed-size vector: `None` instead of aborting when the allocator
+/// refuses. Every build allocation goes through this or [`try_push`], so a
+/// constrained-memory process degrades to "overlay disabled" instead of dying.
+fn try_vec<T: Clone>(len: usize, init: T) -> Option<Vec<T>> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(len).ok()?;
+    v.resize(len, init);
+    Some(v)
+}
+
+/// Fallible `push`: grows through `try_reserve`, so it cannot abort.
+fn try_push<T>(v: &mut Vec<T>, x: T) -> Option<()> {
+    if v.len() == v.capacity() {
+        v.try_reserve(1).ok()?;
+    }
+    v.push(x);
+    Some(())
 }
 
 /// Build the KPK table now instead of at the first supported evaluation.
 ///
-/// The table build is a one-time cost of a few hundred milliseconds; left
-/// lazy, the first search in a process would pay it inside one evaluation,
-/// where the clock cannot be checked, and overrun a short time budget. The
-/// UCI layer calls this on `isready`.
+/// The table build is a one-time cost of a few hundred milliseconds and a few
+/// tens of megabytes; left lazy, the first search in a process would pay it
+/// inside one evaluation, where the clock cannot be checked, and overrun a
+/// short time budget. The UCI layer calls this on `isready`, i.e. strictly
+/// before any search deadline starts.
 ///
-/// Best-effort: the build's adjacency lists need a few tens of megabytes
-/// (transiently more while they grow). A capability probe reserves that head
-/// room first and releases it again; when the probe fails — tight
-/// address-space limits, e.g. the protocol regression tests' 50 MB budget —
-/// the warm-up is skipped and the table stays lazy. A warm-up must never
-/// abort the engine.
+/// **Fallible and process-final.** The build allocates only through
+/// [`try_vec`]/[`try_push`]; when the allocator refuses at any point the build
+/// gives up cleanly and the KPK overlay is *disabled for this process* —
+/// probes answer `Unsupported`, `search_score` answers `None`, and the engine
+/// falls back to ordinary evaluation. There is no later retry and no deferred
+/// build: the decision made here is final, so a search node can never trigger
+/// construction. A warm-up must never abort the engine.
 pub fn warm_up() {
-    // Memory rehearsal before the build: the builder's adjacency lists grow to
-    // roughly sixty megabytes live (measured peak) in many separate zeroed
-    // allocations, and any of them aborting the process on refusal would kill
-    // the engine (protocol regression tests run under 50 MB address limits).
-    // Rehearse that shape first with fallible zeroed chunks — `alloc_zeroed`
-    // returns null on refusal instead of aborting, the same mechanism the TT
-    // uses — and skip the warm-up entirely when the budget is not there. The
-    // lazy build then still serves machines that can afford it, at first use.
-    const REHEARSAL_CHUNKS: usize = 16;
-    const CHUNK_BYTES: usize = 4 << 20;
-    let Ok(layout) = std::alloc::Layout::array::<u64>(CHUNK_BYTES / 8) else {
+    if TABLE.get().is_some() {
         return;
-    };
-    let mut held: Vec<*mut u8> = Vec::with_capacity(REHEARSAL_CHUNKS);
-    for _ in 0..REHEARSAL_CHUNKS {
-        // SAFETY: `layout` is a valid array layout; every successful block is
-        // recorded in `held` and released below before returning.
-        let block = unsafe { std::alloc::alloc_zeroed(layout) };
-        if block.is_null() {
-            for &b in &held {
-                // SAFETY: each pointer came from `alloc_zeroed(layout)` above
-                // and is released exactly once here.
-                unsafe { std::alloc::dealloc(b, layout) };
-            }
-            return;
-        }
-        held.push(block);
     }
-    for &b in &held {
-        // SAFETY: as above; no pointer is used after this loop.
-        unsafe { std::alloc::dealloc(b, layout) };
-    }
-    let _ = table();
+    let built = build_table().map(|v| v.into_boxed_slice());
+    let _ = TABLE.set(built);
 }
 
 // ---------------------------------------------------------------------------
@@ -708,16 +763,21 @@ pub fn table_states() -> usize {
 
 /// Number of legal states the build enumerated (diagnostics and tests).
 pub fn legal_states() -> usize {
-    table().iter().filter(|&&v| v != UNREACHED).count()
+    table()
+        .map(|t| t.iter().filter(|&&v| v != UNREACHED).count())
+        .unwrap_or(0)
 }
 
 /// Longest win distance in plies (diagnostics and tests).
 pub fn max_win_plies() -> u16 {
     table()
-        .iter()
-        .filter(|&&v| v != UNREACHED && v & WIN_FLAG != 0)
-        .map(|&v| (v & PLIES_MASK) as u16)
-        .max()
+        .map(|t| {
+            t.iter()
+                .filter(|&&v| v != UNREACHED && v & WIN_FLAG != 0)
+                .map(|&v| (v & PLIES_MASK) as u16)
+                .max()
+                .unwrap_or(0)
+        })
         .unwrap_or(0)
 }
 
@@ -786,11 +846,18 @@ pub fn debug_coordinates(pos: &Position) -> Option<(usize, usize, usize, bool)> 
 /// [`KpkOutcome::Unsupported`]; callers must then fall back to their own
 /// evaluation.
 pub fn probe(pos: &Position) -> KpkProbe {
+    // The table is never built here: an uninitialized or disabled process
+    // answers `Unsupported` and the caller falls back to its own evaluation.
+    // Construction happens exactly once, in `warm_up`, before any search
+    // deadline starts.
+    let Some(tab) = table() else {
+        return KpkProbe::UNSUPPORTED;
+    };
     let Some((wk, bk, pawn, defender_to_move, _pawn_color)) = coordinates(pos) else {
         return KpkProbe::UNSUPPORTED;
     };
     let idx = canonical_index(wk, bk, pawn, defender_to_move);
-    let v = table()[idx];
+    let v = tab[idx];
     if v == UNREACHED {
         return KpkProbe::UNSUPPORTED;
     }
@@ -923,6 +990,7 @@ mod tests {
     }
 
     fn probe_fen(fen: &str) -> KpkProbe {
+        warm_up();
         let pos = Position::from_fen(fen).expect("test FEN parses");
         probe(&pos)
     }
@@ -940,11 +1008,42 @@ mod tests {
 
     #[test]
     fn table_shape() {
+        warm_up();
         assert_eq!(PAWN_SQUARES, 24);
         assert_eq!(table_states(), 196_608);
         assert_eq!(legal_states(), 165_676);
         // The win distance must fit the 6-bit plies field with room to spare.
         assert!(max_win_plies() <= PLIES_MASK as u16, "{}", max_win_plies());
+    }
+
+    /// Initialization is genuinely fallible: an allocator refusal surfaces as
+    /// `None` instead of aborting the process. The end-to-end constrained-memory
+    /// behaviour (overlay disabled, engine keeps working) is exercised by the
+    /// `kpk-init-status` tests in `tests/protocol_regressions.rs`.
+    #[test]
+    fn initialization_is_fallible() {
+        // An absurd request is refused, not aborted.
+        assert!(try_vec::<u8>(usize::MAX, 0).is_none());
+        // The ordinary path initialized this process exactly once.
+        warm_up();
+        assert_eq!(init_state(), "ready");
+        assert!(is_ready());
+        // warm_up is idempotent: a second call changes nothing.
+        warm_up();
+        assert_eq!(init_state(), "ready");
+    }
+
+    /// Repeated probes agree exactly and never change the initialization state.
+    #[test]
+    fn repeated_probes_are_consistent() {
+        warm_up();
+        let fen = "8/4P3/8/8/7k/8/8/K7 w - - 0 1";
+        for _ in 0..3 {
+            let a = probe_fen(fen);
+            assert_eq!(a.outcome, KpkOutcome::Win);
+            assert_eq!(a.plies, 1);
+        }
+        assert_eq!(init_state(), "ready");
     }
 
     // ---- Promotion semantics -----------------------------------------------
@@ -1041,6 +1140,7 @@ mod tests {
 
     #[test]
     fn wrong_material_is_unsupported() {
+        warm_up();
         let pos = Position::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
             .expect("fen");
         assert_eq!(probe(&pos).outcome, KpkOutcome::Unsupported);
@@ -1089,6 +1189,7 @@ mod tests {
     /// (vertical flip with the colours swapped, keeping the pawn side to move).
     #[test]
     fn probe_is_symmetric() {
+        warm_up();
         let flip = |s: usize| (7 - (s >> 3)) * 8 + (s & 7);
         let mut checked = 0u32;
         for wk in (0..64usize).step_by(7) {
@@ -1140,6 +1241,7 @@ mod tests {
 
     #[test]
     fn search_score_overlay() {
+        warm_up();
         use crate::eval::DRAW_SCORE;
         // A won KPK scores the overlay floor at one ply to promotion, graded
         // by distance: safe promotion is 1 ply away.
@@ -1185,6 +1287,7 @@ mod tests {
     /// The evaluator consults the overlay; the tuner's `breakdown` stays pure HCE.
     #[test]
     fn evaluator_uses_the_overlay_and_breakdown_stays_pure() {
+        warm_up();
         use crate::eval::Evaluator;
         let mut ev = crate::eval::ClassicalEvaluator;
         let pos = Position::from_fen("8/4P1k1/8/8/8/8/8/K7 w - - 0 1").expect("fen");
@@ -1228,6 +1331,7 @@ mod tests {
     /// legal state whose win is one ply from promotion.
     #[test]
     fn win_overlay_never_outranks_its_own_promotion() {
+        warm_up();
         use crate::types::{PROMO_BISHOP, PROMO_KNIGHT, PROMO_QUEEN, PROMO_ROOK};
         let mut worst = i32::MAX;
         let mut worst_fen = String::new();
@@ -1277,6 +1381,7 @@ mod tests {
     /// promotion-consistent overlay this exact position played `a1b1`.
     #[test]
     fn search_promotes_instead_of_shuffling_the_king() {
+        warm_up();
         use crate::search::{SearchLimits, Searcher};
         use crate::tt::TranspositionTable;
         use std::sync::atomic::AtomicBool;
@@ -1319,6 +1424,7 @@ mod tests {
     /// draw leaf `None`.
     #[test]
     fn successors_match_engine_movegen_on_every_legal_state() {
+        warm_up();
         let mut states = 0u64;
         for wk in 0..64usize {
             for bk in 0..64usize {
