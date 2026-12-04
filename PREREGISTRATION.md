@@ -1638,3 +1638,52 @@ mixed with ENGINE-7/8/9 or any historical campaign.**
   tables) before any merge consideration, and the PR must say so. No threshold, seed, baseline or
   criterion above is revisited after results exist. Diagnostic same-commit ablations
   (`FLAWLESS_ABLATE=continuation_history` / `capture_history`) remain diagnostic only.
+
+
+## 2026-12-04 (3) — Persistent-history move-ordering confirmation (preregistered before any game of this protocol is played)
+
+**Status: pre-registered before any game of this protocol is played. Protocols 1 and 2 are CLOSED at
+their registered stop rules and reported as-is (both INCONCLUSIVE; their games are never pooled with
+this protocol's). Protocol 2 measured the same history heuristics with per-`go` tables (learning only
+within one search): pooled 208/170/222 of 600, 48.8%, Elo −8.1 [−32.5, +15.6]. This protocol tests
+the complete spec-compliant implementation: the same continuation/capture histories, now persistent
+across the game's moves (aged between searches, reset on `ucinewgame`), which is what the registered
+"safe decay or aging between searches" requirement means. It is not mixed with ENGINE-7/8/9 or any
+historical campaign.**
+
+* **Hypothesis.** With cross-move persistence, the context-aware ordering upgrade increases playing
+  strength against the pre-upgrade engine: the tables now learn which moves work as continuations of
+  particular preceding moves *in the actual game*, not only inside one search tree. Mechanism
+  evidence (fixed bench, depth 10): 27,295,392 nodes vs 35,313,900 for the baseline (−22.7%), bench
+  signature `cb367fdefc74746e` unchanged; per-table ablations isolate the contribution of each
+  heuristic and both-off reproduces the baseline node count exactly.
+* **Candidate.** Commit `308a3d4e6fdc62fa6f8bc95bad3f1b9fdaa6e010`, binary SHA-256
+  `45c05091661b8b2beb78d4693220f3e263f0bc70b3a962b4d9a0f0102a5cbf9c` (release, registered toolchain).
+  Frozen for this protocol.
+* **Baseline.** The same frozen pre-upgrade baseline as protocols 1 and 2:
+  `3a2324af6491f94a225434fde469f8bdcbeb8dd0` (binary `47668022affc278d64574494769eae333570a2b533b55ac94c3b9ad84c83acfe`),
+  `--baseline-mode pinned`.
+* **Methodology.** Identical to protocol 2 and analysed the same way: three independent
+  `relative_benchmark.py run --profile extended` replicates (MOVETIME_MS=100; 100 openings × 2 colours
+  = 200 games each; paired colour-reversed games; python-chess referee), opening suites
+  `benches/rating-openings-100-batchA.txt` + `benches/rating-openings-100-batchB.txt`; combined only
+  via the repository `aggregate` subcommand (pooled cluster bootstrap over opening clusters, 6 games
+  per cluster). Each replicate reported separately as well.
+* **Seeds.** Replicate seeds **20262031, 20262032, 20262033** (checked unused; distinct from all prior
+  and reserved seeds). A crashed replicate may be re-run only with the same seed and is reported with
+  its full history.
+* **Acceptance criteria (fixed now, before results).** On the pooled aggregate:
+  * `POSITIVE_STRENGTH_SIGNAL_SUPPORTED` — score-fraction 95% CI lower bound > 50% → the upgrade may
+    be described as stronger than the baseline at this time control (relative Elo + CI reported;
+    no absolute Elo claims).
+  * `NEGATIVE_STRENGTH_SIGNAL` — score-fraction 95% CI upper bound < 50% → the upgrade may not be
+    described as stronger; the deficit is reported honestly and the decision rule below applies.
+  * `INCONCLUSIVE` — otherwise → no strength claim either way.
+  Report in every case: per-replicate and pooled W/D/L, score percentage, relative Elo with 95% CI,
+  node count and NPS from the fixed bench, bench depth/config, binary SHA-256 and source commit, and
+  the verdict.
+* **Decision rule (fixed now).** `POSITIVE` or `INCONCLUSIVE` retains the upgrade as default-on (the
+  node evidence stands and the implementation is correctness-validated; INCONCLUSIVE carries no
+  strength claim); `NEGATIVE_STRENGTH_SIGNAL` requires revisiting the default-on heuristic set before
+  any merge consideration, stated in the PR. No threshold, seed, baseline or criterion above is
+  revisited after results exist.
