@@ -729,3 +729,41 @@ UCI/search/fuzz/perft probes). No merge, tag, or release performed.
   `benches/evidence/milestone-screen-vs-{a,b}/` (manifests, fingerprints, run history).
 - **Merge plan:** the milestone PR stays OPEN and UNMERGED; PR #10 is closed without merging after the milestone PR
   is verified (branch and history preserved). No force-push, no branch deletion, no history rewrite, no releases.
+
+## 2026-12-04 addendum — move-ordering strength upgrade (ENGINE-10, PR #11; POSITIVE relative signal)
+
+- **What landed:** context-aware move ordering — continuation history (previous piece/destination ×
+  moving piece/destination), capture history (attacker type × destination × captured type, refining
+  order only inside the SEE bands), bounded gravity updates (caps ±100k/±20k/±8k; depth² step; search
+  maluses for quiet alternatives and losing captures), per-search aging (halving) and — decisive —
+  **persistence across the game's moves** (the UCI engine owns the tables and hands them to each
+  search thread; `ucinewgame` resets). TT-move/winning-capture/quiet-promotion/killer/counter ordering
+  bands, and every mate/repetition/fifty-move safeguard, are unchanged and asserted. No new mechanisms
+  duplicated; ablation bits 1<<10/1<<11 isolate the two heuristics.
+- **Validation:** Rust release **315/0** (20 new tests: key coverage incl. promotion/en-passant,
+  gravity saturation, decay, band invariants, colour mirroring, determinism, persistence+aging);
+  Python **42/42**; `cargo fmt` 0; `cargo clippy --all-targets -- -D warnings` 0. Fixed-depth bench
+  (12 positions, depth 10): 35,313,900 → **27,295,392 nodes (−22.7%)**, nps +1.1%, signature
+  `cb367fdefc74746e` identical (same PVs). Ablation isolation: continuation-off 32,970,853;
+  capture-off 43,461,935; both-off 35,313,900 (= baseline exactly). Memory ≈1.13 MiB + ≈18 KiB per
+  search session, boxed once, no hot-path allocation. Runtime overhead measured, not assumed.
+- **Registered strength protocols (PREREGISTRATION.md 2026-12-04 ×3, every entry committed before its
+  games; frozen baseline `3a2324a` = pre-upgrade `3a2324a…`):**
+  1. screening, seed 20262001 (40 quick games): 13/12/15 = 47.5%, Elo [−127.0, +88.7] — INCONCLUSIVE
+     at the stop rule (seeds 20262002-04 reserved, unrun).
+  2. per-`go`-histories confirmation, 3 × 200 extended (seeds 20262021-23): pooled 208/170/222 =
+     48.8%, Elo −8.1 [−32.5, +15.6] — INCONCLUSIVE; this exposed the spec gap (histories died at
+     every `go`), fixed in `308a3d4`.
+  3. persistent-history confirmation, 3 × 200 extended (seeds 20262031-33, candidate `308a3d4`/binary
+     `45c05091…`): per rep 55.0% / 52.2% / 54.5%; **pooled 237/173/190 = 53.9% (323.5/600), relative
+     Elo +27.3 [95% CI +1.2, +52.5]**, score CI [50.17%, 57.5%] (cluster bootstrap) → per the
+     pre-registered acceptance criterion (CI lower > 50%): **POSITIVE_STRENGTH_SIGNAL_SUPPORTED**
+     against the pre-upgrade engine at this time control. Relative claim only — absolute Elo remains
+     UNMEASURED; the harness tier-label for 3-replicate evidence is
+     `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY`.
+- **Identities:** **ENGINE-10 = `308a3d4`** (binary `45c05091661b8b2beb78d4693220f3e263f0bc70b3a962b4d9a0f0102a5cbf9c`,
+  bench anchor 27,295,392 nodes / `cb367fdefc74746e`). Protocol-1/2 candidate `cebb878`/`bbf4bd79…`
+  superseded by ENGINE-10; runs stand as recorded. ENGINE-9 and all earlier identities/records
+  untouched. Evidence: `benches/evidence/move-order-{screen-20262001,confirm-2026-12-04,persist-2026-12-04}/`.
+- **Merge plan:** PR #11 stays OPEN and UNMERGED pending review; nothing merged, closed, renamed, or
+  force-pushed; no workflow/release/branch-protection changes; append-only records preserved.
