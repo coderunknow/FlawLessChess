@@ -33,6 +33,7 @@ import stats  # noqa: E402
 from module_spec import (  # noqa: E402,F401
     MODULE_VOCABULARY,
     effective_ablation_terms,
+    effective_configuration,
     effective_module_terms,
 )
 
@@ -497,17 +498,17 @@ def resolve_baseline_identity(
     # expansion are the same configuration, and an unknown term is refused, not ignored.
     # The two processes may differ on the module axis, the ablation axis, or both; if
     # neither axis differs the comparison would measure nothing.
-    # Compare the EFFECTIVE ACTIVE configurations, not the axes in isolation: a
-    # term a side both enables (module) and ablates contributes nothing, so
-    # `modules={X}, ablate={X}` behaves exactly like `modules={}, ablate={}`.
-    # Active terms are the enabled module terms minus the ablated ones; non-module
-    # ablation terms are the ablations of default-on behaviour. If both sides
-    # agree on both sets, they run the same evaluation (review 2026-12-04).
-    cand_mod = effective_module_terms(candidate_modules)
-    base_mod = effective_module_terms(baseline_modules)
-    cand_abl = effective_ablation_terms(candidate_ablate)
-    base_abl = effective_ablation_terms(baseline_ablate)
-    if (cand_mod - cand_abl) == (base_mod - base_abl) and (cand_abl - cand_mod) == (base_abl - base_mod):
+    # The comparison basis is `module_spec.effective_configuration` (review
+    # 2026-12-05): enabled module terms = enabled minus ablated (a term both
+    # enabled and ablated contributes nothing); non-module ablations = ablations
+    # OUTSIDE the full module vocabulary. An ablation of an opt-in module that is
+    # not enabled is a no-op — `king_attack` is off by default, so ablating it
+    # while it is not enabled runs exactly the unablated evaluation. If both
+    # sides agree on both effective sets, they run the same evaluation and the
+    # comparison must be refused (review 2026-12-04 class).
+    cand_enabled, cand_nonmodule = effective_configuration(candidate_modules, candidate_ablate)
+    base_enabled, base_nonmodule = effective_configuration(baseline_modules, baseline_ablate)
+    if cand_enabled == base_enabled and cand_nonmodule == base_nonmodule:
         raise SystemExit(
             "the same-commit comparison needs two different effective configurations "
             f"(candidate modules {candidate_modules!r} / ablate {candidate_ablate!r}, "
@@ -770,9 +771,13 @@ def run_benchmark(args: argparse.Namespace) -> int:
     summary["baseline_binary_sha256"] = manifest["baseline_binary"]["sha256"]
     # The published summary repeats the module masks and the baseline mode: a reader
     # of the comment has to be able to tell WHICH configuration was measured,
-    # without opening the artifact.
+    # without opening the artifact. The ablation masks are part of that identity
+    # too (2026-12-05: the single-run summary dropped them while the aggregate
+    # recorded them — strict provenance means both spell the configuration).
     summary["candidate_modules"] = manifest["candidate_modules"]
     summary["baseline_modules"] = manifest["baseline_modules"]
+    summary["candidate_ablate"] = manifest["candidate_ablate"]
+    summary["baseline_ablate"] = manifest["baseline_ablate"]
     summary["baseline_mode"] = manifest["baseline_mode"]
     summary_path = out / "summary.json"
     write_json(summary_path, summary)

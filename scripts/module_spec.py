@@ -66,3 +66,30 @@ def effective_module_terms(spec: str | None) -> frozenset[str]:
             raise SystemExit(f"unknown module term {name!r} in module spec {spec!r}")
         terms.add(name)
     return frozenset(terms)
+
+
+def effective_configuration(
+    modules_spec: str | None, ablate_spec: str | None
+) -> tuple[frozenset[str], frozenset[str]]:
+    """The two effective sets that ARE a running configuration (review 2026-12-05).
+
+    * **enabled module terms** — the enabled modules minus the ablated terms: a
+      term a side both enables and ablates is inactive (the engine's
+      ``module_active`` is *enable and not ablate*).
+    * **non-module ablations** — the ablated terms OUTSIDE the full
+      ``MODULE_VOCABULARY``: the default-on behaviour a side switches off.
+      An ablation of a module term whose module is not enabled changes nothing
+      (that module is off either way), so it belongs to neither set — ablating
+      ``king_attack`` while it is disabled is the same evaluation as ablating
+      nothing.
+
+    Two configurations run the same evaluation exactly when BOTH sets agree; the
+    same-commit A/B guard refuses such a pair. Comparison is on these effective
+    sets, never on the raw spellings (``all`` vs its expansion, stray separators,
+    or a no-op ablation must not look like a difference).
+    """
+    mod = effective_module_terms(modules_spec)
+    abl = effective_ablation_terms(ablate_spec)
+    enabled = mod - abl
+    nonmodule = abl - frozenset(MODULE_VOCABULARY)
+    return enabled, nonmodule

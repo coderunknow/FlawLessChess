@@ -1197,6 +1197,89 @@ def test_same_commit_refuses_identical_active_configurations() -> None:
         check(ident["baseline_mode"] == "same-commit", "a module-axis A/B is accepted")
 
 
+def test_same_commit_refuses_ablation_of_a_disabled_module() -> None:
+    """`king_attack` is an opt-in module that is OFF by default: ablating it while it
+    is not enabled runs exactly the unablated evaluation, so candidate
+    `ablate=king_attack` vs baseline default is a behaviourally identical pair the
+    same-commit guard must reject (2026-12-05). The comparison basis is the
+    effective enabled-module set (enabled minus ablated) and the effective
+    non-module ablation set (ablations outside the FULL module vocabulary).
+    """
+    from module_spec import effective_configuration as eff  # noqa: WPS433 (test-local import)
+
+    # The basis itself: a disabled-module ablation belongs to neither set.
+    check(
+        eff("", "king_attack") == (frozenset(), frozenset()),
+        "ablating a disabled opt-in module is the empty (default) configuration",
+    )
+    check(
+        eff("", "king_attack,space") == eff("", "space"),
+        "a disabled-module ablation does not change an otherwise identical configuration",
+    )
+    check(
+        eff("king_attack", "") == (frozenset({"king_attack"}), frozenset()),
+        "an enabled module is an effective difference",
+    )
+    check(
+        eff("", "space") == (frozenset(), frozenset({"space"})),
+        "a default-on feature ablation is an effective difference",
+    )
+    check(
+        eff("all", "king_attack") == eff("pawn_structure,fortress,progress,htn,king_safety,king_danger", ""),
+        "an enabled-then-ablated module equals simply not enabling it",
+    )
+    with tempfile.TemporaryDirectory() as td:
+        stub = write_stub_engine(Path(td) / "stub_engine.py")
+        refused = False
+        try:
+            rb.resolve_baseline_identity(
+                "same-commit", "a" * 40, "a" * 40,
+                stub, stub, "", "", "king_attack", "",
+            )
+        except SystemExit as exc:
+            refused = "measure nothing" in str(exc)
+        check(refused, "candidate ablate=king_attack vs baseline default is refused as a no-op pair")
+
+        refused = False
+        try:
+            rb.resolve_baseline_identity(
+                "same-commit", "a" * 40, "a" * 40,
+                stub, stub, "", "", "king_attack,space", "space",
+            )
+        except SystemExit as exc:
+            refused = "measure nothing" in str(exc)
+        check(
+            refused,
+            "a disabled-module ablation is a no-op difference even next to a real ablation",
+        )
+
+        # Genuinely different configurations stay accepted.
+        ident = rb.resolve_baseline_identity(
+            "same-commit", "a" * 40, "a" * 40,
+            stub, stub, "king_attack", "", "", "",
+        )
+        check(
+            ident["baseline_mode"] == "same-commit",
+            "an enabled module versus its default-off state is a real difference",
+        )
+        ident = rb.resolve_baseline_identity(
+            "same-commit", "a" * 40, "a" * 40,
+            stub, stub, "", "", "", "space",
+        )
+        check(
+            ident["baseline_mode"] == "same-commit",
+            "a default-on feature ablation versus the unablated configuration is a real difference",
+        )
+        ident = rb.resolve_baseline_identity(
+            "same-commit", "a" * 40, "a" * 40,
+            stub, stub, "", "", "", "king_attack,space",
+        )
+        check(
+            ident["baseline_mode"] == "same-commit",
+            "a mixed mask with a real ablation still differs from the default",
+        )
+
+
 def test_ablation_axis_same_commit_e2e_env_isolation() -> None:
     """End to end on the ablation axis: one binary, two processes, isolated masks.
 
@@ -1346,6 +1429,10 @@ def main() -> int:
     test_a_same_commit_run_pairs_one_binary_in_two_configurations()
     test_same_commit_refuses_an_ablated_candidate()
     test_module_masks_are_compared_by_effective_configuration()
+    test_same_commit_refuses_identical_active_configurations()
+    test_same_commit_refuses_ablation_of_a_disabled_module()
+    test_pinned_baseline_refuses_an_ablation_mask()
+    test_baseline_ablate_runs_one_binary_on_the_ablation_axis()
     test_candidate_ablate_option_validates_and_fails_closed()
     test_ablation_axis_same_commit_e2e_env_isolation()
     test_runner_env_ablate_refusal_is_end_to_end()
