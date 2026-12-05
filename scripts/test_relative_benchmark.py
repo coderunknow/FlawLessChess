@@ -441,6 +441,31 @@ def test_candidate_env_identity_records_both_switches() -> None:
                 _os.environ[k] = v
 
 
+def test_eval_weights_are_recorded_and_pinned_to_identity() -> None:
+    """Review 2026-12-02: the raw runner-level FLAWLESS_EVAL_WEIGHTS value is
+    recorded as provenance, while BOTH engine processes are pinned to the
+    identity weights — an inherited weight override must never reach an engine
+    unnoticed (every shipped benchmark identity claims the identity weights)."""
+    import os as _os
+
+    saved = _os.environ.get("FLAWLESS_EVAL_WEIGHTS")
+    try:
+        _os.environ["FLAWLESS_EVAL_WEIGHTS"] = "P:100,300,0,0"
+        identity = rb.candidate_env_identity()
+        check(identity["flawless_eval_weights"] == "P:100,300,0,0",
+              "the raw runner-level eval-weights value is recorded as provenance")
+        args = rb.module_env_args("one-sided", "all", "all", "", "")
+        check(args.count("--white-env") == 3 and args.count("--black-env") == 3,
+              "module_env_args pins modules, ablate AND eval-weights per engine")
+        check(args.count("FLAWLESS_EVAL_WEIGHTS=") == 2,
+              "both engine processes are pinned to the identity weights")
+    finally:
+        if saved is None:
+            _os.environ.pop("FLAWLESS_EVAL_WEIGHTS", None)
+        else:
+            _os.environ["FLAWLESS_EVAL_WEIGHTS"] = saved
+
+
 def test_replicates_with_different_module_masks_cannot_be_combined() -> None:
     """The module mask is part of the run identity, exactly like the ablation mask.
 
@@ -1459,6 +1484,7 @@ def main() -> int:
     test_missing_opening_order_digest_is_rejected()
     test_replicates_with_different_ablation_masks_cannot_be_combined()
     test_candidate_env_identity_records_both_switches()
+    test_eval_weights_are_recorded_and_pinned_to_identity()
     test_replicates_with_different_module_masks_cannot_be_combined()
     test_the_same_commit_baseline_identity_is_validated()
     test_the_module_environment_isolates_the_two_sides()

@@ -84,6 +84,11 @@ def candidate_env_identity() -> dict[str, str]:
         "flawless_ablate_applies_to": "candidate only",
         "flawless_modules": os.environ.get("FLAWLESS_MODULES", ""),
         "flawless_modules_applies_to": "candidate only",
+        "flawless_eval_weights": os.environ.get("FLAWLESS_EVAL_WEIGHTS", ""),
+        "flawless_eval_weights_applies_to": (
+            "raw runner-level value, provenance only: the run pins both engine "
+            "processes to the identity weights (see module_env_args)"
+        ),
     }
 
 
@@ -418,12 +423,19 @@ def module_env_args(
     mask (`--baseline-ablate`, default the empty mask = the default-off, nothing-disabled
     configuration). The same-commit ablation A/B needs exactly this: ONE binary, two
     sides differing only in the mask each process is handed.
+
+    ``FLAWLESS_EVAL_WEIGHTS`` is pinned to the empty override (identity weights) on BOTH
+    sides for the same reason (review 2026-12-02): every shipped benchmark identity claims
+    the identity weights, so an inherited runner-level weight override must never reach an
+    engine unnoticed. The raw parent value is still recorded in the run's metadata.
     """
     args = [
         "--white-env", f"FLAWLESS_MODULES={candidate_modules}",
         "--black-env", f"FLAWLESS_MODULES={baseline_modules}",
         "--white-env", f"FLAWLESS_ABLATE={candidate_ablate}",
         "--black-env", f"FLAWLESS_ABLATE={baseline_ablate}",
+        "--white-env", "FLAWLESS_EVAL_WEIGHTS=",
+        "--black-env", "FLAWLESS_EVAL_WEIGHTS=",
     ]
     return args
 
@@ -689,6 +701,16 @@ def run_benchmark(args: argparse.Namespace) -> int:
         "candidate_effective_modules": sorted(candidate_terms),
         "baseline_effective_modules": sorted(baseline_terms),
         "per_side_modules_applies_to": "candidate and baseline processes, per side",
+        # The evaluation-weights override is pinned to identity (empty override) on
+        # BOTH engine processes (see module_env_args), overriding the raw runner-level
+        # provenance above: every shipped benchmark identity claims the identity
+        # weights, so an inherited weight override must never reach an engine
+        # unnoticed (review 2026-12-02).
+        "flawless_eval_weights": "",
+        "flawless_eval_weights_applies_to": (
+            "pinned to identity weights (empty override) on both engine processes; "
+            "the raw runner-level value is recorded as provenance only"
+        ),
         "statistics": {
             "bootstrap_replicates": BOOTSTRAP_REPLICATES,
             "bootstrap_seed": bootstrap_seed,
