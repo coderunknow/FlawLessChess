@@ -221,7 +221,9 @@ impl<'a> Searcher<'a> {
             tt,
             stop,
             limits,
-            eval: ClassicalEvaluator,
+            // Frozen at construction (2026-12-05): the KPK overlay mode is
+            // captured once per search so it cannot change mid-search.
+            eval: ClassicalEvaluator::frozen(),
             killers: [[None; 2]; MAX_PLY as usize],
             counters: [[None; 64 * 64]; 2],
             ablate: crate::ablation::mask(),

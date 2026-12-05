@@ -41,11 +41,17 @@ pub struct UciEngine {
     /// `bestmove 0000` instead of searching a silently truncated position.
     position_invalid: bool,
     tt: Option<TranspositionTable>,
-    /// Whether this engine instance has completed its one-time initialization
-    /// (the KPK table warm-up at the first `isready`). Search state produced
-    /// before that point was evaluated without the overlay and must not leak
-    /// past it (review 2026-12-04).
-    kpk_warmed: bool,
+    /// Evaluator generation for search-state invalidation (review 2026-12-05):
+    /// 0 while this engine has not completed its one-time initialization (the
+    /// KPK table warm-up at the first `isready`), 1 afterwards. TT bounds
+    /// produced under an older generation were evaluated without the KPK
+    /// overlay and must not leak past initialization (review 2026-12-04): they
+    /// are dropped whenever the table changes hands — cleared here when the
+    /// table is engine-owned at the first `isready`, or at worker re-homing via
+    /// the generation the worker was spawned with (so a running or
+    /// finished-but-uncollected worker cannot smuggle cold bounds in).
+    /// Warm-generation state is always preserved.
+    eval_gen: u64,
     /// Butterfly/continuation/capture histories (see `crate::history`). Persist across `go`
     /// commands within a game so the ordering heuristics learn across moves; aged (halved) at
     /// each new search and reset on `ucinewgame`. Handed to the search thread and returned
@@ -285,6 +291,31 @@ struct WorkerHandle {
     /// Serializes "release the hold" with "publish the result" between the worker thread
     /// and `ponderhit`, so exactly one of them prints the bestmove regardless of order.
     flush: Arc<Mutex<()>>,
+    /// Evaluator generation this search was spawned under (frozen at `go`).
+    /// Its TT bounds are valid only for that generation; if the engine has
+    /// initialized since (first `isready`), the bounds are dropped when the
+    /// table is re-homed (review 2026-12-05).
+    eval_gen: u64,
+}
+
+/// Re-home a search worker's transposition table into the engine.
+///
+/// Bounds stored under an older evaluator generation — a search spawned before
+/// the engine's one-time initialization, evaluated without the KPK overlay —
+/// are dropped: the TT key does not encode evaluator state, so cold scores
+/// would silently poison warm searches (review 2026-12-05). This runs however
+/// the table arrives: collected from a running worker at `stop`, or from a
+/// finished-but-uncollected worker's result channel. Warm-generation state is
+/// preserved as-is.
+fn rehome_worker_tt(
+    mut tt: TranspositionTable,
+    worker_eval_gen: u64,
+    engine_eval_gen: u64,
+) -> TranspositionTable {
+    if worker_eval_gen < engine_eval_gen {
+        tt.clear();
+    }
+    tt
 }
 
 impl UciEngine {
@@ -302,7 +333,7 @@ impl UciEngine {
             pending_due_on_hit: false,
             last_clocks: None,
             stderr_log: false,
-            kpk_warmed: false,
+            eval_gen: 0,
         }
     }
 
@@ -365,14 +396,19 @@ impl UciEngine {
             "isready" => {
                 // One-time engine initialization that must not happen inside a
                 // search deadline: the KPK table build (see `kpk::warm_up`).
-                if !self.kpk_warmed {
-                    self.kpk_warmed = true;
+                if self.eval_gen == 0 {
                     crate::kpk::warm_up();
+                    self.eval_gen = 1;
                     // A `go` before the first `isready` searched with cold
                     // evaluation (no KPK overlay) and stored those scores in the
                     // TT. The TT key does not encode the evaluator state, so
                     // those bounds are stale once the overlay is live: drop
-                    // them (review 2026-12-04).
+                    // them (review 2026-12-04). When the table is away with a
+                    // worker — searching, or finished but not yet collected —
+                    // there is nothing to clear here: that state carries the
+                    // generation it was spawned under and is invalidated when
+                    // it is re-homed (review 2026-12-05). `isready` never
+                    // stops or aborts an active search.
                     if let Some(tt) = self.tt.as_mut() {
                         tt.clear();
                     }
@@ -804,6 +840,7 @@ impl UciEngine {
             fallback: fallback_move,
             consumed,
             flush,
+            eval_gen: self.eval_gen,
         });
     }
 
@@ -866,7 +903,7 @@ impl UciEngine {
             match worker.done.try_recv() {
                 Ok((result, tt, hist)) => {
                     worker.consumed.store(true, Ordering::Relaxed);
-                    self.tt = Some(tt);
+                    self.tt = Some(rehome_worker_tt(tt, worker.eval_gen, self.eval_gen));
                     self.histories = Some(hist);
                     if !worker.printed.swap(true, Ordering::AcqRel) {
                         print_bestmove(&result);
@@ -996,7 +1033,7 @@ impl UciEngine {
         let _ = worker.join.join();
         match worker.done.recv() {
             Ok((result, tt, hist)) => {
-                self.tt = Some(tt);
+                self.tt = Some(rehome_worker_tt(tt, worker.eval_gen, self.eval_gen));
                 self.histories = Some(hist);
                 if !worker.printed.swap(true, Ordering::AcqRel) {
                     print_bestmove(&result);
@@ -1432,5 +1469,91 @@ mod init_tests {
         e.tt.as_mut().expect("tt allocated").store(req());
         e.handle_line("isready");
         assert!(has_entry(&mut e), "a later isready keeps the TT intact");
+    }
+
+    /// Scenario 1 (2026-12-05 lifecycle review): engine-owned cold TT
+    /// invalidation through the generation bookkeeping that also drives the
+    /// worker-side cases below.
+    #[test]
+    fn engine_owned_cold_tt_is_invalidated_at_the_first_isready() {
+        let mut e = UciEngine::new();
+        assert_eq!(e.eval_gen, 0, "a fresh engine is pre-init");
+        e.tt.as_mut().expect("tt allocated").store(req());
+        e.handle_line("isready");
+        assert_eq!(e.eval_gen, 1, "the first isready completes initialization");
+        assert!(
+            !has_entry(&mut e),
+            "engine-owned cold entries are dropped at initialization"
+        );
+    }
+
+    /// Scenario 2 (2026-12-05 lifecycle review): the first `isready` arrives
+    /// while a worker owns the TT. The warm-up must not interrupt the active
+    /// search, and the cold-evaluator bounds the worker returns must be
+    /// invalidated at collection instead of poisoning the warm TT.
+    #[test]
+    fn cold_tt_in_an_active_worker_is_invalidated_at_collection() {
+        let mut e = UciEngine::new();
+        e.tt.as_mut().expect("tt allocated").store(req());
+        e.handle_line("go infinite");
+        assert!(e.tt.is_none(), "the table travels with the worker");
+        let stop = e.worker.as_ref().expect("worker").stop.clone();
+        e.handle_line("isready");
+        assert!(
+            !stop.load(Ordering::Relaxed),
+            "isready must not stop an active search"
+        );
+        assert!(
+            e.worker.is_some(),
+            "isready must not collect or abort an active worker"
+        );
+        e.handle_line("stop");
+        assert!(e.tt.is_some(), "the table is re-homed at stop");
+        assert!(
+            !has_entry(&mut e),
+            "cold-evaluator entries returned by the worker are invalidated"
+        );
+    }
+
+    /// Scenario 3 (2026-12-05 lifecycle review): the worker has finished and
+    /// its TT sits in the result channel uncollected when the first `isready`
+    /// initializes the engine. The table is returned after initialization and
+    /// must be invalidated then.
+    #[test]
+    fn cold_tt_in_a_finished_uncollected_worker_is_invalidated_after_init() {
+        let mut e = UciEngine::new();
+        e.tt.as_mut().expect("tt allocated").store(req());
+        e.handle_line("go movetime 1");
+        let printed = e.worker.as_ref().expect("worker").printed.clone();
+        // A finite search prints bestmove from the worker when it ends, while
+        // the result (and the TT) stays in the channel until the engine
+        // collects it: that is the finished-but-uncollected state.
+        let deadline = Instant::now() + std::time::Duration::from_secs(30);
+        while !printed.load(Ordering::Acquire) {
+            assert!(Instant::now() < deadline, "the movetime search must finish");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        e.handle_line("isready"); // initialization while the TT sits in the channel
+        e.handle_line("stop"); // collects the finished worker's state
+        assert!(
+            !has_entry(&mut e),
+            "cold-evaluator entries from an uncollected worker are invalidated"
+        );
+    }
+
+    /// Scenario 4 (2026-12-05 lifecycle review): repeated `isready` after
+    /// initialization never discards valid warm-state TT entries.
+    #[test]
+    fn repeated_isready_preserves_warm_state() {
+        let mut e = UciEngine::new();
+        e.handle_line("isready");
+        assert_eq!(e.eval_gen, 1, "initialized");
+        e.tt.as_mut().expect("tt allocated").store(req());
+        e.handle_line("isready");
+        e.handle_line("isready");
+        assert!(
+            has_entry(&mut e),
+            "warm-state entries survive repeated isready"
+        );
     }
 }

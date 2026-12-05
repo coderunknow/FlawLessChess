@@ -685,7 +685,9 @@ fn fen_accepts_a_legal_double_check_from_knight_and_queen() {
 fn static_evaluation_is_colour_symmetric() {
     use flawless::eval::{ClassicalEvaluator, Evaluator};
     let data = include_str!("data/eval_symmetry_fens.tsv");
-    let mut ev = ClassicalEvaluator;
+    // Frozen once for the whole run (2026-12-05): the overlay mode must not
+    // change between dataset lines if `kpk::warm_up()` completes mid-loop.
+    let mut ev = ClassicalEvaluator::frozen();
     let mut pairs = 0;
     for line in data
         .lines()

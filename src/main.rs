@@ -527,7 +527,7 @@ fn cmd_eval(args: &[String]) {
         None => Position::startpos(),
     };
     flawless::attack::init_attacks();
-    let mut eval = ClassicalEvaluator;
+    let mut eval = ClassicalEvaluator::frozen();
     let b = eval.breakdown(&pos);
     flawless::out_line!("total      {:>6} cp", b.total);
     flawless::out_line!("material   {:>6}", b.material);
@@ -558,7 +558,7 @@ fn cmd_bench_eval() {
         "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
         "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
     ];
-    let mut eval = ClassicalEvaluator;
+    let mut eval = ClassicalEvaluator::frozen();
     for fen in fens {
         let pos = Position::from_fen(fen).unwrap();
         let t = Instant::now();

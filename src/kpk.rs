@@ -1303,7 +1303,7 @@ mod tests {
     fn evaluator_uses_the_overlay_and_breakdown_stays_pure() {
         warm_up();
         use crate::eval::Evaluator;
-        let mut ev = crate::eval::ClassicalEvaluator;
+        let mut ev = crate::eval::ClassicalEvaluator::frozen();
         let pos = Position::from_fen("8/4P1k1/8/8/8/8/8/K7 w - - 0 1").expect("fen");
         assert_eq!(ev.evaluate(&pos), WIN_OVERLAY_BASE);
         let pure = crate::eval::breakdown(&pos).total;
@@ -1330,7 +1330,7 @@ mod tests {
             } else if pos.insufficient_material() {
                 crate::eval::DRAW_SCORE // K+N/B versus K after an underpromotion
             } else {
-                let mut ev = crate::eval::ClassicalEvaluator;
+                let mut ev = crate::eval::ClassicalEvaluator::frozen();
                 use crate::eval::Evaluator;
                 -ev.evaluate(pos)
             }
