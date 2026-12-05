@@ -4,6 +4,21 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
 
 ## [Unreleased] — selective symbolic reasoning, regression attribution, ENGINE-6 (2026-11-30)
 
+- **Changed (toolchain): pinned Rust 1.99.0 → 1.100.1** (controlled upgrade validation,
+  2026-12-05). Same source built by both compilers: identical bench signature
+  `cb367fdefc74746e`, node count 27,295,392, perft(5) 4,865,609, 322/0 tests, identical
+  163-ply UCI self-game; 5×2 interleaved bench timing identical within runner noise
+  (68.13 s vs 68.09 s mean for the fixed 27,295,392-node workload) and equal peak RSS
+  (~35.2 MiB). MSRV 1.80 declaration and its CI job are unchanged. No engine behavior
+  change of any kind.
+- **Fixed (lint): six clippy 0.1.100 lints** (new in the 1.100.1 toolchain) satisfied with
+  behavior-identical rewrites: `history.rs` decay loop, `position.rs` `needless_bool`,
+  four read-only index loops in `search.rs` (see commit message). Proven inert by the
+  unchanged bench signature and node counts on both compilers.
+- **Added (build): bench metadata records the compile toolchain** (`rustc:` line in the
+  evidence fingerprint), so one source SHA built by two compilers is distinguishable in
+  benchmark evidence. Legacy `bench signature` line byte-for-byte unchanged.
+
 - **Added (eval): pawn-structure module** — free-path passer refinement (+8 mg / +14 eg for a
   passer with no enemy pawn on its own/adjacent files ahead), classic isolated/doubled terms now
   feature-gated behind the `pawn_structure` ablation switch; passed-rank table stays always on.

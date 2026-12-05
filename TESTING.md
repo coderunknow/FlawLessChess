@@ -35,7 +35,7 @@ K+B v K+B same color bishops) · stalemate · checkmate · search state restorat
 
 ## UCI / reliability
 
-Covered today (all verified locally on Rust 1.99.0): `uci` handshake (`id`/`uciok`), `isready`,
+Covered today (verified locally on Rust 1.99.0 and re-verified on 1.100.1, 2026-12-05): `uci` handshake (`id`/`uciok`), `isready`,
 `position startpos`/`fen`/`moves`, `go depth`/`movetime`/`infinite`/`wtime,btime,winc,binc,movestogo`,
 `stop` mid-search, `ponderhit` (ponder→clock conversion), `ucinewgame`, `setoption Hash/Threads/MultiPV`
 (unknown options ignored), `quit`. Randomized command-sequence fuzz is now a committed, deterministic

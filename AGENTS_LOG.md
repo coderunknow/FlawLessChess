@@ -2570,3 +2570,28 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
   is documented: at 100 ms/move the bounded history-aware reduction refinement shows no credible
   strength signal either way. ENGINE-10 (persistent-history move ordering) remains the registered
   validated improvement. Seeds consumed: +20262041-43 (aggregate reuses 20262044).
+
+## 2026-12-05 — Controlled Rust toolchain upgrade validation 1.99.0 → 1.100.1
+
+- **Scope:** toolchain-only change set; no search/eval/protocol code touched. Requirement:
+  identical source built by both compilers under identical targets/features/release flags,
+  full gate matrix per compiler, A/B performance comparison, MSRV 1.80 preserved.
+- **Findings:** rustc 1.100.1 (20ddd0171 2026-11-25) compiles the tree clean; clippy
+  0.1.100 raised 6 new lints (needless_range_loop ×5, needless_bool ×1) fixed with
+  provably behavior-identical rewrites (bench signature + node counts unchanged on both
+  compilers — the deterministic anchor is the behavioral proof). rustfmt 1.11.0 reports
+  no reformatting. Search behavior under both compilers is bit-identical by every
+  observable: signature `cb367fdefc74746e`, 27,295,392 nodes, perft(5) 4,865,609, and a
+  full UCI self-game reaching the same 163-ply checkmate.
+- **Performance A/B:** 5×2 interleaved runs of the fixed 27,295,392-node bench workload —
+  1.99.0 mean 68.13 s vs 1.100.1 mean 68.09 s (0.06% apart, within-arm spread ±3 s on the
+  2-core shared runner), peak RSS equal (~35.2 MiB). Per this project's policy, the tiny
+  deltas are runner noise, NOT Elo; no strength claim is made or implied (no match was
+  played; the engines' searches are identical, so a match would be a mirror).
+- **Deliverables:** commit `bed9eab` (bench metadata records `rustc:` version),
+  `7843702` (clippy-0.1.100 fixes), plus the pin promotion commit (rust-toolchain.toml,
+  5 workflow pins across ci/rating-run/engine-probe/relative-benchmark; AGENTS.md and
+  docs/ENVIRONMENT.md updated). The CI msrv job (1.80.0) and `rust-version = "1.80"`
+  are deliberately unchanged. Windows-artifact evidence = the `windows x64 release
+  artifact` CI job on the promoted pin. Under the one-branch session policy the commits
+  are isolated and cherry-pickable into a dedicated toolchain PR.
