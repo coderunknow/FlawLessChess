@@ -195,6 +195,35 @@ def main() -> int:
                        else {"w": 5000, "b": 0}),
                   "already decided by the rules")
 
+    # ---- fail-closed numerics and terminality (review 2026-12-02) ---------
+    # json.loads accepts NaN/Infinity and `abs(nan - x) > tol` is always False,
+    # so non-finite clock values used to sail through every clock check.
+    expect_reject("clock forfeit with a NaN loser clock is rejected",
+                  clock_record(clock_ms_at_end={"w": 4012, "b": float("nan")}),
+                  "not finite")
+    expect_reject("clock forfeit with an infinite winner clock is rejected",
+                  clock_record(clock_ms_at_end={"w": float("inf"), "b": 0}),
+                  "not finite")
+    expect_reject("clock forfeit with a boolean clock is rejected",
+                  clock_record(clock_ms_at_end={"w": True, "b": 0}),
+                  "is not a number")
+    # The harness ends a game the moment the rules end it (match.py checks
+    # is_game_over(claim_draw=True) before every move, claimable threefold
+    # included). Moves past that point can be legal — no honest run produces
+    # them, so the replay must reject the continuation itself.
+    threefold_end = ["g1f3", "g8f6", "f3g1", "f6g8"] * 2
+    extra = ["e2e4"]
+    continued = chess.Board()
+    for uci in threefold_end + extra:
+        continued.push_uci(uci)
+    expect_reject(
+        "a move continuing a rules-ended game is rejected",
+        dict(base, moves=threefold_end + extra,
+             move_count=len(threefold_end) + 1,
+             fen=continued.fen(), result="1/2-1/2",
+             reason="threefold_repetition"),
+        "rules already ended")
+
     # ---- reason integrity -------------------------------------------------
     expect_reject("unknown ending reason on a counted record is rejected",
                   dict(base, reason="adjudicated"), "not a registered ending reason")
@@ -294,6 +323,20 @@ def main() -> int:
         report = rv.verify_evidence_file(good, "fixture/good")
         assert report["counted_replayed"] == 1, report
         print("PASS uncounted records are skipped, counted ones replayed")
+
+        # Review finding 2026-12-02: `counted` decides what enters a score, so
+        # a non-boolean value (e.g. 1 from a different serialiser) must fail
+        # verification — never silently classify the game as uncounted.
+        mistyped = os.path.join(tmp, "mistyped.jsonl")
+        with open(mistyped, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(dict(base, counted=1)) + "\n")
+        try:
+            rv.verify_evidence_file(mistyped, "fixture/mistyped")
+        except rv.ReplayError as exc:
+            assert "not a boolean" in str(exc), exc
+            print("PASS a non-boolean counted field is rejected")
+        else:
+            raise AssertionError("a non-boolean counted field must be rejected")
 
         none_counted = os.path.join(tmp, "none.jsonl")
         with open(none_counted, "w", encoding="utf-8") as fh:

@@ -58,6 +58,7 @@ gate, never silently downgrade it to "identity hashes only".
 from __future__ import annotations
 
 import json
+import math
 
 try:  # pragma: no cover - exercised by the fail-closed import test
     import chess
@@ -69,6 +70,21 @@ except ImportError as exc:  # pragma: no cover
 
 
 TERMINAL_RESULTS = ("1-0", "0-1", "1/2-1/2")
+
+
+def _finite_number(value: object, where: str, what: str) -> float:
+    """Return `value` as a finite float, or raise [`ReplayError`].
+
+    JSON parsing accepts `NaN`/`Infinity`, and they defeat every comparison
+    downstream (`abs(nan - x) > tol` is always False), so a non-finite clock
+    reading would pass each clock check. Reject bool (an `int` subclass), other
+    non-numbers, and non-finite numerics here — fail closed.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ReplayError(f"{where}: {what} is not a number: {value!r}")
+    if not math.isfinite(value):
+        raise ReplayError(f"{where}: {what} is not finite: {value!r}")
+    return float(value)
 # Registered non-rules terminations. `scripts/match.py` ends a game on a flag
 # fall and records `reason: "flag"` with the winner being the side that did not
 # run out of time; the resulting position is by construction NOT rules-terminal,
@@ -140,6 +156,18 @@ def replay_game(record: dict, label: str, ln: int,
             move = chess.Move.from_uci(uci)
         except ValueError as e:
             raise ReplayError(f"{where}: move {ply} {uci!r} is not UCI: {e}") from e
+        # The harness ends a game the moment the rules end it (match.py checks
+        # `is_game_over(claim_draw=True)` before every move, so 75-move/fivefold
+        # automatic ends and claimable threefold/50-move all terminate before a
+        # further move is requested). A record with moves past that point can be
+        # produced by NO honest run: reject them here rather than relying on
+        # illegality alone (moves past an automatic end can still be legal and
+        # would replay to a fabricated continuation).
+        if board.is_game_over(claim_draw=True):
+            raise ReplayError(
+                f"{where}: move {ply} {uci!r} continues a game the rules already "
+                f"ended at {board.fen()}"
+            )
         if move not in board.legal_moves:
             raise ReplayError(f"{where}: move {ply} {uci!r} is illegal in {board.fen()}")
         board.push(move)
@@ -223,11 +251,8 @@ def _verify_clock_result(record: dict, board, where: str, result: str) -> dict:
             f"{where}: clock-forfeit record carries no usable clock_ms_at_end: {clock!r}")
     values = {}
     for side in ("w", "b"):
-        value = clock[side]
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ReplayError(
-                f"{where}: clock_ms_at_end[{side!r}] is not a number: {value!r}")
-        values[side] = value
+        values[side] = _finite_number(
+            clock[side], where, f"clock_ms_at_end[{side!r}]")
     flagged = "w" if board.turn == chess.WHITE else "b"
     winner = "b" if flagged == "w" else "w"
     if values[flagged] > 0 or values[winner] <= 0:
@@ -262,6 +287,14 @@ def verify_evidence_file(games_path: str, label: str,
             if not line:
                 continue
             record = _loads(line, label, ln)
+            if "counted" in record and type(record["counted"]) is not bool:
+                # `counted` decides what enters a score: a non-boolean value
+                # (e.g. 1/0/null from a different serialiser or tampering) must
+                # fail verification, never silently classify the game.
+                raise ReplayError(
+                    f"{label}:{ln}: counted field is not a boolean: "
+                    f"{record['counted']!r}"
+                )
             if record.get("counted") is not True:
                 # `counted` is the ONE field the estimator and the gate trust to
                 # decide what enters a score, so it is also the cheapest thing to

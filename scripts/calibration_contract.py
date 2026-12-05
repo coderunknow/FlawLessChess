@@ -27,6 +27,7 @@ itself is missing, malformed, inconsistent, or off-method.
 from __future__ import annotations
 
 import json
+import math
 
 REQUIRED_FIELDS = (
     "method",
@@ -52,6 +53,21 @@ def _err(where: str, msg: str) -> CalibrationError:
     return CalibrationError(f"{where}: calibration record invalid — {msg}")
 
 
+def _num(where: str, name: str, value) -> float:
+    """Numeric-field guard, applied before any arithmetic.
+
+    `json` parses `NaN`/`Infinity` into floats, and non-finite values defeat
+    every downstream comparison (`abs(nan - x) > tol` is always False), so a
+    NaN anywhere would let the whole record validate. Bool is an `int`
+    subclass in Python and must not pass as a measurement either.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise _err(where, f"{name} must be a number, got {value!r}")
+    if not math.isfinite(value):
+        raise _err(where, f"{name} must be finite, got {value!r}")
+    return float(value)
+
+
 def validate_calibration_record(rec, where: str) -> None:
     """Fail closed unless `rec` is a complete, self-consistent calibration record."""
     if not isinstance(rec, dict):
@@ -64,32 +80,40 @@ def validate_calibration_record(rec, where: str) -> None:
         raise _err(where, "method must reference the registered Stockfish 10 bench calibration")
     if rec["ref_nodes"] != REF_NODES:
         raise _err(where, f"ref_nodes {rec['ref_nodes']!r} != registered {REF_NODES}")
-    if not isinstance(rec["ref_ms"], (int, float)) or abs(float(rec["ref_ms"]) - REF_MS) > 1e-6:
+    ref_ms = _num(where, "ref_ms", rec["ref_ms"])
+    if abs(ref_ms - REF_MS) > 1e-6:
         raise _err(where, f"ref_ms {rec['ref_ms']!r} != registered {REF_MS}")
     runs = rec["runner_runs_ms"]
-    if not isinstance(runs, list) or not runs or any(
-        not isinstance(x, (int, float)) or x <= 0 for x in runs
-    ):
+    if not isinstance(runs, list) or not runs:
         raise _err(where, f"runner_runs_ms must be a non-empty list of positive numbers, got {runs!r}")
-    if not isinstance(rec["runner_median_ms"], (int, float)) or rec["runner_median_ms"] <= 0:
+    run_values = []
+    for x in runs:
+        v = _num(where, "runner_runs_ms entry", x)
+        if v <= 0:
+            raise _err(where, f"runner_runs_ms must be a non-empty list of positive numbers, got {runs!r}")
+        run_values.append(v)
+    median_value = _num(where, "runner_median_ms", rec["runner_median_ms"])
+    if median_value <= 0:
         raise _err(where, f"runner_median_ms must be positive, got {rec['runner_median_ms']!r}")
-    ordered = sorted(float(x) for x in runs)
+    ordered = sorted(run_values)
     recomputed_median = ordered[len(ordered) // 2]
-    if abs(float(rec["runner_median_ms"]) - recomputed_median) > 0.51:
+    if abs(median_value - recomputed_median) > 0.51:
         raise _err(
             where,
             f"runner_median_ms {rec['runner_median_ms']} does not match the median of "
             f"runner_runs_ms ({recomputed_median})",
         )
-    want_factor = round(REF_MS / float(rec["runner_median_ms"]), 4)
-    if not isinstance(rec["factor_k"], (int, float)) or abs(float(rec["factor_k"]) - want_factor) > 1e-3:
+    want_factor = round(REF_MS / median_value, 4)
+    factor_k = _num(where, "factor_k", rec["factor_k"])
+    if abs(factor_k - want_factor) > 1e-3:
         raise _err(
             where,
             f"factor_k {rec['factor_k']!r} != ref_ms/runner_median_ms ({want_factor})",
         )
-    want_eq = round(15.0 / (REF_MS / float(rec["runner_median_ms"])), 4)
-    got_eq = rec["equivalent_tc_minutes_per_40_moves"]
-    if not isinstance(got_eq, (int, float)) or abs(float(got_eq) - want_eq) > 1e-3:
+    want_eq = round(15.0 / (REF_MS / median_value), 4)
+    got_eq = _num(where, "equivalent_tc_minutes_per_40_moves",
+                  rec["equivalent_tc_minutes_per_40_moves"])
+    if abs(got_eq - want_eq) > 1e-3:
         raise _err(
             where,
             f"equivalent_tc_minutes_per_40_moves {got_eq!r} != 15/(ref_ms/runner_median_ms) ({want_eq})",
