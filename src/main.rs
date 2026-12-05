@@ -248,6 +248,10 @@ fn cmd_bench() {
     flawless::out_line!("  fingerprint_version: 1");
     flawless::out_line!("  binary_sha256: {binary_sha}");
     flawless::out_line!("  source_sha: {}", env!("FLAWLESS_GIT_SHA"));
+    // The compile toolchain is part of the experiment identity: one source SHA
+    // built by two compilers is two binaries (toolchain-upgrade validation
+    // 2026-12-04). The legacy `bench signature` above does not depend on it.
+    flawless::out_line!("  rustc: {}", env!("FLAWLESS_RUSTC"));
     flawless::out_line!("  bench_signature: {signature:016x}");
     flawless::out_line!("  nodes_total: {total_nodes}");
     flawless::out_line!(

@@ -39,4 +39,22 @@ fn main() {
         .unwrap_or(false);
     let sha = if dirty { format!("{sha}-dirty") } else { sha };
     println!("cargo:rustc-env=FLAWLESS_GIT_SHA={sha}");
+    // Record the COMPILE toolchain in the benchmark metadata: two binaries from
+    // one source SHA are different experiments when their compilers differ
+    // (toolchain-upgrade validation 2026-12-04). `RUSTC` names the compiler
+    // Cargo is using; `-vV` prints the exact release line. Falls back to
+    // `unknown` when the probe fails, and the fallback is recorded explicitly.
+    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
+    let version = Command::new(&rustc)
+        .arg("-vV")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .find_map(|l| l.strip_prefix("release: ").map(|r| r.trim().to_string()))
+        })
+        .unwrap_or_else(|| "unknown".to_string());
+    println!("cargo:rustc-env=FLAWLESS_RUSTC={version}");
 }
