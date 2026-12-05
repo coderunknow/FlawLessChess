@@ -115,9 +115,20 @@ class Workflow:
     def jobs(self) -> dict:
         return self.data.get("jobs") or {}
 
+    @staticmethod
+    def _concurrency_block(raw) -> dict | None:
+        """Normalize a `concurrency` value: dict as-is, string shorthand as
+        {"group": ...}, absent as None. Callers must be able to distinguish
+        "missing" from "shorthand" — a present group used to look absent
+        (review 2026-12-02)."""
+        if isinstance(raw, dict):
+            return raw
+        if isinstance(raw, str) and raw:
+            return {"group": raw}
+        return None
+
     def workflow_concurrency(self) -> dict | None:
-        c = self.data.get("concurrency")
-        return c if isinstance(c, dict) else None
+        return self._concurrency_block(self.data.get("concurrency"))
 
     def all_concurrency_blocks(self) -> list[tuple[str, dict]]:
         blocks = []
@@ -125,8 +136,9 @@ class Workflow:
         if w is not None:
             blocks.append(("(workflow)", w))
         for jn, j in self.jobs().items():
-            if isinstance(j, dict) and isinstance(j.get("concurrency"), dict):
-                blocks.append((jn, j["concurrency"]))
+            b = self._concurrency_block(j.get("concurrency")) if isinstance(j, dict) else None
+            if b is not None:
+                blocks.append((jn, b))
         return blocks
 
     def matrix_jobs(self) -> list[tuple[str, dict, dict]]:
@@ -729,20 +741,33 @@ def test_dispatch_gate_refuses_a_recovery_that_cannot_complete_the_set() -> None
                                      read_suite)
     dispatch = _json.loads((ROOT / "benches" / "dispatch.json").read_text(encoding="utf-8"))
     indices = dispatch.get("shard_indices") or []
-    design = DESIGNS["rating-240-v1"]
-    suite_path, suite_sha = design["suites"]["A"]
+    # The whole identity comes from the dispatch itself (review 2026-12-02):
+    # mixing a hardcoded design/batch/anchor with the dispatch's engine_sha256
+    # could recompute "missing" against the WRONG evidence tree and go green
+    # for a dispatch that covers nothing it targets.
+    design_name = dispatch.get("sample_design")
+    if design_name not in DESIGNS:
+        check(False, f"dispatch sample_design {design_name!r} is not a registered design")
+        return
+    design = DESIGNS[design_name]
+    batch = dispatch.get("batch")
+    anchor = dispatch.get("anchor_id")
+    if not isinstance(batch, str) or not batch or not isinstance(anchor, str) or not anchor:
+        check(False, "dispatch carries no usable batch/anchor_id identity")
+        return
+    suite_path, suite_sha = design["suites"][batch]
     opening_names = read_suite(suite_path, suite_sha, design["clusters"])
-    anchor_sha = load_anchor_sha(str(ROOT / "benches" / "anchor-pool.json"), "topple-0.2.1")
+    anchor_sha = load_anchor_sha(str(ROOT / "benches" / "anchor-pool.json"), anchor)
     live_missing = read_committed_runs(
-        str(ROOT / "benches" / "evidence" / "confirmatory" / "batchA" / "topple-0.2.1"),
-        batch="A", anchor="topple-0.2.1", engine_sha=dispatch["engine_sha256"],
+        str(ROOT / "benches" / "evidence" / "confirmatory" / f"batch{batch}" / anchor),
+        batch=batch, anchor=anchor, engine_sha=dispatch["engine_sha256"],
         anchor_sha=anchor_sha, suite_sha=suite_sha, opening_names=opening_names,
         clusters=design["clusters"], repetitions=design["repetitions"])
     recomputed = uncovered_recovery_shards(indices, live_missing)
     check(recomputed == {},
           f"committed dispatch.json (revision {dispatch.get('revision')}) covers every "
-          f"still-missing shard of A/topple-0.2.1 — it now dispatches {indices}, leaving "
-          f"{sorted(recomputed)} short")
+          f"still-missing shard of {batch}/{anchor} (design {design_name}) — it now "
+          f"dispatches {indices}, leaving {sorted(recomputed)} short")
     # The pure rule still refuses the revision-77/78 shapes against the live
     # world: a dispatch that omits any still-short shard is refused with names.
     check(uncovered_recovery_shards([i for i in range(60) if i not in (5, 9)], missing)
@@ -903,6 +928,35 @@ def test_workflows_have_no_duplicate_yaml_keys() -> None:
             check(True, f"{path.name} unique keys")
 
 
+def test_string_concurrency_shorthand_is_normalized_not_missing() -> None:
+    """Regression (review 2026-12-02): `concurrency: group-name` string shorthand
+    must be visible to the policy checks (and distinguishable from "missing"),
+    at workflow and job level."""
+    canary = ROOT / "concurrency-shorthand-canary.yml"
+    try:
+        canary.write_text(
+            "name: canary\n"
+            "on: workflow_dispatch\n"
+            "concurrency: some-group-name\n"
+            "jobs:\n"
+            "  j:\n"
+            "    runs-on: ubuntu-24.04\n"
+            "    concurrency: job-group-name\n"
+            "    steps: []\n",
+            encoding="utf-8")
+        wf = Workflow(canary)
+        check(wf.workflow_concurrency() == {"group": "some-group-name"},
+              "workflow-level string shorthand is normalized to {'group': ...}, "
+              "never reported as missing")
+        blocks = wf.all_concurrency_blocks()
+        check(("(workflow)", {"group": "some-group-name"}) in blocks,
+              "the normalized workflow-level shorthand block is subject to the checks")
+        check(("j", {"group": "job-group-name"}) in blocks,
+              "job-level string shorthand is normalized and checked too")
+    finally:
+        canary.unlink(missing_ok=True)
+
+
 def main() -> int:
     test_workflow_files_have_no_duplicate_mapping_keys()
     test_every_workflow_has_exactly_one_policy_class()
@@ -919,6 +973,7 @@ def main() -> int:
     test_cancel_stale_gate_fails_closed_and_is_not_a_range()
     test_dispatch_gate_refuses_a_recovery_that_cannot_complete_the_set()
     test_cancel_marker_builder_preserves_the_live_dispatch()
+    test_string_concurrency_shorthand_is_normalized_not_missing()
     test_top_commit_gates_key_on_the_checked_out_commit()
     test_workflows_have_no_duplicate_yaml_keys()
     print(f"\n{PASS} checks passed, {FAIL} failed")

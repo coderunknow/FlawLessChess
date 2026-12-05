@@ -202,20 +202,73 @@ for key, value, why in (
         check(True, f"{why} is refused by the confirmatory gate")
 
 with tempfile.TemporaryDirectory() as tmp:
+    # Isolated fixture (review 2026-12-02): the generator's recovery case must
+    # be validated against a synthetic evidence tree with INCOMPLETE committed
+    # inputs — not against the live campaign state, which can change under the
+    # suite — and the canonical-evidence-already-exists refusal must be
+    # exercised as well (fail-closed, no dispatch written).
+    from make_batch_dispatch import (DESIGNS, TIME_CONTROL, load_anchor_sha,
+                                     read_suite, sha256_file)
+    design = DESIGNS["rating-240-v1"]
+    suite_path, suite_sha = design["suites"]["A"]
+    opening_names = read_suite(suite_path, suite_sha, design["clusters"])
+    anchor = "topple-0.2.1"
+    anchor_sha = load_anchor_sha(str(ROOT / "benches" / "anchor-pool.json"), anchor)
+    engine_sha = "e" * 64
+    evidence = os.path.join(tmp, "evidence")
+    run_dir = os.path.join(evidence, "confirmatory", "batchA", anchor, "run-1000")
+    os.makedirs(run_dir)
+    rows = []
+    for offset in range(4):  # ONE complete shard (slots 0-3); all others missing
+        pair = "AB" if offset % 2 == 0 else "BA"
+        rows.append({
+            "schedule_index": offset, "counted": True, "result": "1/2-1/2",
+            "engine_error": False, "adjudicated": True,
+            "opening": opening_names[0], "color_pair": pair,
+            "white": "flawless" if pair == "AB" else anchor,
+            "black": anchor if pair == "AB" else "flawless",
+            "moves": ["e2e4"], "replay_depth": 0,
+        })
+    games_path = os.path.join(run_dir, "games.jsonl")
+    with open(games_path, "w", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps(row, sort_keys=True) + "\n")
+    with open(os.path.join(run_dir, "manifest.json"), "w", encoding="utf-8") as fh:
+        json.dump({
+            "batch": "A", "anchor": anchor, "engine_sha256": engine_sha,
+            "anchor_sha256": anchor_sha, "opening_suite_sha256": suite_sha,
+            "time_control": TIME_CONTROL, "n_attempts": 4, "n_counted": 4,
+            "merged_sha256": sha256_file(games_path),
+            "shard_ids": [f"confirmatory-A-{anchor}-0"], "n_shards": 1,
+        }, fh, indent=2, sort_keys=True)
+    power_path = os.path.join(tmp, "power.json")
+    with open(power_path, "w", encoding="utf-8") as fh:
+        json.dump({
+            "design": "rating-240-v1", "sample_design": "rating-240-v1",
+            "status": "PASS", "eligible_for_confirmatory_dispatch": True,
+            "engine_sha256": engine_sha,
+            "opening_suites": {"batch_a_sha256": suite_sha,
+                               "batch_b_sha256": design["suites"]["B"][1]},
+            "approval": {"reviewer": "fixture", "reviewed_at": "2026-12-03T00:00:00Z",
+                         "evidence_ref": "fixture", "decision_rule": "fixture"},
+        }, fh, indent=2, sort_keys=True)
+
     out = os.path.join(tmp, "dispatch.json")
-    cmd = [sys.executable, str(HERE / "make_batch_dispatch.py"),
-           "--hash", dispatch["engine_sha256"],
-           "--design", "rating-240-v1",
-           "--target-commit", dispatch["target_commit"],
-           "--batch", "A",
-           "--seed", str(dispatch["seed"]),
-           "--anchor", dispatch["anchor_id"],
-           "--revision", str(dispatch["revision"] + 1000),
-           "--recovery",
-           "--power-assessment", dispatch["power_assessment"],
-           "--out", out]
-    done = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
-    check(done.returncode == 0, f"generator recovery dispatch runs on live evidence: {done.stderr.strip()[:300]}")
+    base_cmd = [sys.executable, str(HERE / "make_batch_dispatch.py"),
+                "--hash", engine_sha,
+                "--design", "rating-240-v1",
+                "--target-commit", dispatch["target_commit"],
+                "--batch", "A",
+                "--seed", str(dispatch["seed"]),
+                "--anchor", anchor,
+                "--recovery",
+                "--power-assessment", power_path,
+                "--evidence-root", evidence]
+    done = subprocess.run(base_cmd + ["--revision", "2", "--out", out],
+                          cwd=ROOT, capture_output=True, text=True)
+    check(done.returncode == 0,
+          f"generator recovery dispatch runs on an isolated incomplete-evidence "
+          f"fixture: {done.stderr.strip()[:300]}")
     if done.returncode == 0:
         generated = json.loads(Path(out).read_text(encoding="utf-8"))
         check(generated.get("games_per_job") == 1, "generator writes games_per_job = 1")
@@ -223,6 +276,21 @@ with tempfile.TemporaryDirectory() as tmp:
         expected_jobs = sum(len(v) for v in generated["schedule_indices_by_shard"].values())
         check(generated.get("job_count") == expected_jobs,
               "generator job_count equals the number of planned single-game jobs")
+        scheduled = sorted(generated.get("shard_indices") or [])
+        check(0 not in scheduled and len(scheduled) == design["clusters"] - 1,
+              f"recovery schedules exactly the {design['clusters'] - 1} shards with "
+              f"missing games and never the already-counted shard 0")
+    # Negative case: canonical evidence already exists -> fail closed, no
+    # dispatch may be written over committed canonical results.
+    os.makedirs(os.path.join(evidence, "batchA", anchor))
+    out2 = os.path.join(tmp, "dispatch2.json")
+    done2 = subprocess.run(base_cmd + ["--revision", "3", "--out", out2],
+                           cwd=ROOT, capture_output=True, text=True)
+    check(done2.returncode != 0 and "canonical evidence already exists" in done2.stderr,
+          f"generator refuses when canonical evidence already exists (rc={done2.returncode}, "
+          f"stderr={done2.stderr.strip()[:200]})")
+    check(not os.path.exists(out2),
+          "no dispatch file is written when the generator refuses")
 
 # ---------------------------------------------------------------------------
 # 5. Workflow wiring.
