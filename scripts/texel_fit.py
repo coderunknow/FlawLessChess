@@ -31,6 +31,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 
@@ -74,24 +75,40 @@ def include_game(rec):
         and not rec.get("engine_error") and rec.get("result") in RESULT_TO_WHITE
 
 
+FLAWLESS_ALIASES = ("candidate", "baseline")
+"""Exact process aliases `scripts/relative_benchmark.py` gives its two Flawless builds.
+Exact-only on purpose: `candidate-stockfish` names another engine that merely
+borrows the alias as a prefix (review 2026-12-05)."""
+
+
+def is_flawless(name: str) -> bool:
+    """True when `name` is one of this engine's identities.
+
+    The engine's own name matches as a TOKEN, never as a substring: `flawless`,
+    `Flawless`, the UCI id string `Flawless 0.1.0-dev.1`, and historical
+    versioned build names like `flawless-308a3d4` all count, while an external
+    engine called `superflawlessbot` does not (review 2026-12-04). The
+    `candidate`/`baseline` aliases are EXACT (review 2026-12-05):
+    `candidate-stockfish` is not Flawless. Everything else is another engine.
+    """
+    if not isinstance(name, str):
+        return False
+    n = name.strip().lower()
+    if not n:
+        return False
+    if n in FLAWLESS_ALIASES:
+        return True
+    head = re.split(r"[\s_\-]+", n)[0]
+    return head == "flawless"
+
+
 def opponent_class(rec):
     """Label-source class of one game: `selfplay` (Flawless vs Flawless — the clean-label
     subset), `vs_other` (one Flawless and one other engine — mixed-opponent labels add noise
     to the outcome), `other_vs_other` (neither side is Flawless). `scripts/relative_benchmark.py`
     names its two Flawless processes `candidate` and `baseline`, so those names count too."""
-    w = rec.get("white", "").lower()
-    b = rec.get("black", "").lower()
-    flawless_names = ("flawless", "candidate", "baseline")
-
-    def is_flawless(name: str) -> bool:
-        # Match the engine's name TOKEN, not a substring: an external engine
-        # called "superflawlessbot" is not Flawless (review 2026-12-04), while
-        # historical names like "flawless-308a3d4" or "candidate" still count.
-        head = re.split(r"[\s_\-]+", name.strip())[0] if name.strip() else ""
-        return head in flawless_names
-
-    w_f = is_flawless(w)
-    b_f = is_flawless(b)
+    w_f = is_flawless(rec.get("white", ""))
+    b_f = is_flawless(rec.get("black", ""))
     if w_f and b_f:
         return "selfplay"
     if w_f or b_f:

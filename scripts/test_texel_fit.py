@@ -136,5 +136,70 @@ class Sampling(unittest.TestCase):
             list(tf.sample_positions(["e2e4", "e2e5"], 0.5, chess.Board))
 
 
+class OpponentClass(unittest.TestCase):
+    """Engine-identity classification (scripts/texel_fit.py opponent_class): the
+    `re`-import NameError of 2026-12-05 and the exact-alias rule are pinned here."""
+
+    @staticmethod
+    def cls(white, black):
+        return tf.opponent_class({"white": white, "black": black})
+
+    # -- selfplay: Flawless vs Flawless ---------------------------------
+    def test_plain_selfplay(self):
+        self.assertEqual(self.cls("flawless", "flawless"), "selfplay")
+
+    def test_selfplay_is_case_insensitive(self):
+        self.assertEqual(self.cls("Flawless", "FLAWLESS"), "selfplay")
+
+    def test_selfplay_mixes_names_aliases_and_versioned_builds(self):
+        self.assertEqual(self.cls("flawless-308a3d4", "candidate"), "selfplay")
+        self.assertEqual(self.cls("baseline", "flawless-44cc0e364ac65e8a"), "selfplay")
+        self.assertEqual(self.cls("candidate", "baseline"), "selfplay")
+
+    def test_versioned_build_names_are_flawless(self):
+        self.assertTrue(tf.is_flawless("flawless-308a3d4"))
+        self.assertTrue(tf.is_flawless("flawless-44cc0e364ac65e8a"))
+        self.assertTrue(tf.is_flawless("Flawless 0.1.0-dev.1"))
+
+    # -- vs_other: one Flawless, one other engine ------------------------
+    def test_vs_other(self):
+        self.assertEqual(self.cls("candidate", "topple-0.1.1"), "vs_other")
+        self.assertEqual(self.cls("akimbo-0.1.1", "flawless"), "vs_other")
+        self.assertEqual(self.cls("flawless-308a3d4", "wowl-1.3.7"), "vs_other")
+
+    # -- other_vs_other: neither side is Flawless -------------------------
+    def test_other_vs_other(self):
+        self.assertEqual(self.cls("topple-0.1.1", "wowl-1.3.7"), "other_vs_other")
+
+    def test_missing_names_are_other_vs_other(self):
+        self.assertEqual(self.cls("", ""), "other_vs_other")
+        self.assertEqual(self.cls("stockfish", ""), "other_vs_other")
+
+    # -- identity edge cases (review 2026-12-05) -------------------------
+    def test_alias_prefixes_are_other_engines(self):
+        # `candidate-stockfish` must never classify as Flawless.
+        self.assertFalse(tf.is_flawless("candidate-stockfish"))
+        self.assertFalse(tf.is_flawless("baseline-stockfish"))
+        self.assertEqual(self.cls("candidate-stockfish", "stockfish"), "other_vs_other")
+        self.assertEqual(self.cls("candidate-stockfish", "flawless"), "vs_other")
+
+    def test_substring_lookalikes_are_other_engines(self):
+        self.assertFalse(tf.is_flawless("superflawlessbot"))
+        self.assertFalse(tf.is_flawless("notflawless"))
+        self.assertFalse(tf.is_flawless("flawlessbot"))
+        self.assertEqual(self.cls("superflawlessbot", "superflawlessbot"), "other_vs_other")
+
+    def test_empty_and_whitespace_names_are_not_flawless(self):
+        self.assertFalse(tf.is_flawless(""))
+        self.assertFalse(tf.is_flawless("   "))
+        self.assertFalse(tf.is_flawless("-"))
+
+    def test_non_string_names_are_rejected_safely(self):
+        # Malformed evidence rows must not crash the classifier (the old code
+        # raised NameError on every non-empty name).
+        self.assertFalse(tf.is_flawless(None))
+        self.assertEqual(self.cls(None, "flawless"), "vs_other")
+
+
 if __name__ == "__main__":
     unittest.main()
