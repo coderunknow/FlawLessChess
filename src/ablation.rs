@@ -398,13 +398,16 @@ mod tests {
         let mut sources: Vec<String> = Vec::new();
         for entry in std::fs::read_dir(&root).expect("src directory") {
             let path = entry.expect("dir entry").path();
-            let is_rust = path.extension().map_or(false, |e| e == "rs");
-            let is_self = path.file_name().map_or(false, |n| n == "ablation.rs");
+            let is_rust = path.extension().is_some_and(|e| e == "rs");
+            let is_self = path.file_name().is_some_and(|n| n == "ablation.rs");
             if is_rust && !is_self {
                 sources.push(std::fs::read_to_string(&path).expect("read source"));
             }
         }
-        assert!(!sources.is_empty(), "the crate has sources besides ablation.rs");
+        assert!(
+            !sources.is_empty(),
+            "the crate has sources besides ablation.rs"
+        );
         for name in TERMS {
             let needle = name.to_uppercase();
             let live = sources.iter().any(|src| {
