@@ -148,6 +148,14 @@ def provenance_units(label: str, games_path: str, runs_root: str | None,
             raise EvidenceError(
                 f"{label}: run {run_name} has a counted record without an integer "
                 f"schedule_index")
+        if len(indices) != len(set(indices)):
+            dup = sorted({i for i in indices if indices.count(i) > 1})
+            # Each scheduled game is recorded exactly once: a duplicated
+            # schedule_index must fail verification here, not be silently
+            # collapsed by the set conversion below (review 2026-12-02).
+            raise EvidenceError(
+                f"{label}: run {run_name} has duplicate counted schedule_index "
+                f"values {dup[:5]}; each scheduled game is recorded exactly once")
         shard_ids = man.get("shard_ids")
         if not isinstance(shard_ids, list) or any(not isinstance(x, str) for x in shard_ids):
             raise EvidenceError(f"{label}: run {run_name} carries no usable shard_ids list")
@@ -156,7 +164,7 @@ def provenance_units(label: str, games_path: str, runs_root: str | None,
             models = [models]
         units.append({
             "run": run_name,
-            "schedule_indices": sorted(set(indices)),
+            "schedule_indices": sorted(indices),
             "shard_ids": list(shard_ids),
             "n_shards": man.get("n_shards"),
             "cpu_models": [str(m) for m in (models or [])],
@@ -299,6 +307,60 @@ def shard_block(shard_id: str, per_shard: int) -> tuple[int, int]:
             f"shard id {shard_id!r} does not end in a numeric shard index")
     index = int(match.group("index"))
     return index * per_shard, per_shard
+
+
+def verify_reconstructed_merge(label: str, games_path: str, runs_root: str,
+                               provenance: list) -> dict:
+    """Reconstruct the deterministic merge from the named runs and compare.
+
+    The byte digests prove only that each file was not edited after it was
+    written: they do not prove the canonical games ARE the merge of the named
+    runs. This rebuilds the canonical rows exactly as merge_batch_runs.py
+    writes them (each run's counted records) and requires record-for-record
+    equality with the committed canonical games.jsonl — rejecting changed,
+    missing or additional canonical records while unchanged canonical evidence
+    passes (review 2026-12-02).
+    """
+    expected: list[dict] = []
+    for entry in provenance:
+        run_name = entry.get("run")
+        run_games = os.path.join(runs_root, run_name, "games.jsonl")
+        with open(run_games, encoding="utf-8") as handle:
+            for ln, raw in enumerate(handle, 1):
+                if not raw.strip():
+                    continue
+                try:
+                    rec = json.loads(raw)
+                except ValueError as e:
+                    raise EvidenceError(
+                        f"{label}: {run_name}:{ln}: unparseable record: {e}") from e
+                if rec.get("counted") is True:
+                    expected.append(rec)
+    actual: list[dict] = []
+    with open(games_path, encoding="utf-8") as handle:
+        for ln, raw in enumerate(handle, 1):
+            if not raw.strip():
+                continue
+            try:
+                actual.append(json.loads(raw))
+            except ValueError as e:
+                raise EvidenceError(
+                    f"{label}: games.jsonl:{ln}: unparseable record: {e}") from e
+    if len(actual) != len(expected):
+        raise EvidenceError(
+            f"{label}: canonical games.jsonl holds {len(actual)} records but the "
+            f"named runs merge to {len(expected)} — canonical evidence must be "
+            f"exactly the deterministic merge of its provenance runs")
+    expected.sort(key=lambda r: r.get("schedule_index"))
+    actual.sort(key=lambda r: r.get("schedule_index"))
+    for i, (a, e) in enumerate(zip(actual, expected)):
+        if a != e:
+            raise EvidenceError(
+                f"{label}: canonical record {i} (schedule_index "
+                f"{a.get('schedule_index')!r}) differs from the deterministic merge "
+                f"of the named runs — changed, missing or additional canonical "
+                f"records are rejected")
+    return {"records_compared": len(actual)}
 
 
 def verify_merge_identity(label: str, man: dict, provenance_report: dict | None,
@@ -573,12 +635,15 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
 
     provenance_report = None
     merge_identity = None
+    reconstructed = None
     if runs_root is not None:
         provenance_report = verify_provenance(label, man, games_path, runs_root)
         units = provenance_units(label, games_path, runs_root,
                                  man.get("provenance") or [])
         merge_identity = verify_merge_identity(label, man, provenance_report,
                                                runs_root, units)
+        reconstructed = verify_reconstructed_merge(label, games_path, runs_root,
+                                                   man.get("provenance") or [])
 
     sample = None
     if exact_games is not None:
@@ -595,6 +660,7 @@ def verify_merged_evidence(label: str, games_path: str, manifest_path: str,
             "n_engine_errors": n_engine_errors, "n_records": len(seen),
             "sample_design": sample, "replay": replay_report,
             "provenance": provenance_report, "merge_identity": merge_identity,
+            "reconstructed_merge": reconstructed,
             "seating": seating_report}
 
 

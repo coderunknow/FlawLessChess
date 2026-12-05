@@ -181,17 +181,31 @@ def check_or_write(paths: list[str], write: bool) -> int:
         if not stale:
             print(f"derive: OK (unchanged) {label}")
             continue
-        if not write:
+        # --write only ADDS fields the manifest is missing. A committed field
+        # whose value DISAGREES with the derived one (e.g. schedule.expected_games)
+        # is a conflict between evidence and its own audit block: report it and
+        # leave the manifest unchanged — never silently overwrite committed
+        # evidence fields (review 2026-12-02).
+        conflicting = sorted(key for key in stale if key in man)
+        missing = {key: stale[key] for key in stale if key not in man}
+        if conflicting:
             print(
-                f"derive: STALE {label} — missing/differing audit fields: "
-                f"{sorted(stale)}", file=sys.stderr)
+                f"derive: CONFLICT {label} — committed fields disagree with the "
+                f"derived values: {conflicting}; leaving the manifest unchanged",
+                file=sys.stderr)
             problems += 1
             continue
-        man.update(stale)
+        if not write:
+            print(
+                f"derive: STALE {label} — missing audit fields: "
+                f"{sorted(missing)}", file=sys.stderr)
+            problems += 1
+            continue
+        man.update(missing)
         with open(path, "w", encoding="utf-8") as handle:
             json.dump(man, handle, indent=2, sort_keys=True)
             handle.write("\n")
-        print(f"derive: WROTE {label} — {sorted(stale)}")
+        print(f"derive: WROTE {label} — {sorted(missing)}")
     return 1 if problems else 0
 
 
