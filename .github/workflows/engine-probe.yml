@@ -70,7 +70,7 @@ jobs:
 
       - name: Install Rust (pinned) + python-chess
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.99.0 --profile minimal
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.100.1 --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           python3 -m pip install --user chess==1.11.2
 

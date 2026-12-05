@@ -288,8 +288,52 @@ def eps_sd_from_entry(entry: dict) -> float:
 # ---------------------------------------------------------------------------
 
 
+def joint_gate_set(games_a: dict, games_b: dict, anchor_entries: list[dict],
+                   focus: str) -> dict[str, dict]:
+    """Mechanically select the joint gate set BEFORE any estimate is formed.
+
+    RATING_PROTOCOL §8.2/§8.3: an anchor contributes to the gate only when it
+    has evidence in BOTH batches and is not excluded (boundary s=0/1 or
+    saturated |d|>400) in EITHER batch. Returns per-anchor flags for both
+    batches plus the sorted joint set (review 2026-12-02: the same selected set
+    must feed the batch estimates, combine_batches and the minimum-anchor
+    check — an anchor excluded in either batch can never contribute to gate
+    bounds).
+    """
+    def flags(games_by_anchor: dict) -> dict[str, dict]:
+        out = {}
+        for entry in anchor_entries:
+            name = anchor_label(entry)
+            clusters = focus_scores_by_opening(games_by_anchor[name], focus)
+            tot = math.fsum(sum(sc) for sc in clusters.values())
+            n = sum(len(sc) for sc in clusters.values())
+            s = tot / n if n else math.nan
+            d = elo_from_score(s)
+            boundary = not math.isfinite(d)
+            saturated = math.isfinite(d) and abs(d) > 400.0
+            out[name] = {"score": s, "d": d, "boundary": boundary,
+                         "saturated": saturated,
+                         "gate_eligible": not boundary and not saturated}
+        return out
+
+    flags_a = flags(games_a)
+    flags_b = flags(games_b)
+    joint = sorted(n for n in flags_a
+                   if flags_a[n]["gate_eligible"] and flags_b[n]["gate_eligible"])
+    return {"batch_a": flags_a, "batch_b": flags_b, "joint_eligible": joint}
+
+
 def batch_estimate(games_by_anchor: dict[str, list[dict]], anchor_entries: list[dict],
-                   focus: str, n_boot: int, seed: int) -> dict:
+                   focus: str, n_boot: int, seed: int,
+                   restrict_to: set[str] | None = None) -> dict:
+    """Estimate one batch against its anchor pool.
+
+    `restrict_to`, when given, is the JOINT gate set: anchors outside it are
+    excluded here with the registered cross-batch reason, so an anchor
+    boundary/saturated in the OTHER batch can never contribute to this batch's
+    WLS or to the combined gate bounds (RATING_PROTOCOL §8.2/§8.3; review
+    2026-12-02). Every input anchor still appears in `per_anchor`.
+    """
     anchors = []
     for entry in anchor_entries:
         name = anchor_label(entry)
@@ -307,6 +351,19 @@ def batch_estimate(games_by_anchor: dict[str, list[dict]], anchor_entries: list[
             "clusters": clusters,
             "n_counted_games": sum(len(v) for v in clusters.values()),
         })
+
+    # Opening-set consistency is a property of the INPUTS and is validated
+    # BEFORE any exclusion is applied (review 2026-12-02): a mismatched anchor
+    # must reject the suite even when it would later be excluded (boundary,
+    # saturated, or an out-of-scope sweep anchor) — never silently skip it.
+    opening_sets = [set(a["clusters"]) for a in anchors]
+    if opening_sets:
+        common = set.intersection(*opening_sets)
+        if len(common) != len(opening_sets[0]):
+            divergent = sorted(set.union(*opening_sets) - common)
+            raise EvidenceError(
+                f"anchors do not share identical opening suites; divergent: "
+                f"{divergent[:5]}")
 
     def obs_score(a: dict) -> float:
         tot = math.fsum(sum(sc) for sc in a["clusters"].values())
@@ -367,7 +424,25 @@ def batch_estimate(games_by_anchor: dict[str, list[dict]], anchor_entries: list[
                 ),
             })
         else:
-            eligible.append(a)
+            if restrict_to is not None and a["name"] not in restrict_to:
+                # Eligible in THIS batch but excluded in the other one: the
+                # registered joint rule keeps it out of the gate entirely
+                # (RATING_PROTOCOL §8.2/§8.3), reported with its own score.
+                excluded.append({
+                    **base,
+                    "d_flawless_minus_anchor": d,
+                    "boundary": False,
+                    "saturated": False,
+                    "gate_eligible": False,
+                    "abs_estimate_from_anchor": a["published_elo"] + d,
+                    "excluded_reason": (
+                        "excluded from the joint gate set: boundary or saturated in the "
+                        "other batch — an anchor contributes to the gate only when it is "
+                        "not excluded in EITHER batch (RATING_PROTOCOL §8.2/§8.3)"
+                    ),
+                })
+            else:
+                eligible.append(a)
 
     bootstrap_excluded = []
     boot = None
@@ -754,19 +829,25 @@ def run_gate(args) -> int:
     if unused:
         print(f"note: pool anchors without batch evidence (excluded from the gate): {unused}")
 
-    results = {}
-    results["batch_a"] = batch_estimate(games_a, used, focus,
-                                        args.bootstrap, args.seed)
-    results["batch_b"] = batch_estimate(games_b, used, focus,
-                                        args.bootstrap, args.seed + 1)
     # Registered gate eligibility (RATING_PROTOCOL §8.2/§8.3): an anchor
     # contributes to the gate only when it has evidence in BOTH batches and is
-    # not excluded (boundary s=0/1 or saturated |d|>400) in EITHER batch.
-    # Exclusions are reported with their registered reasons — never silent.
+    # not excluded (boundary s=0/1 or saturated |d|>400) in EITHER batch. The
+    # joint set is selected mechanically BEFORE any estimate is formed (review
+    # 2026-12-02) and the SAME set feeds the batch estimates, combine_batches
+    # and the minimum-anchor check below; exclusions are reported with their
+    # registered reasons — never silent.
+    joint = joint_gate_set(games_a, games_b, used, focus)
+    joint_eligible = joint["joint_eligible"]
+    restrict = set(joint_eligible)
+    results = {}
+    results["batch_a"] = batch_estimate(games_a, used, focus,
+                                        args.bootstrap, args.seed,
+                                        restrict_to=restrict)
+    results["batch_b"] = batch_estimate(games_b, used, focus,
+                                        args.bootstrap, args.seed + 1,
+                                        restrict_to=restrict)
     per_a = {r["name"]: r for r in results["batch_a"]["per_anchor"]}
     per_b = {r["name"]: r for r in results["batch_b"]["per_anchor"]}
-    joint_eligible = sorted(
-        n for n in per_a if per_a[n]["gate_eligible"] and per_b[n]["gate_eligible"])
     exclusion_report = {
         n: {
             "batch_a": per_a[n].get("excluded_reason"),
@@ -939,6 +1020,13 @@ def main() -> int:
                              args.bootstrap, args.seed)
         with open(args.out, "w") as f:
             json.dump(res, f, indent=2)
+        if res["theta"] is None or res.get("ci95_calibrated") is None:
+            # Report instead of crashing in the numeric format below, and fail
+            # closed so a scripted caller cannot mistake silence for an estimate
+            # (review 2026-12-02).
+            print("no estimate is available (every anchor was excluded or hit a "
+                  "boundary; see per_anchor in the output)", file=sys.stderr)
+            return 1
         print(f"theta = {res['theta']:.2f}  ci95_calibrated = "
               f"[{res['ci95_calibrated'][0]:.2f}, {res['ci95_calibrated'][1]:.2f}]")
         return 0

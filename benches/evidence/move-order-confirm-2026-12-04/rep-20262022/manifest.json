@@ -1,0 +1,77 @@
+{
+  "baseline_ablate": "",
+  "baseline_binary": {
+    "path": "/home/user/work/flawless-base-3a2324a",
+    "sha256": "47668022affc278d64574494769eae333570a2b533b55ac94c3b9ad84c83acfe"
+  },
+  "baseline_commit": "3a2324af6491f94a225434fde469f8bdcbeb8dd0",
+  "baseline_effective_modules": [],
+  "baseline_mode": "pinned",
+  "baseline_modules": "",
+  "baseline_reference": "3a2324af6491f94a225434fde469f8bdcbeb8dd0",
+  "candidate_binary": {
+    "path": "/home/user/work/flawless-cand-cebb878",
+    "sha256": "bbf4bd79f823c17a7b552d4a73adf369584c9aeae5dcc610c722bb794259cd00"
+  },
+  "candidate_commit": "cebb87806975bc1f55784ee56697c473c673513c",
+  "candidate_effective_modules": [],
+  "candidate_modules": "",
+  "cargo": "cargo 1.99.0 (5f94df478 2026-08-27)",
+  "compile_profile": "Cargo release profile from each source revision (LTO=fat, codegen-units=1)",
+  "elapsed_seconds": 2856.156,
+  "engine_options": {
+    "hash_mb": 64,
+    "ponder": false,
+    "threads": 1,
+    "threads_note": "Both revisions advertise UCI Threads (default 1, maximum 1); --threads 1 is explicitly sent"
+  },
+  "finished_utc": "2026-12-04T07:50:52Z",
+  "flawless_ablate": "",
+  "flawless_ablate_applies_to": "candidate only",
+  "flawless_modules": "",
+  "flawless_modules_applies_to": "candidate only",
+  "games_planned": 200,
+  "host": {
+    "cpu_model": "Intel(R) Xeon(R) Processor @ 2.60GHz",
+    "logical_cpus": 2,
+    "platform": "Linux-6.1.158+-x86_64-with-glibc2.36"
+  },
+  "kind": "relative_engine_match",
+  "match_directory": "/home/user/FlawLessChess/benches/evidence/move-order-confirm-2026-12-04/rep-20262022/match",
+  "match_exit_code": 0,
+  "match_manager": "scripts/match.py from the candidate checkout; same code and options manage both binaries",
+  "opening_count": 100,
+  "opening_order_file": "openings.used.txt",
+  "opening_order_sha256": "150d15a632c835fe5b8d4ac0f15adb817c7b59c7173b0efceff5ac3f08f54d66",
+  "opening_suites": [
+    {
+      "path": "/home/user/FlawLessChess/benches/rating-openings-100-batchA.txt",
+      "sha256": "5abdcdbddec0f22d7e6eff8974ee402363c8c3df318b8110d7204adf69f5c1df"
+    },
+    {
+      "path": "/home/user/FlawLessChess/benches/rating-openings-100-batchB.txt",
+      "sha256": "ccb4901742eca25b0b10f1a3c9fdfc17b2967a1939c2d7e466c2c5495b6d4253"
+    }
+  ],
+  "paired_colors": "one candidate-as-White AB game and one candidate-as-Black BA game per opening",
+  "per_side_modules_applies_to": "candidate and baseline processes, per side",
+  "profile": "extended",
+  "python_chess_version": "1.11.2",
+  "randomization": "python random.Random(seed).shuffle of the frozen opening rows; engine itself is deterministic",
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "schema": 1,
+  "seed": 20262022,
+  "started_utc": "2026-12-04T07:03:16Z",
+  "statistics": {
+    "bootstrap_replicates": 10000,
+    "bootstrap_seed": 1607994528,
+    "cluster": "opening, retaining both color-reversed games",
+    "severe_regression_rule": "fail only if the upper 95% cluster-bootstrap relative-Elo bound is below -50, or if any correctness/provenance validation fails"
+  },
+  "status": "completed",
+  "summary_path": "/home/user/FlawLessChess/benches/evidence/move-order-confirm-2026-12-04/rep-20262022/summary.json",
+  "time_control": {
+    "mode": "fixed UCI movetime",
+    "movetime_ms": 100
+  }
+}

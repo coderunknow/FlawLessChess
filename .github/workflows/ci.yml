@@ -34,7 +34,7 @@ jobs:
       - name: Install Rust (pinned)
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned from master on 2026-11-20
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
           components: rustfmt, clippy
 
       - name: Cache cargo
@@ -302,7 +302,7 @@ jobs:
       - name: Install Rust (pinned, x86_64-pc-windows-msvc)
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned from master on 2026-11-20
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
           targets: x86_64-pc-windows-msvc
 
       - name: Set up Python 3.12 (artifact checker)

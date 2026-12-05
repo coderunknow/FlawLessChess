@@ -1,0 +1,73 @@
+{
+  "baseline_ablate": "",
+  "baseline_binary": {
+    "path": "/home/user/work/baseB/target/release/flawless",
+    "sha256": "284fdd226d65f8b366d59bf933e3c37d57450091e9df222a4808e675f31a4893"
+  },
+  "baseline_commit": "98e5cd985df6a04a674673ff92b8ca167996cbca",
+  "baseline_effective_modules": [],
+  "baseline_mode": "pinned",
+  "baseline_modules": "",
+  "baseline_reference": "98e5cd985df6a04a674673ff92b8ca167996cbca",
+  "candidate_binary": {
+    "path": "/home/user/FlawLessChess/target/release/flawless",
+    "sha256": "3e018e4beba380d03497ba733e700d31942e452a0c148b2ad77ea4011fb6ac8a"
+  },
+  "candidate_commit": "d9d025947a853d233ee04c8df18e91d46878df5b",
+  "candidate_effective_modules": [],
+  "candidate_modules": "",
+  "cargo": "cargo 1.99.0 (5f94df478 2026-08-27)",
+  "compile_profile": "Cargo release profile from each source revision (LTO=fat, codegen-units=1)",
+  "elapsed_seconds": 638.133,
+  "engine_options": {
+    "hash_mb": 64,
+    "ponder": false,
+    "threads": 1,
+    "threads_note": "Both revisions advertise UCI Threads (default 1, maximum 1); --threads 1 is explicitly sent"
+  },
+  "finished_utc": "2026-12-03T16:27:35Z",
+  "flawless_ablate": "",
+  "flawless_ablate_applies_to": "candidate only",
+  "flawless_modules": "",
+  "flawless_modules_applies_to": "candidate only",
+  "games_planned": 40,
+  "host": {
+    "cpu_model": "Intel(R) Xeon(R) Processor @ 2.60GHz",
+    "logical_cpus": 2,
+    "platform": "Linux-6.1.158+-x86_64-with-glibc2.36"
+  },
+  "kind": "relative_engine_match",
+  "match_directory": "/home/user/FlawLessChess/benches/evidence/milestone-screen-vs-b/match",
+  "match_exit_code": 0,
+  "match_manager": "scripts/match.py from the candidate checkout; same code and options manage both binaries",
+  "opening_count": 20,
+  "opening_order_file": "openings.used.txt",
+  "opening_order_sha256": "c94033669895d3966b0d19725e775b1d9018627f572d773c7dd2a007d238b9b9",
+  "opening_suites": [
+    {
+      "path": "/home/user/FlawLessChess/benches/openings-20.txt",
+      "sha256": "97f991eb3b827ffe5e3cb378ad7699a8d1dc860bec08ec939d08e611743fb23d"
+    }
+  ],
+  "paired_colors": "one candidate-as-White AB game and one candidate-as-Black BA game per opening",
+  "per_side_modules_applies_to": "candidate and baseline processes, per side",
+  "profile": "quick",
+  "python_chess_version": "1.11.2",
+  "randomization": "python random.Random(seed).shuffle of the frozen opening rows; engine itself is deterministic",
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "schema": 1,
+  "seed": 20261223,
+  "started_utc": "2026-12-03T16:16:57Z",
+  "statistics": {
+    "bootstrap_replicates": 10000,
+    "bootstrap_seed": 1607993665,
+    "cluster": "opening, retaining both color-reversed games",
+    "severe_regression_rule": "fail only if the upper 95% cluster-bootstrap relative-Elo bound is below -50, or if any correctness/provenance validation fails"
+  },
+  "status": "completed",
+  "summary_path": "/home/user/FlawLessChess/benches/evidence/milestone-screen-vs-b/summary.json",
+  "time_control": {
+    "mode": "fixed UCI movetime",
+    "movetime_ms": 100
+  }
+}

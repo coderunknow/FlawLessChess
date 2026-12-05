@@ -508,10 +508,20 @@ def adjudicate(board: chess.Board) -> tuple[str, str] | None:
     return None
 
 
-def harvest_engine_errors(mover: UciEngine, plies: int, turns: list[int]) -> None:
-    """Move any buffered panic-fallback markers from the mover into the turns list."""
+def harvest_engine_errors(mover: UciEngine, plies: int, turns: list[int],
+                          engine_name: str | None = None,
+                          engines: dict[str, int] | None = None) -> None:
+    """Move any buffered panic-fallback markers from the mover into the turns list.
+
+    When `engine_name`/`engines` are given, each harvested marker is also
+    attributed to its ENGINE IDENTITY there: a recovered panic is a failure of
+    that engine, and must later be counted under it — never under "unknown"
+    (review 2026-12-02).
+    """
     if mover.engine_error_events:
         turns.append(plies)
+        if engines is not None and engine_name is not None:
+            engines[engine_name] = engines.get(engine_name, 0) + len(mover.engine_error_events)
         mover.engine_error_events = []
 
 
@@ -532,6 +542,9 @@ def play_game(
     board = chess.Board()
     apply_opening(board, omoves)
     engine_error_turns: list[int] = []
+    # Engine IDENTITY -> number of panic-fallback markers harvested from it in
+    # this game (review 2026-12-02: recovered panics must stay attributable).
+    error_engines: dict[str, int] = {}
     clock = GameClock(clock_tc) if clock_tc is not None else None
 
     def err_result(reason: str, error_side: str, error_engine: str) -> dict:
@@ -551,6 +564,10 @@ def play_game(
             # of the seat). Protocol §3 counts failures per engine/anchor across
             # AB/BA color reversal; the seat alone splits that count.
             "error_engine": error_engine,
+            # Identities of any engines whose panic-fallback markers were
+            # harvested earlier in this game (they failed too, even though the
+            # terminal cause was the mover's).
+            "error_engines": dict(error_engines),
             "engine_error_turns": engine_error_turns,
             "clock_ms_at_end": dict(clock.left_ms) if clock else None,
         }
@@ -577,6 +594,7 @@ def play_game(
                 "engine_error": False,
                 "error_side": None,
                 "error_engine": None,
+                "error_engines": dict(error_engines),
                 "engine_error_turns": engine_error_turns,
                 "clock_ms_at_end": dict(clock.left_ms),
             }
@@ -589,10 +607,10 @@ def play_game(
             else:
                 move_uci = mover.go(movetime_ms=movetime_ms, depth=depth, nodes=nodes)
         except EngineExited:
-            harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns)
+            harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns, mover_name, error_engines)
             return err_result("engine_exited", error_side, mover_name)
         except TimeoutError:
-            harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns)
+            harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns, mover_name, error_engines)
             return err_result("timeout_forfeit", error_side, mover_name)
         dt_ms = int((time.time() - t0) * 1000)
         if clock is not None:
@@ -610,21 +628,22 @@ def play_game(
                     "engine_error": False,
                     "error_side": None,
                     "error_engine": None,
+                    "error_engines": dict(error_engines),
                     "engine_error_turns": engine_error_turns,
                     "clock_ms_at_end": dict(clock.left_ms),
                 }
         try:
             move = chess.Move.from_uci(move_uci)
             if move not in board.legal_moves:
-                harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns)
+                harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns, mover_name, error_engines)
                 return err_result("illegal_move", error_side, mover_name)
         except ValueError:
-            harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns)
+            harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns, mover_name, error_engines)
             return err_result("unparseable_move", error_side, mover_name)
         board.push(move)
         if clock is not None:
             clock.on_move_made(board.turn)
-        harvest_engine_errors(mover, len(board.move_stack), engine_error_turns)
+        harvest_engine_errors(mover, len(board.move_stack), engine_error_turns, mover_name, error_engines)
         if dt_ms > 30_000:
             sys.stderr.write(f"slow move {move_uci} ({dt_ms / 1000:.1f}s)\n")
 
@@ -647,6 +666,7 @@ def play_game(
                 "engine_error": bool(engine_error_turns),
                 "error_side": None,
                 "error_engine": None,
+                "error_engines": dict(error_engines),
                 "engine_error_turns": engine_error_turns,
                 "adjudicated": False,
                 "clock_ms_at_end": dict(clock.left_ms) if clock else None,
@@ -663,6 +683,7 @@ def play_game(
         "engine_error": bool(engine_error_turns),
         "error_side": None,
         "error_engine": None,
+        "error_engines": dict(error_engines),
         "engine_error_turns": engine_error_turns,
         "adjudicated": True,
         "clock_ms_at_end": dict(clock.left_ms) if clock else None,
@@ -1030,6 +1051,24 @@ def main() -> int:
             "white": white_env.get("FLAWLESS_MODULES", os.environ.get("FLAWLESS_MODULES", "")),
             "black": black_env.get("FLAWLESS_MODULES", os.environ.get("FLAWLESS_MODULES", "")),
         },
+        # The EFFECTIVE ablation mask of each engine process (the override wins over an
+        # inherited runner value, matching how the process is actually started).
+        "flawless_ablate_effective": {
+            "white": white_env.get("FLAWLESS_ABLATE", os.environ.get("FLAWLESS_ABLATE", "")),
+            "black": black_env.get("FLAWLESS_ABLATE", os.environ.get("FLAWLESS_ABLATE", "")),
+        },
+        # Same attribution for the evaluation-weights override (review 2026-12-02):
+        # the engine process inherits FLAWLESS_EVAL_WEIGHTS, so it decides the
+        # evaluation the batch was produced under. Every shipped identity claims
+        # the identity weights; without this record a weighted run and an identity
+        # run from the same commit and seed are indistinguishable in the file.
+        "flawless_eval_weights": os.environ.get("FLAWLESS_EVAL_WEIGHTS", ""),
+        "flawless_eval_weights_effective": {
+            "white": white_env.get("FLAWLESS_EVAL_WEIGHTS",
+                                   os.environ.get("FLAWLESS_EVAL_WEIGHTS", "")),
+            "black": black_env.get("FLAWLESS_EVAL_WEIGHTS",
+                                   os.environ.get("FLAWLESS_EVAL_WEIGHTS", "")),
+        },
         "anchor_pool": anchor_pool,
         "color_pairs": "AB/BA alternating per (opening, repetition) (exact color reversal)",
         "adjudication": "FIDE termination via python-chess outcome(claim_draw=True) (50-move/3-fold "
@@ -1120,15 +1159,26 @@ def main() -> int:
                     counts["engine_errors"] += 1
                     culprit = result.get("error_side") or "unknown"
                     errors_by_side[culprit] += 1
-                    culprit_engine = result.get("error_engine") or "unknown"
-                    errors_by_engine[culprit_engine] += 1
+                    # Per ENGINE IDENTITY: a game is a failure of every engine
+                    # that failed in it — the terminal culprit (error_engine)
+                    # plus any engine whose panic-fallback markers were
+                    # harvested (error_engines). Recovered panics used to fall
+                    # back to "unknown" and never hit the per-engine limit
+                    # (review 2026-12-02). "unknown" remains only when the
+                    # record carries no identity at all.
+                    failed_engines = set(result.get("error_engines") or {})
+                    culprit_engine = result.get("error_engine")
+                    if culprit_engine:
+                        failed_engines.add(culprit_engine)
+                    for eng in sorted(failed_engines) if failed_engines else ["unknown"]:
+                        errors_by_engine[eng] += 1
+                        if errors_by_engine[eng] >= args.max_errors_per_side:
+                            completion_status = "aborted_engine_errors"
                     if replay_depth < args.max_replays_per_game:
                         counts["replays"] += 1
                         # Replay IMMEDIATELY (depth-first): a second consecutive failure must
                         # abort the batch promptly, not after thousands of queued games.
                         pending.appendleft((entry, replay_depth + 1))
-                    if errors_by_engine[culprit_engine] >= args.max_errors_per_side:
-                        completion_status = "aborted_engine_errors"
                 elif result.get("adjudicated") is False:
                     result["counted"] = False
                     counts["unadjudicated"] += 1

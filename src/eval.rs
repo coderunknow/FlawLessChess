@@ -297,11 +297,57 @@ pub trait Evaluator {
     fn breakdown(&mut self, pos: &Position) -> EvalBreakdown;
 }
 
-#[derive(Default)]
-pub struct ClassicalEvaluator;
+/// The classical hand-crafted evaluator.
+///
+/// The KPK overlay mode is **frozen at construction** (2026-12-05, UCI/KPK
+/// lifecycle review): `evaluate` must not silently switch evaluator semantics
+/// when `kpk::warm_up()` completes while a search is in flight. A search
+/// constructs its evaluator once ([`ClassicalEvaluator::frozen`]) and keeps
+/// that mode for every node; TT bounds produced under one generation are
+/// invalidated at the UCI layer when the engine initializes (see `uci`), so no
+/// stored score can mix evaluator semantics.
+pub struct ClassicalEvaluator {
+    /// Whether this evaluator may consult the KPK overlay. Captured at
+    /// construction from the overlay's availability and never re-read.
+    overlay: bool,
+}
+
+impl ClassicalEvaluator {
+    /// Freeze the evaluator for one search (or one CLI run): the KPK overlay
+    /// mode is captured now and never changes afterwards.
+    pub fn frozen() -> Self {
+        Self {
+            overlay: crate::kpk::is_ready(),
+        }
+    }
+
+    /// The overlay mode this evaluator was frozen with (diagnostics/tests).
+    pub fn overlay_frozen(&self) -> bool {
+        self.overlay
+    }
+}
+
+impl Default for ClassicalEvaluator {
+    fn default() -> Self {
+        Self::frozen()
+    }
+}
 
 impl Evaluator for ClassicalEvaluator {
     fn evaluate(&mut self, pos: &Position) -> i32 {
+        // Exact KPK endgame overlay (2026-12-03): a game-theoretic verdict, not
+        // a heuristic term. `breakdown` (the tuner's view of the HCE) stays
+        // pure; only the search-facing score is overlaid. See
+        // `kpk::search_score` for the safety contract (rule-based draws are
+        // decided before the evaluator runs, and the fifty-move clock is
+        // enforced on the way to promotion). The overlay is consulted only when
+        // this evaluator was frozen with it active (2026-12-05): an in-flight
+        // search never changes evaluator semantics mid-search.
+        if self.overlay {
+            if let Some(score) = crate::kpk::search_score(pos) {
+                return score;
+            }
+        }
         self.breakdown(pos).total
     }
     fn breakdown(&mut self, pos: &Position) -> EvalBreakdown {
@@ -1661,6 +1707,54 @@ mod tests {
             breakdown(&white).king_attack,
             -breakdown(&mirrored).king_attack,
             "mirrored danger must be the negation"
+        );
+    }
+
+    /// UCI/KPK lifecycle (2026-12-05): an evaluator frozen before the KPK
+    /// overlay is built must keep evaluating under cold semantics after
+    /// `kpk::warm_up()` completes — an in-flight search must never switch
+    /// evaluator semantics halfway through.
+    #[test]
+    fn frozen_evaluator_keeps_its_overlay_mode() {
+        let mut cold = ClassicalEvaluator::frozen();
+        let before = cold.overlay_frozen();
+        crate::kpk::warm_up();
+        assert_eq!(
+            cold.overlay_frozen(),
+            before,
+            "the frozen overlay mode must not change when the overlay becomes ready"
+        );
+        let pos =
+            crate::position::Position::from_fen("8/4P1k1/8/8/8/8/8/K7 w - - 0 1").expect("fen");
+        let score_before = cold.evaluate(&pos);
+        crate::kpk::warm_up(); // idempotent; the point is evaluating AFTER readiness
+        assert_eq!(
+            cold.evaluate(&pos),
+            score_before,
+            "a frozen evaluator scores identically before and after warm-up"
+        );
+        if !crate::kpk::is_ready() {
+            return; // overlay disabled in this process; mode stability is all we can check
+        }
+        // With the overlay live, a cold-frozen evaluator must NOT consult it,
+        // while a warm-frozen one must.
+        let mut cold = ClassicalEvaluator { overlay: false };
+        assert_eq!(
+            cold.evaluate(&pos),
+            breakdown(&pos).total,
+            "a cold-frozen evaluator answers with the HCE score even when the overlay is live"
+        );
+        let mut warm = ClassicalEvaluator::frozen();
+        assert!(warm.overlay_frozen(), "the overlay is live");
+        assert_eq!(
+            warm.evaluate(&pos),
+            crate::kpk::search_score(&pos).expect("supported KPK position"),
+            "a warm-frozen evaluator answers with the overlay score"
+        );
+        assert_ne!(
+            cold.evaluate(&pos),
+            warm.evaluate(&pos),
+            "the two frozen modes must disagree on a won KPK position"
         );
     }
 }

@@ -4,6 +4,39 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
 
 ## [Unreleased] — selective symbolic reasoning, regression attribution, ENGINE-6 (2026-11-30)
 
+- **Fixed (uci): the UCI/KPK initialization race** — TT bounds generated under the cold
+  evaluator could leak past the first `isready` from a running or finished-but-uncollected
+  worker, and an in-flight search could switch evaluator semantics when the KPK overlay
+  finished building. The evaluator mode is now frozen per search; worker state carries the
+  evaluator generation and stale bounds are invalidated at re-homing. 5 regression tests.
+- **Fixed (scripts): texel opponent classifier** — missing `re` import (NameError on every
+  engine name) and alias-prefix misclassification (`candidate-stockfish`). Exact aliases,
+  token-matched engine name, versioned build names preserved. 12 tests.
+- **Fixed (scripts): same-commit no-op guard** — ablating a disabled opt-in module is a
+  no-op configuration and is now refused; effective enabled/ablated sets compared exactly.
+  Single-run summaries record both ablate masks. 3 previously unregistered tests now run.
+- **Removed (ablation): the `history_lmr` registry entry** — its behaviour was reverted after
+  protocol 4 (INCONCLUSIVE); the entry was a no-op. Rust/Python vocabularies synchronized,
+  regressions added. Historical protocol records unchanged.
+- **Investigated and reverted (search): qsearch hot-path micro-optimizations** — measured
+  slower or noise-neutral in interleaved paired runs (see docs/INTEGRATION_STATE_2026-12-04.md
+  addendum); no change retained.
+
+- **Changed (toolchain): pinned Rust 1.99.0 → 1.100.1** (controlled upgrade validation,
+  2026-12-05). Same source built by both compilers: identical bench signature
+  `cb367fdefc74746e`, node count 27,295,392, perft(5) 4,865,609, 322/0 tests, identical
+  163-ply UCI self-game; 5×2 interleaved bench timing identical within runner noise
+  (68.13 s vs 68.09 s mean for the fixed 27,295,392-node workload) and equal peak RSS
+  (~35.2 MiB). MSRV 1.80 declaration and its CI job are unchanged. No engine behavior
+  change of any kind.
+- **Fixed (lint): six clippy 0.1.100 lints** (new in the 1.100.1 toolchain) satisfied with
+  behavior-identical rewrites: `history.rs` decay loop, `position.rs` `needless_bool`,
+  four read-only index loops in `search.rs` (see commit message). Proven inert by the
+  unchanged bench signature and node counts on both compilers.
+- **Added (build): bench metadata records the compile toolchain** (`rustc:` line in the
+  evidence fingerprint), so one source SHA built by two compilers is distinguishable in
+  benchmark evidence. Legacy `bench signature` line byte-for-byte unchanged.
+
 - **Added (eval): pawn-structure module** — free-path passer refinement (+8 mg / +14 eg for a
   passer with no enemy pawn on its own/adjacent files ahead), classic isolated/doubled terms now
   feature-gated behind the `pawn_structure` ablation switch; passed-rank table stays always on.
@@ -403,3 +436,87 @@ Product name: FlawLessChess. UCI engine name: Flawless. Cargo package: `flawless
 
 - Project bootstrap: repository recon, environment record, architecture RFC, ADRs, docs skeleton.
 - No engine code yet. Perft gates pending. Not released.
+
+## [Unreleased] — search-correctness milestone (branch `arena/18c59da3-flawlesschess`)
+
+- Fix: quiet checkmate at quiescence could be replaced by the queen-flight stand-in score
+  (reproducer `6k1/Q7/8/1n6/2R5/8/8/6K1 w`); the quiet-mate gate is now bounded to the queen layers.
+- Fix: the transposition table reused bounds across different remaining check-extension budgets;
+  the contextual key now mixes the halfmove clock and the remaining extension budget (bench
+  signature `cb367fdefc74746e` unchanged; depth-6 corpus nodes −27.6%).
+- Add: `src/kpk.rs`, an exact KPK endgame solver validated against an independent python-chess
+  reference (0 mismatches over all 662,704 legal states, verdicts and distances; enumeration
+  complete), with a rule-safe search overlay (`kpk::search_score`) and `scripts/kpk_verify.py`.
+- Add: benchmark evidence fingerprint (binary SHA-256, full source commit SHA, node count, bench
+  config) alongside the preserved legacy bench signature; ENGINE-9 identity registered.
+- Add: Texel dataset/objective validation tooling (label-source reporting, self-play corpus
+  option, unbounded-fit diagnostic) — validation only; default evaluation weights unchanged.
+
+## [Unreleased] — review fixes (2026-12-03)
+
+### Fixed
+- **KPK win overlay vs promotion value (review Major):** wins now score `500 − (plies − 1)`
+  instead of just below `MATE_BOUND`, so a verified promotion (material won minus any recapture)
+  always outranks delaying it; the search promotes instead of shuffling the winning king
+  (`8/4P3/8/8/7k/8/8/K7 w` depth 1 now plays `e7e8q`). Added regression tests for the
+  value-of-delaying property and the depth-1 bestmove.
+- **Fifty-move edge in the overlay:** a win realized on the very next ply applies at any
+  halfmove counter; wins of two plies or more drop out only when `halfmove + plies > 99`.
+- **`isready` warm-up can no longer abort the engine:** the KPK table build moved out of the
+  first search deadline (deadline-overrun review item) behind a chunked memory rehearsal that
+  degrades to the lazy build under tight address-space limits (protocol regression tests'
+  50 MB budget).
+- `material_is_kpk` counts one king per color, matching the move generator's legality.
+- Pinned relative-benchmark runs refuse a non-empty `FLAWLESS_ABLATE` in the inherited
+  environment in every run mode (not just same-commit), so pinned comparisons cannot silently
+  run ablated engines.
+- `texel_fit.py` `opponent_class` recognizes the 'candidate'/'baseline' engine names the harness
+  logs. Evidence fingerprint config string reports `tt_entries=2097152` exactly. `build.rs`
+  reruns when `tests/` or `examples/` change. `kpk_dump` documents all seven columns;
+  `kpk_verify.py` rejects duplicate rows and verdict tags outside {W, D}.
+
+## 2026-12-04 — Integration hardening (PR #11)
+
+### Added
+- **Search profiling instrumentation** (feature `profile-search`, `src/prof.rs`): per-Searcher
+  counters plus (depth, index) history-correlation buckets; `flawless search-profile` runs the
+  fixed bench set under the counters. The default binary compiles none of it and is provably
+  search-neutral (bench nodes unchanged). Analysis: `docs/SEARCH_PROFILE_2026-12-04.md`.
+- **History-aware LMR refinement** (ablation term `history_lmr`, `src/search.rs`): a bounded
+  ±1 ply adjustment of the log-log reduction by the quiet history score at order time
+  (`HIST_LMR_UNIT` = 512 points per ply). Applied only where a reduction already exists, after
+  the root guard; never for captures, promotions, or sparse positions. With the term ablated the
+  engine reproduces the historical bench exactly (27,295,392 nodes / `cb367fdefc74746e`).
+- **Symmetric per-engine ablation interface** (`--baseline-ablate` alongside `--candidate-ablate`):
+  one binary can be compared with one ablation term on for the candidate and off for the control;
+  manifests record both masks and both EFFECTIVE term sets; fail-closed on unknown terms on both
+  sides (145-check suite incl. real-subprocess e2e). `docs/ABLATIONS.md` updated.
+
+### Fixed
+- **KPK table initialization is genuinely fallible** (review #7): `table()` never builds; the
+  build is one fallible one-scratch `build_table()` behind `OnceLock<Option<Box<[u8]>>>`;
+  evaluations without a table fall back cleanly; `flawless kpk-init-status` documents the states;
+  memory-constrained processes degrade to disabled instead of aborting. Oracle re-verified:
+  662,704 states, 0 verdict/ply mismatches.
+- **Bench semantics restored** after the KPK init change: the searching CLI commands
+  (`bench`, `search-profile`, `features`, `eval`, `bench-eval`) warm the KPK table first, so the
+  historical fixed-depth bench (27,295,392 nodes / `cb367fdefc74746e`) is reproduced exactly.
+- **Ablation isolation truthfulness** (review #5, Phase 3): the runner refuses a runner-level
+  `FLAWLESS_ABLATE` and pins each engine process's mask explicitly; manifests record effective
+  term sets on both sides; aggregation refuses mixed masks; unknown terms fail closed in the
+  harness.
+
+## 2026-12-04 — Protocol 4 outcome (history-aware LMR)
+
+### Removed
+- **History-aware LMR refinement (default behaviour reverted):** the pre-registered same-commit
+  ablation A/B (protocol 4, 3 × 200 paired games) measured 50.17% (301.0/600), relative Elo
+  +1.2 [−18.0, +20.3], score CI [47.42%, 52.92%] — INCONCLUSIVE per the frozen decision rule,
+  so the experimental default-on behaviour is removed from the engine. The commit history keeps
+  the implementation (`9ae847c`) for future study; the profiling analysis and the symmetric
+  `--baseline-ablate` harness remain. The engine default is again the exact historical bench
+  behaviour (27,295,392 nodes / `cb367fdefc74746e`).
+
+## [2026-12-06] — PR #11 CODE-READY drive: adversarial audit + confirmatory-gate extraction
+- `scripts/job_plan.py` gains `confirmatory_jobs_or_refuse`, the confirmatory execution-partition gate extracted verbatim from `.github/workflows/rating-run.yml` (which now calls it), so `scripts/test_job_plan.py` executes the real gate instead of asserting `check(True, ...)` about it: the committed revision-81 dispatch is refused, an exactly-derived partition is planned, wrong `games_per_job` / `job_timeout_minutes` / `job_count` are refused (`ce25e88`).
+- Audit record and the documented KPK fifty-move-guard limitation: `AGENTS_LOG.md` (2026-12-06 entry) and `STATUS.md` (2026-12-06 block). No engine behaviour changed; bench `cb367fdefc74746e` / 27,295,392 and `perft(5)` 4,865,609 exact on the final tree.

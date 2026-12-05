@@ -123,6 +123,30 @@ def t_empty_source():
     expect_invalid(rec)
 
 
+def t_nonfinite_fields():
+    """json.loads accepts NaN/Infinity and `abs(nan - x) > tol` is always False,
+    so a non-finite numeric used to validate the whole record (review 2026-12-02)."""
+    for field, value in (
+        ("ref_ms", float("nan")),
+        ("runner_median_ms", float("inf")),
+        ("runner_median_ms", float("nan")),
+        ("factor_k", float("nan")),
+        ("equivalent_tc_minutes_per_40_moves", float("-inf")),
+    ):
+        rec = dict(GOOD)
+        rec[field] = value
+        expect_invalid(rec)
+    rec = dict(GOOD)
+    rec["runner_runs_ms"] = [1998.0, float("nan"), 1996.0]
+    expect_invalid(rec)
+    rec = dict(GOOD)
+    rec["runner_median_ms"] = True  # bool is an int subclass; not a measurement
+    expect_invalid(rec)
+    rec = dict(GOOD)
+    rec["factor_k"] = False
+    expect_invalid(rec)
+
+
 def t_load_missing_file():
     try:
         load_calibration_record("/nonexistent/calibration.json", "t")
@@ -311,6 +335,7 @@ for name, fn in [
     ("factor_inconsistent_fails_closed", t_factor_inconsistent),
     ("eqtc_inconsistent_fails_closed", t_eqtc_inconsistent),
     ("empty_source_fails_closed", t_empty_source),
+    ("nonfinite_and_bool_fields_fail_closed", t_nonfinite_fields),
     ("missing_file_fails_closed", t_load_missing_file),
     ("pool_block_validates", t_pool_record_validates),
     ("merge_requires_calibration", t_merge_requires_calibration),

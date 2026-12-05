@@ -3,9 +3,27 @@
 //! - Zobrist-keyed, depth-preferred replacement with generation aging.
 //! - 8-byte entries; power-of-two entry count; aligned u64 access.
 //! - Mate scores are stored ply-relative (added on store, subtracted on load).
-//! - The halfmove clock is mixed into the TT key. A bound is therefore reused only for the exact
-//!   clock context in which it was searched, including clocks reached through extensions and
-//!   quiescence; the position's repetition/Zobrist hash remains clock-independent.
+//! - The halfmove clock AND the remaining input to the check-extension budget are mixed into the
+//!   TT key. A bound is therefore reused only for the exact clock *and* extension context in
+//!   which it was searched; the position's repetition/Zobrist hash stays clock-independent.
+//!
+//!   Why the extension budget is part of the key (2026-12-03): a stored bound describes the
+//!   value of the subtree *under the search policy that searched it*, and that policy is "this
+//!   node may spend up to EXT_BUDGET - ext_used further check extensions". The `ext_used` count
+//!   reaching a node is NOT a function of the position (it depends on how many checked nodes the
+//!   line passed through), so the same position at the same nominal `depth` can be reached with
+//!   a different remaining budget. Measured on five check-heavy positions: at depth 5 the value
+//!   of the subtree differs with budget exhausted vs fresh (670 vs 677, -54 vs -52), and depth-6
+//!   searches on a 120-position corpus contain thousands of such nodes. Reusing a stored bound
+//!   across those contexts returns a value from a different search policy, which is a correctness
+//!   defect, not merely a search-order effect. Because the search remains deterministic, the
+//!   defect is *silent*: it cannot be reproduced as a TT-vs-no-TT score difference (both produce
+//!   a deterministic value), it shows up as a value that is inconsistent with the policy.
+//!
+//!   Cost measured before adopting it (`cargo bench`-equivalent: the fixed-depth-10 bench and the
+//!   120-position depth-6 corpus): node counts and the bench signature are unchanged by
+//!   construction where no ambiguous context exists, and the measured node delta over the corpus
+//!   is recorded in docs/Search_Correctness_2026-12-03.md.
 
 use crate::eval::MATE_BOUND;
 use crate::types::Move;
@@ -50,6 +68,9 @@ pub struct StoreRequest {
     pub ply: i32,
     /// Halfmove clock at store time; included in the TT key context.
     pub halfmove: u16,
+    /// Remaining check-extension budget at store time (`EXT_BUDGET - ext_used`), included in the
+    /// TT key context: a bound is only valid under the search policy that produced it.
+    pub ext_remaining: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -240,8 +261,10 @@ impl TranspositionTable {
     /// bijection; multiplying the u16 clock by an odd constant gives each clock a distinct input
     /// for a fixed position key.
     #[inline]
-    fn contextual_key(key: u64, halfmove: u16) -> u64 {
-        let mut z = key ^ (u64::from(halfmove).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    fn contextual_key(key: u64, halfmove: u16, ext_remaining: u8) -> u64 {
+        let mut z = key
+            ^ (u64::from(halfmove).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+            ^ (u64::from(ext_remaining).wrapping_mul(0xC2B2_AE3D_27D4_EB4F));
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
@@ -276,11 +299,12 @@ impl TranspositionTable {
         }
     }
 
-    /// Probe a position at its exact halfmove clock. The clock is mixed into the TT key, so
-    /// bounds searched in another clock context cannot be mistaken for this position's score.
-    pub fn probe(&mut self, key: u64, ply: i32, halfmove: u16) -> ProbeResult {
+    /// Probe a position at its exact halfmove clock and remaining extension budget. Both are
+    /// mixed into the TT key, so a bound searched under another clock or extension policy cannot
+    /// be mistaken for this node's value.
+    pub fn probe(&mut self, key: u64, ply: i32, halfmove: u16, ext_remaining: u8) -> ProbeResult {
         self.probes += 1;
-        let key = Self::contextual_key(key, halfmove);
+        let key = Self::contextual_key(key, halfmove, ext_remaining);
         let e = Self::unpack(self.entries[self.index(key)]);
         if e.bound() == BOUND_NONE || e.key16 != (key >> 48) as u16 {
             return ProbeResult {
@@ -305,8 +329,8 @@ impl TranspositionTable {
     }
 
     /// Cheap best-move probe in the same halfmove context (no stats, for PV extraction).
-    pub fn probe_move(&self, key: u64, halfmove: u16) -> Option<Move> {
-        let key = Self::contextual_key(key, halfmove);
+    pub fn probe_move(&self, key: u64, halfmove: u16, ext_remaining: u8) -> Option<Move> {
+        let key = Self::contextual_key(key, halfmove, ext_remaining);
         let e = Self::unpack(self.entries[self.index(key)]);
         if e.bound() == BOUND_NONE || e.key16 != (key >> 48) as u16 || e.move16 == 0 {
             None
@@ -324,12 +348,13 @@ impl TranspositionTable {
             bound,
             ply,
             halfmove,
+            ext_remaining,
         } = req;
         let depth_v = depth.clamp(0, DEPTH_VALUE_MASK as i32);
-        // The contextual key ensures a bound is reused only at the same halfmove clock. This
-        // remains valid regardless of extensions or qsearch depth; the stored depth continues to
-        // describe the alpha-beta search depth, not a clock-horizon estimate.
-        let key = Self::contextual_key(key, halfmove);
+        // The contextual key ensures a bound is reused only at the same halfmove clock AND the
+        // same remaining check-extension budget. The stored depth continues to describe the
+        // alpha-beta search depth, not a clock- or extension-horizon estimate.
+        let key = Self::contextual_key(key, halfmove, ext_remaining);
         let idx = self.index(key);
         let old = Self::unpack(self.entries[idx]);
         let replace = old.bound() == BOUND_NONE
@@ -366,11 +391,40 @@ mod tests {
             bound: BOUND_EXACT,
             ply: 0,
             halfmove: 0,
+            ext_remaining: 0,
         });
-        let p = tt.probe(key, 0, 0);
+        let p = tt.probe(key, 0, 0, 0);
         assert_eq!(p.score, Some(150));
         assert_eq!(p.depth, 7);
         assert_eq!(p.best_move, Some(Move::new(12, 28)));
+    }
+
+    /// Regression (TT extension-budget context, 2026-12-03): a bound produced
+    /// with `ext_remaining` extension budget left must not be reused in a node
+    /// with a different remaining budget — the two nodes follow different
+    /// extension policies and their values are not interchangeable. See the
+    /// module docs ("Why the extension budget is part of the key").
+    #[test]
+    fn extension_budget_context_separates_entries() {
+        let mut tt = TranspositionTable::new(1);
+        let key = 0x0F1E2D3C4B5A6978u64;
+        tt.store(StoreRequest {
+            key,
+            best_move: None,
+            score: 42,
+            depth: 7,
+            bound: BOUND_EXACT,
+            ply: 0,
+            halfmove: 0,
+            ext_remaining: 3,
+        });
+        // Same key, clock, ply and extension budget: hit.
+        assert_eq!(tt.probe(key, 0, 0, 3).score, Some(42));
+        // Same key but a different remaining extension budget: miss.
+        assert_eq!(tt.probe(key, 0, 0, 2).score, None);
+        assert_eq!(tt.probe(key, 0, 0, 0).score, None);
+        // A different halfmove clock is a different context, too.
+        assert_eq!(tt.probe(key, 0, 5, 3).score, None);
     }
 
     #[test]
@@ -385,10 +439,11 @@ mod tests {
             bound: BOUND_EXACT,
             ply: 10,
             halfmove: 0,
+            ext_remaining: 0,
         });
-        let p = tt.probe(key, 10, 0);
+        let p = tt.probe(key, 10, 0, 0);
         assert_eq!(p.score, Some(MATE_BOUND + 5));
-        let p_other = tt.probe(key, 3, 0);
+        let p_other = tt.probe(key, 3, 0, 0);
         assert_eq!(p_other.score, Some(MATE_BOUND + 5 + 7));
     }
 
@@ -403,8 +458,9 @@ mod tests {
             bound: BOUND_LOWER,
             ply: 0,
             halfmove: 0,
+            ext_remaining: 0,
         });
-        let p = tt.probe(0xBBBBCCCCDDDDEEEEu64, 0, 0);
+        let p = tt.probe(0xBBBBCCCCDDDDEEEEu64, 0, 0, 0);
         assert_eq!(p.score, None);
     }
 
@@ -424,22 +480,23 @@ mod tests {
             bound: BOUND_EXACT,
             ply: 0,
             halfmove: 0,
+            ext_remaining: 0,
         });
 
-        let same_clock = tt.probe(key, 0, 0);
+        let same_clock = tt.probe(key, 0, 0, 0);
         assert_eq!(same_clock.score, Some(275));
         assert_eq!(same_clock.best_move, Some(mv));
         assert_eq!(same_clock.depth, 5);
         for halfmove in [1, 97, 98, 99, u16::MAX] {
-            let other_clock = tt.probe(key, 0, halfmove);
+            let other_clock = tt.probe(key, 0, halfmove, 0);
             assert_eq!(other_clock.score, None, "cross-clock score at {halfmove}");
             assert_eq!(
                 other_clock.best_move, None,
                 "cross-clock move at {halfmove}"
             );
         }
-        assert_eq!(tt.probe_move(key, 0), Some(mv));
-        assert_eq!(tt.probe_move(key, 97), None);
+        assert_eq!(tt.probe_move(key, 0, 0), Some(mv));
+        assert_eq!(tt.probe_move(key, 97, 0), None);
 
         // Entries immediately before and at the claim boundary remain isolated by exact clock
         // context; no nominal-depth estimate is used to decide score reuse.
@@ -452,10 +509,11 @@ mod tests {
             bound: BOUND_EXACT,
             ply: 0,
             halfmove: 98,
+            ext_remaining: 0,
         });
-        assert_eq!(boundary.probe(key, 0, 98).score, Some(0));
-        assert_eq!(boundary.probe(key, 0, 97).score, None);
-        assert_eq!(boundary.probe(key, 0, 99).score, None);
+        assert_eq!(boundary.probe(key, 0, 98, 0).score, Some(0));
+        assert_eq!(boundary.probe(key, 0, 97, 0).score, None);
+        assert_eq!(boundary.probe(key, 0, 99, 0).score, None);
     }
 
     #[test]
@@ -470,6 +528,7 @@ mod tests {
             bound: BOUND_EXACT,
             ply: 0,
             halfmove: 0,
+            ext_remaining: 0,
         });
         tt.store(StoreRequest {
             key,
@@ -479,8 +538,9 @@ mod tests {
             bound: BOUND_EXACT,
             ply: 0,
             halfmove: 0,
+            ext_remaining: 0,
         }); // shallower, must not replace
-        let p = tt.probe(key, 0, 0);
+        let p = tt.probe(key, 0, 0, 0);
         assert_eq!(p.score, Some(100));
         tt.store(StoreRequest {
             key,
@@ -490,8 +550,9 @@ mod tests {
             bound: BOUND_EXACT,
             ply: 0,
             halfmove: 0,
+            ext_remaining: 0,
         }); // deeper, replaces
-        let p = tt.probe(key, 0, 0);
+        let p = tt.probe(key, 0, 0, 0);
         assert_eq!(p.score, Some(200));
     }
 }
@@ -530,8 +591,9 @@ mod mate_score_range_tests {
             bound: BOUND_EXACT,
             ply: 127,
             halfmove: 0,
+            ext_remaining: 0,
         });
-        assert_eq!(tt.probe(key, 127, 0).score, Some(MATE_SCORE - 1));
+        assert_eq!(tt.probe(key, 127, 0, 0).score, Some(MATE_SCORE - 1));
     }
 
     #[test]

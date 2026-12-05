@@ -30,7 +30,12 @@ import chess
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stats  # noqa: E402
-from module_spec import MODULE_VOCABULARY, effective_module_terms  # noqa: E402,F401
+from module_spec import (  # noqa: E402,F401
+    MODULE_VOCABULARY,
+    effective_ablation_terms,
+    effective_configuration,
+    effective_module_terms,
+)
 
 CANDIDATE_NAME = "candidate"
 BASELINE_NAME = "baseline"
@@ -43,8 +48,19 @@ SEVERE_REGRESSION_ELO = -50.0
 # per-variant sample has to be large enough to separate the terms), and "extended" is the
 # three-replicate tournament that pools 600 games.
 PROFILE_OPENING_COUNTS = {"quick": 20, "screen": 100, "extended": 100}
-# The frozen reference the baseline is pinned to, unless the run is a paired same-commit
-# comparison (see `resolve_baseline_identity`).
+# The frozen reference baselines a `pinned` run may compare against. Any other baseline
+# commit is refused, so a comparison can never silently drift away from a registered
+# reference. `6ab5b334` is `main` before PR #10 (the ENGINE-8 quick advisory baseline);
+# `ced0fc2` (A) and `98e5cd985df6a04a674673ff92b8ca167996cbca` (B) are the two independent
+# milestone baselines registered in PREREGISTRATION.md 2026-12-03. `3a2324a` is the
+# move-ordering-upgrade baseline (PR #11 head before the upgrade) registered in the
+# 2026-12-04 entry. Baselines are never pooled: each run names exactly one of these.
+PINNED_BASELINE_SHAS = {
+    "6ab5b3349264c6c0a740c433ce454f8e1fed698a": "main before PR #10",
+    "ced0fc2bbd2a8c9407c90438db71ebf9f716b1d2": "milestone baseline A (parent head)",
+    "98e5cd985df6a04a674673ff92b8ca167996cbca": "milestone baseline B (historical)",
+    "3a2324af6491f94a225434fde469f8bdcbeb8dd0": "move-ordering baseline (PR #11 pre-upgrade head)",
+}
 PINNED_BASELINE_SHA = "6ab5b3349264c6c0a740c433ce454f8e1fed698a"
 
 
@@ -53,14 +69,26 @@ def candidate_env_identity() -> dict[str, str]:
     """The candidate-inherited evaluation-switch environment, as manifest identity fields.
 
     Both variables select which evaluation terms are active, so a run's identity is
-    (commit, binary, seed, suite, ablate mask, module mask). The pinned baseline predates
-    both switches and ignores them, so "applies_to" is always the candidate only.
+    (commit, binary, seed, suite, ablate mask, module mask). This helper records the raw
+    runner environment for provenance; the run manifest OVERRIDES these fields with the
+    explicit per-process values (`--candidate-ablate` / `--candidate-modules`), and every
+    engine process is handed its mask explicitly, so the runner environment can never
+    silently alter either engine. Only the candidate side honours the switches; the
+    baseline side is pinned to the empty masks. (The older pinned reference `6ab5b33`
+    predates the switches entirely and ignores them; the milestone baselines `ced0fc2` /
+    `98e5cd9` and the move-ordering baseline `3a2324a` DO honour `FLAWLESS_ABLATE`, which
+    is exactly why the baseline side is pinned explicitly.)
     """
     return {
         "flawless_ablate": os.environ.get("FLAWLESS_ABLATE", ""),
         "flawless_ablate_applies_to": "candidate only",
         "flawless_modules": os.environ.get("FLAWLESS_MODULES", ""),
         "flawless_modules_applies_to": "candidate only",
+        "flawless_eval_weights": os.environ.get("FLAWLESS_EVAL_WEIGHTS", ""),
+        "flawless_eval_weights_applies_to": (
+            "raw runner-level value, provenance only: the run pins both engine "
+            "processes to the identity weights (see module_env_args)"
+        ),
     }
 
 
@@ -382,27 +410,33 @@ def module_env_args(
     candidate_modules: str,
     baseline_modules: str,
     candidate_ablate: str,
+    baseline_ablate: str = "",
 ) -> list[str]:
     """Build the per-engine environment overrides handed to the two engine processes.
 
-    The module mask travels with the engine PROCESS, not with the batch: the candidate
-    and the baseline may be the SAME binary in two different configurations, and only
-    the process environment can tell them apart.
+    The module and ablation masks travel with the engine PROCESS, not with the batch: the
+    candidate and the baseline may be the SAME binary in two different configurations, and
+    only the process environment can tell them apart. Both sides are pinned EXPLICITLY in
+    every mode, so an inherited runner-level ``FLAWLESS_ABLATE`` / ``FLAWLESS_MODULES`` can
+    never reach either engine unnoticed (CodeRabbit 4788237484): the candidate receives the
+    requested ablation (`--candidate-ablate`); the baseline receives its own explicit
+    mask (`--baseline-ablate`, default the empty mask = the default-off, nothing-disabled
+    configuration). The same-commit ablation A/B needs exactly this: ONE binary, two
+    sides differing only in the mask each process is handed.
 
-    In the ``same-commit`` mode the baseline process is the candidate's own binary, so
-    the ablation switch would reach it too. It is pinned to the empty mask there: the
-    baseline is the default-off, nothing-disabled configuration of that binary, and the
-    candidate keeps the ablation the caller asked for.
+    ``FLAWLESS_EVAL_WEIGHTS`` is pinned to the empty override (identity weights) on BOTH
+    sides for the same reason (review 2026-12-02): every shipped benchmark identity claims
+    the identity weights, so an inherited runner-level weight override must never reach an
+    engine unnoticed. The raw parent value is still recorded in the run's metadata.
     """
     args = [
         "--white-env", f"FLAWLESS_MODULES={candidate_modules}",
         "--black-env", f"FLAWLESS_MODULES={baseline_modules}",
+        "--white-env", f"FLAWLESS_ABLATE={candidate_ablate}",
+        "--black-env", f"FLAWLESS_ABLATE={baseline_ablate}",
+        "--white-env", "FLAWLESS_EVAL_WEIGHTS=",
+        "--black-env", "FLAWLESS_EVAL_WEIGHTS=",
     ]
-    if baseline_mode == "same-commit":
-        args += [
-            "--white-env", f"FLAWLESS_ABLATE={candidate_ablate}",
-            "--black-env", "FLAWLESS_ABLATE=",
-        ]
     return args
 
 
@@ -414,14 +448,18 @@ def resolve_baseline_identity(
     baseline_binary: Path,
     candidate_modules: str,
     baseline_modules: str,
+    candidate_ablate: str = "",
+    baseline_ablate: str = "",
 ) -> dict:
     """Validate and describe the baseline identity of a run.
 
     Two modes exist, and the difference is the whole point of a paired A/B run:
 
-    * ``pinned`` (the default) — the baseline is the frozen pre-PR reference commit
-      ``6ab5b3349264``. Any other baseline commit is refused, so the comparison can
-      never silently drift away from the registered reference.
+    * ``pinned`` (the default) — the baseline is one of the frozen reference commits in
+      ``PINNED_BASELINE_SHAS`` (``6ab5b3349264`` before PR #10, or milestone baselines
+      A ``ced0fc2`` / B ``98e5cd985df6a04a674673ff92b8ca167996cbca``). Any other
+      baseline commit is refused, so the comparison can never silently drift away from
+      a registered reference.
     * ``same-commit`` — the baseline is the CANDIDATE's own binary, run in a second
       configuration. The two engine processes are then the same executable, and the
       only difference between them is the module mask each one is handed. This is
@@ -433,10 +471,10 @@ def resolve_baseline_identity(
     if baseline_mode == "pinned":
         # Provenance: a pinned run must name the baseline commit it actually built. An empty value
         # would record a comparison nobody can check (CodeRabbit Major), so it is refused too.
-        if baseline_sha != PINNED_BASELINE_SHA:
+        if baseline_sha not in PINNED_BASELINE_SHAS:
             raise SystemExit(
-                "a pinned run needs the verified baseline commit "
-                f"{PINNED_BASELINE_SHA}; got {baseline_sha!r}"
+                "a pinned run needs one of the verified baseline commits "
+                f"{sorted(PINNED_BASELINE_SHAS)}; got {baseline_sha!r}"
             )
         # The frozen reference predates the module switch and ignores FLAWLESS_MODULES, so a
         # non-empty baseline mask would be recorded as if it had been applied. Refuse it.
@@ -445,10 +483,19 @@ def resolve_baseline_identity(
                 "the pinned baseline predates the module switch and cannot take a module mask "
                 f"(got {baseline_modules!r})"
             )
+        # A pinned run compares against the reference's DEFAULT, nothing-disabled
+        # configuration. Whether the reference even reads FLAWLESS_ABLATE depends on
+        # its commit, so a non-empty baseline mask would be recorded as if it had
+        # been applied (review 2026-12-04): refuse it.
+        if effective_ablation_terms(baseline_ablate):
+            raise SystemExit(
+                "the pinned baseline must play its default configuration; a non-empty "
+                f"--baseline-ablate ({baseline_ablate!r}) cannot be attributed to it"
+            )
         return {
             "baseline_mode": baseline_mode,
             "baseline_commit": baseline_sha,
-            "baseline_reference": PINNED_BASELINE_SHA,
+            "baseline_reference": baseline_sha,
         }
 
     # same-commit: the baseline is the candidate's own binary.
@@ -461,11 +508,24 @@ def resolve_baseline_identity(
         )
     # Compare the EFFECTIVE configurations, not the spellings: `all` and its explicit
     # expansion are the same configuration, and an unknown term is refused, not ignored.
-    if effective_module_terms(candidate_modules) == effective_module_terms(baseline_modules):
+    # The two processes may differ on the module axis, the ablation axis, or both; if
+    # neither axis differs the comparison would measure nothing.
+    # The comparison basis is `module_spec.effective_configuration` (review
+    # 2026-12-05): enabled module terms = enabled minus ablated (a term both
+    # enabled and ablated contributes nothing); non-module ablations = ablations
+    # OUTSIDE the full module vocabulary. An ablation of an opt-in module that is
+    # not enabled is a no-op — `king_attack` is off by default, so ablating it
+    # while it is not enabled runs exactly the unablated evaluation. If both
+    # sides agree on both effective sets, they run the same evaluation and the
+    # comparison must be refused (review 2026-12-04 class).
+    cand_enabled, cand_nonmodule = effective_configuration(candidate_modules, candidate_ablate)
+    base_enabled, base_nonmodule = effective_configuration(baseline_modules, baseline_ablate)
+    if cand_enabled == base_enabled and cand_nonmodule == base_nonmodule:
         raise SystemExit(
-            "the same-commit comparison needs two different effective module configurations "
-            f"(candidate {candidate_modules!r}, baseline {baseline_modules!r}); "
-            "identical configurations would measure nothing"
+            "the same-commit comparison needs two different effective configurations "
+            f"(candidate modules {candidate_modules!r} / ablate {candidate_ablate!r}, "
+            f"baseline modules {baseline_modules!r} / ablate {baseline_ablate!r}); "
+            "identical effective-active configurations would measure nothing"
         )
     # The baseline must be the candidate's own binary: the same file, or a different
     # file with an identical digest. Either way the two engine processes are the same
@@ -500,14 +560,25 @@ def run_benchmark(args: argparse.Namespace) -> int:
     # Validate BOTH masks before anything is started (unknown terms are refused).
     candidate_terms = effective_module_terms(candidate_modules)
     baseline_terms = effective_module_terms(baseline_modules)
-    if args.baseline_mode == "same-commit" and os.environ.get("FLAWLESS_ABLATE", "").strip():
-        # The same-commit baseline is pinned to the empty ablation mask, so a non-empty
-        # ablation would change the candidate's ABLATION as well as its module mask and the
-        # comparison could no longer isolate the module.
+    # The ablation mask is an explicit per-engine option, never an inherited surprise:
+    # a runner-level FLAWLESS_ABLATE would silently change what people THINK ran, and
+    # older harness revisions let it reach the engines. Refuse it and name the interface.
+    if os.environ.get("FLAWLESS_ABLATE", "").strip():
         raise SystemExit(
-            "the same-commit comparison refuses a non-empty FLAWLESS_ABLATE: the baseline is "
-            "pinned to the empty ablation mask, so the two sides would differ in more than the module"
+            "a benchmark run refuses a non-empty FLAWLESS_ABLATE in the runner environment: "
+            "use the explicit per-engine options --candidate-ablate / --baseline-ablate instead (both engine "
+            "processes are handed their ablation mask explicitly, so an inherited variable "
+            "can never alter either engine unnoticed)"
         )
+    candidate_ablate = (args.candidate_ablate or "").strip()
+    # Fail closed on unknown or malformed ablation specs before anything is started.
+    candidate_ablate_terms = effective_ablation_terms(candidate_ablate)
+    if candidate_ablate and not candidate_ablate_terms:
+        raise SystemExit(f"--candidate-ablate {candidate_ablate!r} disables no term")
+    baseline_ablate = (args.baseline_ablate or "").strip()
+    baseline_ablate_terms = effective_ablation_terms(baseline_ablate)
+    if baseline_ablate and not baseline_ablate_terms:
+        raise SystemExit(f"--baseline-ablate {baseline_ablate!r} disables no term")
     out = Path(args.out).resolve()
     if out.exists():
         raise SystemExit(f"refusing to overwrite existing benchmark evidence directory: {out}")
@@ -542,9 +613,10 @@ def run_benchmark(args: argparse.Namespace) -> int:
         baseline,
         candidate_modules,
         baseline_modules,
+        candidate_ablate,
+        baseline_ablate,
     )
     baseline_sha = identity["baseline_commit"]
-    candidate_ablate = os.environ.get("FLAWLESS_ABLATE", "")
     for label, sha in (("candidate", candidate_sha), ("baseline", baseline_sha)):
         if sha and (len(sha) != 40 or any(c not in "0123456789abcdefABCDEF" for c in sha)):
             raise SystemExit(f"{label} commit must be a full 40-character SHA: {sha!r}")
@@ -594,24 +666,31 @@ def run_benchmark(args: argparse.Namespace) -> int:
         },
         "candidate_binary": {"path": str(candidate), "sha256": sha256_file(candidate)},
         "baseline_binary": {"path": str(baseline), "sha256": sha256_file(baseline)},
-        # The ablation mask and the opt-in module mask the candidate engine inherits. They select
+        # The ablation mask and the opt-in module mask the engines are run under. They select
         # which evaluation terms are active, so they are part of the identity of the measured
-        # candidate: without them, a full run and an ablated/module run from the same commit and
-        # seed are indistinguishable in the record. The pinned baseline predates both switches and
-        # always plays the full evaluation.
+        # run: without them, a full run and an ablated/module run from the same commit and
+        # seed are indistinguishable in the record. Both engine processes receive their mask
+        # EXPLICITLY (see module_env_args), so these fields describe what actually ran; the
+        # runner environment is refused above and can never alter either engine.
         **candidate_env_identity(),
+        # Explicit per-process values override the raw runner-environment provenance above.
+        "flawless_ablate": candidate_ablate,
         "flawless_ablate_applies_to": (
-            "candidate only; the same-commit baseline process is pinned to the empty "
-            "ablation mask"
-            if identity["baseline_mode"] == "same-commit"
-            else "candidate only"
+            "per engine process; each side is handed its own explicit ablation mask "
+            "(candidate: --candidate-ablate, baseline: --baseline-ablate)"
         ),
-        # The effective ablation mask of the BASELINE process. In the pinned mode the
-        # frozen reference binary predates the switch and ignores the variable, so its
-        # effective mask is empty. In the same-commit mode the baseline IS the
-        # candidate binary, so the variable would reach it as well; it is pinned to the
-        # empty mask, which makes the baseline the default-off configuration.
-        "baseline_ablate": "",
+        # The ablation mask of the BASELINE process, pinned explicitly. The default is
+        # the empty mask (default-off, nothing disabled): the older pinned reference
+        # `6ab5b33` predates the switch and ignores the variable; the milestone baselines
+        # `ced0fc2` / `98e5cd9` and the move-ordering baseline `3a2324a` DO honour it, so
+        # the explicit empty mask is what keeps their full-evaluation behaviour the
+        # measured baseline. A same-commit ablation A/B passes a non-empty value here so
+        # ONE binary is compared with one term on vs off, nothing else differing.
+        "baseline_ablate": baseline_ablate,
+        "candidate_ablate": candidate_ablate,
+        "candidate_effective_ablate_terms": sorted(candidate_ablate_terms),
+        "baseline_effective_ablate_terms": sorted(baseline_ablate_terms),
+        "flawless_modules": candidate_modules,
         # The per-engine module masks are part of the identity of the measured run: the
         # paired A/B screen runs ONE binary in two configurations (a module on for one
         # side, off for the other), and without this record the two sides of the
@@ -622,6 +701,16 @@ def run_benchmark(args: argparse.Namespace) -> int:
         "candidate_effective_modules": sorted(candidate_terms),
         "baseline_effective_modules": sorted(baseline_terms),
         "per_side_modules_applies_to": "candidate and baseline processes, per side",
+        # The evaluation-weights override is pinned to identity (empty override) on
+        # BOTH engine processes (see module_env_args), overriding the raw runner-level
+        # provenance above: every shipped benchmark identity claims the identity
+        # weights, so an inherited weight override must never reach an engine
+        # unnoticed (review 2026-12-02).
+        "flawless_eval_weights": "",
+        "flawless_eval_weights_applies_to": (
+            "pinned to identity weights (empty override) on both engine processes; "
+            "the raw runner-level value is recorded as provenance only"
+        ),
         "statistics": {
             "bootstrap_replicates": BOOTSTRAP_REPLICATES,
             "bootstrap_seed": bootstrap_seed,
@@ -659,7 +748,11 @@ def run_benchmark(args: argparse.Namespace) -> int:
     # The module mask travels with the engine process, not with the batch: the candidate
     # and the baseline may be the SAME binary in two different configurations.
     match_cmd += module_env_args(
-        identity["baseline_mode"], candidate_modules, baseline_modules, candidate_ablate
+        identity["baseline_mode"],
+        candidate_modules,
+        baseline_modules,
+        candidate_ablate,
+        baseline_ablate,
     )
     started = time.monotonic()
     completed = subprocess.run(match_cmd, cwd=ROOT, check=False)
@@ -700,9 +793,13 @@ def run_benchmark(args: argparse.Namespace) -> int:
     summary["baseline_binary_sha256"] = manifest["baseline_binary"]["sha256"]
     # The published summary repeats the module masks and the baseline mode: a reader
     # of the comment has to be able to tell WHICH configuration was measured,
-    # without opening the artifact.
+    # without opening the artifact. The ablation masks are part of that identity
+    # too (2026-12-05: the single-run summary dropped them while the aggregate
+    # recorded them — strict provenance means both spell the configuration).
     summary["candidate_modules"] = manifest["candidate_modules"]
     summary["baseline_modules"] = manifest["baseline_modules"]
+    summary["candidate_ablate"] = manifest["candidate_ablate"]
+    summary["baseline_ablate"] = manifest["baseline_ablate"]
     summary["baseline_mode"] = manifest["baseline_mode"]
     summary_path = out / "summary.json"
     write_json(summary_path, summary)
@@ -801,11 +898,31 @@ def aggregate_runs(args: argparse.Namespace) -> int:
             f"replicate baseline references differ ({sorted(map(str, baseline_references))}); "
             "runs cannot be combined"
         )
+    # Raw spellings are display provenance only: `space,outpost` and `outpost, space`
+    # are one configuration. The EFFECTIVE pair compared above decides combinability.
     ablate_masks = {m.get("flawless_ablate", "") for m, _g, _s in runs}
-    if len(ablate_masks) != 1:
+    # The same fact as an EFFECTIVE per-side pair (two spellings can denote one
+    # configuration, so the term SETS are compared, not the raw strings). A mask that
+    # cannot be parsed is a validation error, never a silent no-op.
+    try:
+        effective_ablate = {
+            (
+                tuple(sorted(effective_ablation_terms(
+                    m.get("candidate_ablate", m.get("flawless_ablate", ""))
+                ))),
+                tuple(sorted(effective_ablation_terms(m.get("baseline_ablate", "")))),
+            )
+            for m, _g, _s in runs
+        }
+    except SystemExit as exc:
+        effective_ablate = set()
+        validation_errors.append(f"unparseable ablation mask in replicate manifest: {exc}")
+    if len(effective_ablate) > 1:
         validation_errors.append(
-            f"replicate ablation masks differ ({sorted(ablate_masks)}); runs cannot be combined"
+            f"replicate effective ablation masks differ ({sorted(effective_ablate)}); "
+            "runs cannot be combined"
         )
+    baseline_ablate = {m.get("baseline_ablate", "") for m, _g, _s in runs}
     # Two records of the same fact, kept side by side: the mask the candidate
     # inherited from the runner (`flawless_modules`) and the EFFECTIVE per-side
     # masks the two engine processes were handed. Either one differing between
@@ -904,6 +1021,8 @@ def aggregate_runs(args: argparse.Namespace) -> int:
     # The pooled summary repeats the identity of what was pooled: the module mask of
     # each side and the baseline mode. A pooled number without them is unreadable.
     summary["candidate_modules"] = next(iter(module_masks))[0] if len(module_masks) == 1 else None
+    summary["candidate_ablate"] = next(iter(ablate_masks)) if len(ablate_masks) == 1 else None
+    summary["baseline_ablate"] = next(iter(baseline_ablate)) if len(baseline_ablate) == 1 else None
     summary["baseline_modules"] = next(iter(module_masks))[1] if len(module_masks) == 1 else None
     summary["baseline_mode"] = next(iter(baseline_modes)) if len(baseline_modes) == 1 else None
     # The aggregate pools the replicates, so its own elapsed time is the sum of the replicate
@@ -933,6 +1052,12 @@ def make_parser() -> argparse.ArgumentParser:
                      help="pinned: the baseline is the frozen reference commit; "
                           "same-commit: the baseline is the CANDIDATE's own binary in a "
                           "second configuration (the paired module comparison)")
+    run.add_argument("--baseline-ablate", default="",
+                     help="ablation terms disabled in the BASELINE engine process; pinned explicitly on that side (default: empty)")
+    run.add_argument("--candidate-ablate", default="",
+                     help="ablation mask for the CANDIDATE process only (comma-separated term "
+                          "names from src/ablation.rs TERMS); unknown terms are refused; the "
+                          "baseline process is always pinned to the explicit empty mask")
     run.add_argument("--candidate-modules", default=None,
                      help="FLAWLESS_MODULES value handed to the CANDIDATE engine process only "
                           "(default: the runner's own FLAWLESS_MODULES)")

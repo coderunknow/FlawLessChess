@@ -151,7 +151,7 @@ Asynchronous search on a worker thread; `go` returns immediately; `bestmove` pri
   the host process silently; we clamp panics at thread boundary instead).
 - Runtime SIMD dispatch: V1 keeps everything scalar/portable; the first unsafe/SIMD block will be the
   NNUE/accumulator kernel with `is_x86_feature_detected!("avx2")` + scalar fallback, documented invariants.
-- `rust-toolchain.toml` pins `1.99.0`; `Cargo.lock` committed; zero dependencies ⇒ trivial license audit.
+- `rust-toolchain.toml` pins `1.100.1` (validated 2026-12-05; MSRV 1.80); `Cargo.lock` committed; zero dependencies ⇒ trivial license audit.
 - CI (GitHub Actions): fmt, clippy `-D warnings`, tests, Windows + Linux release builds, UCI handshake + bestmove smoke tests on both, MSRV (Rust 1.80) check job.
 
 ## 9. Rating measurement (policy)

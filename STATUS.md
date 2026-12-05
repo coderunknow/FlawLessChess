@@ -712,3 +712,120 @@ UCI/search/fuzz/perft probes). No merge, tag, or release performed.
 - **Advisory benchmark:** `46868510958` pending in the heavy queue. Not run. Diagnostic only.
 - **Branch protection:** unreadable for this token (403). Owner action in the readiness record §6.
 - The generated run table above is not refreshed by this addendum. `refresh_run_table.py` hard-codes the old branch.
+
+## 2026-12-03 addendum — search-correctness milestone (branch `arena/18c59da3-flawlesschess`, stacked on `ced0fc2` / PR #10)
+
+- **What landed:** quiet-mate quiescence fix (confirmed defect, 3 regression tests); TT extension-budget contextual key
+  (confirmed defect, regression test; corpus nodes −27.6%); exact KPK solver with independent 0/662,704 validation
+  (verdicts + ply distances; enumeration complete) and a rule-safe evaluation overlay; ENGINE-9 registration with the
+  new evidence fingerprint (binary SHA-256 / source SHA / nodes / config), legacy bench signature `cb367fdefc74746e`
+  preserved; Texel dataset/objective validation improvements (validation only, default weights frozen).
+- **Strength validation (preregistered; baselines never pooled):** stage-1 quick screens — vs A `ced0fc2`:
+  INCONCLUSIVE (47.5% [38.75, 56.25]); vs B `98e5cd9…`: NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE (35.0% [25, 45]).
+  Neither screen met the registered criterion; stage 2 was not run and the results are reported as-is. No strength
+  claim; correctness evidence carries the milestone.
+- **Identities:** candidate `d9d025947a853d233ee04c8df18e91d46878df5b` (binary `3e018e4b…`); ENGINE-9 anchor
+  `8d6a78ef…` (binary `6b84dbf8…`, 35,098,299 nodes); ENGINE-8 records unchanged. Evidence:
+  `benches/evidence/milestone-screen-vs-{a,b}/` (manifests, fingerprints, run history).
+- **Merge plan:** the milestone PR stays OPEN and UNMERGED; PR #10 is closed without merging after the milestone PR
+  is verified (branch and history preserved). No force-push, no branch deletion, no history rewrite, no releases.
+
+## 2026-12-04 addendum — move-ordering strength upgrade (ENGINE-10, PR #11; POSITIVE relative signal)
+
+- **What landed:** context-aware move ordering — continuation history (previous piece/destination ×
+  moving piece/destination), capture history (attacker type × destination × captured type, refining
+  order only inside the SEE bands), bounded gravity updates (caps ±100k/±20k/±8k; depth² step; search
+  maluses for quiet alternatives and losing captures), per-search aging (halving) and — decisive —
+  **persistence across the game's moves** (the UCI engine owns the tables and hands them to each
+  search thread; `ucinewgame` resets). TT-move/winning-capture/quiet-promotion/killer/counter ordering
+  bands, and every mate/repetition/fifty-move safeguard, are unchanged and asserted. No new mechanisms
+  duplicated; ablation bits 1<<10/1<<11 isolate the two heuristics.
+- **Validation:** Rust release **315/0** (20 new tests: key coverage incl. promotion/en-passant,
+  gravity saturation, decay, band invariants, colour mirroring, determinism, persistence+aging);
+  Python **42/42**; `cargo fmt` 0; `cargo clippy --all-targets -- -D warnings` 0. Fixed-depth bench
+  (12 positions, depth 10): 35,313,900 → **27,295,392 nodes (−22.7%)**, nps +1.1%, signature
+  `cb367fdefc74746e` identical (same PVs). Ablation isolation: continuation-off 32,970,853;
+  capture-off 43,461,935; both-off 35,313,900 (= baseline exactly). Memory ≈1.13 MiB + ≈18 KiB per
+  search session, boxed once, no hot-path allocation. Runtime overhead measured, not assumed.
+- **Registered strength protocols (PREREGISTRATION.md 2026-12-04 ×3, every entry committed before its
+  games; frozen baseline `3a2324a` = pre-upgrade `3a2324a…`):**
+  1. screening, seed 20262001 (40 quick games): 13/12/15 = 47.5%, Elo [−127.0, +88.7] — INCONCLUSIVE
+     at the stop rule (seeds 20262002-04 reserved, unrun).
+  2. per-`go`-histories confirmation, 3 × 200 extended (seeds 20262021-23): pooled 208/170/222 =
+     48.8%, Elo −8.1 [−32.5, +15.6] — INCONCLUSIVE; this exposed the spec gap (histories died at
+     every `go`), fixed in `308a3d4`.
+  3. persistent-history confirmation, 3 × 200 extended (seeds 20262031-33, candidate `308a3d4`/binary
+     `45c05091…`): per rep 55.0% / 52.2% / 54.5%; **pooled 237/173/190 = 53.9% (323.5/600), relative
+     Elo +27.3 [95% CI +1.2, +52.5]**, score CI [50.17%, 57.5%] (cluster bootstrap) → per the
+     pre-registered acceptance criterion (CI lower > 50%): **POSITIVE_STRENGTH_SIGNAL_SUPPORTED**
+     against the pre-upgrade engine at this time control. Relative claim only — absolute Elo remains
+     UNMEASURED; the harness tier-label for 3-replicate evidence is
+     `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY`.
+- **Identities:** **ENGINE-10 = `308a3d4`** (binary `45c05091661b8b2beb78d4693220f3e263f0bc70b3a962b4d9a0f0102a5cbf9c`,
+  bench anchor 27,295,392 nodes / `cb367fdefc74746e`). Protocol-1/2 candidate `cebb878`/`bbf4bd79…`
+  superseded by ENGINE-10; runs stand as recorded. ENGINE-9 and all earlier identities/records
+  untouched. Evidence: `benches/evidence/move-order-{screen-20262001,confirm-2026-12-04,persist-2026-12-04}/`.
+- **Merge plan:** PR #11 stays OPEN and UNMERGED pending review; nothing merged, closed, renamed, or
+  force-pushed; no workflow/release/branch-protection changes; append-only records preserved.
+
+## 2026-12-04 (2) — Integration hardening (PR-11 integration plan, Phases 0–6)
+
+- **Review disposition (Phase 1):** all 12 CodeRabbit threads on PR #11 verified, answered with
+  dispositions, and RESOLVED. #7 (KPK build inside a search deadline) was VALID → fixed;
+  #5 (runner env isolation) PARTIAL → fixed; 10 verified already fixed at `ca19c08`.
+- **KPK init (Phase 2, `7d1e2fe`):** genuinely fallible `build_table()` behind
+  `OnceLock<Option<Box<[u8]>>>`; `table()` never builds; search falls back cleanly; oracle
+  re-verified **662,704 / 0 / 0**. Memory-constrained runs: disabled (ulimit 25 000, exit 0) /
+  ready (30 000).
+- **Ablation interface (Phase 3, `628d2ae`):** `--candidate-ablate` sole interface; both engine
+  processes pinned explicitly; effective masks in manifests; aggregate refuses mixed masks;
+  unknown terms fail closed. Extended in `92e4d5b` with symmetric `--baseline-ablate` for
+  same-commit ablation A/Bs.
+- **Search profiling (Phase 4, `8a0e984`):** `profile-search` instrumentation (search-neutral,
+  bench nodes identical); analysis `docs/SEARCH_PROFILE_2026-12-04.md` — qsearch 89% of nodes,
+  TT cutoffs 6.4%, LMR re-search 0.084%, first-move cutoffs 97.8%; history separates reduced
+  fail-highs within index buckets (idx 3: 790 vs 154). Bench semantics regression from Phase 2
+  found and fixed (`warm_up()` on searching CLI commands; 27,295,392 / `cb367fdefc74746e`
+  restored exactly).
+- **History-aware LMR (Phase 5, `9ae847c`):** bounded ±1 ply reduction refinement by quiet
+  history (`HIST_LMR_UNIT` = 512), ablation term `history_lmr`. Ablated bench reproduces the
+  historical engine exactly (27,295,392 / `cb367fdefc74746e`); active bench 26,960,346 /
+  `229ee7ea7e0e6f4b`. Rust 324/0; Python 42/42; fmt/clippy 0.
+- **Protocol 4 (Phase 6):** preregistered 2026-12-04 (4) BEFORE play (commit `aca9e74`):
+  same-commit ablation A/B of `history_lmr` at 100 ms/move, seeds 20262041-43, 3 × 200 extended
+  paired openings with exact colour reversal, cluster bootstrap; power analysis pre-stated
+  (≈17% power for +10 Elo at N = 600). Decision rule frozen: POSITIVE retains default-on;
+  NEGATIVE/INCONCLUSIVE reverts the behaviour (correctness work stays). Results and the applied
+  decision follow in the next entry.
+- Validations so far (at `9ae847c`/`92e4d5b`): Rust **324/0**; Python **42/42** files
+  (benchmark suite 145 checks incl. real-subprocess e2e); `cargo fmt --check` 0;
+  `cargo clippy --all-targets --all-features -- -D warnings` 0; KPK oracle 662,704/0/0;
+  bench (control) 27,295,392 / `cb367fdefc74746e` exact.
+
+## 2026-12-04 (3) — Protocol 4 result and decision
+
+- **Protocol 4 (history-aware LMR `history_lmr`, same-commit ablation A/B at 100 ms/move):**
+  per rep 71/58/71 (50.0%) / 71/53/76 (48.75%) / 75/57/68 (51.75%); **pooled 217/168/215 =
+  50.17% (301.0/600), relative Elo +1.2 [−18.0, +20.3], score CI [47.42%, 52.92%]** (cluster
+  bootstrap over 100 opening clusters) → **INCONCLUSIVE** per the pre-registered criterion.
+  Evidence: `benches/evidence/hist-lmr-ab-2026-12-04/` (3 reps + aggregate).
+- **Decision (frozen rule):** the refinement is reverted; the engine default is the ablated
+  behaviour (bench 27,295,392 / `cb367fdefc74746e`, i.e. the corrected historical engine).
+  Correctness fixes, instrumentation and the harness interface remain. No strength claim is made
+  for or against the refinement; the profiling analysis (`docs/SEARCH_PROFILE_2026-12-04.md`)
+  stands as the mechanism record. ENGINE-10 remains the registered improvement of PR #11.
+
+## 2026-12-06 — PR #11 CODE-READY drive (branch `arena/18c59da3-flawlesschess`, head includes `ce25e88`)
+
+- **Adversarial re-audit** of the nine commits since `1cfa611` plus the full PR surface (source-level, not changelog-level): UCI lifecycle race fixes re-verified (`eval_gen` 0→1 at first `isready`; frozen evaluator overlay; `rehome_worker_tt` at both collection points); effective ablation configuration (env-vs-flag refusal + manifest EFFECTIVE masks) verified; Texel `is_flawless` verified; workflows carry no `pull_request_target` and no untrusted-context `run:` interpolation; no `unwrap()` on user-input paths; no `shell=True`/`eval`/`pickle` in the harness.
+- **Finding fixed (`ce25e88`):** the confirmatory execution-partition gate existed only as inline workflow Python, and `scripts/test_job_plan.py` asserted `check(True, ...)` about it unconditionally. The gate is extracted verbatim as `job_plan.confirmatory_jobs_or_refuse` (called by `rating-run.yml`) and the tests now prove the real behaviour: the committed revision-81 `benches/dispatch.json` is refused, an exactly-derived partition is planned, and wrong `games_per_job` / `job_timeout_minutes` / `job_count` are refused (job_plan suite 50 checks, 0 failed).
+- **KPK fifty-move guard — documented limitation (unchanged):** `search_score` abstains when `halfmove + plies_to_promotion − 1 > 99`; exact for quiet lines, over-conservative when the win pushes the pawn earlier (the push resets the FIDE clock mid-line). The safety contract's one-directional guarantee is intact; closing the gap would change established search semantics and the pinned bench anchor, so it stays documented for an owner-commissioned measured change.
+- **Validation on the final code tree (`ce25e88`):** fmt clean; clippy `--release --all-targets --all-features -- -D warnings` clean; `cargo test --release --locked` **328/0**; python suites **42/42**; KPK oracle **662,704 / 0 / 0**; bench **`cb367fdefc74746e` / 27,295,392**; `perft(5)` **4,865,609**; UCI lifecycle, constrained-search and memory-allocation-failure fallback checks green.
+- **Status:** PR #11 = **CODE-READY on branch content**; **BLOCKED on owner-only decisions** (PR #10 closed/unmerged → integration path; any strength campaign). Not MERGE-READY — merge readiness follows the owner's integration decision. Counts for the current PR: 36 commits / 125 files over `ced0fc2` (this block's commit included).
+
+## 2026-12-05 — PR #11 final integration-readiness triage (code head `5fb04d0`)
+
+- **29-finding triage closed** (CodeRabbit `6152691904` + 2 inline + 1 session finding): 18 fixed with fail-on-old regression tests (commits `297d040`, `d8281e9`, `a3cbd04`, `cd83ae9`, `546e5ca`, `cd95efb`, `5fb04d0`), 2 already fixed, 1 superseded, 1 declined per policy (F25), 1 deferred with evidence (F10 multi-wave dispatch = protocol change), 2 minors recorded. Table + evidence: `docs/INTEGRATION_STATE_2026-12-04.md` addendum.
+- **Battery on `5fb04d0`:** fmt/clippy clean; `cargo test --release --locked` **328/0**; python **42/42**; bench **`cb367fdefc74746e` / 27,295,392**; perft(5) **4,865,609**; KPK **662,704/0/0**.
+- **Hosted:** anchor-verify 47535784655 — WANT_SIG + calibration + 11 anchor builds **RAN, 14/14 green** (deep jobs executed under the fixed gate); CI 47535784668 4/4 green.
+- **Status:** CODE-READY + fully triaged; **BLOCKED on owner decisions** (path A/B/C — recommendation B; ENGINE-8 ratification; outpost; review vs waiver; `main` protection). Not MERGE-READY by self-review; the decision is the owner's.

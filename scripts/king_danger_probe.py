@@ -79,6 +79,22 @@ def engine_eval_batch(engine: Path, fens: list[str], modules: str | None) -> lis
     return scores
 
 
+def side_to_move_sign(fen_or_board) -> int:
+    """White-POV normalization factor for a side-to-move score: +1 when White
+    is to move, -1 when Black is to move.
+
+    `flawless eval` reports from the side to move's point of view, so a score
+    must be multiplied by this sign to become White's point of view. Shared by
+    main() and the regression tests so the tests exercise production logic
+    (review 2026-12-02).
+    """
+    import chess
+
+    board = (fen_or_board if hasattr(fen_or_board, "turn")
+             else chess.Board(fen_or_board))
+    return 1 if board.turn == chess.WHITE else -1
+
+
 def mirror_fen(fen: str) -> str:
     import chess
 
@@ -250,8 +266,7 @@ def main() -> int:
 
     white_deltas = []
     for fen, d in zip(fens, deltas):
-        sign = 1 if chess.Board(fen).turn == chess.WHITE else -1
-        white_deltas.append(sign * d)
+        white_deltas.append(side_to_move_sign(fen) * d)
 
     nonzero = [(fen, d) for fen, d in zip(fens, white_deltas) if d != 0]
     magnitudes = sorted((abs(d) for _f, d in nonzero), reverse=True)
@@ -261,11 +276,7 @@ def main() -> int:
     mirror_scores = engine_eval_batch(engine, mirror_fens, modules="king_danger")
     asymmetric = []
     for i, (fen, mfen, mscore) in enumerate(zip(fens, mirror_fens, mirror_scores)):
-        board = chess.Board(fen)
-        sign = 1 if board.turn == chess.WHITE else -1
-        mboard = chess.Board(mfen)
-        msign = 1 if mboard.turn == chess.WHITE else -1
-        a = sign * module_scores[i] + msign * mscore
+        a = side_to_move_sign(fen) * module_scores[i] + side_to_move_sign(mfen) * mscore
         if a != 0:
             asymmetric.append((fen, a))
 

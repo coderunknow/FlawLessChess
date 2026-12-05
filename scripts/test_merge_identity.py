@@ -303,6 +303,80 @@ def main() -> int:
         expect_error(lambda: shard_block("confirmatory-A-x", 4),
                      "a shard id without a numeric index is rejected",
                      needle="numeric shard index")
+
+        # 13. Duplicate counted schedule_index values within one run must fail
+        #     verification before any set conversion (review 2026-12-02): each
+        #     scheduled game is recorded exactly once.
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp = tempfile.mkdtemp(prefix="merge-dup-")
+        games_path, runs_root, man = build_canonical(tmp, units=((0,), (1,)))
+        run_games = os.path.join(runs_root, "run-1000", "games.jsonl")
+        rows = [json.loads(line) for line in open(run_games, encoding="utf-8")
+                if line.strip()]
+        rows.append(dict(rows[0]))  # the same schedule_index recorded twice
+        write_games(run_games, rows)
+        from verify_evidence import provenance_units
+        expect_error(lambda: provenance_units("audit", games_path, runs_root,
+                                              man["provenance"]),
+                     "a duplicate counted schedule_index in one run is rejected",
+                     needle="duplicate counted schedule_index")
+
+        # 14. derive --write only ADDS missing audit fields. A committed field
+        #     disagreeing with the derived value is a conflict: reported and
+        #     the manifest is left unchanged (review 2026-12-02).
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp = tempfile.mkdtemp(prefix="merge-write-")
+        games_path, runs_root, man = build_canonical(tmp, units=((0,), (1,)))
+        man_path = os.path.join(os.path.dirname(games_path), "manifest.json")
+        from derive_canonical_environment import check_or_write, derive as derive_fn
+        man.update(derive_fn("fixture", man, games_path))
+        write_json(man_path, man)
+        check(check_or_write([man_path], write=True) == 0,
+              "a manifest whose audit fields are present and equal derives clean")
+        man = json.load(open(man_path, encoding="utf-8"))
+        man.pop("hardware_family")
+        write_json(man_path, man)
+        check(check_or_write([man_path], write=True) == 0 and
+              "hardware_family" in json.load(open(man_path, encoding="utf-8")),
+              "--write adds missing audit fields")
+        man = json.load(open(man_path, encoding="utf-8"))
+        man["schedule"]["expected_games"] = 999  # disagree with the derived value
+        write_json(man_path, man)
+        before_bytes = open(man_path, "rb").read()
+        check(check_or_write([man_path], write=True) == 1,
+              "a committed field disagreeing with the derived value is a conflict")
+        check(open(man_path, "rb").read() == before_bytes,
+              "on conflict the manifest is left unchanged, never overwritten")
+
+        # 15. The canonical games must BE the deterministic merge of the named
+        #     runs: the byte digests prove only self-consistency (review
+        #     2026-12-02). Changed, missing and additional canonical records
+        #     are rejected; unchanged canonical evidence passes.
+        from verify_evidence import verify_reconstructed_merge
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp = tempfile.mkdtemp(prefix="merge-recon-")
+        games_path, runs_root, man = build_canonical(tmp, units=((0,), (1,)))
+        rep = verify_reconstructed_merge("audit", games_path, runs_root,
+                                         man["provenance"])
+        check(rep["records_compared"] == 8,
+              "unchanged canonical evidence passes the re-merge comparison")
+        rows = [json.loads(line) for line in open(games_path, encoding="utf-8")
+                if line.strip()]
+        write_games(games_path, [dict(rows[0], result="1-0")] + rows[1:])
+        expect_error(lambda: verify_reconstructed_merge("audit", games_path,
+                                                        runs_root, man["provenance"]),
+                     "a CHANGED canonical record is rejected against the re-merge",
+                     needle="differs from the deterministic merge")
+        write_games(games_path, rows[:-1])
+        expect_error(lambda: verify_reconstructed_merge("audit", games_path,
+                                                        runs_root, man["provenance"]),
+                     "a MISSING canonical record is rejected",
+                     needle="deterministic merge of its provenance runs")
+        write_games(games_path, rows + [dict(rows[0], schedule_index=999)])
+        expect_error(lambda: verify_reconstructed_merge("audit", games_path,
+                                                        runs_root, man["provenance"]),
+                     "an ADDITIONAL canonical record is rejected",
+                     needle="deterministic merge of its provenance runs")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

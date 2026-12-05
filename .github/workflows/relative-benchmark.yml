@@ -380,7 +380,7 @@ jobs:
       - name: Install pinned Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned from master on 2026-11-20
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
 
       - name: Set up Python and install the pinned referee
         uses: actions/setup-python@v5
@@ -518,7 +518,7 @@ jobs:
       - name: Install pinned Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned from master on 2026-11-20
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
 
       - name: Set up Python and install the pinned referee
         uses: actions/setup-python@v5

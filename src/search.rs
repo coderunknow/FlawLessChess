@@ -123,7 +123,12 @@ pub struct Searcher<'a> {
     /// heuristic is switched off completely when its bit is set: nothing is recorded and nothing
     /// is ordered above the killers.
     ablate: u32,
-    history: [[i32; 64 * 64]; 2],
+    /// Butterfly, continuation, and capture histories (see `crate::history`): bounded
+    /// gravity-updated tables. Continuation history orders quiet moves by how well they follow
+    /// the opponent's previous move; capture history refines ordering inside the SEE bands.
+    /// Borrowed from the engine (UCI) so the tables persist across `go` commands within a
+    /// game and age between searches (`search_root` decays them); `ucinewgame` resets them.
+    hist: &'a mut crate::history::Histories,
     /// Positional progress (ROADMAP_DESIGN §2.3): the side-to-move's root
     /// worst-placed piece, tracked at each iterative-deepening root. Moves of
     /// this piece that improve its PST placement get a bounded ordering bonus.
@@ -155,14 +160,21 @@ pub struct Searcher<'a> {
     /// counts every extension granted to reach this node; a node may extend only while the total
     /// stays under [`EXT_BUDGET`] (bounded-extension rule, see that constant).
     ext_path: [i32; MAX_PLY as usize + 1],
+    /// Profiling counters (feature `profile-search` only; see `src/prof.rs`).
+    #[cfg(feature = "profile-search")]
+    pub prof: crate::prof::Prof,
 }
 
 /// Move-ordering score bands (ENGINE-8). The bands are disjoint, so a change of score inside one
 /// band cannot reorder moves across bands. Descending order is: TT move, winning captures
 /// (SEE >= 0), quiet promotions, counter move, killer 1, killer 2, quiet moves, losing captures.
-/// Quiet moves occupy [BAND_QUIET, BAND_QUIET + 103_500): history <= 100_000, progress <= 1_500,
-/// HTN root bias 2_000. The previous overlapping values let a maximal-history quiet move outrank
-/// a winning capture. `BAND_SPAN` bounds the SEE offset inside the capture bands.
+/// Quiet moves occupy [BAND_QUIET − 20_000, BAND_QUIET + 123_500): butterfly history in
+/// [0, 100_000], continuation history in [−20_000, +20_000], progress <= 1_500, HTN root bias
+/// 2_000. Captures are offset from their band base by SEE (scaled, clamped to ±96_000) plus
+/// capture history (clamped to ±2_400), so capture history refines ordering inside the SEE band
+/// but can never move a capture across the winning/losing boundary or out of its band. The
+/// previous overlapping values let a maximal-history quiet move outrank a winning capture.
+/// `BAND_SPAN` bounds the combined offset inside the capture bands.
 const BAND_SPAN: i32 = 100_000;
 const BAND_TT: i32 = 4_000_000;
 const BAND_WINNING_CAPTURE: i32 = 3_000_000;
@@ -173,11 +185,33 @@ const BAND_KILLER_2: i32 = 1_700_000;
 const BAND_QUIET: i32 = 1_000_000;
 const BAND_LOSING_CAPTURE: i32 = 500_000;
 
+/// Capture-band sub-ordering (capture history refinement): SEE is the primary term
+/// (`SEE_ORDER_UNIT` centipawns per SEE point, clamped to ±`SEE_ORDER_CLAMP_CP` so the scaled
+/// term stays inside ±96_000), capture history the secondary (clamped to ±`CAP_ORDER_CLAMP`).
+/// A SEE difference of more than `2 * CAP_ORDER_CLAMP / SEE_ORDER_UNIT` centipawns is never
+/// overturned by history, and the combined offset stays strictly inside `BAND_SPAN`.
+const SEE_ORDER_UNIT: i32 = 10;
+const SEE_ORDER_CLAMP_CP: i32 = 9_600;
+const CAP_ORDER_CLAMP: i32 = 2_400;
+
+// Compile-time band invariants (the disjoint-band contract, enforced at build time):
+// * the capture-band offset never leaves its band (`BAND_SPAN` bound);
+// * the quiet band stays between the losing-capture ceiling and the quiet-promotion floor
+//   (progress <= 1_500 and the HTN root bias 2_000 are the last two terms of a quiet score).
+const _: () = assert!(SEE_ORDER_CLAMP_CP * SEE_ORDER_UNIT + CAP_ORDER_CLAMP <= BAND_SPAN);
+const _: () =
+    assert!(BAND_LOSING_CAPTURE + CAP_ORDER_CLAMP < BAND_QUIET - crate::history::CONT_CAP);
+const _: () = assert!(
+    BAND_QUIET + crate::history::BUTTERFLY_CAP + crate::history::CONT_CAP + 1_500 + 2_000
+        < BAND_QUIET_PROMOTION
+);
+
 impl<'a> Searcher<'a> {
     pub fn new(
         tt: &'a mut TranspositionTable,
         stop: &'a AtomicBool,
         limits: Arc<Mutex<SearchLimits>>,
+        hist: &'a mut crate::history::Histories,
     ) -> Self {
         let node_cap = match limits.lock() {
             Ok(l) => l.max_nodes,
@@ -187,11 +221,13 @@ impl<'a> Searcher<'a> {
             tt,
             stop,
             limits,
-            eval: ClassicalEvaluator,
+            // Frozen at construction (2026-12-05): the KPK overlay mode is
+            // captured once per search so it cannot change mid-search.
+            eval: ClassicalEvaluator::frozen(),
             killers: [[None; 2]; MAX_PLY as usize],
             counters: [[None; 64 * 64]; 2],
             ablate: crate::ablation::mask(),
-            history: [[0; 64 * 64]; 2],
+            hist,
             progress_piece: None,
             progress_side: WHITE,
             htn_moves: None,
@@ -204,6 +240,8 @@ impl<'a> Searcher<'a> {
             root_moves: None,
             root_best: None,
             null_move_search: false,
+            #[cfg(feature = "profile-search")]
+            prof: crate::prof::Prof::default(),
         }
     }
 
@@ -320,13 +358,28 @@ impl<'a> Searcher<'a> {
         // Captures are banded by static exchange. SEE already counts promotion gain, so a
         // capture-promotion is scored once, here, and no separate promotion term is added.
         // Winning or equal exchanges rank above every quiet move; losing ones rank below every
-        // quiet move (ENGINE-8 bands; see the BAND_* constants).
+        // quiet move (ENGINE-8 bands; see the BAND_* constants). Within a SEE band, bounded
+        // capture history refines the order (see CAP_ORDER_CLAMP): it can never move a capture
+        // across the winning/losing boundary or out of its band.
         if is_capture(pos, m) {
             let see = static_exchange_eval(pos, m);
+            let see_term = see.clamp(-SEE_ORDER_CLAMP_CP, SEE_ORDER_CLAMP_CP) * SEE_ORDER_UNIT;
+            let mut hist_term = 0;
+            if (self.ablate & crate::ablation::CAPTURE_HISTORY) == 0 {
+                if let (Some((_c, attacker)), Some(victim)) =
+                    (pos.piece_on(m.from), captured_piece(pos, m))
+                {
+                    let key = crate::history::capture_key_raw(attacker, m.to, victim);
+                    hist_term = self
+                        .hist
+                        .capture_get(us, key)
+                        .clamp(-CAP_ORDER_CLAMP, CAP_ORDER_CLAMP);
+                }
+            }
             return if see >= 0 {
-                BAND_WINNING_CAPTURE + see.min(BAND_SPAN - 1)
+                BAND_WINNING_CAPTURE + see_term + hist_term
             } else {
-                BAND_LOSING_CAPTURE + see.max(1 - BAND_SPAN)
+                BAND_LOSING_CAPTURE + see_term + hist_term
             };
         }
         if m.promo != PROMO_NONE {
@@ -353,7 +406,23 @@ impl<'a> Searcher<'a> {
                 return BAND_KILLER_2;
             }
         }
-        let mut quiet = BAND_QUIET + self.history[us][(m.from as usize) * 64 + m.to as usize];
+        let mut quiet = BAND_QUIET
+            + self
+                .hist
+                .butterfly_get(us, (m.from as usize) * 64 + m.to as usize);
+        // Continuation history: how well this quiet move follows the opponent's previous
+        // move (previous moving piece/destination × current moving piece/destination).
+        // Bounded to ±CONT_CAP, so the quiet band stays disjoint (see the BAND_* docs).
+        if (self.ablate & crate::ablation::CONTINUATION_HISTORY) == 0 {
+            if let Some(pm) = prev_move {
+                if let (Some(pk), Some(ck)) = (
+                    crate::history::prev_move_key(pos, pm),
+                    crate::history::move_key_of(pos, m),
+                ) {
+                    quiet += self.hist.cont_get(us, pk, ck);
+                }
+            }
+        }
         // Positional progress (§2.3): improving our worst-placed piece is a
         // bounded ordering preference among quiet moves — below killers,
         // never a pruning or eval effect.
@@ -421,6 +490,64 @@ impl<'a> Searcher<'a> {
         }
     }
 
+    /// History updates for a quiet cutoff move at `depth` (gravity-style, bounded):
+    /// butterfly and continuation history reinforce `m`, and every quiet alternative
+    /// searched before it at this node (`tried`) gets a malus in both tables. Continuation
+    /// entries are keyed by the previous move's moving piece/destination and each move's
+    /// own piece/destination, so the reinforcement is per-context, not global. The step is
+    /// `depth * depth`, saturating inside each table's cap (see `crate::history::gravity`).
+    fn record_quiet_cutoff(
+        &mut self,
+        pos: &Position,
+        m: Move,
+        depth: i32,
+        prev_move: Option<Move>,
+        tried: &[Move],
+    ) {
+        let us = pos.side;
+        let bonus = depth * depth;
+        self.hist
+            .butterfly_update(us, (m.from as usize) * 64 + m.to as usize, bonus);
+        for q in tried {
+            self.hist
+                .butterfly_update(us, (q.from as usize) * 64 + q.to as usize, -bonus);
+        }
+        if (self.ablate & crate::ablation::CONTINUATION_HISTORY) != 0 {
+            return;
+        }
+        let prev_key = prev_move.and_then(|pm| crate::history::prev_move_key(pos, pm));
+        let Some(pk) = prev_key else { return };
+        if let Some(ck) = crate::history::move_key_of(pos, m) {
+            self.hist.cont_update(us, pk, ck, bonus);
+        }
+        for q in tried {
+            if let Some(qk) = crate::history::move_key_of(pos, *q) {
+                self.hist.cont_update(us, pk, qk, -bonus);
+            }
+        }
+    }
+
+    /// History updates for a capture cutoff move at `depth`: capture history reinforces
+    /// `m` and penalises the captures tried before it at this node (`tried`, precomputed
+    /// keys from `crate::history::capture_key_raw`). Killers, counters and butterfly
+    /// history are quiet-only; this mirrors the quiet scheme inside the capture category
+    /// without touching it. The same bounded `depth * depth` step applies.
+    fn record_capture_cutoff(&mut self, pos: &Position, m: Move, depth: i32, tried: &[usize]) {
+        if (self.ablate & crate::ablation::CAPTURE_HISTORY) != 0 {
+            return;
+        }
+        let us = pos.side;
+        let bonus = depth * depth;
+        if let (Some((_, attacker)), Some(victim)) = (pos.piece_on(m.from), captured_piece(pos, m))
+        {
+            let key = crate::history::capture_key_raw(attacker, m.to, victim);
+            self.hist.capture_update(us, key, bonus);
+        }
+        for k in tried {
+            self.hist.capture_update(us, *k, -bonus);
+        }
+    }
+
     /// Root search with iterative deepening. Invokes `cb` after each completed iteration.
     pub fn search_root(
         &mut self,
@@ -451,11 +578,9 @@ impl<'a> Searcher<'a> {
         self.killers = [[None; 2]; MAX_PLY as usize];
         self.counters = [[None; 64 * 64]; 2];
         self.root_best = None;
-        for side in 0..2 {
-            for v in self.history[side].iter_mut() {
-                *v /= 2;
-            }
-        }
+        // Age the history tables one generation (butterfly, continuation, capture): half-life
+        // decay keeps a previous search from dominating without discarding what it learned.
+        self.hist.decay();
 
         let legal = generate_legal(pos);
         let root_fifty_claim = legal.len > 0
@@ -541,10 +666,18 @@ impl<'a> Searcher<'a> {
                         break;
                     }
                     if score <= alpha {
+                        #[cfg(feature = "profile-search")]
+                        {
+                            self.prof.asp_fail_low += 1;
+                        }
                         alpha = (alpha - (beta - alpha) * 3 - 20).max(-INF_SCORE);
                         continue;
                     }
                     if score >= beta {
+                        #[cfg(feature = "profile-search")]
+                        {
+                            self.prof.asp_fail_high += 1;
+                        }
                         beta = (beta + (beta - alpha) * 3 + 20).min(INF_SCORE);
                         continue;
                     }
@@ -667,7 +800,17 @@ impl<'a> Searcher<'a> {
                 }
             }
             let key = pos.hash;
-            match self.tt.probe_move(key, pos.halfmove) {
+            // PV extraction only needs the move; the extension context is the one the search
+            // stored the move under at this node, which is `EXT_BUDGET - ext_path[i]`. The PV walk
+            // cannot reconstruct ext_path, so it asks for every context in turn (see
+            // `probe_move_any_context`).
+            match self
+                .tt
+                .probe_move(key, pos.halfmove, 3)
+                .or_else(|| self.tt.probe_move(key, pos.halfmove, 2))
+                .or_else(|| self.tt.probe_move(key, pos.halfmove, 1))
+                .or_else(|| self.tt.probe_move(key, pos.halfmove, 0))
+            {
                 Some(m) => {
                     let legal = generate_legal(&mut pos);
                     if !legal.iter().any(|&x| x == m) {
@@ -695,6 +838,11 @@ impl<'a> Searcher<'a> {
             return alpha;
         }
         self.nodes += 1;
+        #[cfg(feature = "profile-search")]
+        {
+            self.prof.nodes += 1;
+            self.prof.nodes_by_ply[(ply as usize).min(31)] += 1;
+        }
         if ply as usize >= self.seldepth as usize {
             self.seldepth = ply;
         }
@@ -751,15 +899,31 @@ impl<'a> Searcher<'a> {
         // The TT adds the clock to its own contextual key, so only matching clock contexts can
         // reuse a score or move; this avoids bounding extensions and quiescence by nominal depth.
         let key = pos.hash;
-        let probe = self.tt.probe(key, ply, pos.halfmove);
+        // The remaining extension budget is part of the TT context: a stored bound was produced
+        // under a specific extension policy (EXT_BUDGET - ext_used plies still available), and
+        // reusing it in a node with a different remaining budget returns a value from a different
+        // policy. See the module docs in `tt.rs` and docs/Search_Correctness_2026-12-03.md.
+        let ext_remaining = (EXT_BUDGET - ext_used).clamp(0, 3) as u8;
+        let probe = self.tt.probe(key, ply, pos.halfmove, ext_remaining);
+        #[cfg(feature = "profile-search")]
+        {
+            self.prof.tt_probes += 1;
+        }
         let tt_move = probe.best_move;
         if let Some(score) = probe.score {
             if probe.depth >= depth && !is_pv && !fifty_claim {
-                match probe.bound {
-                    BOUND_EXACT => return score,
-                    BOUND_LOWER if score >= beta => return score,
-                    BOUND_UPPER if score <= alpha => return score,
-                    _ => {}
+                let tt_cutoff = match probe.bound {
+                    BOUND_EXACT => true,
+                    BOUND_LOWER if score >= beta => true,
+                    BOUND_UPPER if score <= alpha => true,
+                    _ => false,
+                };
+                if tt_cutoff {
+                    #[cfg(feature = "profile-search")]
+                    {
+                        self.prof.tt_cutoffs += 1;
+                    }
+                    return score;
                 }
             }
         }
@@ -812,6 +976,10 @@ impl<'a> Searcher<'a> {
         {
             let prev_ep = pos.ep;
             let prev_ep_included = pos.ep_included;
+            #[cfg(feature = "profile-search")]
+            {
+                self.prof.nmp_tries += 1;
+            }
             pos.make_null_move();
             let reduction = 2 + depth / 4;
             let was_null_move_search = self.null_move_search;
@@ -831,6 +999,10 @@ impl<'a> Searcher<'a> {
                 return alpha;
             }
             if score >= beta {
+                #[cfg(feature = "profile-search")]
+                {
+                    self.prof.nmp_cutoffs += 1;
+                }
                 return beta;
             }
         }
@@ -845,6 +1017,10 @@ impl<'a> Searcher<'a> {
         if depth <= 2 && !in_chk && !is_pv && !fifty_claim && alpha.abs() < MATE_BOUND && !sparse {
             let s = self.static_eval(pos);
             if s + 150 * depth <= alpha {
+                #[cfg(feature = "profile-search")]
+                {
+                    self.prof.futility_prunes += 1;
+                }
                 return self.quiesce_with_moves(
                     pos,
                     alpha,
@@ -878,6 +1054,10 @@ impl<'a> Searcher<'a> {
                     qbb &= qbb - 1;
                 }
                 if !queen_attacked {
+                    #[cfg(feature = "profile-search")]
+                    {
+                        self.prof.rfp_prunes += 1;
+                    }
                     return beta;
                 }
             }
@@ -893,13 +1073,61 @@ impl<'a> Searcher<'a> {
         } else {
             0
         };
+        #[cfg(feature = "profile-search")]
+        if extension == 1 {
+            self.prof.check_extensions += 1;
+        }
         self.ext_path[(ply + 1) as usize] = ext_used + extension;
 
         let mut quiet_tried: [Move; 32] = [Move::NULL; 32];
+        let mut quiet_tried_len: usize = 0;
+        // Capture-history keys of captures tried at this node (bounded; beyond 32 nothing is
+        // recorded — the malus list is a heuristic refinement, not a completeness requirement).
+        let mut capture_tried: [usize; 32] = [0; 32];
+        let mut capture_tried_len: usize = 0;
 
         for (searched_count_usize, i) in (0..moves.len).enumerate() {
             let m = moves.moves[i];
             let capture = is_capture(pos, m);
+            // Quiet history score at order time, for the profiling correlation
+            // buckets (feature `profile-search` only).
+            #[cfg(feature = "profile-search")]
+            let quiet_hist_score: Option<i32> = if !capture && m.promo == PROMO_NONE {
+                #[cfg(feature = "profile-search")]
+                {
+                    self.prof.moves_tried += 1;
+                    self.prof.quiet_tried += 1;
+                }
+                let us = pos.side;
+                let mut h = self
+                    .hist
+                    .butterfly_get(us, (m.from as usize) * 64 + m.to as usize);
+                if (self.ablate & crate::ablation::CONTINUATION_HISTORY) == 0 {
+                    if let Some(pm) = prev_move {
+                        if let (Some(pk), Some(ck)) = (
+                            crate::history::prev_move_key(pos, pm),
+                            crate::history::move_key_of(pos, m),
+                        ) {
+                            h += self.hist.cont_get(us, pk, ck);
+                        }
+                    }
+                }
+                #[cfg(feature = "profile-search")]
+                self.prof
+                    .record_quiet(depth, searched_count_usize as i32, h);
+                Some(h)
+            } else {
+                #[cfg(feature = "profile-search")]
+                {
+                    self.prof.moves_tried += 1;
+                    if m.promo != PROMO_NONE {
+                        self.prof.promo_tried += 1;
+                    } else {
+                        self.prof.capture_tried += 1;
+                    }
+                }
+                None
+            };
             let undo = pos.make_move(m);
 
             // Late move reductions (quiet moves, not in check, late in the list). Do not reduce a
@@ -933,6 +1161,14 @@ impl<'a> Searcher<'a> {
             let score = if searched_count == 0 {
                 -self.search(pos, depth - 1 + extension, -beta, -alpha, ply + 1, Some(m))
             } else {
+                #[cfg(feature = "profile-search")]
+                let h = quiet_hist_score.unwrap_or(0);
+                if reduction > 0 {
+                    #[cfg(feature = "profile-search")]
+                    {
+                        self.prof.lmr_reduced += 1;
+                    }
+                }
                 let mut s = -self.search(
                     pos,
                     depth - 1 - reduction + extension,
@@ -942,6 +1178,12 @@ impl<'a> Searcher<'a> {
                     Some(m),
                 );
                 if reduction > 0 && s > alpha {
+                    #[cfg(feature = "profile-search")]
+                    {
+                        self.prof.lmr_failhigh += 1;
+                        self.prof.lmr_researches += 1;
+                        self.prof.record_reduced(depth, searched_count, h, true);
+                    }
                     s = -self.search(
                         pos,
                         depth - 1 + extension,
@@ -950,6 +1192,11 @@ impl<'a> Searcher<'a> {
                         ply + 1,
                         Some(m),
                     );
+                } else if reduction > 0 {
+                    #[cfg(feature = "profile-search")]
+                    {
+                        self.prof.record_reduced(depth, searched_count, h, false);
+                    }
                 }
                 if s > alpha && s < beta {
                     s = -self.search(pos, depth - 1 + extension, -beta, -alpha, ply + 1, Some(m));
@@ -969,6 +1216,21 @@ impl<'a> Searcher<'a> {
                 alpha = score;
             }
             if alpha >= beta {
+                #[cfg(feature = "profile-search")]
+                {
+                    self.prof.cutoffs += 1;
+                    if searched_count_usize == 0 {
+                        self.prof.first_move_cutoffs += 1;
+                    }
+                    if let Some(h) = quiet_hist_score {
+                        self.prof
+                            .record_cutoff(depth, searched_count_usize as i32, h);
+                    }
+                }
+                // Bounded history updates (gravity-style, `crate::history`): the cutoff move is
+                // reinforced, the alternatives searched before it at this node are penalised.
+                // The depth-scaled step saturates inside each table's cap, so updates are safe
+                // across depths and can never overflow.
                 if !capture {
                     let ply_idx = ply as usize;
                     self.killers[ply_idx][1] = self.killers[ply_idx][0];
@@ -981,24 +1243,30 @@ impl<'a> Searcher<'a> {
                                 Some(m);
                         }
                     }
-                    let h = &mut self.history[pos.side][(m.from as usize) * 64 + m.to as usize];
-                    *h = (*h + depth * depth).min(100_000);
-                    for q in quiet_tried.iter() {
-                        if *q == Move::NULL {
-                            break;
-                        }
-                        let h = &mut self.history[pos.side][(q.from as usize) * 64 + q.to as usize];
-                        *h = (*h - depth * depth).max(0);
-                    }
+                    self.record_quiet_cutoff(
+                        pos,
+                        m,
+                        depth,
+                        prev_move,
+                        &quiet_tried[..quiet_tried_len],
+                    );
+                } else {
+                    self.record_capture_cutoff(pos, m, depth, &capture_tried[..capture_tried_len]);
                 }
                 break;
             }
             if !capture {
-                for slot in quiet_tried.iter_mut() {
-                    if *slot == Move::NULL {
-                        *slot = m;
-                        break;
-                    }
+                if quiet_tried_len < quiet_tried.len() {
+                    quiet_tried[quiet_tried_len] = m;
+                    quiet_tried_len += 1;
+                }
+            } else if capture_tried_len < capture_tried.len() {
+                if let (Some((_, attacker)), Some(victim)) =
+                    (pos.piece_on(m.from), captured_piece(pos, m))
+                {
+                    capture_tried[capture_tried_len] =
+                        crate::history::capture_key_raw(attacker, m.to, victim);
+                    capture_tried_len += 1;
                 }
             }
         }
@@ -1029,6 +1297,7 @@ impl<'a> Searcher<'a> {
                 bound: flag,
                 ply,
                 halfmove: pos.halfmove,
+                ext_remaining,
             });
         }
         best_score
@@ -1058,6 +1327,34 @@ impl<'a> Searcher<'a> {
             f &= f - 1;
         }
         true
+    }
+
+    /// A quiet move kept in quiescence only for a mate it delivers.
+    ///
+    /// Quiescence keeps captures, promotions, the attacked queen's flights and quiet moves that
+    /// attack an enemy queen. A **quiet mating move** matches none of those unless it happens to
+    /// start on the attacked square or to attack a queen, so at a queen-trap node (the only
+    /// nodes where the quiet layers are active) a mate one ply beyond the horizon could be
+    /// dropped. This predicate re-establishes the missing case. It is exactly the
+    /// "only move" mate-in-one filter, and it is *sound by construction* because the caller only
+    /// **extends** the candidate list with the move and lets the ordinary search score it: a
+    /// false positive costs one searched node, a false negative is the defect being fixed.
+    ///
+    /// Conditions, all cheap and deterministic:
+    ///   * the move is quiet (no capture, no en passant, no promotion);
+    ///   * after it, the enemy king is attacked by our side;
+    ///   * the enemy king, already attacked, has no escape square that is safe after the move;
+    ///   * and that verdict was reached **exactly**, by making the move and asking the real
+    ///     legality machinery rather than by geometry. One make/unmake per quiet move is spent
+    ///     only inside this check, and only when the two cheap preconditions already hold.
+    fn quiet_move_delivers_mate(pos: &mut Position, m: Move) -> bool {
+        if is_capture(pos, m) || m.promo != PROMO_NONE {
+            return false;
+        }
+        let undo = pos.make_move(m);
+        let mate = crate::movegen::in_check(pos) && !crate::movegen::has_legal_move(pos);
+        pos.unmake_move(m, &undo);
+        mate
     }
 
     /// Test-only convenience wrapper (the search itself calls `quiesce_with_moves`).
@@ -1120,6 +1417,10 @@ impl<'a> Searcher<'a> {
     ) -> i32 {
         if self.node_cap_reached() {
             return alpha;
+        }
+        #[cfg(feature = "profile-search")]
+        {
+            self.prof.qnodes += 1;
         }
         self.nodes += 1;
         if ply as usize >= self.seldepth as usize {
@@ -1222,6 +1523,35 @@ impl<'a> Searcher<'a> {
         } else {
             None
         };
+        // Quiet mates (FAILURE_LEDGER 2026-12-02 deferral): a quiet move that mates is not a
+        // capture, a promotion, a queen flight or a quiet queen threat, so the filter below would
+        // drop it. Keep it. The predicate makes the move and asks the real legality machinery, so
+        // it cannot manufacture a score; it only makes the mating move visible to be searched.
+        // Restricted to the queen-trap layers this milestone touches, where a quiet layer is
+        // already being searched, so ordinary capture-only quiescence keeps its exact tree.
+        let quiet_layers_active = queen_flight_mode || threat_mode;
+        let mut quiet_mates: Vec<Move> = Vec::new();
+        if !in_chk && quiet_layers_active {
+            for &m in &moves.moves[..moves.len] {
+                if is_capture(pos, m) || m.promo != PROMO_NONE {
+                    continue;
+                }
+                if (queen_flight_mode && (queen_evasion & (1u64 << m.from)) != 0)
+                    || (threat_mode
+                        && quiet_move_attacks_queen(
+                            pos,
+                            us,
+                            m,
+                            &enemy_queen_squares[..n_enemy_queens],
+                        ))
+                {
+                    continue;
+                }
+                if Self::quiet_move_delivers_mate(pos, m) {
+                    quiet_mates.push(m);
+                }
+            }
+        }
         if !in_chk {
             let mut j = 0;
             for i in 0..moves.len {
@@ -1231,7 +1561,12 @@ impl<'a> Searcher<'a> {
                     && !is_capture(pos, m)
                     && m.promo == PROMO_NONE
                     && quiet_move_attacks_queen(pos, us, m, &enemy_queen_squares[..n_enemy_queens]);
-                if is_capture(pos, m) || m.promo != PROMO_NONE || is_queen_flight || is_quiet_threat
+                let is_quiet_mate = quiet_mates.contains(&m);
+                if is_capture(pos, m)
+                    || m.promo != PROMO_NONE
+                    || is_queen_flight
+                    || is_quiet_threat
+                    || is_quiet_mate
                 {
                     moves.moves[j] = moves.moves[i];
                     moves.scores[j] = moves.scores[i];
@@ -1242,8 +1577,7 @@ impl<'a> Searcher<'a> {
         }
         self.order_and_score(pos, &mut moves, None, ply as usize, None);
 
-        for i in 0..moves.len {
-            let m = moves.moves[i];
+        for &m in &moves.moves[..moves.len] {
             // SEE is ordering-only; its approximate exchange model never prunes tactical captures.
             // A quiet threat is kept for its tactical purpose, not for material. Exempt it from
             // the delta test, which would otherwise prune it by its zero material gain.
@@ -1251,7 +1585,10 @@ impl<'a> Searcher<'a> {
                 && !is_capture(pos, m)
                 && m.promo == PROMO_NONE
                 && quiet_move_attacks_queen(pos, us, m, &enemy_queen_squares[..n_enemy_queens]);
-            if let Some(sp) = stand_pat.filter(|_| !kept_quiet_threat) {
+            // A proven quiet mate must not be delta-pruned either: its material gain is zero by
+            // definition, so the margin test would compare a mate against an ordinary score.
+            let is_quiet_mate = quiet_mates.contains(&m);
+            if let Some(sp) = stand_pat.filter(|_| !kept_quiet_threat && !is_quiet_mate) {
                 let capture_gain = captured_piece(pos, m)
                     .map(|p| PIECE_VALUE_MG[p])
                     .unwrap_or(0);
@@ -1348,7 +1685,10 @@ fn quiet_move_attacks_queen(pos: &Position, us: usize, m: Move, targets: &[u8]) 
     false
 }
 
-fn captured_piece(pos: &Position, m: Move) -> Option<usize> {
+/// The piece type captured by `m` in `pos` (including en passant, which captures the
+/// bypassed pawn), or `None` when the move is not a capture. Shared with
+/// `crate::history` for capture-history keys.
+pub fn captured_piece(pos: &Position, m: Move) -> Option<usize> {
     if let Some((_, p)) = pos.piece_on(m.to) {
         return Some(p);
     }
@@ -1509,6 +1849,12 @@ pub fn is_capture(pos: &Position, m: Move) -> bool {
     captured_piece(pos, m).is_some()
 }
 
+/// A leaked, empty history table for tests that build a Searcher directly.
+#[cfg(test)]
+pub(crate) fn leaked_hist() -> &'static mut crate::history::Histories {
+    Box::leak(Box::new(crate::history::Histories::new()))
+}
+
 fn build_lmr_table() -> [[i32; 256]; MAX_PLY as usize + 1] {
     let mut t = [[0i32; 256]; MAX_PLY as usize + 1];
     for (depth, row) in t.iter_mut().enumerate().skip(3) {
@@ -1589,7 +1935,7 @@ mod draw_rule_tests {
             max_depth: depth,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         s.search_root(pos, Some(vec![mv]), 1, &mut |_| {})
     }
 
@@ -1668,7 +2014,7 @@ mod draw_rule_tests {
             max_depth: depth,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         s.search_root(pos, None, 1, &mut |_| {})
     }
 
@@ -1685,7 +2031,7 @@ mod draw_rule_tests {
             max_depth: 2,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let illegal = Move::from_uci("e2e5").expect("parse");
         let r = s.search_root(&mut pos, Some(vec![illegal]), 1, &mut |_| {});
         assert_eq!(
@@ -1709,7 +2055,7 @@ mod draw_rule_tests {
             max_depth: 3,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let named = vec![
             Move::from_uci("a2a3").expect("parse"),
             Move::from_uci("h2h4").expect("parse"),
@@ -1744,10 +2090,11 @@ mod draw_rule_tests {
             bound: BOUND_EXACT,
             ply: 0,
             halfmove: 0,
+            ext_remaining: 3,
         });
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut searcher = Searcher::new(&mut tt, &stop, limits);
+        let mut searcher = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let _ = searcher.search(&mut pos, 2, -100, -99, 1, None);
         assert!(
             searcher.nodes() > 1,
@@ -1777,7 +2124,7 @@ mod draw_rule_tests {
         let mut tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut searcher = Searcher::new(&mut tt, &stop, limits);
+        let mut searcher = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         searcher.null_move_search = true;
         let _ = searcher.search(&mut pos, 0, -INF_SCORE, INF_SCORE, 1, None);
         assert!(
@@ -1828,7 +2175,7 @@ mod draw_rule_tests {
                 max_depth: 1,
                 ..SearchLimits::default()
             }));
-            let mut s = Searcher::new(&mut tt, &stop, limits);
+            let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
             s.search_root(&mut pos, Some(vec![check]), 1, &mut |_| {})
         };
         assert_eq!(r.best_move, check);
@@ -1848,7 +2195,7 @@ mod draw_rule_tests {
             max_depth: 2,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let mut progress = Vec::new();
         let r = s.search_root(&mut pos, Some(vec![pawn_move]), 2, &mut |p| {
             progress.push(p.clone());
@@ -1871,7 +2218,7 @@ mod draw_rule_tests {
             max_depth: 1,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let r = s.search_root(&mut pos, None, 2, &mut |_| {});
         assert!(r.score_cp > DRAW_SCORE, "positive score was lost: {r:?}");
     }
@@ -1895,7 +2242,7 @@ mod draw_rule_tests {
                 max_depth: 1,
                 ..SearchLimits::default()
             }));
-            let mut s = Searcher::new(&mut tt, &stop, limits);
+            let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
             let capture = Move::from_uci("e7d7").expect("capture");
             let r = s.search_root(&mut pos, Some(vec![capture]), 2, &mut |_| {});
             assert_eq!(r.best_move, capture);
@@ -1921,12 +2268,13 @@ mod draw_rule_tests {
             bound: BOUND_EXACT,
             ply: 0,
             halfmove: 0,
+            ext_remaining: 3,
         });
-        assert_eq!(tt.probe(pos.hash, 0, 97).score, None);
+        assert_eq!(tt.probe(pos.hash, 0, 97, 3).score, None);
 
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let _ = s.search(&mut pos, 1, MATE_BOUND, MATE_BOUND + 1, 0, None);
         assert!(
             s.nodes() > 1,
@@ -1943,7 +2291,7 @@ mod draw_rule_tests {
         let mut tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let mut claim =
             Position::from_fen("8/6p1/6p1/6B1/6rP/1k4K1/4q3/8 w - - 99 40").expect("claim fen");
         assert_eq!(s.quiesce(&mut claim, -INF_SCORE, INF_SCORE, 1), DRAW_SCORE);
@@ -2004,7 +2352,7 @@ mod queen_trap_tests {
             max_depth: depth,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         s.search_root(&mut pos, None, 1, &mut |_| {})
     }
 
@@ -2016,7 +2364,7 @@ mod queen_trap_tests {
             max_depth: 1,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let sp = s.static_eval(&pos);
         let q = s.quiesce(&mut pos, -MATE_BOUND, MATE_BOUND, 0);
         (sp, q)
@@ -2106,8 +2454,7 @@ mod queen_trap_tests {
     fn legal_uci(fen: &str, u: &str) -> crate::types::Move {
         let mut pos = position(fen);
         let legal = crate::movegen::generate_legal(&mut pos);
-        for i in 0..legal.len {
-            let m = legal.moves[i];
+        for &m in &legal.moves[..legal.len] {
             if m.to_string() == u {
                 return m;
             }
@@ -2153,8 +2500,7 @@ mod queen_trap_tests {
             let mut pos = position(fen);
             let legal = crate::movegen::generate_legal(&mut pos);
             let mut scored: Vec<(String, i32)> = Vec::new();
-            for i in 0..legal.len {
-                let m = legal.moves[i];
+            for &m in &legal.moves[..legal.len] {
                 let r = run_root_moves(fen, 8, vec![m]);
                 scored.push((m.to_string(), r));
             }
@@ -2183,7 +2529,7 @@ mod queen_trap_tests {
             max_depth: depth,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         s.search_root(&mut pos, Some(only), 1, &mut |_| {}).score_cp
     }
 
@@ -2231,7 +2577,7 @@ mod queen_trap_tests {
             max_depth: 3,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let sp = s.static_eval(&pos);
         let beta = sp - 200;
         let score = s.search(&mut pos, 1, beta - 1, beta, 0, None);
@@ -2253,7 +2599,7 @@ mod queen_trap_tests {
             max_depth: 3,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let sp = s.static_eval(&pos);
         let beta = sp - 500;
         let score = s.search(&mut pos, 3, beta - 1, beta, 0, None);
@@ -2409,7 +2755,7 @@ mod queen_trap_tests {
             max_depth: 2,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits);
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         let illegal = Move::from_uci("e2e5").expect("parse");
         let r = s.search_root(&mut pos, Some(vec![illegal]), 1, &mut |_| {});
         assert_eq!(r.best_move, Move::NULL);
@@ -2429,7 +2775,7 @@ mod progress_tests {
             max_depth: 1,
             ..SearchLimits::default()
         }));
-        let s = Searcher::new(tt, stop, limits);
+        let s = Searcher::new(tt, stop, limits, leaked_hist());
         (TranspositionTable::new(0), s)
     }
 
@@ -2559,6 +2905,56 @@ mod progress_tests {
         );
     }
 
+    /// Quiet-mate quiescence regression (the 2026-12-02 documented deferral, resolved here).
+    ///
+    /// White: Kg1, Qa7, Rc4. Black: Kg8, Nb5. The knight attacks the queen on a7 and the queen has
+    /// legal flights, so the queen-trap quiet layer is active at this node. The mating move
+    /// `c4c8` is a QUIET non-capture from a non-attacked square and there is no enemy queen to
+    /// attack, so captures, promotions, queen flights and quiet queen threats all drop it.
+    /// Before the fix the node returned its static score (+?), counting the queen as alive; after
+    /// the fix it returns the mate. python-chess confirms `c4c8` is the unique mate in one.
+    #[test]
+    fn quiet_mate_is_kept_by_queen_flight_quiescence() {
+        let mut pos = Position::from_fen("6k1/Q7/8/1n6/2R5/8/8/6K1 w - - 0 1").expect("fen");
+        let (_drop, mut s) = searcher();
+        let v = s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0);
+        assert_eq!(
+            v,
+            MATE_SCORE - 1,
+            "quiescence must score the quiet mate in one (mate - ply), got {v}"
+        );
+    }
+
+    /// The same node without the black knight. `c4c8` still mates, but no quiet layer is active,
+    /// so capture-only quiescence is not required to find it. The assertion pins that boundary:
+    /// a later widening of the gate must not turn ordinary quiescence into a quiet search.
+    #[test]
+    fn quiet_mate_gate_is_bounded_to_the_queen_layers() {
+        let mut pos = Position::from_fen("6k1/Q7/8/8/2R5/8/8/6K1 w - - 0 1").expect("fen");
+        let (_drop, mut s) = searcher();
+        let v = s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0);
+        assert!(
+            v < MATE_BOUND,
+            "capture-only quiescence must not search quiet mates, got {v}"
+        );
+    }
+
+    /// Colour and board mirror of the regression above (`Board::mirror()`: colours swapped and
+    /// the board flipped vertically). Black Kg1, Qa2, Rc5; White Kg8, Nb4. The quiet mate is
+    /// `c5c1`, delivered by the black rook. The mirrored node must score the same mate, proving
+    /// the gate is colour-neutral and that it does not depend on absolute square numbering.
+    #[test]
+    fn quiet_mate_gate_is_colour_symmetric() {
+        let mut pos = Position::from_fen("6k1/8/8/2r5/1N6/8/q7/6K1 b - - 0 1").expect("fen");
+        let (_drop, mut s) = searcher();
+        let v = s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0);
+        assert_eq!(
+            v,
+            MATE_SCORE - 1,
+            "the mirrored node must score the mate too, got {v}"
+        );
+    }
+
     /// ENGINE-8 band regression: a winning capture must outrank a quiet move with maximal
     /// history. Old values: quiet 50_000 + 100_000 = 150_000 against a winning capture at
     /// 110_000 + SEE, so the quiet move came first. New bands: capture 3_000_000 + SEE,
@@ -2567,10 +2963,10 @@ mod progress_tests {
     fn winning_capture_outranks_a_maximal_history_quiet() {
         // White Ne3 takes an undefended pawn on d5; the king's d1 move is quiet.
         let pos = Position::from_fen("4k3/8/8/3p4/8/4N3/8/4K3 w - - 0 1").expect("fen");
-        let (_drop, mut s) = searcher();
+        let (_drop, s) = searcher();
         let capture = Move::from_uci("e3d5").expect("parse");
         let quiet = Move::from_uci("e1d1").expect("parse");
-        s.history[WHITE][4 * 64 + 3] = 100_000;
+        s.hist.butterfly[WHITE][4 * 64 + 3] = 100_000;
         let sc = s.move_order_score(&pos, capture, None, 0, None);
         let sq = s.move_order_score(&pos, quiet, None, 0, None);
         assert!(
@@ -2621,6 +3017,404 @@ mod progress_tests {
             s.move_order_score(&pos, improve, None, 0, None),
             s.move_order_score(&pos, other, None, 0, None),
             "without tracking the quiet moves are history-equal"
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Context-aware move-ordering histories (continuation + capture history).
+    // -----------------------------------------------------------------------
+
+    /// Continuation history orders quiet moves by how well they follow the opponent's
+    /// previous move: after Black's h7-h5, a learned (h5-context, e2e4) entry promotes
+    /// e2e4 over the history-equal d2d4. Without a previous move the context is absent
+    /// and the two moves order equally.
+    #[test]
+    fn continuation_history_orders_reply_moves() {
+        let pos = Position::from_fen("rnbqkbnr/ppppppp1/8/7p/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 2")
+            .expect("fen");
+        let prev = Move::from_uci("h7h5").expect("parse");
+        let e4 = Move::from_uci("e2e4").expect("parse");
+        let d4 = Move::from_uci("d2d4").expect("parse");
+        let (_drop, s) = searcher();
+        let pk = crate::history::prev_move_key(&pos, prev).expect("prev key");
+        let e4k = crate::history::move_key_of(&pos, e4).expect("e4 key");
+        let d4k = crate::history::move_key_of(&pos, d4).expect("d4 key");
+        assert_ne!(e4k, d4k);
+        s.hist.cont_update(WHITE, pk, e4k, 15_000);
+        s.hist.cont_update(WHITE, pk, d4k, -15_000);
+        let s_e4 = s.move_order_score(&pos, e4, None, 0, Some(prev));
+        let s_d4 = s.move_order_score(&pos, d4, None, 0, Some(prev));
+        assert!(
+            s_e4 > s_d4,
+            "continuation context orders replies: {s_e4} vs {s_d4}"
+        );
+        // Same moves without a previous move: no context, equal ordering.
+        assert_eq!(
+            s.move_order_score(&pos, e4, None, 0, None),
+            s.move_order_score(&pos, d4, None, 0, None),
+            "without a previous move the context is absent"
+        );
+    }
+
+    /// Capture history refines ordering inside the SEE band: two equal-SEE pawn captures
+    /// swap order with the history, and even maximal history cannot move a losing capture
+    /// above a winning one (the SEE bands are hard boundaries).
+    #[test]
+    fn capture_history_refines_within_the_see_band() {
+        // White knights c3 and f5... (c3) can take a defended pawn on d5 (SEE < 0) and
+        // (f3) an undefended pawn on g5 (SEE > 0). Black pawn c6 defends d5.
+        let pos = Position::from_fen("4k3/8/2p5/3p2p1/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
+        let win = Move::from_uci("f3g5").expect("parse");
+        let lose = Move::from_uci("c3d5").expect("parse");
+        let (_drop, s) = searcher();
+        assert!(
+            static_exchange_eval(&pos, win) >= 0,
+            "Nf3xg5 must be a winning exchange"
+        );
+        assert!(
+            static_exchange_eval(&pos, lose) < 0,
+            "Nc3xd5 must be a losing exchange (c6 recaptures)"
+        );
+        // Maximal history pushes the losing capture up and the winning capture down.
+        s.hist.capture_update(
+            WHITE,
+            crate::history::capture_key_raw(KNIGHT, 35, PAWN),
+            8_000,
+        );
+        s.hist.capture_update(
+            WHITE,
+            crate::history::capture_key_raw(KNIGHT, 38, PAWN),
+            -8_000,
+        );
+        let s_win = s.move_order_score(&pos, win, None, 0, None);
+        let s_lose = s.move_order_score(&pos, lose, None, 0, None);
+        assert!(
+            s_win > s_lose,
+            "capture history must not lift a losing capture ({s_lose}) above a winning one ({s_win})"
+        );
+        // Within the winning band, history breaks the SEE tie: two undefended pawns.
+        let pos2 = Position::from_fen("4k3/8/8/3p2p1/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
+        let a = Move::from_uci("c3d5").expect("parse");
+        let b = Move::from_uci("f3g5").expect("parse");
+        let (_drop, s2) = searcher();
+        assert_eq!(
+            static_exchange_eval(&pos2, a),
+            static_exchange_eval(&pos2, b),
+            "both captures win a defended-nothing pawn"
+        );
+        s2.hist.capture_update(
+            WHITE,
+            crate::history::capture_key_raw(KNIGHT, 38, PAWN),
+            6_000,
+        );
+        let s_a = s2.move_order_score(&pos2, a, None, 0, None);
+        let s_b = s2.move_order_score(&pos2, b, None, 0, None);
+        assert!(
+            s_b > s_a,
+            "capture history breaks the SEE tie: {s_b} vs {s_a}"
+        );
+    }
+
+    /// Quiet cutoffs reinforce the cutoff move and penalise the earlier quiet tries in both
+    /// butterfly and continuation history (per-context), with the depth-scaled gravity step.
+    #[test]
+    fn quiet_cutoff_reinforces_the_move_and_penalises_the_tries() {
+        let pos = Position::from_fen("rnbqkbnr/ppppppp1/8/7p/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 2")
+            .expect("fen");
+        let prev = Move::from_uci("h7h5").expect("parse");
+        let good = Move::from_uci("e2e4").expect("parse");
+        let tried = Move::from_uci("d2d4").expect("parse");
+        let (_drop, mut s) = searcher();
+        // Seed the tried entry so the malus has something to bite on: against an
+        // untouched (zero) entry the "floors at zero" assertion is vacuous.
+        s.hist.butterfly_update(WHITE, 11 * 64 + 27, 10);
+        s.record_quiet_cutoff(&pos, good, 4, Some(prev), &[tried]);
+        let pk = crate::history::prev_move_key(&pos, prev).expect("prev key");
+        let gk = crate::history::move_key_of(&pos, good).expect("good key");
+        let tk = crate::history::move_key_of(&pos, tried).expect("tried key");
+        assert_eq!(
+            s.hist.butterfly_get(WHITE, 12 * 64 + 28),
+            16,
+            "butterfly bonus is depth² (4²)"
+        );
+        assert_eq!(
+            s.hist.butterfly_get(WHITE, 11 * 64 + 27),
+            0,
+            "tried-move malus floors at zero (seed 10 minus the depth² malus would go negative)"
+        );
+        assert_eq!(s.hist.cont_get(WHITE, pk, gk), 16, "continuation bonus");
+        assert_eq!(
+            s.hist.cont_get(WHITE, pk, tk),
+            -16,
+            "continuation malus goes negative (signed range)"
+        );
+        // The context is specific: a different previous move shares nothing.
+        let other_prev_key = crate::history::move_key(crate::types::KNIGHT, 2);
+        assert_eq!(s.hist.cont_get(WHITE, other_prev_key, gk), 0);
+    }
+
+    /// Capture cutoffs reinforce the cutoffting capture and penalise earlier capture tries
+    /// in capture history only — killers and butterfly stay quiet-only.
+    #[test]
+    fn capture_cutoff_updates_capture_history_only() {
+        let pos = Position::from_fen("4k3/8/2p5/3p2p1/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
+        let win = Move::from_uci("f3g5").expect("parse");
+        let (_drop, mut s) = searcher();
+        let tried_key = crate::history::capture_key_raw(KNIGHT, 35, PAWN);
+        s.record_capture_cutoff(&pos, win, 3, &[tried_key]);
+        assert_eq!(
+            s.hist
+                .capture_get(WHITE, crate::history::capture_key_raw(KNIGHT, 38, PAWN)),
+            9,
+            "cutoff capture reinforced with depth² (3²)"
+        );
+        assert_eq!(
+            s.hist.capture_get(WHITE, tried_key),
+            -9,
+            "tried capture penalised"
+        );
+        // Nothing leaked into the quiet tables or killers.
+        assert_eq!(s.hist.butterfly_get(WHITE, 21 * 64 + 38), 0);
+        assert_eq!(s.killers[0][0], None);
+    }
+
+    /// Saturation: repeated updates converge to each table's cap and never overflow,
+    /// and the ablation switch disables both context tables cleanly.
+    #[test]
+    fn history_updates_saturate_and_respect_ablation() {
+        let pos = Position::from_fen("rnbqkbnr/ppppppp1/8/7p/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 2")
+            .expect("fen");
+        let prev = Move::from_uci("h7h5").expect("parse");
+        let good = Move::from_uci("e2e4").expect("parse");
+        let (_drop, mut s) = searcher();
+        for _ in 0..1_000 {
+            s.record_quiet_cutoff(&pos, good, 30, Some(prev), &[]);
+        }
+        let bf = s.hist.butterfly_get(WHITE, 12 * 64 + 28);
+        let pk = crate::history::prev_move_key(&pos, prev).expect("prev key");
+        let gk = crate::history::move_key_of(&pos, good).expect("good key");
+        let ct = s.hist.cont_get(WHITE, pk, gk);
+        assert!(
+            (98_000..=crate::history::BUTTERFLY_CAP).contains(&bf),
+            "butterfly saturates inside its cap: {bf}"
+        );
+        assert!(
+            (19_000..=crate::history::CONT_CAP).contains(&ct),
+            "continuation saturates inside its cap: {ct}"
+        );
+        // Ablated: nothing context-recorded, nothing context-ordered. Butterfly is the
+        // legacy heuristic and stays on (its ablation does not exist).
+        let (_drop2, mut s2) = searcher();
+        s2.ablate = crate::ablation::CONTINUATION_HISTORY | crate::ablation::CAPTURE_HISTORY;
+        s2.record_quiet_cutoff(&pos, good, 30, Some(prev), &[]);
+        s2.record_capture_cutoff(&pos, good, 30, &[]); // quiet move: no capture key anyway
+        assert_eq!(
+            s2.hist.cont_get(WHITE, pk, gk),
+            0,
+            "ablated cont records nothing"
+        );
+        assert_eq!(
+            s2.hist.butterfly_get(WHITE, 12 * 64 + 28),
+            900,
+            "butterfly is the legacy heuristic and keeps updating"
+        );
+    }
+
+    /// Band invariants under extreme table values: even with maximal butterfly +
+    /// continuation on the quiet move and maximal capture history on the losing capture
+    /// (and minimal on the winning one), the disjoint bands hold:
+    /// winning capture > quiet > losing capture, and quiet promotions sit above every
+    /// quiet score but below every winning capture.
+    #[test]
+    fn ordering_bands_stay_disjoint_under_extreme_histories() {
+        // Black pawn h5 provides a real previous-move context (h7-h5).
+        let pos = Position::from_fen("4k3/8/2p5/3p2pp/8/2N2N2/8/4K3 w - - 0 1").expect("fen");
+        let prev = Move::from_uci("h7h5").expect("parse");
+        let win = Move::from_uci("f3g5").expect("parse");
+        let lose = Move::from_uci("c3d5").expect("parse");
+        let quiet = Move::from_uci("e1f1").expect("parse");
+        let (_drop, s) = searcher();
+        // Extreme quiet history: butterfly max, continuation max.
+        s.hist.butterfly[WHITE][(4) * 64 + 5] = crate::history::BUTTERFLY_CAP;
+        let pk = crate::history::prev_move_key(&pos, prev).expect("prev key");
+        let qk = crate::history::move_key_of(&pos, quiet).expect("quiet key");
+        s.hist.cont_update(WHITE, pk, qk, crate::history::CONT_CAP);
+        // Extreme capture history against the winning capture, for the losing one.
+        s.hist.capture_update(
+            WHITE,
+            crate::history::capture_key_raw(KNIGHT, 38, PAWN),
+            -8_000,
+        );
+        s.hist.capture_update(
+            WHITE,
+            crate::history::capture_key_raw(KNIGHT, 35, PAWN),
+            8_000,
+        );
+        let s_win = s.move_order_score(&pos, win, None, 0, Some(prev));
+        let s_quiet = s.move_order_score(&pos, quiet, None, 0, Some(prev));
+        let s_lose = s.move_order_score(&pos, lose, None, 0, Some(prev));
+        assert!(
+            s_win > s_quiet,
+            "winning capture above extreme quiet: {s_win} vs {s_quiet}"
+        );
+        assert!(
+            s_quiet > s_lose,
+            "extreme quiet above losing capture: {s_quiet} vs {s_lose}"
+        );
+        // Quiet promotion band placement with the maximal quiet score bound.
+        let pos2 = Position::from_fen("1r2k3/P7/8/8/8/8/8/4K3 w - - 0 1").expect("fen");
+        let promo = Move::from_uci("a7a8q").expect("parse");
+        let s_promo = s.move_order_score(&pos2, promo, None, 0, None);
+        assert!(
+            s_promo > BAND_QUIET + crate::history::BUTTERFLY_CAP + crate::history::CONT_CAP + 3_500,
+            "quiet promotion above every quiet score: {s_promo}"
+        );
+        assert!(
+            s_promo < BAND_WINNING_CAPTURE - 100_000 + 1,
+            "quiet promotion below every winning capture: {s_promo}"
+        );
+    }
+
+    /// The colour+vertical mirror of a position with mirrored history values must produce
+    /// identical ordering scores (S-14 family): the new tables are side-indexed and keyed
+    /// consistently, so a mirror never diverges.
+    #[test]
+    fn mirrored_positions_order_symmetrically() {
+        // White Ne3 takes d5; White Ke1-d1 is quiet.
+        let pos_a = Position::from_fen("4k3/8/8/3p4/8/4N3/8/4K3 w - - 0 1").expect("fen");
+        // Mirror (Board::mirror(): colours swapped, ranks flipped): Black Ne5 takes d4;
+        // Black Ke8-d8 is quiet.
+        let pos_b = Position::from_fen("4k3/8/8/4n3/3P4/8/8/4K3 b - - 0 1").expect("fen");
+        let cap_a = Move::from_uci("e3d5").expect("parse");
+        let cap_b = Move::from_uci("e5d4").expect("parse");
+        let quiet_a = Move::from_uci("e1d1").expect("parse");
+        let quiet_b = Move::from_uci("e8d8").expect("parse");
+        let (_drop, s) = searcher();
+        // Mirrored butterfly values (side-swapped, sq ^ 56).
+        s.hist.butterfly[WHITE][20 * 64 + 35] = 70_000;
+        s.hist.butterfly[BLACK][36 * 64 + 27] = 70_000;
+        s.hist.butterfly[WHITE][4 * 64 + 3] = 12_000;
+        s.hist.butterfly[BLACK][60 * 64 + 59] = 12_000;
+        // Mirrored capture-history values.
+        s.hist.capture_update(
+            WHITE,
+            crate::history::capture_key_raw(KNIGHT, 35, PAWN),
+            5_000,
+        );
+        s.hist.capture_update(
+            BLACK,
+            crate::history::capture_key_raw(KNIGHT, 27, PAWN),
+            5_000,
+        );
+        let a_cap = s.move_order_score(&pos_a, cap_a, None, 0, None);
+        let b_cap = s.move_order_score(&pos_b, cap_b, None, 0, None);
+        let a_quiet = s.move_order_score(&pos_a, quiet_a, None, 0, None);
+        let b_quiet = s.move_order_score(&pos_b, quiet_b, None, 0, None);
+        assert_eq!(a_cap, b_cap, "mirrored captures order identically");
+        assert_eq!(a_quiet, b_quiet, "mirrored quiets order identically");
+    }
+
+    /// Determinism: identical inputs search identically — same best move, same PV, and the
+    /// same node count. The new histories start empty per Searcher and update on the same
+    /// path in both runs, so they cannot introduce divergence.
+    #[test]
+    fn search_is_deterministic_under_identical_inputs() {
+        let run = || {
+            let tt = Box::leak(Box::new(TranspositionTable::new(4)));
+            let stop: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
+            let limits = Arc::new(Mutex::new(SearchLimits {
+                max_depth: 4,
+                ..SearchLimits::default()
+            }));
+            let mut s = Searcher::new(tt, stop, limits, leaked_hist());
+            let mut pos = Position::from_fen(
+                "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 1",
+            )
+            .expect("fen");
+            s.search_root(&mut pos, None, 1, &mut |_| {})
+        };
+        let r1 = run();
+        let r2 = run();
+        assert_eq!(
+            r1.best_move, r2.best_move,
+            "identical inputs, identical best move"
+        );
+        assert_eq!(r1.pv, r2.pv, "identical inputs, identical PV");
+        assert_eq!(r1.nodes, r2.nodes, "identical inputs, identical node count");
+    }
+
+    /// History aging: `search_root` decays the tables before each new search. A depth-1
+    /// search performs no cutoff updates (the root window cannot fail high), so a seeded
+    /// entry must come out exactly halved.
+    #[test]
+    fn search_root_ages_histories_between_searches() {
+        let (_drop, mut s) = searcher();
+        s.hist.butterfly[BLACK][137] = 1_000;
+        let mut pos = Position::from_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1").expect("fen");
+        let _ = s.search_root(&mut pos, None, 1, &mut |_| {});
+        assert_eq!(
+            s.hist.butterfly_get(BLACK, 137),
+            500,
+            "the table is aged by one generation at search start"
+        );
+    }
+
+    /// Persistence across searches on one table (the UCI engine hands the SAME table to
+    /// consecutive `go` commands and resets it only on `ucinewgame`): learning from the
+    /// first search survives into the next, aged by one generation — the second search
+    /// here is depth 1 and performs no cutoff updates, so the butterfly sum must come out
+    /// exactly halved, not cleared and not re-learned.
+    #[test]
+    fn histories_persist_and_age_across_searches_on_a_shared_table() {
+        let tt = Box::leak(Box::new(TranspositionTable::new(4)));
+        let stop: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
+        let mut hist = crate::history::Histories::new();
+        let limits = Arc::new(Mutex::new(SearchLimits {
+            max_depth: 4,
+            ..SearchLimits::default()
+        }));
+        let mut s = Searcher::new(tt, stop, limits, &mut hist);
+        // A tactical position where cutoffs at ply >= 1 are certain to occur.
+        let mut pos =
+            Position::from_fen("r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 1")
+                .expect("fen");
+        let _ = s.search_root(&mut pos, None, 1, &mut |_| {});
+        let sum: i64 = s
+            .hist
+            .butterfly
+            .iter()
+            .flat_map(|r| r.iter())
+            .map(|&v| v as i64)
+            .sum();
+        assert!(
+            sum > 0,
+            "the first search must leave learning behind (sum {sum})"
+        );
+        drop(s);
+        // Expected after one aging generation: every entry halved, truncating toward zero.
+        let expected: i64 = (0..2)
+            .flat_map(|side| hist.butterfly[side].iter())
+            .map(|&v| (v / 2) as i64)
+            .sum();
+        // Second search on the same table, depth 1: aging only (no cutoffs possible).
+        let limits = Arc::new(Mutex::new(SearchLimits {
+            max_depth: 1,
+            ..SearchLimits::default()
+        }));
+        let mut s2 = Searcher::new(tt, stop, limits, &mut hist);
+        let mut quiet = Position::from_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1").expect("fen");
+        let _ = s2.search_root(&mut quiet, None, 1, &mut |_| {});
+        let sum2: i64 = s2
+            .hist
+            .butterfly
+            .iter()
+            .flat_map(|r| r.iter())
+            .map(|&v| v as i64)
+            .sum();
+        assert_eq!(
+            sum2, expected,
+            "the table persists between searches and is aged by exactly one generation \
+             (not cleared, not re-learned)"
         );
     }
 }

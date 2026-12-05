@@ -1431,3 +1431,321 @@ experiment; a quick relative benchmark is advisory only.
   strength claim. A quick run is expected to be INCONCLUSIVE at n = 40, and that outcome is recorded as is.
 * Not claimed: no strength gain, no official or CCRL/CEGT rating, no relation to the ENGINE-4 campaign or the
   rating gate.
+
+
+## ENGINE-9 registration 2026-12-03 (identity of the default-active quiet-threat behaviour; parent ENGINE-8)
+
+**Why a new identity.** Commit `8d6a78ef689c1080d7648fbe9110e9779d25e8ce` ("search: progress bonus owner, kept
+quiet threats, tie-tolerant root test") made the quiet queen-threat exemption default-active: a quiet move kept in
+quiescence for attacking the enemy queen is no longer pruned by the delta test. **This changes the search tree by
+default.** The legacy bench signature (FNV-1a over `fen|depth|bestmove`, the selected moves at depth <= 10 on 12
+positions) stayed identical at `cb367fdefc74746e`, and the node count moved 33,956,679 -> 35,098,299. An identical
+legacy signature is NOT an identical engine; that behaviour must not be presented as unchanged ENGINE-8. ENGINE-8's
+identity (`cb367fdefc74746e` @ `a2e9f3f`) and every historical record keep their exact meaning; nothing is re-labelled.
+
+**ENGINE-9 identity.**
+
+* Source: `8d6a78ef689c1080d7648fbe9110e9779d25e8ce` (exact anchor; ancestor of the milestone head).
+* Legacy bench signature: `cb367fdefc74746e` (same value as ENGINE-8 — the case that motivated the fingerprint below).
+* Evidence fingerprint (new mechanism, `bench evidence fingerprint` block; see docs/Search_Correctness_2026-12-03.md):
+  * `binary_sha256: 6b84dbf819ecc5f38e649a345579d66ef488612e19f650689d6b7d6b8d478ae9` (release build of the exact
+    source above; rust 1.99.0, `RUSTFLAGS=-Clink-self-contained=no -Clink-arg=-fuse-ld=bfd`,
+    x86_64-unknown-linux-gnu, local build — as for CLOCK-1, a hosted build identity is not claimed)
+  * `source_sha: 8d6a78ef689c1080d7648fbe9110e9779d25e8ce`
+  * `bench_signature: cb367fdefc74746e` (legacy, for cross-reference)
+  * `nodes_total: 35098299`
+  * `config: name=bench depth=10 positions=12 threads=1 hash_mb=16 tt_entries=16M`
+* The fingerprint distinguishes two experiments even when the legacy move signatures match: binary hash, source
+  commit and node count all differ between ENGINE-8, ENGINE-9 and later heads while the legacy signature does not.
+
+**Registered by:** the milestone on branch `arena/18c59da3-flawlesschess` (parent `ced0fc2`, branch
+`arena/3661c211-flawlesschess`), per the owner mandate of 2026-12-03.
+
+**Not claimed.** No strength gain, rating, or evidence transfer. ENGINE-8's records, the ENGINE-7/ENGINE-8 rating
+campaigns and all historical benchmark records are preserved exactly and remain scoped to their own identities. The
+milestone head (ENGINE-9 + the search-correctness work: quiet-mate quiescence fix, TT extension-budget context, KPK
+overlay) is a distinct fingerprint again and is identified by its exact source SHA in every benchmark manifest below;
+a future identity number for it is a maintainer decision and is not invented here.
+
+
+## 2026-12-03 — Preregistered relative benchmark of the search-correctness milestone (written before any result)
+
+**Status: pre-registered before any candidate-vs-baseline game is played or examined. Screening criteria are fixed
+here and will not be adjusted after results exist.**
+
+* Candidate: the milestone head of `arena/18c59da3-flawlesschess` (exact SHA recorded in each manifest; the binary
+  fingerprint block is copied into each evidence directory). Default configuration only: `FLAWLESS_MODULES` unset.
+* Baselines (never pooled; each comparison stands alone; identities are never exchanged):
+  * **A** `ced0fc2bbd2a8c9407c90438db71ebf9f716b1d2` (the parent head — the incremental comparison).
+  * **B** `98e5cd985df6a04a674673ff92b8ca167996cbca` (the historical comparison — the classical outpost
+    definition head used as the historical reference in earlier campaigns; DESIGN_LOG.md 2026-11-27).
+* Stage 1 (primary validation): the registered `quick` profile of `scripts/relative_benchmark.py` — 20 paired
+  openings from `benches/openings-20.txt`, colour-reversed, 40 games — one run per baseline, `--baseline-mode pinned`.
+  Seeds: **20261222** (vs A), **20261223** (vs B). Both seeds were checked against every seed used in this repository
+  (20261114-26, 20261130, 20261201, 20261203-06, 20261210, 20261217, 20261221) and are new.
+* Screening criterion (the existing registered classification of `scripts/relative_benchmark.py`, 95% bootstrap
+  interval of the score fraction): `SEVERE_REGRESSION` if the upper bound <= 0 or the Elo upper bound < -50;
+  `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` if the lower bound > 50%; `NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE` if the
+  upper bound < 50%; otherwise `INCONCLUSIVE`. **The screen is MET only by `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY`
+  (inconclusive is not a pass for strength improvement, per the registered manifest wording).** Any other outcome
+  stops that baseline's campaign and is reported as-is, including poor seeds.
+* Stage 2 (only for a baseline whose screen is MET): three further `quick` runs, 40 games each, seeds **20261224**,
+  **20261225**, **20261226** (checked unused above). Each seed is reported separately (no hidden seeds) and the
+  per-baseline aggregate is the classification over the combined 120 games of that baseline's four runs. Baselines
+  are still never pooled. The aggregate uses the same registered classification rule.
+* Interpretation limits: relative score fractions only; never CCRL/CEGT/FIDE/platform Elo; screening evidence only;
+  no tuning will be performed against these results; thresholds above are not revisited after results exist; the
+  milestone's quantitative claims rest on correctness evidence (0/662,704 KPK mismatches; node-efficiency 330.9M ->
+  239.6M on the fixed corpus; bench signature `cb367fdefc74746e` preserved), not on a strength claim.
+
+
+## 2026-12-03 — Texel dataset/objective validation protocol (preregistered before the runs; validation only)
+
+**Status: pre-registered before any validation fit is run. Validation-only: no weight set is adopted, the default
+evaluation weights stay frozen, no SPSA and no production tuning runs, no matches. The texel-b result
+(docs/TEXEL_2026-12-03.md: held-out log-loss improved but play regressed −111 Elo) is technical debt in the dataset
+and the objective; this protocol tests exactly those two, following the "what comes next" list there.**
+
+Questions (each gets its own recorded run; all outputs land under `/home/user/work/texel-validation/` plus a dated
+summary in docs/TEXEL_2026-12-03.md):
+
+1. **Reproducibility.** Re-run the texel-b recipe (mixed corpus, bounds [0,3], seeds 20261207/20261208) on a fresh
+   build of the corpus and compare against the recorded `benches/diagnostics/texel-2026-12-03/fit_result.json`.
+   Metric: identical `weights_milli`, `chosen_lambda`, and held-out statistics within 1e-6. A disagreement means the
+   pipeline is not reproducible and no further validation can be trusted.
+2. **Dataset (label noise).** Build a self-play-only corpus (`build --self-play-only`: Flawless-vs-Flawless games
+   only — the clean-label subset; the build manifest reports the label-source mix and per-class outcomes for the
+   mixed corpus). Fit the same bounded model on it. Report held-out metrics and weight changes versus the mixed fit.
+   Read-out rule (fixed now): the self-play subset is "materially cleaner" only if it holds at least 1,000 held-out
+   positions; otherwise the run is descriptive only.
+3. **Objective (bound artefacts).** Fit the mixed corpus with the box removed (`fit --unbounded`, free weights
+   ∈ [−10, 10], material fixed at 1.0, c ∈ (0, 10]). Read-out rule (fixed now): the box was binding if any free
+   weight lands outside [0, 3] in the unbounded fit. This is a diagnostic of the objective's stability, not a
+   candidate weight set.
+
+Interpretation limits fixed in advance: no weight set from any of these runs may be adopted, evaluated in matches,
+or presented as a tuning result; the runs validate dataset/objective machinery only. A cleaner read-out (for example
+a self-play fit with weights off bounds) is a hypothesis for a future, separately preregistered protocol — not a
+result of this one.
+
+
+## 2026-12-04 — Context-aware move-ordering strength protocol (preregistered before any game is played)
+
+**Status: pre-registered before any experiment game is played. This is a NEW experiment — it is not mixed
+with ENGINE-7, ENGINE-8, ENGINE-9, the milestone stage-1 screens (seeds 20261222/23), or the reserved
+milestone stage-2 seeds (20261224/25/26, which remain unused and reserved to that stopped campaign).**
+
+* **Hypothesis.** Bounded continuation history (previous moving piece/destination × current moving
+  piece/destination) plus capture history (attacker × destination × victim, refining ordering inside
+  the SEE bands) with gravity updates, maluses for tried alternatives, and per-search aging improves
+  playing strength relative to the same engine without these histories, by ordering quiet and capture
+  moves better and cutting the tree.
+* **Candidate identity.** The working branch head that contains the move-ordering upgrade
+  (`arena/18c59da3-flawlesschess`), built release with the registered toolchain flags. The exact
+  candidate commit SHA and binary SHA-256 are recorded in each run's evidence manifest; the candidate
+  must be a descendant of the baseline commit and contain no other behavioural change (the upgrade
+  commit diff is limited to the history tables, their ordering/update integration, tests, and this
+  entry).
+* **Baseline.** Exactly PR #11 head `3a2324af6491f94a225434fde469f8bdcbeb8dd0` (binary SHA-256
+  `47668022affc278d64574494769eae333570a2b533b55ac94c3b9ad84c83acfe`, bench fingerprint recorded at
+  35,313,900 nodes / 321,448 nps), run via `--baseline-mode pinned` with that SHA in
+  `PINNED_BASELINE_SHAS`. The baseline binary is never rebuilt from a later tree.
+* **Methodology.** `scripts/relative_benchmark.py run --profile quick` (MOVETIME_MS=100, the
+  registered quick profile; fixed-node matching is not supported by the match harness, so the
+  registered time control is used), `benches/openings-20.txt`, paired colour-reversed games
+  (20 openings × 2 colours = 40 games), python-chess referee, identical binaries/hardware/conditions
+  for both sides. Executable hashes, source commits, and node/nps fingerprints are recorded in the
+  evidence manifest. Candidate and baseline are the only two engines in the match.
+* **Seeds.** Stage-1 screening seed **20262001** (checked unused). Stage-2 confirmation seeds (only
+  if the screen authorises) **20262002, 20262003, 20262004** — checked unused, one replicate of 40
+  games per seed, each seed reported separately. No other seeds may be played or reported; a
+  crashed or aborted run may be re-run only with the same seed and is reported with its full history.
+* **Stage-1 screen decision rule (fixed now, before results).** Classification of the 40-game screen
+  (cluster bootstrap CI over opening pairs):
+  * `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` — score-fraction CI lower bound > 50% → the screen is
+    MET and stage 2 (seeds 20262002/3/4, 40 games each) is run; the combined 160 games are then
+    classified with the same rule as the aggregate.
+  * `SEVERE_NEGATIVE_SIGNAL` — CI upper ≤ 0, or relative-Elo CI upper < −50 → stop and report.
+  * `NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE` — CI upper < 50% (but not severe) → stop and report.
+  * `INCONCLUSIVE` — otherwise → stop and report. **An inconclusive screen is not a strength
+    result** and authorises no stage 2.
+  In addition to the class: report W/D/L, score percentage, relative Elo estimate with 95% CI,
+  node count and NPS (from the fixed bench), bench depth/config, binary SHA-256 and source commit,
+  and whether the result is positive/negative/inconclusive.
+* **Decision rule for the implementation (fixed now).** Retain the upgrade only if the evidence does
+  not show harm: a `SEVERE_NEGATIVE_SIGNAL` (screen or aggregate) means the default-on histories must
+  be disabled or corrected before merge consideration; a `NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE` or
+  `INCONCLUSIVE` outcome keeps the correctness-validated implementation but makes **no strength
+  claim** and the PR/ledgers must say so. Diagnostic same-commit ablations
+  (`FLAWLESS_ABLATE=continuation_history`, `capture_history`, and both) may be run to attribute the
+  effect; they are diagnostic only and cannot substitute for the registered screen.
+* **Interpretation limits fixed in advance.** Relative score fractions only; never CCRL/CEGT/FIDE/
+  platform Elo; thresholds, seeds, baselines and acceptance criteria above are not revisited after
+  results exist; historical identities (ENGINE-7/8/9 and their records) are not reinterpreted or
+  pooled with this experiment.
+
+
+## 2026-12-04 (2) — Higher-powered move-ordering confirmation (preregistered before any game of this protocol is played)
+
+**Status: pre-registered before any game of this protocol is played. The first protocol (entry above,
+seed 20262001) is CLOSED at its registered stop rule: its 40-game screen was INCONCLUSIVE
+(13/12/15, 47.5%, Elo CI [−127.0, +88.7]) and that result is reported as-is; its games are NEVER
+pooled with the games of this protocol. This entry does not alter that protocol's thresholds, seeds,
+baselines, or criteria — it is a new, separately analysed, higher-powered replication of the same
+hypothesis against the same frozen baseline, registered before its own evidence exists. It is not
+mixed with ENGINE-7/8/9 or any historical campaign.**
+
+* **Hypothesis (unchanged).** The context-aware move-ordering upgrade (continuation history +
+  capture history, default-on) increases playing strength against the pre-upgrade engine. The
+  supporting mechanism evidence already measured on the fixed bench corpus (depth 10, 12 positions):
+  27,295,392 nodes vs 35,313,900 for the baseline (−22.7%), with the same bench signature
+  (`cb367fdefc74746e`); ablation isolation confirms both-off reproduces the baseline node count
+  exactly (35,313,900).
+* **Candidate.** Exactly the binary recorded in the first protocol's manifest:
+  commit `cebb87806975bc1f55784ee56697c473c673513c`, binary SHA-256
+  `bbf4bd79f823c17a7b552d4a73adf369584c9aeae5dcc610c722bb794259cd00`. The candidate is frozen for
+  this protocol; no code changes between the two protocols.
+* **Baseline.** Identical frozen baseline as protocol 1: `3a2324af6491f94a225434fde469f8bdcbeb8dd0`
+  (binary `47668022affc278d64574494769eae333570a2b533b55ac94c3b9ad84c83acfe`), `--baseline-mode
+  pinned`.
+* **Methodology.** Three independent `scripts/relative_benchmark.py run --profile extended`
+  replicates (MOVETIME_MS=100 as registered for every profile; 100 openings × 2 colours = 200 games
+  each; python-chess referee; paired colour-reversed games), opening suite
+  `benches/rating-openings-100-batchA.txt` for all three replicates (identical openings and
+  conditions across replicates; the replicate seeds shuffle the opening order). The three artifacts
+  are combined ONLY by the repository's `aggregate` subcommand (pooled cluster bootstrap over
+  opening clusters, 6 games per cluster), the established paired methodology. Each replicate is
+  also reported separately.
+* **Seeds.** Replicate seeds **20262021, 20262022, 20262023** (checked unused; distinct from
+  protocol 1 seed 20262001 and its stopped stage-2 seeds 20262002/03/04, which remain unused and
+  reserved). A crashed replicate may be re-run only with the same seed and is reported with its
+  full history.
+* **Acceptance criteria (fixed now, before results).** On the pooled aggregate:
+  * `POSITIVE_STRENGTH_SIGNAL_SUPPORTED` — score-fraction 95% CI lower bound > 50% → the upgrade
+    may be described as stronger than the baseline at this time control (relative Elo with CI is
+    reported; no absolute Elo claims).
+  * `NEGATIVE_STRENGTH_SIGNAL` — score-fraction 95% CI upper bound < 50% → the upgrade may not be
+    described as stronger; the ledgers report the deficit honestly and the decision rule below
+    applies.
+  * `INCONCLUSIVE` — otherwise → no strength claim either way.
+  Report in every case: per-replicate and pooled W/D/L, score percentage, relative Elo with 95% CI,
+  node count and NPS from the fixed bench, bench depth/config, binary SHA-256 and source commit,
+  and the positive/negative/inconclusive verdict.
+* **Decision rule (fixed now).** Retain the upgrade as default-on if the pooled outcome is
+  `POSITIVE_STRENGTH_SIGNAL_SUPPORTED` or `INCONCLUSIVE` (the −22.7% node evidence stands either
+  way and the implementation is correctness-validated); a `NEGATIVE_STRENGTH_SIGNAL` pooled outcome
+  means the default-on heuristic set must be revisited (diagnostic ablations already isolate both
+  tables) before any merge consideration, and the PR must say so. No threshold, seed, baseline or
+  criterion above is revisited after results exist. Diagnostic same-commit ablations
+  (`FLAWLESS_ABLATE=continuation_history` / `capture_history`) remain diagnostic only.
+
+
+## 2026-12-04 (3) — Persistent-history move-ordering confirmation (preregistered before any game of this protocol is played)
+
+**Status: pre-registered before any game of this protocol is played. Protocols 1 and 2 are CLOSED at
+their registered stop rules and reported as-is (both INCONCLUSIVE; their games are never pooled with
+this protocol's). Protocol 2 measured the same history heuristics with per-`go` tables (learning only
+within one search): pooled 208/170/222 of 600, 48.8%, Elo −8.1 [−32.5, +15.6]. This protocol tests
+the complete spec-compliant implementation: the same continuation/capture histories, now persistent
+across the game's moves (aged between searches, reset on `ucinewgame`), which is what the registered
+"safe decay or aging between searches" requirement means. It is not mixed with ENGINE-7/8/9 or any
+historical campaign.**
+
+* **Hypothesis.** With cross-move persistence, the context-aware ordering upgrade increases playing
+  strength against the pre-upgrade engine: the tables now learn which moves work as continuations of
+  particular preceding moves *in the actual game*, not only inside one search tree. Mechanism
+  evidence (fixed bench, depth 10): 27,295,392 nodes vs 35,313,900 for the baseline (−22.7%), bench
+  signature `cb367fdefc74746e` unchanged; per-table ablations isolate the contribution of each
+  heuristic and both-off reproduces the baseline node count exactly.
+* **Candidate.** Commit `308a3d4e6fdc62fa6f8bc95bad3f1b9fdaa6e010`, binary SHA-256
+  `45c05091661b8b2beb78d4693220f3e263f0bc70b3a962b4d9a0f0102a5cbf9c` (release, registered toolchain).
+  Frozen for this protocol.
+* **Baseline.** The same frozen pre-upgrade baseline as protocols 1 and 2:
+  `3a2324af6491f94a225434fde469f8bdcbeb8dd0` (binary `47668022affc278d64574494769eae333570a2b533b55ac94c3b9ad84c83acfe`),
+  `--baseline-mode pinned`.
+* **Methodology.** Identical to protocol 2 and analysed the same way: three independent
+  `relative_benchmark.py run --profile extended` replicates (MOVETIME_MS=100; 100 openings × 2 colours
+  = 200 games each; paired colour-reversed games; python-chess referee), opening suites
+  `benches/rating-openings-100-batchA.txt` + `benches/rating-openings-100-batchB.txt`; combined only
+  via the repository `aggregate` subcommand (pooled cluster bootstrap over opening clusters, 6 games
+  per cluster). Each replicate reported separately as well.
+* **Seeds.** Replicate seeds **20262031, 20262032, 20262033** (checked unused; distinct from all prior
+  and reserved seeds). A crashed replicate may be re-run only with the same seed and is reported with
+  its full history.
+* **Acceptance criteria (fixed now, before results).** On the pooled aggregate:
+  * `POSITIVE_STRENGTH_SIGNAL_SUPPORTED` — score-fraction 95% CI lower bound > 50% → the upgrade may
+    be described as stronger than the baseline at this time control (relative Elo + CI reported;
+    no absolute Elo claims).
+  * `NEGATIVE_STRENGTH_SIGNAL` — score-fraction 95% CI upper bound < 50% → the upgrade may not be
+    described as stronger; the deficit is reported honestly and the decision rule below applies.
+  * `INCONCLUSIVE` — otherwise → no strength claim either way.
+  Report in every case: per-replicate and pooled W/D/L, score percentage, relative Elo with 95% CI,
+  node count and NPS from the fixed bench, bench depth/config, binary SHA-256 and source commit, and
+  the verdict.
+* **Decision rule (fixed now).** `POSITIVE` or `INCONCLUSIVE` retains the upgrade as default-on (the
+  node evidence stands and the implementation is correctness-validated; INCONCLUSIVE carries no
+  strength claim); `NEGATIVE_STRENGTH_SIGNAL` requires revisiting the default-on heuristic set before
+  any merge consideration, stated in the PR. No threshold, seed, baseline or criterion above is
+  revisited after results exist.
+
+
+## 2026-12-04 (4) — History-aware LMR refinement, same-commit ablation A/B (preregistered before any game of this protocol is played)
+
+**Status: pre-registered before any game of this protocol is played. Protocols 1–3 are CLOSED at
+their registered stop rules and reported as-is; their games are never pooled with this protocol's.
+This protocol uses a different design than 1–3: the two sides are ONE binary — the same commit's
+engine with exactly one ablation term on for the candidate and off for the control — so the
+comparison isolates the history-aware LMR refinement (`history_lmr`) and nothing else.**
+
+* **Hypothesis.** The bounded history-aware LMR refinement (a ±1 ply adjustment of the log-log
+  reduction by the quiet history score at order time, `HIST_LMR_UNIT` = 512) increases playing
+  strength at the registered time control against the same engine with the refinement ablated.
+  Mechanism evidence (Phase 4 profiling, `docs/SEARCH_PROFILE_2026-12-04.md`): within one
+  move-index bucket, quiet history separates reduced fail-highs from silent moves (idx 3:
+  avg 790 vs 154), i.e. information the ordering's index does not already encode.
+* **Candidate.** Commit `9ae847c46f0e235496e07b4e60c8f429f96340af`, binary SHA-256
+  `04069defe8b4f19d8a8e13512a69be9f80657af4cc9f0c4edb2e2942d3dbce5a` (release, registered
+  toolchain), `FLAWLESS_ABLATE` empty (all terms on). Bench 26,960,346 nodes /
+  signature `229ee7ea7e0e6f4b`. Frozen for this protocol.
+* **Control (baseline).** The SAME binary (identical SHA-256) run with `FLAWLESS_ABLATE=history_lmr`
+  pinned explicitly on the baseline process (`--baseline-mode same-commit --baseline-ablate
+  history_lmr`). Falsification anchor: with the term ablated, the bench reproduces the historical
+  engine EXACTLY (27,295,392 nodes / `cb367fdefc74746e`), so the control is the corrected engine
+  at its historical behaviour. This is the control build the mission requires: the corrected
+  engine itself (NOT `3a2324a`, which protocols 1–3 used as their reference).
+* **Methodology.** Three independent `scripts/relative_benchmark.py run --profile extended`
+  replicates (MOVETIME_MS=100 as registered; 100 openings × 2 colours = 200 games each;
+  python-chess referee; **paired openings with exact colour reversal**: one candidate-as-White
+  game and one candidate-as-Black game per opening). Opening suites
+  `benches/rating-openings-100-batchA.txt` + `benches/rating-openings-100-batchB.txt` (the
+  registered extended profile). Replicates run sequentially (the host has 2 cores; one game at a
+  time keeps the 100 ms/move condition free of CPU contention). The three artifacts are combined
+  ONLY by the repository `aggregate` subcommand (pooled **cluster bootstrap** over opening
+  clusters, retaining both colour-reversed games, 10,000 bootstrap replicates, frozen bootstrap
+  seeds per manifest). Each replicate is also reported separately.
+* **Seeds.** Replicate seeds **20262041, 20262042, 20262043** (checked unused; distinct from all
+  prior and reserved seeds: 20262001, 20262002–04 reserved, 20262021–23, 20262031–33). A crashed
+  replicate may be re-run only with the same seed and is reported with its full history.
+* **Power analysis and target effect size (fixed now).** Target effect ≈ **+10 Elo** at
+  100 ms/move. With 600 pooled games near even score, SE(relative Elo) ≈ 347/√N ≈ 14.2 Elo, so
+  the 95% CI half-width is ≈ ±28 Elo: power to detect +10 Elo at one-sided α = 0.05 is only
+  ≈ 17% (≈ 55% for +25 Elo, ≈ 75% for +35 Elo). The design is therefore honest about its
+  resolution: it reliably detects only large effects, and its confidence interval — not its
+  point estimate — is the result. Detecting +10 Elo at conventional power would need
+  ≈ 4,500+ games, far beyond this session's runtime budget; the frozen design above is the
+  registered trade-off, stated before results exist.
+* **Acceptance criteria (fixed now, before results).** On the pooled aggregate:
+  * `POSITIVE_STRENGTH_SIGNAL_SUPPORTED` — score-fraction 95% CI lower bound > 50% (cluster
+    bootstrap over opening clusters) → the refinement may be described as stronger than its
+    ablated control at this time control (relative Elo with CI reported; no absolute Elo claims).
+  * `NEGATIVE_STRENGTH_SIGNAL` — score-fraction 95% CI upper bound < 50% → not stronger;
+    the deficit is reported honestly.
+  * `INCONCLUSIVE` — otherwise → no strength claim either way.
+  Report in every case: per-replicate and pooled W/D/L, score percentage, relative Elo with 95%
+  CI, nodes/NPS/depth from the fixed bench, bench depth/config, binary SHA-256 and source commit,
+  and the verdict.
+* **Decision rule (fixed now).** `POSITIVE_STRENGTH_SIGNAL_SUPPORTED` retains the refinement as
+  default-on. `NEGATIVE_STRENGTH_SIGNAL` or `INCONCLUSIVE` means the experimental behaviour is
+  **disabled/reverted by default** (the correctness work and the profiling instrumentation remain;
+  the finding is documented either way). No threshold, seed, control or criterion above is
+  revisited after results exist.

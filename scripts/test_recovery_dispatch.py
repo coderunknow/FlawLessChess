@@ -90,6 +90,16 @@ def test_recovery_matches_missing_work() -> None:
     batch, anchor = cfg.get("batch"), cfg.get("anchor_id")
     check(cfg.get("purpose") == "confirmatory",
           f"dispatch.json describes a confirmatory run (got purpose={cfg.get('purpose')!r})")
+    # SLOTS_PER_SHARD/SHARD_COUNT above describe sample_design 'rating-240-v1'
+    # exactly (review 2026-12-02): a dispatch of any other design must not be
+    # reconciled with them — fail closed and update the constants deliberately.
+    check(cfg.get("sample_design") == "rating-240-v1",
+          f"the pinned schedule constants (SLOTS_PER_SHARD={SLOTS_PER_SHARD}, "
+          f"SHARD_COUNT={SHARD_COUNT}) describe sample_design 'rating-240-v1' "
+          f"exactly; the committed dispatch is sample_design="
+          f"{cfg.get('sample_design')!r} and must not be checked with them")
+    if cfg.get("sample_design") != "rating-240-v1":
+        return
     base = f"benches/evidence/confirmatory/batch{batch}/{anchor}"
     canonical = f"benches/evidence/batch{batch}/{anchor}/games.jsonl"
 

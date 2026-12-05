@@ -76,3 +76,20 @@ All performance claims must eventually be validated there (or labeled as sandbox
 - Product: FlawLessChess. Verified remote: `coderunknow/FlawLessChess` (GitHub redirects the old name `Flawless-Chess-Engine`).
 - Cargo package: `flawless` (binary `flawless`); the approved `Flawless-Chess-Engine` package name is not used because renaming would break crate imports and CI paths. Pending user decision.
 
+
+## Toolchain upgrade 1.99.0 → 1.100.1 (2026-12-05, validated)
+
+- Primary toolchain is now **Rust 1.100.1** at `/home/user/.toolchain/sysroot-1.100.1`
+  (rustc 20ddd0171 2026-11-25, cargo 1.100.1, rustfmt 1.11.0-stable, clippy 0.1.100),
+  installed from `@ihason/rust-portable-linux-x64@1.100.1` (bundle archive SHA-256
+  `e9a61b5a3f62e0d41e20c0da8422d9d0df824f03bc3b9361e976ec0dd67e40e0`; installer
+  `linux/install.sh --prefix … --no-path`). The 1.99.0 baseline (npm `@toolchain-bin/*`
+  pins above) stays installed at `/home/user/.toolchain/sysroot` for A/B work.
+- Controlled validation (same source `bed9eab`+lint fixes, identical `--release --locked`
+  + `lto=fat` + `codegen-units=1`): gates green under both compilers (fmt, clippy
+  `-D warnings`, 322/0 tests, perft(5) 4,865,609, UCI protocol/malformed/full-game);
+  bench identity identical (`cb367fdefc74746e`, 27,295,392 nodes); 5×2 interleaved
+  fixed-node timing within runner noise; equal RSS. Binary SHA-256 differs (expected).
+- MSRV `rust-version = "1.80"` and the CI msrv job are unchanged. `@toolchain-bin` has no
+  1.100.x packages — use the `@ihason/rust-portable-linux-x64` pin for reinstall after
+  sandbox restores.

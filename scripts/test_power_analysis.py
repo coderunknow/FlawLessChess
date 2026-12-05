@@ -188,6 +188,24 @@ class PowerAnalysisV2IdentityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exactly two counted"):
                 v2.load_cluster_games(games)  # no exclusion: single-leg cluster fails closed
 
+    def test_game_against_wrong_opponent_is_rejected(self):
+        # Review 2026-12-02: a screening game counts only when the other seat
+        # is the expected opponent (the label's pool key) in either color
+        # order — a game against the wrong anchor must never enter the
+        # cluster scores. Real screening games record the opponent as the
+        # pool key (e.g. 'topple-0.1.1' inside the 'topple-0.1.1-e3' label
+        # dir), exactly what the production call passes.
+        import power_analysis_v2 as v2
+        exclude = frozenset(["Petroff Defence"])
+        with tempfile.TemporaryDirectory() as td:
+            games = self._write_v2_anchor_with_openings(td, "topple-0.2.1-e3", "A", "a" * 64)
+            clusters = v2.load_cluster_games(games, exclude=exclude,
+                                             expected_opponent="anchor")
+            self.assertEqual(len(clusters), 59)
+            with self.assertRaisesRegex(ValueError, "expected opponent"):
+                v2.load_cluster_games(games, exclude=exclude,
+                                      expected_opponent="topple-0.2.1")
+
     def test_exclusion_names_must_match_records(self):
         import power_analysis_v2 as v2
         exclude = frozenset(["Petroff Defence"])

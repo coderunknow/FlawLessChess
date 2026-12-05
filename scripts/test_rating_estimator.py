@@ -233,7 +233,7 @@ def test_boundary_anchor_excluded_not_fatal():
     # Registered treatment is exclusion + reporting + replacement, never clamp
     # and never a crash: the WLS must run on the remaining anchors and the
     # exclusion must be reported with its raw score and the §8.3/§9.4 reason.
-    sweep = make_games("W", uniform_openings(60, 34, 0, 0))
+    sweep = make_games("W", uniform_openings(60, 34, 0, 0, prefix="a"))
     h1 = make_games("H1", varied_openings(60, prefix="a"))
     h2 = make_games("H2", varied_openings(60, prefix="a"))
     entries = [pool_entry("W", 1800, 22), pool_entry("H1", 2300, 17), pool_entry("H2", 2400, 14)]
@@ -260,7 +260,7 @@ def test_boundary_anchor_excluded_not_fatal():
 
 def test_saturated_anchor_excluded_from_wls():
     # §8.2: saturated anchors are excluded from the gate; §8.3: from the WLS.
-    sat = make_games("S", uniform_openings(60, 33, 1, 0))
+    sat = make_games("S", uniform_openings(60, 33, 1, 0, prefix="a"))
     h1 = make_games("H1", varied_openings(60, prefix="a"))
     entries = [pool_entry("S", 2000, 30), pool_entry("H1", 2300, 17)]
     res = re.batch_estimate({"S": sat, "H1": h1}, entries, FOCUS, 500, 3)
@@ -788,7 +788,7 @@ def _build_exclusion_gate_world(td, n_healthy, with_sweep=True):
         scores[n] = anchor_openings("x", 25 - 4 * i, 6 + 3 * i)
     names = [n for n, _ in anchors]
     if with_sweep:
-        scores["SWEEP"] = uniform_openings(60, 34, 0, 0)
+        scores["SWEEP"] = uniform_openings(60, 34, 0, 0, prefix="x")
         anchors.append(("SWEEP", 1800))
     pool = {"rating_source": "CCRL 40/15 list", "list_publication_date": "2026-11-13",
             "retrieval_date": "2026-11-14", "time_control": "40 moves in 15 minutes",
@@ -855,6 +855,89 @@ def test_gate_fail_closed_under_three_eligible():
         elig = [c for c in res["checks"] if ">= 3 gate-eligible anchors" in c["check"]]
         check(elig and not elig[0]["pass"], "the failing check is the >=3 eligibility check")
         check("SWEEP" in elig[0]["check"], "failing check names the excluded anchor and reason")
+
+
+def test_joint_gate_set_and_cross_batch_restriction():
+    # Review 2026-12-02 (RATING_PROTOCOL §8.2/§8.3 ordering): the joint gate
+    # set is selected mechanically from each batch's own boundary/saturation
+    # results BEFORE any estimate, and the same set feeds both batch
+    # estimates. An anchor eligible in A but boundary in B must not contribute
+    # to A's WLS or to the combined gate bounds — and it is reported, never
+    # silently dropped.
+    healthy_a = {n: make_games(n, varied_openings(25, prefix="a"))
+                 for n in ("H1", "H2", "H3")}
+    healthy_b = {n: make_games(n, varied_openings(25, prefix="b"))
+                 for n in ("H1", "H2", "H3")}
+    cross_a = make_games("CROSS", varied_openings(25, prefix="a"))
+    cross_b = make_games("CROSS", uniform_openings(25, 25, 0, 0, prefix="b"))
+    games_a = dict(healthy_a, CROSS=cross_a)
+    games_b = dict(healthy_b, CROSS=cross_b)
+    entries = [pool_entry(n, 2000 + 30 * i, 20) for i, n in
+               enumerate(("H1", "H2", "H3", "CROSS"))]
+    joint = re.joint_gate_set(games_a, games_b, entries, FOCUS)
+    check(joint["joint_eligible"] == ["H1", "H2", "H3"],
+          f"CROSS (boundary in B) is outside the mechanical joint set "
+          f"(got {joint['joint_eligible']})")
+    check(joint["batch_a"]["CROSS"]["gate_eligible"] and
+          not joint["batch_b"]["CROSS"]["gate_eligible"],
+          "the joint flags record WHICH batch excluded the anchor")
+    restrict = set(joint["joint_eligible"])
+    res = re.batch_estimate(games_a, entries, FOCUS, 200, 9, restrict_to=restrict)
+    check("CROSS" not in res["eligible_anchors"],
+          "a cross-batch-excluded anchor contributes nothing to this batch's WLS")
+    pc = next(r for r in res["per_anchor"] if r["name"] == "CROSS")
+    check(pc["gate_eligible"] is False and
+          "excluded from the joint gate set" in pc["excluded_reason"],
+          "the cross-batch exclusion is reported with its registered reason")
+    # The WLS equals the estimate of the joint set alone: no trace of the
+    # excluded anchor in the bounds.
+    solo = re.batch_estimate({n: games_a[n] for n in ("H1", "H2", "H3")},
+                             [e for e in entries if e["name"] != "CROSS"],
+                             FOCUS, 200, 9)
+    check(close(res["theta"], solo["theta"], 1e-9),
+          "theta with the restriction equals the joint-set-only estimate exactly")
+
+
+def test_mismatched_opening_suite_rejected_before_exclusion():
+    # Review 2026-12-02: opening-set consistency is a property of the INPUTS,
+    # validated BEFORE any boundary/saturation exclusion — a mismatched
+    # sweeping anchor must reject the suite, never be silently excluded. A
+    # MATCHING-suite sweep anchor is still excluded and reported (the
+    # registered §8.3 treatment above).
+    sweep = make_games("S", uniform_openings(5, 20, 0, 0, prefix="z"))
+    h1 = make_games("H1", varied_openings(5, prefix="a"))
+    h2 = make_games("H2", varied_openings(5, prefix="a"))
+    entries = [pool_entry("S", 1900, 20), pool_entry("H1", 2300, 17),
+               pool_entry("H2", 2400, 14)]
+    try:
+        re.batch_estimate({"S": sweep, "H1": h1, "H2": h2}, entries, FOCUS, 100, 3)
+    except re.EvidenceError as exc:
+        check("identical opening suites" in str(exc),
+              "a mismatched (sweeping) anchor rejects the suite before any exclusion")
+    else:
+        check(False, "a mismatched sweeping anchor must reject the suite, not be excluded")
+
+
+def test_batch_cmd_reports_no_estimate():
+    # Review 2026-12-02: the per-batch CLI reports "no estimate is available"
+    # instead of crashing in the theta format, and fails closed (exit 1) so a
+    # scripted caller cannot mistake silence for an estimate.
+    with tempfile.TemporaryDirectory() as td:
+        pool = {"engines": [pool_entry("S", 1900, 20)]}
+        pj = os.path.join(td, "pool.json")
+        json.dump(pool, open(pj, "w"))
+        gp = os.path.join(td, "games.jsonl")
+        write_jsonl(gp, make_games("S", uniform_openings(5, 20, 0, 0)))
+        out = os.path.join(td, "res.json")
+        proc = subprocess.run(
+            [sys.executable, os.path.join(HERE, "rating_estimator.py"), "batch",
+             "--games", f"S={gp}", "--anchor-json", pj, "--focus", FOCUS,
+             "--bootstrap", "50", "--seed", "3", "--out", out],
+            capture_output=True, text=True, timeout=300)
+        check(proc.returncode == 1,
+              f"no-estimate batch exits 1 (got {proc.returncode})")
+        check("no estimate is available" in (proc.stderr + proc.stdout),
+              "the no-estimate case is reported, not a traceback")
 
 
 def test_focus_label_case_insensitive():
@@ -981,6 +1064,9 @@ def main():
     test_gate_full()
     test_gate_boundary_anchor_reported_not_fatal()
     test_gate_fail_closed_under_three_eligible()
+    test_joint_gate_set_and_cross_batch_restriction()
+    test_mismatched_opening_suite_rejected_before_exclusion()
+    test_batch_cmd_reports_no_estimate()
     test_combine_rejects_a_batch_without_an_estimate()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0

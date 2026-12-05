@@ -32,11 +32,16 @@ pub mod ablation;
 pub mod attack;
 pub mod endgame;
 pub mod eval;
+pub mod history;
 pub mod htn;
 pub mod king_attack;
+pub mod kpk;
 pub mod movegen;
 pub mod position;
+#[cfg(feature = "profile-search")]
+pub mod prof;
 pub mod search;
+pub mod sha256;
 pub mod tt;
 pub mod types;
 pub mod uci;

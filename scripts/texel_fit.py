@@ -31,6 +31,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 
@@ -74,6 +75,47 @@ def include_game(rec):
         and not rec.get("engine_error") and rec.get("result") in RESULT_TO_WHITE
 
 
+FLAWLESS_ALIASES = ("candidate", "baseline")
+"""Exact process aliases `scripts/relative_benchmark.py` gives its two Flawless builds.
+Exact-only on purpose: `candidate-stockfish` names another engine that merely
+borrows the alias as a prefix (review 2026-12-05)."""
+
+
+def is_flawless(name: str) -> bool:
+    """True when `name` is one of this engine's identities.
+
+    The engine's own name matches as a TOKEN, never as a substring: `flawless`,
+    `Flawless`, the UCI id string `Flawless 0.1.0-dev.1`, and historical
+    versioned build names like `flawless-308a3d4` all count, while an external
+    engine called `superflawlessbot` does not (review 2026-12-04). The
+    `candidate`/`baseline` aliases are EXACT (review 2026-12-05):
+    `candidate-stockfish` is not Flawless. Everything else is another engine.
+    """
+    if not isinstance(name, str):
+        return False
+    n = name.strip().lower()
+    if not n:
+        return False
+    if n in FLAWLESS_ALIASES:
+        return True
+    head = re.split(r"[\s_\-]+", n)[0]
+    return head == "flawless"
+
+
+def opponent_class(rec):
+    """Label-source class of one game: `selfplay` (Flawless vs Flawless — the clean-label
+    subset), `vs_other` (one Flawless and one other engine — mixed-opponent labels add noise
+    to the outcome), `other_vs_other` (neither side is Flawless). `scripts/relative_benchmark.py`
+    names its two Flawless processes `candidate` and `baseline`, so those names count too."""
+    w_f = is_flawless(rec.get("white", ""))
+    b_f = is_flawless(rec.get("black", ""))
+    if w_f and b_f:
+        return "selfplay"
+    if w_f or b_f:
+        return "vs_other"
+    return "other_vs_other"
+
+
 def iter_games(evidence_dir):
     """Yields (path, record) for every evidence record, in sorted file order."""
     for path in sorted(glob.glob(os.path.join(evidence_dir, "**", "games.jsonl"), recursive=True)):
@@ -101,11 +143,21 @@ def cmd_build(args):
 
     os.makedirs(args.work, exist_ok=True)
     games = {}
+    label_source = {}
     for _path, rec in iter_games(args.evidence):
         if not include_game(rec):
             continue
+        cls = opponent_class(rec)
+        if args.self_play_only and cls != "selfplay":
+            continue
         key = game_key(rec["moves"])
+        if key in games:
+            continue
         games.setdefault(key, rec)  # first occurrence wins; duplicates across files are dropped
+        src = label_source.setdefault(cls, {"games": 0, "white": 0, "draw": 0, "black": 0})
+        src["games"] += 1
+        r = rec["result"]
+        src["white" if r == "1-0" else "black" if r == "0-1" else "draw"] += 1
     outs = {name: open(os.path.join(args.work, f"{name}.tsv"), "w", encoding="utf-8") for name in SPLIT_NAMES}
     counts = {name: {"positions": 0, "games": 0} for name in SPLIT_NAMES}
     illegal = 0
@@ -124,6 +176,8 @@ def cmd_build(args):
         for fh in outs.values():
             fh.close()
     manifest = {"unique_games": len(games), "illegal_move_games": illegal, "splits": counts,
+                "self_play_only": bool(args.self_play_only),
+                "label_source": label_source,
                 "rule": "counted, reason != flag, no engine_error, dedupe by move-list sha256, "
                         "ply>=8, every 3rd ply, not in check"}
     with open(os.path.join(args.work, "build_manifest.json"), "w", encoding="utf-8") as fh:
@@ -243,7 +297,14 @@ def cmd_fit(args):
 
     def fit_model(X, y, lam):
         th0 = np.concatenate([[0.45], np.ones(len(free))])
-        bounds = [(0.01, 10.0)] + [(WEIGHT_LO, WEIGHT_HI)] * len(free)
+        if args.unbounded:
+            # Validation diagnostic (PREREGISTRATION.md 2026-12-03): the box is
+            # removed to test whether the [0, 3] box was binding the fit. Not a
+            # candidate weight set; nothing is adopted from it.
+            free_bounds = (-10.0, 10.0)
+        else:
+            free_bounds = (WEIGHT_LO, WEIGHT_HI)
+        bounds = [(0.01, 10.0)] + [free_bounds] * len(free)
         r = minimize(loss_grad, th0, args=(X, y, lam), jac=True, method="L-BFGS-B", bounds=bounds)
         return full(r.x)
 
@@ -301,6 +362,8 @@ def cmd_fit(args):
         "term_order": names,
         "cv_seed": args.cv_seed,
         "boot_seed": args.boot_seed,
+        "unbounded": bool(args.unbounded),
+        "weight_bounds": [-10.0, 10.0] if args.unbounded else [WEIGHT_LO, WEIGHT_HI],
         "lambda_grid": list(LAMBDAS),
         "cv_per_fold_loss_diff_tuned_minus_base": {str(k): v for k, v in cv.items()},
         "cv_mean": {str(k): float(np.mean(v)) for k, v in cv.items()},
@@ -330,6 +393,9 @@ def main(argv=None):
     b = sub.add_parser("build")
     b.add_argument("--evidence", default="benches/evidence")
     b.add_argument("--work", required=True)
+    b.add_argument("--self-play-only", action="store_true",
+                   help="keep only Flawless-vs-Flawless games (the clean-label subset); "
+                        "the build manifest reports the label-source mix either way")
     b.set_defaults(fn=cmd_build)
     f = sub.add_parser("features")
     f.add_argument("--work", required=True)
@@ -338,6 +404,9 @@ def main(argv=None):
     t = sub.add_parser("fit")
     t.add_argument("--work", required=True)
     t.add_argument("--result", required=True)
+    t.add_argument("--unbounded", action="store_true",
+                   help="validation diagnostic: drop the [0, 3] weight box (material stays 1.0) "
+                        "to test whether the box was binding; not a candidate weight set")
     t.add_argument("--cv-seed", type=int, default=20261207)
     t.add_argument("--boot-seed", type=int, default=20261208)
     t.set_defaults(fn=cmd_fit)

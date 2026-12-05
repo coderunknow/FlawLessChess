@@ -2358,3 +2358,301 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
   with a corrected corpus; the fitted weights lost fixed-node matches (−111 Elo, CI [−184, −47]) and were rejected and left
   opt-in. Gates at `f3aedd7`: fmt, clippy `-D warnings`, 269 Rust tests, 42/42 Python suites; bench `cb367fdefc74746e`
   unchanged. Documentation: `docs/TEXEL_2026-12-03.md`, `benches/diagnostics/texel-2026-12-03/`.
+
+## 2026-12-03 — search-correctness milestone: quiet-mate quiescence, TT extension budget, exact KPK solver (branch `arena/18c59da3-flawlesschess`, stacked on `ced0fc2`)
+
+- **Quiet-mate quiescence defect (confirmed, fixed).** The queen-flight quiescence gate replaced a quiet checkmate with a
+  stand-in score (reproducer `6k1/Q7/8/1n6/2R5/8/8/6K1 w`: quiesce 1459 instead of 29999; colour mirror reproduces; a
+  boundary position without the knight does not). UCI-level output was always correct (PVS finds the mate through the move
+  loop); the leak was at the quiescence level and is covered there. Fix: the quiet-mate gate is bounded to the queen layers
+  (a quiet mate keeps its value; the flight-based stand-in applies only while the queen is attacked and on the board).
+  Three regression tests. Bench signature `cb367fdefc74746e` preserved; nodes 35,098,299 -> 35,101,104 (+0.008%).
+- **TT extension-budget defect (confirmed, fixed).** A stored bound was reused across different remaining check-extension
+  budgets (EXT_BUDGET=3), i.e. across different search policies. Evidence: ambiguous-context hits in 6/120 random
+  positions; a controlled subtree search gave 670 (budget exhausted) vs 677 (fresh budget) at the same node. Fix: the TT
+  contextual key now mixes the halfmove clock and the remaining extension budget (mathematically justified, measured:
+  bench signature preserved, nodes +0.61%; depth-6 corpus 330.9M -> 239.6M nodes, 27.6% less work). Regression test
+  `extension_budget_context_separates_entries`.
+- **KPK solver (`src/kpk.rs`) and its validation.** Full retrograde solver over the legal KPK state space (196,608
+  canonical states; 165,676 legal), own geometry/movegen, file mirror + vertical flip. Exact promotion rule: wins unless
+  every promotion piece is saved (recapture, or double stalemate — exactly 4 squares in the domain). Two solver bugs were
+  found and fixed by the independent reference (python-chess-driven retrograde, `scripts/kpk_verify.py`): the classic
+  defended-pawn recapture bug, and "promotion is always an immediate win" (recapturable fresh queen draws; side to move
+  decides). **Exhaustive validation: 0 verdict + 0 ply-distance mismatches over all 662,704 legal states; enumeration
+  complete (0 missing / 0 spurious); geometric rule 0 disagreements; no underpromotion-dependent wins.** 19 unit tests
+  plus an exhaustive successor-list cross-check against crate::movegen.
+- **Search overlay.** `kpk::search_score` overlays the exact verdict in `ClassicalEvaluator::evaluate` (tuner `breakdown`
+  stays pure HCE). Rule-based draws (insufficient material, repetition, fifty-move/claim) are decided before the evaluator
+  and are never overridden; theoretical wins are only used while the forced promotion reaches 100 halfmoves first;
+  draw verdicts are exact at any clock; win scores sit below the mate band and are graded by distance.
+- **ENGINE-9 registered** (PREREGISTRATION.md): the default-active quiet queen-threat behaviour of `8d6a78ef…` (which
+  changed the search tree while the legacy bench signature stayed `cb367fdefc74746e`) gets its own identity and the new
+  evidence fingerprint (binary SHA-256 `6b84dbf8…` for the anchor build, source SHA, 35,098,299 nodes, bench config).
+  ENGINE-8 and all historical records preserved exactly. Fingerprint machinery: `bench evidence fingerprint` block
+  (src/sha256.rs FIPS 180-4 vectors; build.rs embeds the exact source SHA with a `-dirty` marker; the build script now
+  tracks the HEAD symref target after a stale-embedding defect was caught in an identity audit).
+- **Texel dataset/objective validation** (preregistered; validation only, no weight changes, no tuning): build manifest
+  reports the label-source mix per opponent class; `--self-play-only` corpus option; `fit --unbounded` bound-artefact
+  diagnostic. Results recorded in docs/TEXEL_2026-12-03.md addendum.
+- **Benchmarks (preregistered, stage 1 = the primary validation test):** quick screens (40 games each, seeds 20261222
+  vs A `ced0fc2`, 20261223 vs B `98e5cd985df6a04a674673ff92b8ca167996cbca`), registered classification, baselines never
+  pooled. Results: **vs A INCONCLUSIVE** (13/12/15, 47.5%, CI [38.75%, 56.25%], relative Elo −17.4 [−79.5, +43.7]);
+  **vs B NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE** (12/4/24, 35.0%, CI [25%, 45%], relative Elo −107.5 [−190.8, −34.9]).
+  Per the preregistered rule (screen MET only by POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY; inconclusive is not a pass)
+  **stage 2 (3 × 40 games) is NOT run** for either baseline; the results are reported as-is. The vs-B deficit is in line
+  with the previously registered campaign evidence for PR #10-era heads against the same reference (candidate P: 37.9%
+  of 120). No strength claim is made; the milestone's quantitative claims rest on the correctness evidence above.
+- **Texel dataset/objective validation** results (docs/TEXEL_2026-12-03.md §10): pipeline reproducible exactly; the
+  [0,3] box was binding (pst −1.10, rook_file +4.43); on clean self-play labels (held-out 4,576) the objective finds no
+  held-out improvement over identity (Δ −0.0006 [−0.0088, +0.0073]) — the mixed-corpus log-loss gains are largely
+  opponent-mix label noise, consistent with the −111 Elo outcome. No weight set adopted; default weights frozen.
+- Gates at the benchmark commit `d9d0259`: fmt clean; clippy `-D warnings` clean; Rust tests 292 passed / 0 failed
+  (158 lib incl. 19 KPK + 2 SHA-256 + TT regression), Python suites 103/103 (relative_benchmark) + full tooling set.
+
+### Review round (2026-12-03, CodeRabbit on PR #11)
+
+- CodeRabbit reviewed at `4e9f1e5`: **1 Major, 11 Minor**. Copilot/qodo/Codex were quota- or
+  billing-blocked (recorded; never retried beyond the documented policy).
+- **Major — KPK overlay outranked its own realized promotion.** `search_score` scored wins just
+  below `MATE_BOUND`, so the static eval preferred "shuffle the king" over playing the verified
+  promotion: `8/4P3/8/8/7k/8/8/K7 w` at depth 1 played `a1b1` instead of `e7e8q` (reproduced with
+  a synchronous UCI driver). Fix: wins score `WIN_OVERLAY_BASE − (plies − 1)` = 500-based, strictly
+  below the realized promotion material (queen won minus any recapture), preserving faster-win
+  preference. Regression tests: `win_overlay_never_outranks_its_own_promotion` (including the
+  value-of-delaying property) and `search_promotes_instead_of_shuffling_the_king` (depth-1 bestmove
+  is `e7e8q`). KPK suite 21/21.
+- **Warm-up regression caught by the suite (root-caused, not papered over).** The Minor fix "build
+  the KPK table at `isready`, not inside a search deadline" initially made the engine abort under
+  the protocol regression tests' 50 MB address limits: the builder's growth allocations abort the
+  process on refusal. Three probe designs were tried (single `try_reserve` block; `black_box`
+  guard; single `alloc_zeroed` block) — all unreliable (allocator/layout effects let a big probe
+  "succeed" while the build's real 4 MB steps then die; measured build peak growth ≈ 60 MB).
+  Final fix: a chunked hold-and-release memory rehearsal (16 × 4 MiB zeroed, the build's actual
+  allocation class) with graceful skip → lazy build stays intact; a warm-up can never abort the
+  engine. Verified: 51/51 protocol_regressions, full Rust suite 296 passed / 0 failed.
+- **Minors fixed:** `material_is_kpk` per-color king counts (mirrors the move generator); `assert`
+  that promotion wins fit the 16-bit ply encoding; `isready` warm-up with the rehearsal above;
+  `kpk_dump` header documents all 7 columns; `kpk_verify.py` fails on duplicate rows and on
+  verdict tags outside {W, D}; pinned relative-benchmark runs refuse a non-empty `FLAWLESS_ABLATE`
+  in the inherited environment (any run mode); `texel_fit.py` `opponent_class` counts the engine
+  names the harness actually logs ('candidate'/'baseline'); fingerprint config string spells out
+  `tt_entries=2097152`; `build.rs` reruns on `tests/` and `examples/` changes.
+- **Revalidation after the fixes:** `kpk_dump` → `scripts/kpk_verify.py` (hardened): independent
+  enumeration 662,704 = dump (0 missing / 0 spurious), compared 662,704 against the
+  python-chess-based oracle: **0 verdict mismatches, 0 ply mismatches**; terminal statistics
+  unchanged (promotion edges 104,672; recapture 3,008; promo wins 101,664; stalemate squares 4;
+  geometric rule 0; retrograde 34 rounds; 445,128 win states, max distance 38).
+- **Gates at the review-fix commit:** fmt clean; clippy `-D warnings` clean; Rust 296 passed /
+  0 failed (no-fail-fast); Python suites 42/42 (after restoring the sandbox: `pyyaml` in the venv,
+  unshallowing the clone — the review sandbox had a shallow `.git/shallow` that hid pre-`ced0fc2`
+  history from `test_workflow_concurrency`).
+
+
+## 2026-12-04 (arena session, continued) — Move-ordering strength upgrade: context-aware histories with cross-move persistence (+27 Elo measured)
+
+### Design and implementation
+- Focused strength upgrade to move ordering (spec: continuation history + capture history + bounded
+  gravity updates with aging), merged only in ways that preserve the documented ordering bands and
+  every mate/repetition/fifty-move safeguard. New `src/history.rs`: `gravity(delta)` updater with
+  explicit caps (butterfly ±100,000, continuation ±20,000, capture ±8,000), boxed fixed tables, zero
+  hot-path allocation (≈1.13 MiB per search session + ≈18 KiB capture table). Continuation keys =
+  (previous moved piece, its destination) × (moving piece, destination); capture keys = (attacker
+  type, destination, captured type) with promotion/en-passant handled. Capture history refines order
+  ONLY inside the SEE bands (winning captures always outrank losing ones); the quiet band adds
+  continuation (+20,000) after killers/counter. Cutoff updates: butterflies ±depth², continuation
+  ±depth², capture ±depth²; searched quiet alternatives get malus; losing-capture entries decay
+  explicitly. `search_root` ages all tables (halving) before each search.
+- **Persistence (the decisive piece):** the UCI engine owns the `Histories` and hands them to each
+  search thread (take/return with the TT), so learning carries across the game's moves instead of
+  dying at every `go`. `ucinewgame` resets them (no learning leaks between games). Ablation bits
+  (FLAWLESS_ABLATE 1<<10 continuation, 1<<11 capture) isolate the two heuristics.
+- Bench at depth 10 (12 positions): baseline `3a2324a` 35,313,900 nodes / 321,448 nps / 109.86s vs
+  upgrade 27,295,392 / 325,049 nps / 83.97s — **−22.7% nodes**; bench signature `cb367fdefc74746e`
+  identical (same PVs). Ablation isolation: continuation-off 32,970,853; capture-off 43,461,935;
+  both-off 35,313,900 (= baseline exactly).
+- Validation: Rust release **315/0** (includes 20 new history/ordering/persistence tests: key
+  coverage incl. promotion/en-passant capture keys, gravity saturation, decay, stable band
+  invariants, colour mirroring, determinism, persistence+aging across searches); Python **42/42**;
+  `cargo fmt` 0; `cargo clippy --all-targets -- -D warnings` 0.
+
+### Registered experiments (all frozen in PREREGISTRATION.md BEFORE their games; append-only)
+- **Protocol 1 — screening** (seed 20262001, 40 games quick vs frozen baseline `3a2324a`):
+  13/12/15 = 47.5%, Elo [−127.0, +88.7] — **INCONCLUSIVE** at the registered stop rule
+  (seeds 20262002/20262003/20262004 reserved unrun). Evidence: `benches/evidence/move-order-screen-20262001/`.
+- **Protocol 2 — per-`go`-histories confirmation** (3 × 200 extended, seeds 20262021-23):
+  pooled 208/170/222 = 48.8% (293.0/600), Elo −8.1 [−32.5, +15.6] — **INCONCLUSIVE** (CI straddles
+  50%). This closed the gap in the original spec: histories died at every `go`. Evidence:
+  `benches/evidence/move-order-confirm-2026-12-04/`.
+- **Protocol 3 — persistent-history confirmation** (3 × 200 extended, seeds 20262031-33, candidate
+  `308a3d4`, binary `45c05091…`, same frozen baseline): per replicate 84/52/64 = 55.0%,
+  70/69/61 = 52.2%, 83/52/65 = 54.5%; **pooled 237/173/190 = 53.9% (323.5/600), relative Elo
+  +27.3 [95% CI +1.2, +52.5]**, score CI [50.17%, 57.5%] (cluster bootstrap over opening clusters,
+  bootstrap seed 20262031) → **POSITIVE_STRENGTH_SIGNAL_SUPPORTED** per the pre-registered
+  acceptance criterion (CI lower bound > 50%). The harness labels the same evidence
+  `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` (its tier label for 3-replicate evidence); the result is
+  a time-control- and opponent-specific relative claim, never an absolute Elo claim. Evidence:
+  `benches/evidence/move-order-persist-2026-12-04/`.
+- Pre-registration discipline held throughout: every entry (protocol designs AND the interim
+  protocol-3 design commit) was pushed BEFORE its first game. Seeds consumed: 20262001, 20262021-23,
+  20262031-33 (aggregate bootstrap reuses 20262031). Reserved, unrun: 20262002-04.
+
+### Engine identities and integrity
+- Registered **ENGINE-10 = `308a3d4`** (binary `45c05091661b8b2beb78d4693220f3e263f0bc70b3a962b4d9a0f0102a5cbf9c`),
+  bench anchor 27,295,392 nodes, signature `cb367fdefc74746e` at the standard bench config. The
+  frozen candidate of protocol 3. (Protocol 1/2 candidate `cebb878`/`bbf4bd79…` superseded by
+  ENGINE-10 once persistence landed; its runs stand as recorded.)
+- ENGINE-7/8/9, historical rating campaigns, runs_manifest.py, and the `arena/247fe7df` test-run
+  table untouched. All old results preserved as-is. Nothing merged or closed; PR #11 stays OPEN.
+
+## 2026-12-04 (2) — Integration-hardening session (Phases 0–6 of the PR-11 integration plan)
+
+- **Phase 0 — state verification.** PR #11 OPEN/MERGEABLE/CLEAN vs base `arena/3661c211` (`ced0fc2`);
+  PR #10 CLOSED unmerged (main integration is an OWNER decision — see `docs/INTEGRATION_STATE_2026-12-04.md`).
+  All 12 CodeRabbit review threads fetched and triaged.
+- **Phase 1 — review disposition.** 12/12 threads answered with verified dispositions and RESOLVED
+  (GitHub thread IDs replied + resolved via API). #7 (KPK synchronous in-search build) VALID → fixed
+  in Phase 2; #5 (runner env isolation) PARTIAL → fixed in Phase 3; the other 10 verified already
+  fixed at `ca19c08` (build.rs ref reruns, kpk_dump 7-field header, kpk_verify dup-row/tag
+  rejection, texel flawless_names, material_is_kpk per-colour kings, `plies == 1` fifty exemption,
+  WIN_OVERLAY_BASE=500, pre-cast dist bound, bench `tt_entries=2097152`).
+- **Phase 2 — KPK fallible init (commit `7d1e2fe`).** `OnceLock<Option<Box<[u8]>>>` trichotomy
+  (not-initialized/disabled/ready); `table()` never builds; `warm_up()` is the sole initializer
+  (`isready`); cold probe→Unsupported, cold search falls back cleanly; `kpk-init-status` CLI;
+  ulimit 25 000 → disabled exit 0 / 30 000 → ready. **KPK oracle re-run PASSED: 662,704 states,
+  0 verdict mismatches, 0 ply mismatches.** Rust 321/0 at that point.
+- **Phase 3 — ablation interface (commit `628d2ae`).** `--candidate-ablate` is the sole interface
+  (runner-env FLAWLESS_ABLATE refused); `module_env_args` pins BOTH processes explicitly;
+  manifests record raw + EFFECTIVE term sets both sides; same-commit identity resolver compares
+  both axes; aggregate refuses mixed masks; unknown terms fail closed in the harness (the ENGINE
+  still ignores unknowns — spec). Real-subprocess e2e tests. 120/0 at that commit.
+- **Phase 4 — search audit + profiling (commit `8a0e984`).** `profile-search` feature
+  (`src/prof.rs`, cfg-gated hooks, `flawless search-profile`) proven search-neutral (bench nodes
+  identical: 27,295,392 / `cb367fdefc74746e`). Analysis in `docs/SEARCH_PROFILE_2026-12-04.md`:
+  qsearch 89% of nodes; TT cutoffs 6.4%; LMR re-search rate 0.084%; first-move cutoffs 97.8%.
+  **Answer to the history-vs-ordering question:** within one move-index bucket, quiet history
+  separates reduced fail-highs from silent moves (idx 3: avg 790 vs 154) — independent
+  information, justifying one bounded history-aware LMR refinement. Also fixed the bench-semantics
+  regression Phase 2 introduced (cold CLI tools lost the KPK overlay): `warm_up()` added to the
+  searching CLI commands; historical bench count restored exactly.
+- **Phase 5 — history-aware LMR (commit `9ae847c`).** ±1 ply bounded adjustment of the log-log
+  reduction by the quiet history score (`HIST_LMR_UNIT` = 512), only where a reduction exists,
+  after the root guard, never for captures/promotions/sparse positions. Ablation term
+  `history_lmr` (13 terms now). Falsification: `FLAWLESS_ABLATE=history_lmr` reproduces the
+  historical bench EXACTLY (27,295,392 / `cb367fdefc74746e`); candidate bench 26,960,346 /
+  `229ee7ea7e0e6f4b`. Rust 324/0, Python 42/42 (145 checks in the benchmark suite), fmt/clippy 0.
+- **Phase 6 — protocol 4 (prereg commit `aca9e74`, harness `92e4d5b`).** Same-commit ablation A/B
+  (ONE binary, `history_lmr` on vs off) via the new symmetric `--baseline-ablate` pinning;
+  PREREGISTRATION.md 2026-12-04 (4) frozen BEFORE play: seeds 20262041-43, 3 × 200 extended,
+  paired openings, exact colour reversal, cluster bootstrap, power analysis (≈17% power for
+  +10 Elo at N=600 — stated before results), decision rule: POSITIVE retains default-on;
+  NEGATIVE or INCONCLUSIVE reverts/disables the behaviour. Outcome recorded in the next entry.
+- Review-thread replies/resolutions: 12/12 done this session. Historical records untouched beyond
+  appends; PR #11 stays OPEN and UNMERGED throughout.
+
+## 2026-12-04 (3) — Protocol 4 outcome: INCONCLUSIVE; refinement reverted per the frozen rule
+
+- **Protocol 4 — history-aware LMR, same-commit ablation A/B** (prereg 2026-12-04 (4), committed
+  before play as `aca9e74`; candidate commit `9ae847c`, binary `04069def…`, one binary both sides,
+  `history_lmr` on vs off; seeds 20262041/42/43; 3 × 200 extended paired openings, exact colour
+  reversal; cluster bootstrap 10,000 reps, aggregate seed 20262044):
+  * per replicate W/D/L — rep1 71/58/71 = 50.0% (100.0/200), rep2 71/53/76 = 48.75% (97.5/200),
+    rep3 75/57/68 = 51.75% (103.5/200);
+  * **pooled 217/168/215 = 301.0/600 = 50.17%**, relative Elo **+1.2 [95% CI −18.0, +20.3]**,
+    score CI **[47.42%, 52.92%]** (100 opening clusters); zero validation errors; both sides the
+    same binary SHA-256; candidate bench 26,960,346 / `229ee7ea7e0e6f4b`, control bench
+    27,295,392 / `cb367fdefc74746e` exact.
+  * **Verdict per the pre-registered criterion: `INCONCLUSIVE`** (the 95% CI straddles 50%; the
+    point estimate is noise-level, consistent with the pre-stated ≈17% power for +10 Elo).
+- **Decision rule applied (frozen before play):** INCONCLUSIVE → the experimental behaviour is
+  **reverted** (commit below): the history-aware LMR refinement is removed from the engine; the
+  correctness work (Phases 2–3), the profiling instrumentation and its analysis (Phase 4), and the
+  symmetric `--baseline-ablate` harness interface (used by this protocol) all remain. The finding
+  is documented: at 100 ms/move the bounded history-aware reduction refinement shows no credible
+  strength signal either way. ENGINE-10 (persistent-history move ordering) remains the registered
+  validated improvement. Seeds consumed: +20262041-43 (aggregate reuses 20262044).
+
+## 2026-12-05 — Controlled Rust toolchain upgrade validation 1.99.0 → 1.100.1
+
+- **Scope:** toolchain-only change set; no search/eval/protocol code touched. Requirement:
+  identical source built by both compilers under identical targets/features/release flags,
+  full gate matrix per compiler, A/B performance comparison, MSRV 1.80 preserved.
+- **Findings:** rustc 1.100.1 (20ddd0171 2026-11-25) compiles the tree clean; clippy
+  0.1.100 raised 6 new lints (needless_range_loop ×5, needless_bool ×1) fixed with
+  provably behavior-identical rewrites (bench signature + node counts unchanged on both
+  compilers — the deterministic anchor is the behavioral proof). rustfmt 1.11.0 reports
+  no reformatting. Search behavior under both compilers is bit-identical by every
+  observable: signature `cb367fdefc74746e`, 27,295,392 nodes, perft(5) 4,865,609, and a
+  full UCI self-game reaching the same 163-ply checkmate.
+- **Performance A/B:** 5×2 interleaved runs of the fixed 27,295,392-node bench workload —
+  1.99.0 mean 68.13 s vs 1.100.1 mean 68.09 s (0.06% apart, within-arm spread ±3 s on the
+  2-core shared runner), peak RSS equal (~35.2 MiB). Per this project's policy, the tiny
+  deltas are runner noise, NOT Elo; no strength claim is made or implied (no match was
+  played; the engines' searches are identical, so a match would be a mirror).
+- **Deliverables:** commit `bed9eab` (bench metadata records `rustc:` version),
+  `7843702` (clippy-0.1.100 fixes), plus the pin promotion commit (rust-toolchain.toml,
+  5 workflow pins across ci/rating-run/engine-probe/relative-benchmark; AGENTS.md and
+  docs/ENVIRONMENT.md updated). The CI msrv job (1.80.0) and `rust-version = "1.80"`
+  are deliberately unchanged. Windows-artifact evidence = the `windows x64 release
+  artifact` CI job on the promoted pin. Under the one-branch session policy the commits
+  are isolated and cherry-pickable into a dedicated toolchain PR.
+
+## 2026-12-05 — PR #11 correctness, harness hardening, measured performance (+ toolchain promotion)
+
+- **UCI/KPK initialization race (mandatory task) — CLOSED.** Root causes: (1) the first `isready`
+  cleared only the engine-owned TT, so a `go`-before-init worker (running or finished-but-
+  uncollected) returned cold-evaluator TT bounds that poisoned later warm searches; (2)
+  `ClassicalEvaluator::evaluate` queried KPK readiness dynamically, so a search in flight when
+  `warm_up()` completed silently switched evaluator semantics. Fix: the overlay mode is FROZEN
+  per search at construction; `UciEngine.eval_gen` (0 pre-init, 1 post) tags every worker, and
+  `rehome_worker_tt` drops stale-generation bounds however the table arrives (stop/ponderhit
+  collection), preserving warm state, repeated `isready`, and never interrupting an active
+  search. 5 deterministic regression tests (engine-owned / active worker / uncollected worker /
+  repeated isready / frozen evaluator), 328/0 total.
+- **Texel classifier:** `opponent_class` raised NameError on every non-empty name (missing
+  `re` import) and counted `candidate-stockfish` as Flawless. Now: engine name matches by
+  token (`flawless-308a3d4` class), aliases are exact-only, lookalikes refused. 12 tests.
+- **Same-commit guard:** ablating a disabled opt-in module (`king_attack` off by default) was
+  accepted as a difference. The comparison basis is now `module_spec.effective_configuration`
+  (enabled-minus-ablated; ablations minus the FULL module vocabulary). Registering 3 dead
+  tests exposed a real provenance gap (single-run summary dropped the ablate masks) — fixed.
+  173 checks green.
+- **`history_lmr` registry zombie removed** (behaviour reverted in `462bd65` after protocol 4
+  INCONCLUSIVE); Rust/Python vocabularies synchronized; regressions: live-consumer scan in
+  `src/ablation.rs`, vocabulary-sync in the harness tests. Historical protocol-4 records kept.
+- **Qsearch optimization (conditional task) — investigated, measured, REVERTED.** Profile
+  confirmed 89% qnodes; classification dedup + bounded-stack quiet-mates were slower in 7/7
+  interleaved bench pairs (median +1%; per-node stack memset dominates) and noise-neutral
+  alone. No speculative complexity retained; tree unchanged.
+- **Toolchain:** Rust 1.100.1 promoted (validated earlier the same day: identical
+  `cb367fdefc74746e`/27,295,392 under both compilers, timing within runner noise, MSRV 1.80
+  preserved). Bench metadata now records `rustc:`.
+- Validation: fmt clean; clippy `--release -D warnings` clean; Rust 328/0; `scripts/test_*.py`
+  42/42 (texel 23, relative_benchmark 173); bench anchor exact; perft(5) 4,865,609. Hosted CI
+  verified on the final HEAD (session report). Sandbox note: the workspace restore left the
+  clone SHALLOW — `git fetch --unshallow origin` restores the history two suites inspect.
+
+## 2026-12-06 — PR #11 CODE-READY drive (branch `arena/18c59da3-flawlesschess`): adversarial audit + confirmatory-gate extraction
+
+Mission: drive PR #11 to genuinely CODE-READY — not analysis-only. Adversarial re-audit of the nine commits since `1cfa611` (`bed9eab`…`df2745a`), full-PR audit (correctness, dead code, duplicated logic, error handling, test quality, harness/workflow security), root-cause fix with regression tests, full validation on the exact final HEAD.
+
+**Audit outcomes (source-level, never changelogs):**
+- **UCI lifecycle (Task 1, `6649687`)** — verified from source: `eval_gen` 0→1 at the first `isready` (before `warm_up`), `ClassicalEvaluator { overlay }` frozen at `Searcher::new`, `rehome_worker_tt` clears worker TT bounds iff `worker_eval_gen < engine_eval_gen` at both collection points (`stop_and_join`, `cmd_ponderhit`), `stop_and_join` joins the worker and answers any pending `isready`. Both prior race root causes (cold-TT bounds leaking back; mid-search KPK semantic switch) remain closed.
+- **Effective ablation config (Task 3, `7810817`)** — `effective_configuration`/`effective_ablation_terms` refuse `FLAWLESS_ABLATE` in the environment together with an explicit mask; `scripts/match.py` records the EFFECTIVE per-side mask (override wins over inherited) in the run manifest.
+- **Texel (Task 2, `a97e465`)** — `is_flawless` tracks the repo build path, not the training-engine path.
+- **Workflow security** — no `pull_request_target` anywhere; no untrusted-context interpolation into `run:` bodies (the only `${{ }}` there are step-output run-mode selectors behind `workflow_dispatch` inputs); harness scripts call subprocesses with argv lists (no `shell=True`, `eval`, `exec`, `pickle`).
+- **Error handling** — no `unwrap()`/`expect()` on user-input paths; the two `src/uci.rs` unwraps sit inside `if self.worker.is_some()` where the invariant is local.
+- **Test quality** — one vacuous live assertion found (below). `make_unmake_roundtrip_random` delegates its asserts to `play_and_check_roundtrip`; `needle_score_landscape_diagnostic` is documented print-only.
+
+**Finding (fixed, `ce25e88`): vacuous test over an untestable gate.** The confirmatory execution-partition gate lived only as inline Python in `.github/workflows/rating-run.yml`, so `scripts/test_job_plan.py` could not execute it — its revision-81 branch asserted `check(True, ...)` and merely *claimed* the gate would refuse a dispatch predating the execution partition (the committed `benches/dispatch.json` still carries that shape, without `games_per_job`). Root-cause fix: the gate is extracted verbatim as `job_plan.confirmatory_jobs_or_refuse` and the workflow runs exactly that function. The tests now exercise the real gate: the committed revision-81 dispatch is **refused**; an exactly-derived partition is planned; wrong `games_per_job` / `job_timeout_minutes` / `job_count` are each **refused**. This is the benchmark-provenance regression test of the mission plan: it fails on the prior implementation (the function did not exist) and fails again if the gate stops refusing unpartitioned dispatches.
+
+**KPK fifty-move guard — documented design limitation (analysis only, no change).** `kpk::search_score` abstains from a theoretical win when `halfmove + plies_to_promotion − 1 > 99`. That formula is exact when the winning line is quiet until the final promotion (king walk), but over-conservative when the win must push the pawn earlier: a pawn push resets the FIDE clock mid-line, so such a win stands at any counter (e.g. halfmove 95, pawn e2, push available now — the overlay abstains although no claim can ever arise). The module's safety contract deliberately scopes the overlay to "the forced promotion arrives before the clock can reach 100" and falls back to ordinary evaluation beyond it; the abstention is one-directional (it can never turn a claimable draw into a win). Closing the gap exactly needs the plies-to-first-zeroing along the winning line (not stored in the table) or an immediate-push exemption — either changes established evaluation/search semantics, the pinned bench anchor `cb367fdefc74746e`, and the meaning of the recorded rating evidence, so it stays as documented and is recorded here for the owner to commission under a measurement protocol if desired.
+
+**Validation on the code-final tree (`ce25e88`), all exact identities held:** `cargo fmt --all --check` clean; `cargo clippy --release --all-targets --all-features -- -D warnings` clean; `cargo test --release --locked` **328 passed / 0 failed**; python suites **42/42** by exit code (incl. texel 23/23, relative_benchmark 173 checks, job_plan 50 checks with the new gate tests, workflow-injection 236, run-table 127); KPK oracle `cargo run --release --example kpk_dump | scripts/kpk_verify.py` = **662,704 positions / 0 verdict mismatches / 0 ply mismatches / 0 excluded**; `flawless bench` = **`cb367fdefc74746e` / 27,295,392 nodes** (source_sha `ce25e88`); `flawless perft 5` = **4,865,609**; UCI lifecycle, constrained-search and memory-allocation-failure fallback checks green inside the suite (`the_first_isready_drops_pre_init_search_state`, `engine_owned_cold_tt_is_invalidated_at_the_first_isready`, evaluation-generation guard, clock-limits suite, `hash_allocation_refusal_does_not_abort_the_engine`). Hosted CI: see the PR section below.
+
+**Status:** PR #11 remains OPEN with owner-decision blockers unchanged (PR #10 closed/unmerged integration path). Verdict for this session: **CODE-READY** on the branch content (audit-clean, gate-extracted, regression-tested, full battery green on the exact final HEAD), **BLOCKED on owner-only decisions** (integration path for PR #10; any strength campaign). Not MERGE-READY: merge readiness is the owner's call after the integration decision.
+
+**2026-12-05 — PR #11 final integration-readiness triage (branch `arena/18c59da3-flawlesschess`, code head `5fb04d0`, docs head `75ed7ba`).** The 29 actionable findings of the PR #10 CodeRabbit review (`6152691904`) + 2 inline minors + 1 session finding were each verified against source and dispositioned: **18 FIXED** in seven commits (`297d040` workflow gate/injection, `d8281e9` fail-closed numerics and rules-end replay, `a3cbd04` duplicate indices, committed-field protection, and the canonical-records re-merge identity, `cd83ae9` panic attribution + FLAWLESS_EVAL_WEIGHTS provenance, `546e5ca` test-identity isolation + generator `--evidence-root`, `cd95efb` joint-gate ordering + suite checks, `5fb04d0` screening opponent gate + shared sign helper), each with a regression test verified to FAIL on the pre-fix source and PASS on the fix; 2 already fixed in-tree (`e056472`, `3bcc494`); F11 superseded by the dispatch-only rating-run rework; F25 declined (engine behavior needs a measurement protocol); F10 dispositioned (fail-closed at the 256-job matrix limit; multi-wave `rating-360-v1` is an explicit protocol change, deferred); 2 inline minors recorded. Per-finding table: `docs/INTEGRATION_STATE_2026-12-04.md` addendum 2026-12-05.
+
+**Validation on `5fb04d0`, all exact identities held:** fmt clean; release clippy `-D warnings` clean; `cargo test --release --locked` **328/0**; python **42/42**; bench **`cb367fdefc74746e` / 27,295,392**; `perft(5)` **4,865,609 MATCH**; KPK **662,704/0/0**. **Hosted deep verification RAN on the code head:** anchor-verify run 47535784655 — gate, `sf10-calibration`, `verify-flawless` (WANT_SIG) and all 11 anchor builds **14/14 success, deep jobs executed not skipped** (the fixed deliberate-verify gate runs the PR UPDATE range); CI run 47535784668 4/4 green (msrv 1.80, ubuntu, windows, windows artifact). `workflow_dispatch` via API returned 403 (token scope) — the code-touching push path provided the RUN+PASS; the docs commit is code-identical to `5fb04d0`.
+
+**Status:** content CODE-READY and fully triaged; **BLOCKED on owner-only decisions** (integration path A/B/C — recommendation recorded as B; ENGINE-8 identity ratification; outpost keep/revert; independent review vs waiver; `main` branch protection). CodeRabbit requested to review the triage commits (comment 7440424888; result recorded in the PR). Never MERGE-READY by self-review: merge readiness is the owner's call.

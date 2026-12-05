@@ -11,6 +11,36 @@ MODULE_VOCABULARY = (
     "pawn_structure", "fortress", "progress", "htn", "king_safety", "king_danger", "king_attack",
 )
 
+# The ablation vocabulary (src/ablation.rs TERMS). Keep in sync with the engine. The ENGINE
+# ignores unknown names in FLAWLESS_ABLATE (a typo can never silently disable a different
+# term); the HARNESS fails closed instead, so a typo can never silently run the full engine
+# and record it as an ablation.
+ABLATION_VOCABULARY = (
+    "space", "counter_move", "outpost", "pawn_structure", "fortress", "progress", "htn",
+    "king_safety", "king_danger", "king_attack", "continuation_history", "capture_history",
+)
+
+
+def effective_ablation_terms(spec: str | None) -> frozenset[str]:
+    """The ablation terms a ``FLAWLESS_ABLATE`` / ``--candidate-ablate`` value disables.
+
+    Mirrors the engine's parser (trim, empty tokens ignored) but fails closed on any
+    unknown term: the engine would ignore the typo and run the full evaluation while the
+    manifest claimed an ablation. Comparison and pooling are made on this effective set.
+    """
+    text = (spec or "").strip()
+    if text == "":
+        return frozenset()
+    terms: set[str] = set()
+    for raw in text.split(","):
+        name = raw.strip()
+        if not name:
+            continue
+        if name not in ABLATION_VOCABULARY:
+            raise SystemExit(f"unknown ablation term {name!r} in ablation spec {spec!r}")
+        terms.add(name)
+    return frozenset(terms)
+
 
 def effective_module_terms(spec: str | None) -> frozenset[str]:
     """The module terms an engine process ACTUALLY enables for a ``FLAWLESS_MODULES`` value.
@@ -36,3 +66,30 @@ def effective_module_terms(spec: str | None) -> frozenset[str]:
             raise SystemExit(f"unknown module term {name!r} in module spec {spec!r}")
         terms.add(name)
     return frozenset(terms)
+
+
+def effective_configuration(
+    modules_spec: str | None, ablate_spec: str | None
+) -> tuple[frozenset[str], frozenset[str]]:
+    """The two effective sets that ARE a running configuration (review 2026-12-05).
+
+    * **enabled module terms** — the enabled modules minus the ablated terms: a
+      term a side both enables and ablates is inactive (the engine's
+      ``module_active`` is *enable and not ablate*).
+    * **non-module ablations** — the ablated terms OUTSIDE the full
+      ``MODULE_VOCABULARY``: the default-on behaviour a side switches off.
+      An ablation of a module term whose module is not enabled changes nothing
+      (that module is off either way), so it belongs to neither set — ablating
+      ``king_attack`` while it is disabled is the same evaluation as ablating
+      nothing.
+
+    Two configurations run the same evaluation exactly when BOTH sets agree; the
+    same-commit A/B guard refuses such a pair. Comparison is on these effective
+    sets, never on the raw spellings (``all`` vs its expansion, stray separators,
+    or a no-op ablation must not look like a difference).
+    """
+    mod = effective_module_terms(modules_spec)
+    abl = effective_ablation_terms(ablate_spec)
+    enabled = mod - abl
+    nonmodule = abl - frozenset(MODULE_VOCABULARY)
+    return enabled, nonmodule

@@ -44,6 +44,9 @@ jobs:
     name: Deliberate-verify gate
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read  # the gate reads this workflow's run history to diff the PR update
     outputs:
       run: ${{ steps.gate.outputs.run }}
     steps:
@@ -54,20 +57,45 @@ jobs:
           # the diff would read as `unknown`, and every docs push would rebuild all anchors.
           fetch-depth: 0
       - id: gate
-        name: Top commit must touch code or anchor inputs
+        name: The PR update must touch code or anchor inputs
         env:
           EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           # pull_request paths filters match the WHOLE PR diff, so on a long-lived PR
-          # every docs/marker push re-fires all 13 build/verify jobs unchanged. Follow
-          # rating-run's deliberate-dispatch pattern: only the TOP commit counts. Code,
-          # Cargo, anchor scripts/pool, or workflow changes run; everything else skips.
+          # every docs/marker push re-fires all 13 build/verify jobs unchanged. But the
+          # opposite shortcut — "only the TOP commit counts" — let a code commit hide
+          # behind a docs-only top commit and skip verification entirely (review finding
+          # 2026-12-02: inspect the full PR update). The change set of THIS update is
+          # therefore the diff from the previous anchor-verify head on this branch (the
+          # previous event's head) to the new head; on an initial event the update is the
+          # whole PR = merge base..head. Code, Cargo, anchor scripts/pool, or workflow
+          # changes run; a genuinely docs/marker-only update still skips.
           run=true
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            touched=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo unknown)
-            if [ "$touched" = "unknown" ]; then
+            prev=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/anchor-verify.yml/runs?per_page=50" \
+              --jq "[.workflow_runs[] | select(.id != ${RUN_ID}) | select(.head_branch == \"${HEAD_BRANCH}\") | select(.head_sha != \"${HEAD_SHA}\") | .head_sha] | .[0] // empty" 2>/dev/null || true)
+            range=""
+            if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
+              range="$prev..$HEAD_SHA"
+            else
+              mb=$(git merge-base "$BASE_SHA" "$HEAD_SHA" 2>/dev/null || true)
+              if [ -n "$mb" ]; then
+                range="$mb..$HEAD_SHA"
+              fi
+            fi
+            if [ -z "$range" ]; then
               run=true
             else
+              touched=$(git diff --name-only "$range" 2>/dev/null || echo unknown)
+              echo "deliberate-verify gate: update range $range touches: $touched"
+              if [ "$touched" = "unknown" ]; then
+                run=true
+              else
               run=false
               while IFS= read -r f; do
                 [ -z "$f" ] && continue
@@ -78,6 +106,7 @@ jobs:
               done <<EOF
           $touched
           EOF
+              fi
             fi
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"

@@ -145,7 +145,13 @@ def main():
                 die(f"shard {shard!r} claimed by two runs ({shard_owner[shard]} and "
                     f"{prov['run']})")
             shard_owner[shard] = prov["run"]
-            index = int(shard.rsplit("-", 1)[-1])
+            try:
+                index = int(shard.rsplit("-", 1)[-1])
+            except ValueError:
+                # Fail closed with the reason, never a traceback (review
+                # 2026-12-02): a shard id with no numeric index can otherwise
+                # crash the merge mid-audit.
+                die(f"{prov['run']}: shard id {shard!r} has no numeric shard index")
             for value in range(index * per_shard_games, (index + 1) * per_shard_games):
                 claimed[value] = shard
         produced = set(unit["schedule_indices"])

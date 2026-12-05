@@ -218,5 +218,19 @@ write_run("run-recovery-2", [game(i, 60, 4) for i in range(36, 40)]
           + [game(37, 60, 4)], manifest(), shard_ids=[SID.format(9)])
 print("case11 (recovery re-counts a schedule slot) OK:", run_merge(240, expect_fail=True))
 
+# A shard id with no numeric index must fail closed with a reason, never a
+# traceback mid-audit (review 2026-12-02).
+reset_runs()
+write_run("run-base-46216998860", [game(i, 60, 4) for i in covered], manifest(),
+          shard_ids=sorted({SID.format(i // 4) for i in covered}))
+write_run("run-recovery-1", [game(i, 60, 4) for i in range(20, 24)], manifest(),
+          shard_ids=["confirmatory-A-topple-0.1.1-recovery5"])
+write_run("run-recovery-2", [game(i, 60, 4) for i in range(36, 40)], manifest(),
+          shard_ids=[SID.format(9)])
+err = run_merge(240, expect_fail=True)
+assert "no numeric shard index" in err, err
+assert "Traceback" not in err, err
+print("case12 (non-numeric shard id fails closed, no traceback) OK")
+
 shutil.rmtree(ROOT, ignore_errors=True)
 print("merge_batch_runs self-test: ALL CASES PASS")

@@ -46,14 +46,20 @@ def test_position_generator_is_seeded_deterministic_and_suite_bound() -> None:
 def test_white_pov_normalization_uses_the_side_to_move() -> None:
     import chess
     # The probe sign-corrects side-to-move scores into White's point of view;
-    # verify the exact transformation on both colours.
+    # verify the exact transformation on both colours THROUGH THE PRODUCTION
+    # helper (a copied formula here would only test the test — review
+    # 2026-12-02).
     fen_white = chess.STARTING_FEN
     fen_black = chess.Board(fen_white).mirror().fen()
     check(chess.Board(fen_white).turn == chess.WHITE, "fixture 1 has white to move")
     check(chess.Board(fen_black).turn == chess.BLACK, "fixture 2 has black to move")
     for fen, expected_sign in ((fen_white, 1), (fen_black, -1)):
-        sign = 1 if chess.Board(fen).turn == chess.WHITE else -1
+        sign = kdp.side_to_move_sign(fen)
         check(sign == expected_sign, f"side-to-move sign for {fen[:30]} is {expected_sign}")
+        check(kdp.side_to_move_sign(chess.Board(fen)) == expected_sign,
+              "the shared helper accepts a Board as well as a FEN string")
+    check(kdp.side_to_move_sign(fen_black) * 0.25 == -0.25,
+          "a known black-to-move score (+0.25 Black POV) normalizes to -0.25 White POV")
 
 
 def test_mirror_fen_matches_python_chess() -> None:

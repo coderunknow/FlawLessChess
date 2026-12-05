@@ -281,6 +281,8 @@ def main() -> int:
                         help="schedule only shards missing from committed per-run evidence")
     parser.add_argument("--power-assessment", default="benches/rating-100-power-assessment.json")
     parser.add_argument("--pool", default="benches/anchor-pool.json")
+    parser.add_argument("--evidence-root", default="benches/evidence",
+                        help="evidence tree root (tests point this at an isolated fixture)")
     parser.add_argument("--out", default="benches/dispatch.json")
     args = parser.parse_args()
 
@@ -312,8 +314,9 @@ def main() -> int:
         if type(old_revision) is not int or args.revision <= old_revision:
             die(f"revision {args.revision} must be greater than current revision {old_revision!r}")
 
-    runs_root = f"benches/evidence/confirmatory/batch{args.batch}/{args.anchor}"
-    canonical = f"benches/evidence/batch{args.batch}/{args.anchor}"
+    runs_root = os.path.join(args.evidence_root, "confirmatory",
+                             f"batch{args.batch}", args.anchor)
+    canonical = os.path.join(args.evidence_root, f"batch{args.batch}", args.anchor)
     if os.path.exists(canonical):
         die(f"canonical evidence already exists at {canonical}; refusing another dispatch")
 

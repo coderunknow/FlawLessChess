@@ -91,6 +91,10 @@ while True:
         if mode == "illegal":
             print("bestmove 0000", flush=True)
             continue
+        if mode == "panic":
+            # Panic-FALLBACK exactly as the real engine emits it: a panic marker
+            # on stdout followed by a normal bestmove. The game continues.
+            print("info string thread 'search' panicked at 'synthetic panic'", flush=True)
         if mode == "slow":
             time.sleep(0.2)
         moves = list(board.legal_moves)
@@ -98,7 +102,7 @@ while True:
             print("bestmove 0000", flush=True)
             continue
         pick = None
-        if mode in ("mate", "crash-once"):
+        if mode in ("mate", "crash-once", "panic"):
             for m in moves:
                 board.push(m)
                 mate = board.is_checkmate()
@@ -443,6 +447,43 @@ def test_e2e_error_abort_alternating_seats():
               "failures occurred in opposite seats (AB/BA reversal)")
 
 
+def test_e2e_panic_attribution_and_eval_weights_record():
+    # Review 2026-12-02 (match.py): a recovered panic-fallback is a failure of
+    # the ENGINE that panicked and must be counted under its identity — never
+    # under "unknown", which dodged the per-engine failure limit. The manifest
+    # must also record the FLAWLESS_EVAL_WEIGHTS override the engine processes
+    # inherited: without it a weighted run and an identity run from the same
+    # commit and seed are indistinguishable in the file.
+    os.environ["FLAWLESS_EVAL_WEIGHTS"] = "P:100,300,0,0"
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            # opB leaves white a mate-in-1 (Qxf7#): the AB game is the panic
+            # engine's one move (panic marker + fallback mate), the BA game ends
+            # before the panicking engine moves and stays clean.
+            proc, meta, games = run_match(
+                td, ["--movetime", "50", "--repetitions", "1",
+                     "--max-replays-per-game", "0"],
+                ["opB|e2e4 e7e5 f1c4 b8c6 d1h5 g8f6"], "batch-panic",
+                white_mode="panic", black_mode="mate")
+            check(proc.returncode == 0, "panic-fallback game completes normally (rc=0)")
+            check(games[0]["engine_error"] is True and games[0]["counted"] is False,
+                  "the recovered-panic attempt is an uncounted engine-error record")
+            check(games[0].get("error_engines") == {"engine-white": 1},
+                  "the record attributes the panic to its engine identity")
+            check(meta["engine_errors_by_engine"] == {"engine-white": 1},
+                  f"the panic is counted under its engine identity, not 'unknown' "
+                  f"(got {meta.get('engine_errors_by_engine')})")
+            check(games[1]["engine_error"] is False and games[1]["counted"] is True,
+                  "the mate game without panics stays a clean counted record")
+            check(meta["flawless_eval_weights"] == "P:100,300,0,0",
+                  "manifest records the inherited eval-weights override")
+            check(meta["flawless_eval_weights_effective"] ==
+                  {"white": "P:100,300,0,0", "black": "P:100,300,0,0"},
+                  "manifest records the effective eval-weights per engine process")
+    finally:
+        os.environ.pop("FLAWLESS_EVAL_WEIGHTS", None)
+
+
 def test_e2e_per_engine_env_override():
     """The module mask travels with the ENGINE process, not with the batch.
 
@@ -536,6 +577,7 @@ def main():
     test_e2e_clock_batch()
     test_e2e_error_abort()
     test_e2e_error_abort_alternating_seats()
+    test_e2e_panic_attribution_and_eval_weights_record()
     test_e2e_replay_recovery()
     test_e2e_move_cap()
     test_e2e_shard_manifest()
