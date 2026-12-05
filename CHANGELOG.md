@@ -516,3 +516,7 @@ Product name: FlawLessChess. UCI engine name: Flawless. Cargo package: `flawless
   the implementation (`9ae847c`) for future study; the profiling analysis and the symmetric
   `--baseline-ablate` harness remain. The engine default is again the exact historical bench
   behaviour (27,295,392 nodes / `cb367fdefc74746e`).
+
+## [2026-12-06] — PR #11 CODE-READY drive: adversarial audit + confirmatory-gate extraction
+- `scripts/job_plan.py` gains `confirmatory_jobs_or_refuse`, the confirmatory execution-partition gate extracted verbatim from `.github/workflows/rating-run.yml` (which now calls it), so `scripts/test_job_plan.py` executes the real gate instead of asserting `check(True, ...)` about it: the committed revision-81 dispatch is refused, an exactly-derived partition is planned, wrong `games_per_job` / `job_timeout_minutes` / `job_count` are refused (`ce25e88`).
+- Audit record and the documented KPK fifty-move-guard limitation: `AGENTS_LOG.md` (2026-12-06 entry) and `STATUS.md` (2026-12-06 block). No engine behaviour changed; bench `cb367fdefc74746e` / 27,295,392 and `perft(5)` 4,865,609 exact on the final tree.
