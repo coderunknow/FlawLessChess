@@ -68,3 +68,54 @@ The PR as it stands is **code-ready against its stacked base** but **not integra
 - HCE default weights, KPK legal-reasoner behavior outside this PR's scope, `runs_manifest.py`, the
   `arena/247fe7df` generated run table (known BRANCH-constant debt, kept as-is).
 - No workflow, branch-protection, release, or PR-base changes in this task.
+
+
+## 2026-12-05 verification addendum (appended; the 2026-12-04 snapshot above is historical)
+
+Session: correctness, harness hardening and measured-performance work on PR #11, plus the
+controlled Rust 1.99.0 → 1.100.1 toolchain promotion that preceded it.
+
+**PR #11 state at the end of this session:** HEAD = the commit adding this addendum (tip of
+`arena/18c59da3-flawlesschess`; its parent is `8150c47`), **34 commits** over base `ced0fc2`,
+**123 files changed** (≈33.8k insertions). PR #11 remains OPEN and unmerged against
+`arena/3661c211-flawlesschess`; no retarget/merge/close was performed.
+
+**Work completed (2026-12-05), oldest first:**
+
+| Commit | Change |
+|---|---|
+| `bed9eab` | bench metadata records the compile toolchain (`rustc:` line; legacy signature byte-for-byte unchanged) |
+| `7843702` | six clippy 0.1.100 lints fixed with behavior-identical rewrites |
+| `a5faf1e` | pinned Rust 1.99.0 → 1.100.1 (validated: identical search behavior, timing within runner noise; MSRV 1.80 job kept) |
+| `6649687` | **UCI/KPK initialization race closed** — evaluator mode frozen per search; worker TT state carries the evaluator generation and pre-init bounds are invalidated at re-homing (engine-owned, active-worker and finished-uncollected cases); 5 deterministic regression tests |
+| `a97e465` | texel opponent classifier: `import re` NameError fixed; exact `candidate`/`baseline` aliases (never `candidate-stockfish`); 12 new tests |
+| `7810817` | same-commit no-op guard compares effective configurations exactly (disabled-module ablation is a no-op); single-run summary records both ablate masks; 3 dead tests registered (which exposed that provenance gap) |
+| `27c0e79` | `history_lmr` zombie ablation term removed; Rust/Python vocabularies synchronized; live-consumer + vocabulary-sync regressions |
+| `8150c47` | clippy follow-up on the new registry test (rustfmt/clippy 0.1.100 clean) |
+
+**Validation (2026-12-05, Rust 1.100.1, release, `--locked`):**
+`cargo fmt --all --check` clean; `cargo clippy --release --all-targets --all-features -- -D warnings`
+clean; `cargo test --release --locked` **328/0** (5 new lifecycle/evaluator tests + 1 registry
+consumer test); all `scripts/test_*.py` **42/42 suites green** (incl. test_texel_fit 23,
+test_relative_benchmark 173 checks); `flawless bench` **27,295,392 nodes, signature
+`cb367fdefc74746e`** (unchanged across every change); `flawless perft 5` = **4,865,609**.
+Hosted CI on the exact final HEAD is verified on the PR #11 checks (all jobs incl. `msrv (rust
+1.80)` and `windows x64 release artifact`), quoted in the session report.
+
+**Qsearch optimization attempt (2026-12-05) — investigated and REVERTED:** with the
+`profile-search` instrumentation (89% of nodes in qsearch at the bench workload), three
+low-risk opportunities were implemented (per-move classification dedup in the quiesce filter
+and search loops; bounded stack buffer replacing the quiet-mate `Vec`) and measured in
+interleaved paired runs on the fixed 27,295,392-node bench (identical signatures on every
+binary): the combined patch was **slower in 7/7 pairs** (median ≈ +1%, worst +6.8% — the
+512-entry per-node stack buffer outweighs the removed allocation), and the classification
+dedup alone was noise-neutral (5 pairs, mixed signs). Per the pre-stated decision rule the
+change is **not retained**; the search tree is byte-for-byte the tree before the attempt.
+
+**Remaining integration blocker (unchanged from 2026-12-04):** PR #10 is CLOSED and unmerged,
+so PR #11's base `arena/3661c211` still stacks an unmerged PR. The owner decision remains
+open: (a) merge PR #10 then retarget PR #11 to `main`, (b) retarget PR #11 to `main` accepting
+the full-stack diff and re-review, or (c) a fresh integration PR containing the whole stack.
+Until then PR #11 stays OPEN against `arena/3661c211-flawlesschess` and all readiness claims
+are scoped to that base. Historical records (protocols 1–4, evidence, seeds, manifests) are
+untouched by this session.

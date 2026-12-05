@@ -2595,3 +2595,38 @@ Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase 
   are deliberately unchanged. Windows-artifact evidence = the `windows x64 release
   artifact` CI job on the promoted pin. Under the one-branch session policy the commits
   are isolated and cherry-pickable into a dedicated toolchain PR.
+
+## 2026-12-05 — PR #11 correctness, harness hardening, measured performance (+ toolchain promotion)
+
+- **UCI/KPK initialization race (mandatory task) — CLOSED.** Root causes: (1) the first `isready`
+  cleared only the engine-owned TT, so a `go`-before-init worker (running or finished-but-
+  uncollected) returned cold-evaluator TT bounds that poisoned later warm searches; (2)
+  `ClassicalEvaluator::evaluate` queried KPK readiness dynamically, so a search in flight when
+  `warm_up()` completed silently switched evaluator semantics. Fix: the overlay mode is FROZEN
+  per search at construction; `UciEngine.eval_gen` (0 pre-init, 1 post) tags every worker, and
+  `rehome_worker_tt` drops stale-generation bounds however the table arrives (stop/ponderhit
+  collection), preserving warm state, repeated `isready`, and never interrupting an active
+  search. 5 deterministic regression tests (engine-owned / active worker / uncollected worker /
+  repeated isready / frozen evaluator), 328/0 total.
+- **Texel classifier:** `opponent_class` raised NameError on every non-empty name (missing
+  `re` import) and counted `candidate-stockfish` as Flawless. Now: engine name matches by
+  token (`flawless-308a3d4` class), aliases are exact-only, lookalikes refused. 12 tests.
+- **Same-commit guard:** ablating a disabled opt-in module (`king_attack` off by default) was
+  accepted as a difference. The comparison basis is now `module_spec.effective_configuration`
+  (enabled-minus-ablated; ablations minus the FULL module vocabulary). Registering 3 dead
+  tests exposed a real provenance gap (single-run summary dropped the ablate masks) — fixed.
+  173 checks green.
+- **`history_lmr` registry zombie removed** (behaviour reverted in `462bd65` after protocol 4
+  INCONCLUSIVE); Rust/Python vocabularies synchronized; regressions: live-consumer scan in
+  `src/ablation.rs`, vocabulary-sync in the harness tests. Historical protocol-4 records kept.
+- **Qsearch optimization (conditional task) — investigated, measured, REVERTED.** Profile
+  confirmed 89% qnodes; classification dedup + bounded-stack quiet-mates were slower in 7/7
+  interleaved bench pairs (median +1%; per-node stack memset dominates) and noise-neutral
+  alone. No speculative complexity retained; tree unchanged.
+- **Toolchain:** Rust 1.100.1 promoted (validated earlier the same day: identical
+  `cb367fdefc74746e`/27,295,392 under both compilers, timing within runner noise, MSRV 1.80
+  preserved). Bench metadata now records `rustc:`.
+- Validation: fmt clean; clippy `--release -D warnings` clean; Rust 328/0; `scripts/test_*.py`
+  42/42 (texel 23, relative_benchmark 173); bench anchor exact; perft(5) 4,865,609. Hosted CI
+  verified on the final HEAD (session report). Sandbox note: the workspace restore left the
+  clone SHALLOW — `git fetch --unshallow origin` restores the history two suites inspect.

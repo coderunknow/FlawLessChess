@@ -4,6 +4,24 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
 
 ## [Unreleased] — selective symbolic reasoning, regression attribution, ENGINE-6 (2026-11-30)
 
+- **Fixed (uci): the UCI/KPK initialization race** — TT bounds generated under the cold
+  evaluator could leak past the first `isready` from a running or finished-but-uncollected
+  worker, and an in-flight search could switch evaluator semantics when the KPK overlay
+  finished building. The evaluator mode is now frozen per search; worker state carries the
+  evaluator generation and stale bounds are invalidated at re-homing. 5 regression tests.
+- **Fixed (scripts): texel opponent classifier** — missing `re` import (NameError on every
+  engine name) and alias-prefix misclassification (`candidate-stockfish`). Exact aliases,
+  token-matched engine name, versioned build names preserved. 12 tests.
+- **Fixed (scripts): same-commit no-op guard** — ablating a disabled opt-in module is a
+  no-op configuration and is now refused; effective enabled/ablated sets compared exactly.
+  Single-run summaries record both ablate masks. 3 previously unregistered tests now run.
+- **Removed (ablation): the `history_lmr` registry entry** — its behaviour was reverted after
+  protocol 4 (INCONCLUSIVE); the entry was a no-op. Rust/Python vocabularies synchronized,
+  regressions added. Historical protocol records unchanged.
+- **Investigated and reverted (search): qsearch hot-path micro-optimizations** — measured
+  slower or noise-neutral in interleaved paired runs (see docs/INTEGRATION_STATE_2026-12-04.md
+  addendum); no change retained.
+
 - **Changed (toolchain): pinned Rust 1.99.0 → 1.100.1** (controlled upgrade validation,
   2026-12-05). Same source built by both compilers: identical bench signature
   `cb367fdefc74746e`, node count 27,295,392, perft(5) 4,865,609, 322/0 tests, identical
