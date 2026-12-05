@@ -168,7 +168,15 @@ def read_manifest(games_path: str, label: str, batch: str, suite_sha: str, engin
 
 
 def load_cluster_games(path: str, focus: str = "flawless",
-                       exclude: frozenset = frozenset()) -> dict[str, list[float]]:
+                       exclude: frozenset = frozenset(),
+                       expected_opponent: str | None = None) -> dict[str, list[float]]:
+    """Load counted screening scores per opening cluster.
+
+    When `expected_opponent` is given (the label's pool key), a game counts
+    only when the OTHER seat is that opponent in either color order — a game
+    against the wrong anchor must never enter the cluster scores (review
+    2026-12-02).
+    """
     grouped: dict[str, list[float]] = defaultdict(list)
     colors: dict[str, list[str]] = defaultdict(list)
     with open(path, encoding="utf-8") as handle:
@@ -194,11 +202,17 @@ def load_cluster_games(path: str, focus: str = "flawless",
             if white == focus.casefold():
                 score = white_score
                 focus_color = "white"
+                opponent = black
             elif black == focus.casefold():
                 score = 1.0 - white_score
                 focus_color = "black"
+                opponent = white
             else:
                 raise ValueError(f"{path}:{line_no}: neither side is focus engine {focus!r}")
+            if expected_opponent is not None and opponent != expected_opponent.casefold():
+                raise ValueError(
+                    f"{path}:{line_no}: counted game is against {opponent!r}, not the "
+                    f"expected opponent {expected_opponent!r}")
             opening = game.get("opening")
             if not isinstance(opening, str) or not opening:
                 raise ValueError(f"{path}:{line_no}: missing opening label")
@@ -577,7 +591,8 @@ def main() -> int:
         for label in labels:
             path = os.path.join(root, label, "games.jsonl")
             read_manifest(path, label, batch, suite_sha, args.engine_sha, exclude)
-            games[batch][label] = load_cluster_games(path, exclude=exclude)
+            games[batch][label] = load_cluster_games(path, exclude=exclude,
+                                                     expected_opponent=pool_key(label))
             counted_colors: dict[str, set] = defaultdict(set)
             with open(path, encoding="utf-8") as handle:
                 for raw in handle:
