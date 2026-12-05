@@ -247,3 +247,94 @@ requirements). Nothing here re-labels or mixes identities.
 INTEGRATION-READY** until P0.1 selects a path and P0.4 covers the review gap; it is **NOT
 MERGE-READY** until P0.1–P0.4 and P1.5–P1.7 are green on the exact integration head. Green CI alone
 is never sufficient, and no strength or absolute-rating claim is made anywhere in this record.
+
+---
+
+## Addendum 2026-12-05 — final integration-readiness pass (branch tip `5fb04d0`)
+
+This addendum closes the P2.8 finding-triage item and records the verified
+battery on the branch tip. Owner decisions remain open and undecided here.
+
+### Findings disposition — CodeRabbit review `6152691904` (PR #10) + 2 inline + 1 session finding
+
+All 29 actionable findings verified against source before acting. Fixes are
+minimal and each carries a regression test verified to fail on the pre-fix
+source (stash-and-rerun) and pass on the fixed source.
+
+| ID | File | Severity (review) | Disposition | Evidence |
+|----|------|-------------------|-------------|----------|
+| F0 | test_workflow_concurrency.py:729 | Major | FIXED `546e5ca` | identity now derived from the dispatch itself; wrong-design dispatch fails closed |
+| F1 | test_workflow_concurrency.py:118 | — | FIXED `546e5ca` | `concurrency: <group>` string shorthand normalizes; None strictly = absent |
+| F2 | test_workflow_injection.py:99 | — | FIXED `297d040` | `workflow_files()` covers .yml + .yaml; canary test pins it |
+| F3 | engine-probe.yml:137 | — | FIXED `e056472` (pre-existing, verified) | engine-probe fail-closed JSON; tests pass on tree |
+| F4 | anchor-verify.yml:67 | P1 | FIXED `297d040` | gate diffs the whole PR UPDATE (prev-run head..new head, merge-base fallback), not just the top commit |
+| F5 | cancel-stale-runs.yml:306 | — | FIXED `3bcc494` (pre-existing, verified) | push-filter; cancel-stale tests green |
+| F6 | match.py:1123 | Major | FIXED `cd83ae9` | recovered panics attributed per-engine (`error_engines`); per-engine failure limit now reachable |
+| F7 | match-parallel-validation.yml:171 | — | FIXED `297d040` | marker goes to stderr; GITHUB_ENV not poisoned |
+| F8 | match-parallel-validation.yml:305 | — | FIXED `297d040` | analyzer layout fixed via symlinked {root}/{arm} dirs |
+| F9 | test_job_plan.py:189 | — | FIXED `546e5ca` | generator gained `--evidence-root`; tests run on isolated synthetic evidence; new fail-closed negative case |
+| F10 | make_batch_dispatch.py:383 | — | DISPOSITIONED — deferred with evidence | `plan_jobs` fail-closes at `MATRIX_JOB_LIMIT=256` ("split the campaign across dispatches"): no invalid plan is ever produced and the shipped rating-240-v1 wave (240 jobs) runs within it. Executing the registered-but-inactive `rating-360-v1` design (360 slots) needs a multi-wave dispatch + workflow "initial wave complete" semantics — a change to how a PREREGISTERED design executes, which must not land as a drive-by fix. Track as an explicit protocol change (see open items). |
+| F11 | rating-run.yml:5 | — | SUPERSEDED | the dispatch-loading path it targeted was reworked (workflow_dispatch-only, schema/identity/plan validation); the reviewed lines no longer exist; now pinned by test_recovery_dispatch |
+| F12 | calibration_contract.py:85 | — | FIXED `d8281e9` | `_num` guard rejects NaN/inf/bool before all arithmetic |
+| F13 | merge_batch_runs.py:129 | — | FIXED `a3cbd04` + dispositioned | non-numeric shard id now fails closed (was mid-audit crash). Schedule-index source: the shard-math equality is retained — state-space analysis shows the proposed "recorded values + containment + global coverage" accepts exactly the same PASSED merges (math blocks partition the schedule; shard ids disjoint; any short block leaves holes the coverage check rejects) |
+| F14 | derive_canonical_environment.py:74 | Major | FIXED `a3cbd04` | duplicate schedule_index rejected before set collapse (each slot recorded exactly once) |
+| F15 | derive_canonical_environment.py:190 | Major | FIXED `a3cbd04` | `--write` only ADDS missing fields; disagreeing committed fields report CONFLICT and leave the manifest unchanged |
+| F16 | power_analysis_v2.py:580 | Major | FIXED `5fb04d0` | screening games must record the expected opponent (the label's pool key — verified against real committed evidence) in either color order |
+| F17 | rating_estimator.py:342 | Major | FIXED `cd95efb` | opening-set agreement validated on ALL input anchors before exclusions; three fixtures aligned (old suite passed with mixed suites exactly because of the gap) |
+| F18 | rating_estimator.py:772 | Major | FIXED `cd95efb` | joint gate set (boundary+saturation exclusions in EITHER batch) computed BEFORE estimates; same set feeds both batches + combine |
+| F19 | verify_evidence.py:577 | Major | FIXED `a3cbd04` | `verify_reconstructed_merge`: canonical rows must BE the runs' counted records; digests alone proved self-consistency only; changed/missing/additional rows rejected |
+| F20 | test_recovery_dispatch.py:40 | — | FIXED `546e5ca` | dispatch design asserted to be rating-240-v1; other designs refused |
+| F21 | replay_verify.py:227 | — | FIXED `d8281e9` | non-finite clock readings rejected before comparison |
+| F22 | replay_verify.py:143 | Major | FIXED `d8281e9` | moves past a rules end (75-move/fivefold; claimable threefold/50-move) rejected as fabricated continuation |
+| F23 | replay_verify.py:265 | Major | FIXED `d8281e9` | non-boolean `counted` fails verification |
+| F24 | test_king_danger_probe.py:54 | — | FIXED `5fb04d0` | shared `side_to_move_sign` helper; black-to-move score pinned through production logic |
+| F25 | src/eval.rs:489 | — | DECLINED | behavior change to shipped evaluation; per standing policy needs its own measurement protocol, not a drive-by fix |
+| F26 | rating_estimator.py:937 | — | FIXED `cd95efb` | all-excluded batch reports "no estimate available" and exits 1 instead of crashing |
+| inline-1 | score_summary_overview.py | Minor | DISPOSITIONED — cosmetic alias | wrapper delegates to score_summary.py; naming only, no behavior risk |
+| inline-2 | text_windows_zip.py | Minor | DISPOSITIONED — no action | stdlib-only script; any interpreter suffices; ci.yml's 3.11 build is unrelated |
+| session | match.py / relative_benchmark.py (FLAWLESS_EVAL_WEIGHTS) | Major (session audit) | FIXED `cd83ae9` | effective per-engine weights recorded in match records; relative_benchmark pins identity weights and records runner provenance |
+
+### Verified battery on `5fb04d0` (2026-12-05, rustc 1.100.1 `20ddd0171`, python-chess 1.11.2)
+
+* `cargo fmt --all --check` — clean; release Clippy `--all-targets --all-features -D warnings` — clean
+* `cargo test --release --locked` — **328 passed / 0 failed**
+* Python suites — **42/42 green** (incl. test_rating_estimator 120, test_match 146,
+  test_relative_benchmark 148, test_workflow_concurrency 213, test_workflow_injection 241,
+  test_evidence_bytes 185, test_run_table 127, test_merge_identity, test_merge_batch_runs,
+  test_king_danger_probe 46)
+* `flawless bench` — **`cb367fdefc74746e` / 27,295,392 nodes** (exact recorded identity)
+* `perft_oracle.py --check 5` — **4,865,609 = MATCH**
+* `kpk_dump | kpk_verify.py` — **662,704 / 0 / 0** (missing 0, spurious 0, mismatches 0)
+* Hosted CI on `5fb04d0`: ci.yml + anchor-verify.yml triggered by the code-touching push — see
+  run links in the PR; anchor-verify's deep jobs RUN under the fixed gate (a code-touching
+  update sets `run=true`; the previous deliberate-verify gap that skipped deep jobs on
+  `c1baca8` is closed by `297d040`).
+
+### Open owner decisions (unchanged; recorded, not decided)
+
+1. **Integration path A/B/C.** (A) restore/merge PR #10 then retarget #11; (B) retarget PR #11
+   to `main` and merge as one integration PR; (C) fresh integration PR from the stack.
+   _Recommendation for the owner to accept or reject: **B** — PR #11's base IS the PR #10
+   head, so all of PR #10's content already sits in its history (nothing to restore in A);
+   the stack verifies green as a unit with full incremental review history preserved (no
+   force-push, no new PR); C re-derives identical content while losing that history.
+   PR #10 closure left no gaps: `f3aedd7` sound (300-FEN totals invariance, bench unchanged),
+   `ced0fc2` docs-only._
+2. **ENGINE-8 identity** `cb367fdefc74746e` — ratify the existing identity or require a fresh
+   verification run. The signature is reproduced exactly on `5fb04d0`; ENGINE-10
+   (`308a3d4`) is unaffected either way.
+3. **Outpost fix** — keep or revert (`docs/LEGACY_PR_LEDGER_2026-12-02.md` L115-116).
+4. **Independent review vs explicit waiver** — 11 commits (`bed9eab..c1baba8`) and `f3aedd7`
+   had no independent review before closure; CodeRabbit quota reached on PR #10; the seven
+   triage commits above are mine (self-review only, not independent). CodeRabbit on the PR #11
+   head was attempted and its result is recorded in the PR.
+5. **Main branch-protection policy** — `main` is `protected:false` with no rulesets; whether to
+   enable protection before any integration merge is an owner policy call.
+6. _(non-owner, scheduled)_ F10 multi-wave dispatch for `rating-360-v1` as an explicit protocol
+   change; `refresh_run_table.py` BRANCH-constant debt.
+
+**Verdict scope (unchanged):** content is CODE-READY and now fully triaged; it becomes
+INTEGRATION-READY only when the owner picks a path and rules on review/waiver, and
+MERGE-READY only when the battery above is re-confirmed on the exact integration head. No
+strength or absolute-rating claim is made; the documented rating-gate FAIL is policy, not a
+merge blocker.
