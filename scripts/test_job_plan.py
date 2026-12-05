@@ -171,7 +171,35 @@ if "games_per_job" in dispatch:
     check(dispatch["games_per_job"] == job_plan.games_per_job(),
           "committed dispatch games_per_job equals the derived value")
 else:
-    check(True, "committed revision-81 marker predates games_per_job and is refused by the gate")
+    # The committed dispatch predates the execution partition (revision-81
+    # marker). The confirmatory gate — the exact function rating-run executes
+    # (job_plan.confirmatory_jobs_or_refuse) — must refuse it, never silently
+    # run it: this is the regression test for the vacuous pre-fix assertion
+    # that only *claimed* the gate would refuse.
+    try:
+        job_plan.confirmatory_jobs_or_refuse(dispatch, schedule_len=240)
+        check(False, "the committed revision-81 dispatch must be refused (no games_per_job)")
+    except ValueError:
+        check(True, "the committed revision-81 dispatch is refused by the confirmatory gate")
+
+# The gate accepts exactly the derived partition and refuses every mismatch.
+good = {"shard_count": 1, "shard_indices": [0],
+        "games_per_job": job_plan.games_per_job(),
+        "job_timeout_minutes": job_plan.JOB_TIMEOUT_MINUTES,
+        "job_count": 2}
+check(len(job_plan.confirmatory_jobs_or_refuse(good, schedule_len=2)) == 2,
+      "a dispatch carrying exactly the derived partition is planned")
+for key, value, why in (
+        ("games_per_job", 99, "a wrong games_per_job"),
+        ("job_timeout_minutes", 99, "a wrong job_timeout_minutes"),
+        ("job_count", 5, "a wrong job_count"),
+):
+    bad = dict(good, **{key: value})
+    try:
+        job_plan.confirmatory_jobs_or_refuse(bad, schedule_len=2)
+        check(False, f"{why} must be refused by the confirmatory gate")
+    except ValueError:
+        check(True, f"{why} is refused by the confirmatory gate")
 
 with tempfile.TemporaryDirectory() as tmp:
     out = os.path.join(tmp, "dispatch.json")

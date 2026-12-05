@@ -150,3 +150,30 @@ def plan_for_dispatch(cfg: dict, *, schedule_len: int, per_job: int) -> list[dic
             raise ValueError("shard_count is required to derive shard slices")
         slots = {int(s): slice_for_shard(schedule_len, count, int(s)) for s in shards}
     return plan_jobs(slots, per_job)
+
+
+def confirmatory_jobs_or_refuse(cfg: dict, *, schedule_len: int) -> list[dict]:
+    """Confirmatory execution gate: plan the job list and refuse unless the
+    dispatch carries exactly the derived execution partition.
+
+    Fails closed with ValueError on every mismatch, including a dispatch that
+    predates the partition fields (the revision-81 marker): those must be
+    regenerated, never silently run. The rating-run workflow and
+    scripts/test_job_plan.py both call this exact function, so the gate cannot
+    drift from the tests that claim to exercise it."""
+    if JOB_TIMEOUT_MINUTES > HOSTED_JOB_LIMIT_MINUTES:
+        raise ValueError("shard job timeout exceeds the hosted 360-minute limit")
+    per_job = games_per_job()
+    if cfg.get("games_per_job") != per_job:
+        raise ValueError(
+            f"games_per_job {cfg.get('games_per_job')!r} != derived {per_job}; "
+            "regenerate the dispatch")
+    if cfg.get("job_timeout_minutes") != JOB_TIMEOUT_MINUTES:
+        raise ValueError("job_timeout_minutes differs from the derived shard timeout")
+    try:
+        jobs = plan_for_dispatch(cfg, schedule_len=schedule_len, per_job=per_job)
+    except ValueError as exc:
+        raise ValueError(f"execution plan refused: {exc}") from exc
+    if cfg.get("job_count") != len(jobs):
+        raise ValueError(f"job_count {cfg.get('job_count')!r} != planned {len(jobs)}")
+    return jobs
