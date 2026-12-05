@@ -52,6 +52,19 @@ except ImportError:  # pragma: no cover - CI installs pyyaml alongside chess
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 
+
+def workflow_files() -> list[pathlib.Path]:
+    """Every workflow file regardless of extension.
+
+    A `.yaml` workflow is still a workflow: the three shared scans below must
+    cover it (the previous `glob("*.yml")` calls in each suite silently skipped
+    such a file).
+    """
+    return sorted(
+        p for p in WORKFLOWS.iterdir()
+        if p.is_file() and p.suffix in (".yml", ".yaml")
+    )
+
 # DOTALL: an expression may span lines, and `.` must match the newline inside it.
 EXPRESSION_RE = re.compile(r"\$\{\{.*?\}\}", re.DOTALL)
 
@@ -96,7 +109,7 @@ def run_bodies(workflow: dict) -> list[tuple[str, str]]:
 
 def test_no_expression_is_interpolated_into_a_run_body() -> None:
     """The core invariant: `run:` bodies contain no `${{ ... }}`."""
-    for path in sorted(WORKFLOWS.glob("*.yml")):
+    for path in workflow_files():
         workflow = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         for label, script in run_bodies(workflow):
             hits = EXPRESSION_RE.findall(script)
@@ -167,7 +180,7 @@ def test_every_run_body_is_valid_bash() -> None:
               f"(rc={control_rc}, {control_msg[:120]!r}); "
               f"skipping the run-body bash syntax check on this platform")
         return
-    for path in sorted(WORKFLOWS.glob("*.yml")):
+    for path in workflow_files():
         workflow = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         for label, script in run_bodies(workflow):
             # Placeholder substitution keeps the syntax check meaningful even
@@ -229,7 +242,7 @@ def test_untrusted_inputs_are_validated_before_use() -> None:
 
 def test_workflows_parse_and_declare_a_concurrency_policy() -> None:
     """Every workflow parses, and no workflow lost its concurrency class."""
-    for path in sorted(WORKFLOWS.glob("*.yml")):
+    for path in workflow_files():
         try:
             yaml.safe_load(path.read_text(encoding="utf-8"))
             ok = True
@@ -247,11 +260,53 @@ def test_workflows_parse_and_declare_a_concurrency_policy() -> None:
         )
 
 
+def test_verification_workflows_do_not_skip_or_poison() -> None:
+    """Regression pins for review findings 2026-12-02 on the verification paths:
+    F4 — the anchor gate must inspect the whole PR update, not the top commit
+    (a code commit behind a docs-only top commit must not skip verification);
+    F7 — the parallel-validation marker print must stay out of $GITHUB_ENV;
+    F8 — the analyzer must be fed the {root}/{arm} layout it reads."""
+    anchor = (WORKFLOWS / "anchor-verify.yml").read_text(encoding="utf-8")
+    check(
+        "HEAD~1 HEAD" not in anchor,
+        "anchor-verify gate must not decide from the top commit alone (HEAD~1 HEAD)",
+    )
+    check(
+        "actions/workflows/anchor-verify.yml/runs" in anchor and "merge-base" in anchor,
+        "anchor-verify gate must diff the PR update range (previous-run head / merge base)",
+    )
+    mpv = (WORKFLOWS / "match-parallel-validation.yml").read_text(encoding="utf-8")
+    check(
+        'print("marker:", json.dumps(m), file=sys.stderr)' in mpv,
+        "match-parallel-validation marker print must go to stderr (GITHUB_ENV poison)",
+    )
+    check(
+        'ln -sfn "/tmp/study-$a" "/tmp/$a"' in mpv,
+        "match-parallel-validation must present the {root}/{arm} layout to the analyzer",
+    )
+
+
+def test_workflow_files_covers_yaml_extension() -> None:
+    """Regression (review finding 2026-12-02): a `.yaml` workflow file must be
+    scanned by every suite. The previous per-suite `glob("*.yml")` skipped it."""
+    canary = WORKFLOWS / "zz-injection-canary.yaml"
+    try:
+        canary.write_text("jobs: {}\n", encoding="utf-8")
+        check(
+            canary in workflow_files(),
+            "workflow_files() must pick up .yaml workflow files (canary not scanned)",
+        )
+    finally:
+        canary.unlink(missing_ok=True)
+
+
 def main() -> int:
     test_no_expression_is_interpolated_into_a_run_body()
     test_every_run_body_is_valid_bash()
     test_untrusted_inputs_are_validated_before_use()
     test_workflows_parse_and_declare_a_concurrency_policy()
+    test_verification_workflows_do_not_skip_or_poison()
+    test_workflow_files_covers_yaml_extension()
     print(f"workflow injection checks: {PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
 

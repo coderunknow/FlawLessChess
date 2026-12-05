@@ -168,7 +168,11 @@ jobs:
                                    ("parallel_games", "PAR"), ("engine_ref", "ENGINE_REF")):
                   if k_src in m:
                       p[k_dst] = str(m[k_src])
-              print("marker:", json.dumps(m))
+              # stderr: stdout is teed into $GITHUB_ENV, and a `marker: {...}`
+              # line there would poison it (invalid NAME=value -> env parse
+              # failure or a bogus `marker:` value).
+              import sys
+              print("marker:", json.dumps(m), file=sys.stderr)
           for k, v in p.items():
               print(f"{k}={v}")
           PY
@@ -300,6 +304,14 @@ jobs:
       - name: Analyze (committed analyzer; pre-registered gates)
         run: |
           set -uo pipefail
+          # The committed analyzer expects {root}/{arm}/out/... but run_arm writes
+          # /tmp/study-{arm}. Normalize the layout the analyzer reads (symlink the
+          # arm dirs at /tmp/<arm>) so the analysis CAN succeed and the walk in
+          # load_arm is exactly the producing dirs; absent arms still fail closed
+          # as "not present at /tmp/<arm>/out/summary.json".
+          for a in serial-clock parallel-clock serial-movetime parallel-movetime; do
+            ln -sfn "/tmp/study-$a" "/tmp/$a"
+          done
           # Surface the analyzer's verdict even (especially) when it fails:
           # annotations are the API-readable channel.
           python3 scripts/analyze_match_parallel_study.py /tmp > /tmp/study-summary-run.txt 2>&1
