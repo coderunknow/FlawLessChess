@@ -192,10 +192,8 @@ impl Histories {
     /// continuation/capture entries age symmetrically). Keeps knowledge from a
     /// previous `go` from dominating a fresh search without discarding it.
     pub fn decay(&mut self) {
-        for side in 0..2 {
-            for v in self.butterfly[side].iter_mut() {
-                *v /= 2;
-            }
+        for v in self.butterfly.iter_mut().flatten() {
+            *v /= 2;
         }
         for v in self.cont.iter_mut() {
             *v /= 2;

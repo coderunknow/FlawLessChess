@@ -1530,8 +1530,7 @@ impl<'a> Searcher<'a> {
         let quiet_layers_active = queen_flight_mode || threat_mode;
         let mut quiet_mates: Vec<Move> = Vec::new();
         if !in_chk && quiet_layers_active {
-            for i in 0..moves.len {
-                let m = moves.moves[i];
+            for &m in &moves.moves[..moves.len] {
                 if is_capture(pos, m) || m.promo != PROMO_NONE {
                     continue;
                 }
@@ -1576,8 +1575,7 @@ impl<'a> Searcher<'a> {
         }
         self.order_and_score(pos, &mut moves, None, ply as usize, None);
 
-        for i in 0..moves.len {
-            let m = moves.moves[i];
+        for &m in &moves.moves[..moves.len] {
             // SEE is ordering-only; its approximate exchange model never prunes tactical captures.
             // A quiet threat is kept for its tactical purpose, not for material. Exempt it from
             // the delta test, which would otherwise prune it by its zero material gain.
@@ -2454,8 +2452,7 @@ mod queen_trap_tests {
     fn legal_uci(fen: &str, u: &str) -> crate::types::Move {
         let mut pos = position(fen);
         let legal = crate::movegen::generate_legal(&mut pos);
-        for i in 0..legal.len {
-            let m = legal.moves[i];
+        for &m in &legal.moves[..legal.len] {
             if m.to_string() == u {
                 return m;
             }
@@ -2501,8 +2498,7 @@ mod queen_trap_tests {
             let mut pos = position(fen);
             let legal = crate::movegen::generate_legal(&mut pos);
             let mut scored: Vec<(String, i32)> = Vec::new();
-            for i in 0..legal.len {
-                let m = legal.moves[i];
+            for &m in &legal.moves[..legal.len] {
                 let r = run_root_moves(fen, 8, vec![m]);
                 scored.push((m.to_string(), r));
             }
