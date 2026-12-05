@@ -1007,6 +1007,46 @@ def test_module_masks_are_compared_by_effective_configuration() -> None:
 
 
 
+def test_registry_vocabularies_are_synchronized() -> None:
+    """The Rust registry (src/ablation.rs) and the Python vocabulary
+    (scripts/module_spec.py) must name the SAME terms — in both directions.
+    A Rust-only entry is a no-op ablation the harness would still record
+    (the `history_lmr` zombie removed on 2026-12-05); a Python-only entry
+    fails closed in the harness but not in the engine. Neither is allowed.
+    """
+    import re
+
+    from module_spec import ABLATION_VOCABULARY, MODULE_VOCABULARY  # noqa: WPS433
+
+    src = (rb.ROOT / "src" / "ablation.rs").read_text(encoding="utf-8")
+
+    def rust_array(const_name: str):
+        m = re.search(
+            rf"pub const {const_name}: \[&str; \d+\] = \[(.*?)\];", src, re.DOTALL
+        )
+        check(m is not None, f"src/ablation.rs still defines {const_name}")
+        return tuple(re.findall(r'"([^"]+)"', m.group(1))) if m else ()
+
+    rust_terms = rust_array("TERMS")
+    rust_modules = rust_array("MODULE_TERMS")
+    check(
+        len(rust_terms) == len(set(rust_terms)),
+        "the Rust ablation registry has no duplicate terms",
+    )
+    check(
+        set(rust_terms) == set(ABLATION_VOCABULARY),
+        f"ablation vocabulary drift: rust={sorted(rust_terms)} python={sorted(ABLATION_VOCABULARY)}",
+    )
+    check(
+        set(rust_modules) == set(MODULE_VOCABULARY),
+        f"module vocabulary drift: rust={sorted(rust_modules)} python={sorted(MODULE_VOCABULARY)}",
+    )
+    check(
+        "history_lmr" not in rust_terms,
+        "the reverted history_lmr behaviour must not reappear in the registry",
+    )
+
+
 def test_baseline_ablate_runs_one_binary_on_the_ablation_axis() -> None:
     """End to end: ONE binary, candidate unmasked vs baseline ablated.
 
@@ -1431,6 +1471,7 @@ def main() -> int:
     test_module_masks_are_compared_by_effective_configuration()
     test_same_commit_refuses_identical_active_configurations()
     test_same_commit_refuses_ablation_of_a_disabled_module()
+    test_registry_vocabularies_are_synchronized()
     test_pinned_baseline_refuses_an_ablation_mask()
     test_baseline_ablate_runs_one_binary_on_the_ablation_axis()
     test_candidate_ablate_option_validates_and_fails_closed()

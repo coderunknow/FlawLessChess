@@ -16,8 +16,15 @@
 
 use std::sync::OnceLock;
 
-/// Term names understood by the switch. Keep in sync with `docs/ABLATIONS.md`.
-pub const TERMS: [&str; 13] = [
+/// Term names understood by the switch. Keep in sync with `docs/ABLATIONS.md`
+/// and `scripts/module_spec.py` (a synchronization regression test pins both).
+///
+/// Registry history: `history_lmr` was removed on 2026-12-05 — the behaviour it
+/// switched (the history-aware LMR refinement) was reverted after protocol 4
+/// came back INCONCLUSIVE (commit 462bd65), so the entry had become a no-op
+/// term: ablating it measured nothing while the harness recorded an ablation.
+/// The historical protocol records are unchanged.
+pub const TERMS: [&str; 12] = [
     "space",
     "counter_move",
     "outpost",
@@ -30,7 +37,6 @@ pub const TERMS: [&str; 13] = [
     "king_attack",
     "continuation_history",
     "capture_history",
-    "history_lmr",
 ];
 
 /// Mask bit for the `space` evaluation term.
@@ -70,10 +76,6 @@ pub const CONTINUATION_HISTORY: u32 = 1 << 10;
 /// refinement inside the SEE bands and its updates. When set, nothing is
 /// recorded and captures order by SEE alone.
 pub const CAPTURE_HISTORY: u32 = 1 << 11;
-/// Mask bit for the history-aware LMR refinement: a bounded ±1 ply adjustment
-/// of the log-log reduction by the move's quiet history score at order time.
-/// When set, reductions use the plain log-log table only.
-pub const HISTORY_LMR: u32 = 1 << 12;
 
 /// Maps a term name to its mask bit. Unknown names map to `0`, i.e. they disable nothing.
 pub fn term_bit(name: &str) -> u32 {
@@ -90,7 +92,6 @@ pub fn term_bit(name: &str) -> u32 {
         "king_attack" => KING_ATTACK,
         "continuation_history" => CONTINUATION_HISTORY,
         "capture_history" => CAPTURE_HISTORY,
-        "history_lmr" => HISTORY_LMR,
         _ => 0,
     }
 }
@@ -384,6 +385,41 @@ mod tests {
         assert!(disabled_in("space,counter_move", "space"));
         assert!(disabled_in("space,counter_move", "counter_move"));
         assert!(!disabled_in("space,counter_move", "outpost"));
+    }
+
+    /// Regression (2026-12-05): every ACTIVE registry term must have a live
+    /// consumer outside this module. `history_lmr` lingered as a no-op after its
+    /// behaviour was reverted (protocol 4, commit 462bd65): ablating it measured
+    /// nothing while the harness recorded an ablation. The registry may only
+    /// list terms whose switch the engine actually consults.
+    #[test]
+    fn registry_terms_have_live_consumers() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut sources: Vec<String> = Vec::new();
+        for entry in std::fs::read_dir(&root).expect("src directory") {
+            let path = entry.expect("dir entry").path();
+            let is_rust = path.extension().map_or(false, |e| e == "rs");
+            let is_self = path.file_name().map_or(false, |n| n == "ablation.rs");
+            if is_rust && !is_self {
+                sources.push(std::fs::read_to_string(&path).expect("read source"));
+            }
+        }
+        assert!(!sources.is_empty(), "the crate has sources besides ablation.rs");
+        for name in TERMS {
+            let needle = name.to_uppercase();
+            let live = sources.iter().any(|src| {
+                src.match_indices(&needle).any(|(at, hit)| {
+                    let before = at.checked_sub(1).map(|i| src.as_bytes()[i]);
+                    let after = src.as_bytes().get(at + hit.len()).copied();
+                    let boundary = |b: u8| !b.is_ascii_alphanumeric() && b != b'_';
+                    before.map_or(true, boundary) && after.map_or(true, boundary)
+                })
+            });
+            assert!(
+                live,
+                "registry term {name:?} has no live consumer outside ablation.rs:                  ablating it would be a no-op (unsupported registry entry)"
+            );
+        }
     }
 
     #[test]

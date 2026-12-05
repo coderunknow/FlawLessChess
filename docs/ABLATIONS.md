@@ -44,6 +44,14 @@ FLAWLESS_ABLATE=space,outpost,typo ./target/release/flawless uci
 | `continuation_history` | Continuation history is neither recorded nor used for quiet-move order (the previous move's context is ignored). | `src/history.rs`, `src/search.rs` |
 | `capture_history` | Capture history is neither recorded nor used; captures order by SEE alone inside their bands. | `src/history.rs`, `src/search.rs` |
 
+Registry note (2026-12-05): `history_lmr` is **removed** from the registry. The
+behaviour it switched (the history-aware LMR refinement) was reverted after protocol 4
+came back INCONCLUSIVE (commit `462bd65`), leaving the entry a no-op: ablating it
+measured nothing while the harness recorded an ablation. Historical protocol-4
+records (PREREGISTRATION.md, benches/evidence) are unchanged. A regression now
+requires every registry term to have a live consumer and the Rust/Python
+vocabularies to match.
+
 Unknown or empty names are ignored **by the engine**: a typo can never silently disable a
 different term. The shipped default (variable unset) disables nothing. The benchmark harness
 (`scripts/relative_benchmark.py`) is stricter on purpose: its `--candidate-ablate` option
