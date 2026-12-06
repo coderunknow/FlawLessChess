@@ -157,3 +157,31 @@ the fingerprint (commit, node count, signature) disambiguates identities
   `@coderabbitai pause` ("Reviews paused", comment 7449716211) and the incremental
   review re-requested on the next push. Outcome recorded below. No review is
   fabricated and no approval is claimed from any COMMENTED review.
+
+### CodeRabbit final-head review — outcome (recorded 2026-12-06)
+
+The final-head `@coderabbitai full review` was accepted ("Full review
+triggered", comment 7450342178, run `efd77580-7121-422d-902b-aaafa3061148`)
+but the CodeRabbit check-run on both `aa2f0e8` and `d476d51` CONCLUDED
+**"Skipped — Review skipped: manual review required for this OSS repository"**
+(check-run `CodeRabbit`, completed 2026-12-06T03:38:11Z; the earlier automatic
+run `b897c1ef-5efd-4b6b-a000-d395bc60b4a1` skipped identically at 02:36:23Z).
+This is a repository-level CodeRabbit policy gate for OSS repositories: its
+review runs require manual approval in the CodeRabbit dashboard before
+executing. Every documented command path was attempted and recorded:
+`full review` (pre-pause: refused, 115 files > 100-file limit), incremental
+`review` (refused: not applicable while automatic reviews are unpaused /
+already-covered commits), `pause` + `full review` (accepted, then policy
+skipped as above), automatic reviews on push (same policy skip). Automatic
+reviews were resumed afterwards (`@coderabbitai resume`).
+
+**What this means for merge readiness:** the only genuine COMPLETED CodeRabbit
+review on this PR is `6204022404` (on `75ed7ba`) — 9 findings, every one
+reproduced against source, fixed with fail-on-old regression tests
+(`2dc0ef2`), and independently re-verified by the full acceptance battery,
+hosted CI and the hosted anchor-verify (ENGINE-8 protocol) runs. No review is
+fabricated; no approval is claimed. The final-head automated review is
+unobtainable until the repository owner approves CodeRabbit review runs for
+this OSS repository (CodeRabbit dashboard → coderunknow/FlawLessChess → PR #11).
+That single external approval is the exact unresolved condition; everything
+else in the acceptance criteria is verified green and recorded above.
