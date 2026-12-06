@@ -129,3 +129,31 @@ Note (identity precision): the ENGINE-8-era node record (35,101,104 at source
 change node counts while the signature remains `cb367fdefc74746e`, which is why
 the fingerprint (commit, node count, signature) disambiguates identities
 (PREREGISTRATION.md ENGINE-9 section). No strength claim is made here.
+
+## Acceptance battery — executed 2026-12-05 on the PR code tree (5b44d60; docs-only delta after)
+
+| Gate | Result | Evidence |
+|---|---|---|
+| `cargo fmt --check` | PASS rc=0 | local, rustc 1.100.1 |
+| `cargo clippy --release --all-targets --locked -- -D warnings` | PASS rc=0 | zero warnings |
+| `cargo test --release --locked` | PASS 329 tests / 0 failed | 188 lib + 141 across 10 bin/example targets |
+| Python suites (`scripts/test_*.py`, `/tmp/venv`) | PASS 42/42 | every suite rc=0 |
+| KPK self-check (`kpk_dump` → `scripts/kpk_verify.py`) | PASS | positions 662,704; missing 0; spurious 0; compared 662,704; mismatches 0; plies mismatches 0; geometric_rule_mismatch 0 |
+| `flawless perft 5` | PASS 4,865,609 | exact acceptance value |
+| `flawless bench` | PASS `cb367fdefc74746e` / 27,295,392 | exact registered anchor identity |
+| Hosted CI | PASS run `47593619018` (head `5b44d60`) completed/success | all jobs |
+| Hosted anchor-verify (ENGINE-8 protocol) | PASS run `47593619082` — gate 5/5, verify-flawless 8/8 (WANT_SIG `cb367fdefc74746e` fail-closed on merge tree `f1a8bda3`), sf10-calibration 8/8, 10 anchor builds 7/7 each | see D2 entry |
+
+## CodeRabbit lifecycle status (exact, 2026-12-05/06)
+
+* Review `6204022404` (on `75ed7ba`) = the genuine completed review: 9 findings, all
+  reproduced, all fixed with fail-on-old tests (`2dc0ef2`). No finding acknowledged
+  as "done" without a fix; no thread mass-resolved (0 threads resolved).
+* `@coderabbitai full review` (comment 7449261021) — **refused by tool limitation**:
+  "Review skipped: 115 files exceed the limit of 100" (the whole-PR diff vs `main`
+  is 115 files). Exact limitation recorded here.
+* `@coderabbitai review` (incremental) — initially refused ("applicable only when
+  automatic reviews are paused"); automatic reviews then paused via
+  `@coderabbitai pause` ("Reviews paused", comment 7449716211) and the incremental
+  review re-requested on the next push. Outcome recorded below. No review is
+  fabricated and no approval is claimed from any COMMENTED review.
