@@ -1,0 +1,1103 @@
+{
+ "engine": "target/release/flawless uci",
+ "depths": [
+  8,
+  10,
+  12,
+  14
+ ],
+ "results": [
+  {
+   "id": "topple-0.1.1-e4-ply40",
+   "fen": "3rr3/pb1Q1pk1/1p5p/2pPq1p1/1n6/2N1P2P/PP3PP1/1B1RR1K1 w - - 1 21",
+   "played_move": "d7b7",
+   "trap_reply": "Re7",
+   "depths": {
+    "8": {
+     "best_move": "d7b7",
+     "score_cp": 208,
+     "score_mate": null,
+     "reached_depth": 8,
+     "nodes": 40210,
+     "seconds": 0.2,
+     "pv": [
+      "d7b7",
+      "e8e7",
+      "b7e7",
+      "e5e7",
+      "a2a3",
+      "b4a6",
+      "b1f5",
+      "a6c7"
+     ],
+     "is_played_move": true
+    },
+    "10": {
+     "best_move": "d7b7",
+     "score_cp": 199,
+     "score_mate": null,
+     "reached_depth": 10,
+     "nodes": 118243,
+     "seconds": 0.3,
+     "pv": [
+      "d7b7",
+      "e8e7",
+      "b7e7",
+      "e5e7",
+      "a2a3",
+      "b4a6",
+      "d1d2",
+      "e7e5"
+     ],
+     "is_played_move": true
+    },
+    "12": {
+     "best_move": "d7b7",
+     "score_cp": 200,
+     "score_mate": null,
+     "reached_depth": 12,
+     "nodes": 277898,
+     "seconds": 0.6,
+     "pv": [
+      "d7b7",
+      "e8e7",
+      "b7e7",
+      "e5e7",
+      "a2a3",
+      "b4a6",
+      "b1f5",
+      "e7e5"
+     ],
+     "is_played_move": true
+    },
+    "14": {
+     "best_move": "d7b7",
+     "score_cp": 190,
+     "score_mate": null,
+     "reached_depth": 14,
+     "nodes": 530693,
+     "seconds": 1.0,
+     "pv": [
+      "d7b7",
+      "e8e7",
+      "b7e7",
+      "e5e7",
+      "a2a3",
+      "b4a6",
+      "b1d3",
+      "a6c7"
+     ],
+     "is_played_move": true
+    }
+   }
+  },
+  {
+   "id": "topple-0.1.1-e4-ply34",
+   "fen": "r3r1k1/pp3ppp/1qbb4/2nQP3/8/3P1N1P/PPPB2P1/1R1K1B1R w - - 1 18",
+   "played_move": "d5d6",
+   "trap_reply": "Rad8",
+   "depths": {
+    "8": {
+     "best_move": "d5d6",
+     "score_cp": 180,
+     "score_mate": null,
+     "reached_depth": 8,
+     "nodes": 135625,
+     "seconds": 0.3,
+     "pv": [
+      "d5d6",
+      "a8d8",
+      "b2b4",
+      "c5e6",
+      "f3g5",
+      "d8d6",
+      "e5d6",
+      "b6d4"
+     ],
+     "is_played_move": true
+    },
+    "10": {
+     "best_move": "d5d6",
+     "score_cp": 138,
+     "score_mate": null,
+     "reached_depth": 10,
+     "nodes": 455563,
+     "seconds": 1.0,
+     "pv": [
+      "d5d6",
+      "a8d8",
+      "d2f4",
+      "d8d6",
+      "e5d6",
+      "c6f3",
+      "g2f3",
+      "b6c6"
+     ],
+     "is_played_move": true
+    },
+    "12": {
+     "best_move": "d5d6",
+     "score_cp": 120,
+     "score_mate": null,
+     "reached_depth": 12,
+     "nodes": 920688,
+     "seconds": 1.9,
+     "pv": [
+      "d5d6",
+      "a8d8",
+      "f3h4",
+      "d8d6",
+      "e5d6",
+      "c6d5",
+      "b2b4",
+      "c5d7"
+     ],
+     "is_played_move": true
+    },
+    "14": {
+     "best_move": "d5d6",
+     "score_cp": 61,
+     "score_mate": null,
+     "reached_depth": 14,
+     "nodes": 7464441,
+     "seconds": 15.1,
+     "pv": [
+      "d5d6",
+      "a8d8",
+      "f1e2",
+      "d8d6",
+      "e5d6",
+      "c6d5",
+      "d3d4",
+      "c5d7"
+     ],
+     "is_played_move": true
+    }
+   }
+  },
+  {
+   "id": "topple-0.1.1-e4-ply40",
+   "fen": "2k1r3/p4ppp/q1p1b3/3r4/1QnP4/2P2N2/P1PB2PP/2R3KR w - - 13 21",
+   "played_move": "c1e1",
+   "trap_reply": "Rb5",
+   "depths": {
+    "8": {
+     "best_move": "b4b1",
+     "score_cp": -112,
+     "score_mate": null,
+     "reached_depth": 8,
+     "nodes": 84564,
+     "seconds": 0.2,
+     "pv": [
+      "b4b1",
+      "d5b5",
+      "b1a1",
+      "c4d2",
+      "f3d2",
+      "a6a2",
+      "d2e4",
+      "a2a1"
+     ],
+     "is_played_move": false
+    },
+    "10": {
+     "best_move": "b4b1",
+     "score_cp": -98,
+     "score_mate": null,
+     "reached_depth": 10,
+     "nodes": 138736,
+     "seconds": 0.3,
+     "pv": [
+      "b4b1",
+      "d5b5",
+      "b1a1",
+      "c4d2",
+      "f3d2",
+      "a6a2",
+      "d2e4",
+      "a2a1"
+     ],
+     "is_played_move": false
+    },
+    "12": {
+     "best_move": "b4b1",
+     "score_cp": -83,
+     "score_mate": null,
+     "reached_depth": 12,
+     "nodes": 572167,
+     "seconds": 1.1,
+     "pv": [
+      "b4b1",
+      "d5b5",
+      "b1a1",
+      "c4d2",
+      "f3d2",
+      "a6a2",
+      "d2e4",
+      "c8c7"
+     ],
+     "is_played_move": false
+    },
+    "14": {
+     "best_move": "c1e1",
+     "score_cp": -126,
+     "score_mate": null,
+     "reached_depth": 14,
+     "nodes": 2417801,
+     "seconds": 4.7,
+     "pv": [
+      "c1e1",
+      "d5b5",
+      "b4c4",
+      "e6c4",
+      "e1e8",
+      "c8d7",
+      "e8e4",
+      "b5b1"
+     ],
+     "is_played_move": true
+    }
+   }
+  },
+  {
+   "id": "topple-0.2.1-e4-ply81",
+   "fen": "k1r5/1p3Q2/8/2qpB3/2b2P2/1P5P/6P1/2R4K b - - 0 41",
+   "played_move": "c5a3",
+   "trap_reply": "Ra1",
+   "depths": {
+    "8": {
+     "best_move": "c8f8",
+     "score_cp": 531,
+     "score_mate": null,
+     "reached_depth": 8,
+     "nodes": 59661,
+     "seconds": 0.1,
+     "pv": [
+      "c8f8",
+      "f7f8",
+      "c5f8",
+      "b3c4",
+      "a8a7",
+      "c4d5",
+      "f8f5",
+      "d5d6"
+     ],
+     "is_played_move": false
+    },
+    "10": {
+     "best_move": "c5a3",
+     "score_cp": 578,
+     "score_mate": null,
+     "reached_depth": 10,
+     "nodes": 290176,
+     "seconds": 0.5,
+     "pv": [
+      "c5a3",
+      "c1a1",
+      "a3a1",
+      "e5a1",
+      "c4b3",
+      "h1h2",
+      "b3c4",
+      "f4f5"
+     ],
+     "is_played_move": true
+    },
+    "12": {
+     "best_move": "c5a3",
+     "score_cp": 612,
+     "score_mate": null,
+     "reached_depth": 12,
+     "nodes": 346341,
+     "seconds": 0.5,
+     "pv": [
+      "c5a3",
+      "c1a1",
+      "a3a1",
+      "e5a1",
+      "c4b3",
+      "a1d4",
+      "b3c4",
+      "f4f5"
+     ],
+     "is_played_move": true
+    },
+    "14": {
+     "best_move": "c5a3",
+     "score_cp": 674,
+     "score_mate": null,
+     "reached_depth": 14,
+     "nodes": 1181406,
+     "seconds": 1.8,
+     "pv": [
+      "c5a3",
+      "c1a1",
+      "a3a1",
+      "e5a1",
+      "c4b3",
+      "a1d4",
+      "b3c4",
+      "f4f5"
+     ],
+     "is_played_move": true
+    }
+   }
+  },
+  {
+   "id": "topple-0.2.1-e4-ply30",
+   "fen": "r4rk1/1b3ppp/2nq1n2/p7/2p5/1QB1PN2/PP3PPP/R4RK1 w - - 0 16",
+   "played_move": "b3b7",
+   "trap_reply": "Rfb8",
+   "depths": {
+    "8": {
+     "best_move": "b3b7",
+     "score_cp": -9,
+     "score_mate": null,
+     "reached_depth": 8,
+     "nodes": 49792,
+     "seconds": 0.1,
+     "pv": [
+      "b3b7",
+      "f8b8",
+      "a1d1",
+      "f6d5",
+      "d1d5",
+      "d6d5",
+      "b7c7",
+      "a8a7"
+     ],
+     "is_played_move": true
+    },
+    "10": {
+     "best_move": "b3b7",
+     "score_cp": 3,
+     "score_mate": null,
+     "reached_depth": 10,
+     "nodes": 123440,
+     "seconds": 0.3,
+     "pv": [
+      "b3b7",
+      "f8b8",
+      "a1d1",
+      "f6d5",
+      "d1d5",
+      "d6d5",
+      "b7c7",
+      "b8e8"
+     ],
+     "is_played_move": true
+    },
+    "12": {
+     "best_move": "b3b7",
+     "score_cp": 22,
+     "score_mate": null,
+     "reached_depth": 12,
+     "nodes": 413863,
+     "seconds": 0.9,
+     "pv": [
+      "b3b7",
+      "f8b8",
+      "a1d1",
+      "f6d5",
+      "b7b8",
+      "a8b8",
+      "e3e4",
+      "b8b5"
+     ],
+     "is_played_move": true
+    },
+    "14": {
+     "best_move": "b3b7",
+     "score_cp": 35,
+     "score_mate": null,
+     "reached_depth": 14,
+     "nodes": 862207,
+     "seconds": 1.8,
+     "pv": [
+      "b3b7",
+      "f8b8",
+      "a1d1",
+      "f6d5",
+      "b7b8",
+      "a8b8",
+      "e3e4",
+      "b8b5"
+     ],
+     "is_played_move": true
+    }
+   }
+  },
+  {
+   "id": "akimbo-0.1.1-e4-ply63",
+   "fen": "5qkr/1p3p2/1N1p1PBp/1P6/4Q2P/6P1/R4P2/6K1 b - - 0 32",
+   "played_move": "f8b8",
+   "trap_reply": "Ra8",
+   "depths": {
+    "8": {
+     "best_move": "h8h7",
+     "score_cp": 1828,
+     "score_mate": null,
+     "reached_depth": 8,
+     "nodes": 129585,
+     "seconds": 0.2,
+     "pv": [
+      "h8h7",
+      "g6h7",
+      "g8h8",
+      "a2a8",
+      "f8a8",
+      "b6a8",
+      "h6h5",
+      "h7f5"
+     ],
+     "is_played_move": false
+    },
+    "10": {
+     "best_move": "h8h7",
+     "score_cp": 2021,
+     "score_mate": null,
+     "reached_depth": 10,
+     "nodes": 204724,
+     "seconds": 0.3,
+     "pv": [
+      "h8h7",
+      "g6h7",
+      "g8h8",
+      "a2a8",
+      "f8a8",
+      "b6a8",
+      "b7b6",
+      "a8b6"
+     ],
+     "is_played_move": false
+    },
+    "12": {
+     "best_move": "f8d8",
+     "score_cp": null,
+     "score_mate": 4,
+     "reached_depth": 12,
+     "nodes": 69894265,
+     "seconds": 99.8,
+     "pv": [
+      "f8d8",
+      "a2a8",
+      "d8a8",
+      "b6a8",
+      "f7g6",
+      "e4e8",
+      "g8h7",
+      "e8f7"
+     ],
+     "is_played_move": false
+    },
+    "14": {
+     "best_move": "f8d8",
+     "score_cp": null,
+     "score_mate": 4,
+     "reached_depth": 14,
+     "nodes": 111316813,
+     "seconds": 150.7,
+     "pv": [
+      "f8d8",
+      "a2a8",
+      "d8a8",
+      "b6a8",
+      "f7g6",
+      "e4e8",
+      "g8h7",
+      "e8f7"
+     ],
+     "is_played_move": false
+    }
+   }
+  },
+  {
+   "id": "topple-0.1.1-e4b-ply45",
+   "fen": "r4r2/pb2Nkp1/2p2pB1/1p2q1p1/8/5P2/PP1B1K2/2R3QR b - - 3 23",
+   "played_move": "f7e7",
+   "trap_reply": "Re1",
+   "depths": {
+    "8": {
+     "best_move": "f7e7",
+     "score_cp": 583,
+     "score_mate": null,
+     "reached_depth": 8,
+     "nodes": 211670,
+     "seconds": 0.4,
+     "pv": [
+      "f7e7",
+      "c1e1",
+      "e5e1",
+      "g1e1",
+      "e7d6",
+      "h1h7",
+      "f8g8",
+      "g6f7"
+     ],
+     "is_played_move": true
+    },
+    "10": {
+     "best_move": "f7e7",
+     "score_cp": 596,
+     "score_mate": null,
+     "reached_depth": 10,
+     "nodes": 521613,
+     "seconds": 1.0,
+     "pv": [
+      "f7e7",
+      "c1e1",
+      "e7d6",
+      "e1e5",
+      "f6e5",
+      "g1g5",
+      "c6c5",
+      "g6f5"
+     ],
+     "is_played_move": true
+    },
+    "12": {
+     "best_move": "f7e7",
+     "score_cp": 616,
+     "score_mate": null,
+     "reached_depth": 12,
+     "nodes": 1815653,
+     "seconds": 3.6,
+     "pv": [
+      "f7e7",
+      "c1e1",
+      "e7d6",
+      "e1e5",
+      "f6e5",
+      "g1g5",
+      "c6c5",
+      "h1e1"
+     ],
+     "is_played_move": true
+    },
+    "14": {
+     "best_move": "f7e7",
+     "score_cp": 726,
+     "score_mate": null,
+     "reached_depth": 14,
+     "nodes": 22232171,
+     "seconds": 45.9,
+     "pv": [
+      "f7e7",
+      "c1e1",
+      "c6c5",
+      "e1e5",
+      "f6e5",
+      "g1g5",
+      "e7d6",
+      "g6f5"
+     ],
+     "is_played_move": true
+    }
+   }
+  },
+  {
+   "id": "topple-0.1.1-e4b-ply76",
+   "fen": "6r1/1k5p/1pp4r/p2bp3/Q3p1p1/P2P3q/1P1RNP1P/6KR w - - 0 39",
+   "played_move": "d3e4",
+   "trap_reply": "Bb3",
+   "depths": {
+    "8": {
+     "best_move": "e2c3",
+     "score_cp": -591,
+     "score_mate": null,
+     "reached_depth": 8,
+     "nodes": 65686,
+     "seconds": 0.1,
+     "pv": [
+      "e2c3",
+      "e4e3",
+      "c3d5",
+      "e3d2",
+      "d5e3",
+      "g4g3",
+      "f2g3",
+      "h6h4"
+     ],
+     "is_played_move": false
+    },
+    "10": {
+     "best_move": "e2c3",
+     "score_cp": -591,
+     "score_mate": null,
+     "reached_depth": 10,
+     "nodes": 86698,
+     "seconds": 0.2,
+     "pv": [
+      "e2c3",
+      "e4e3",
+      "c3d5",
+      "e3d2",
+      "d5e3",
+      "g4g3",
+      "f2g3",
+      "h6h4"
+     ],
+     "is_played_move": false
+    },
+    "12": {
+     "best_move": "d3e4",
+     "score_cp": -683,
+     "score_mate": null,
+     "reached_depth": 12,
+     "nodes": 702427,
+     "seconds": 1.3,
+     "pv": [
+      "d3e4",
+      "d5b3",
+      "a4b3",
+      "h3b3",
+      "e2g3",
+      "b3f3",
+      "g3f5",
+      "h6h3"
+     ],
+     "is_played_move": true
+    },
+    "14": {
+     "best_move": "d3e4",
+     "score_cp": -717,
+     "score_mate": null,
+     "reached_depth": 14,
+     "nodes": 1997603,
+     "seconds": 3.6,
+     "pv": [
+      "d3e4",
+      "d5b3",
+      "a4b3",
+      "h3b3",
+      "e2g3",
+      "h6f6",
+      "g3f5",
+      "b3f3"
+     ],
+     "is_played_move": true
+    }
+   }
+  },
+  {
+   "id": "topple-0.2.1-e4b-ply29",
+   "fen": "r1br2k1/ppp1bppp/4p3/P7/2BP4/5N2/1q1B1PPP/R2Q1RK1 b - - 0 15",
+   "played_move": "d8d4",
+   "trap_reply": "Ra2",
+   "depths": {
+    "8": {
+     "best_move": "d8d4",
+     "score_cp": 130,
+     "score_mate": null,
+     "reached_depth": 8,
+     "nodes": 72448,
+     "seconds": 0.2,
+     "pv": [
+      "d8d4",
+      "f3d4",
+      "b2d4",
+      "d1c2",
+      "c8d7",
+      "d2e3",
+      "d4e5",
+      "f1d1"
+     ],
+     "is_played_move": true
+    },
+    "10": {
+     "best_move": "d8d4",
+     "score_cp": 120,
+     "score_mate": null,
+     "reached_depth": 10,
+     "nodes": 162811,
+     "seconds": 0.4,
+     "pv": [
+      "d8d4",
+      "f3d4",
+      "b2d4",
+      "d1c2",
+      "c8d7",
+      "d2e3",
+      "d4e5",
+      "f1d1"
+     ],
+     "is_played_move": true
+    },
+    "12": {
+     "best_move": "d8d4",
+     "score_cp": 121,
+     "score_mate": null,
+     "reached_depth": 12,
+     "nodes": 458817,
+     "seconds": 1.0,
+     "pv": [
+      "d8d4",
+      "f3d4",
+      "b2d4",
+      "d1c2",
+      "c8d7",
+      "d2e3",
+      "d4e5",
+      "f1e1"
+     ],
+     "is_played_move": true
+    },
+    "14": {
+     "best_move": "d8d4",
+     "score_cp": 143,
+     "score_mate": null,
+     "reached_depth": 14,
+     "nodes": 2616546,
+     "seconds": 5.6,
+     "pv": [
+      "d8d4",
+      "f3d4",
+      "b2d4",
+      "d1c2",
+      "c8d7",
+      "c4d3",
+      "f7f5",
+      "a1b1"
+     ],
+     "is_played_move": true
+    }
+   }
+  },
+  {
+   "id": "topple-0.2.1-e4b-ply39",
+   "fen": "r3k2r/1b1n1pp1/p1p1p2p/1p6/3PP3/3BP3/1q1BQ1PP/R4RK1 b kq - 5 20",
+   "played_move": "d7e5",
+   "trap_reply": "Rfb1",
+   "depths": {
+    "8": {
+     "best_move": "d7e5",
+     "score_cp": 140,
+     "score_mate": null,
+     "reached_depth": 8,
+     "nodes": 86388,
+     "seconds": 0.2,
+     "pv": [
+      "d7e5",
+      "f1b1",
+      "e5d3",
+      "e2d3",
+      "b2a1",
+      "b1a1",
+      "e8c8",
+      "d2b4"
+     ],
+     "is_played_move": true
+    },
+    "10": {
+     "best_move": "d7e5",
+     "score_cp": 147,
+     "score_mate": null,
+     "reached_depth": 10,
+     "nodes": 129368,
+     "seconds": 0.2,
+     "pv": [
+      "d7e5",
+      "f1b1",
+      "e5d3",
+      "e2d3",
+      "b2a1",
+      "b1a1",
+      "e8c8",
+      "d2b4"
+     ],
+     "is_played_move": true
+    },
+    "12": {
+     "best_move": "d7e5",
+     "score_cp": 149,
+     "score_mate": null,
+     "reached_depth": 12,
+     "nodes": 304453,
+     "seconds": 0.5,
+     "pv": [
+      "d7e5",
+      "f1b1",
+      "e5d3",
+      "e2d3",
+      "b2a1",
+      "b1a1",
+      "e8c8",
+      "d2b4"
+     ],
+     "is_played_move": true
+    },
+    "14": {
+     "best_move": "d7e5",
+     "score_cp": 152,
+     "score_mate": null,
+     "reached_depth": 14,
+     "nodes": 767582,
+     "seconds": 1.2,
+     "pv": [
+      "d7e5",
+      "f1b1",
+      "e5d3",
+      "e2d3",
+      "b2b1",
+      "a1b1",
+      "e8c8",
+      "d2b4"
+     ],
+     "is_played_move": true
+    }
+   }
+  },
+  {
+   "id": "topple-0.2.1-e4b-ply49",
+   "fen": "6rk/pp2rpp1/2n2n1p/1R1p2Bq/3Pp3/P1P2PR1/P3BPKP/2Q5 b - - 3 25",
+   "played_move": "h6g5",
+   "trap_reply": "Rh3",
+   "depths": {
+    "8": {
+     "best_move": "a7a6",
+     "score_cp": 45,
+     "score_mate": null,
+     "reached_depth": 8,
+     "nodes": 459038,
+     "seconds": 1.0,
+     "pv": [
+      "a7a6",
+      "b5c5",
+      "h8h7",
+      "g5f6",
+      "g7f6",
+      "c1f4",
+      "g8g3",
+      "f4g3"
+     ],
+     "is_played_move": false
+    },
+    "10": {
+     "best_move": "a7a6",
+     "score_cp": 116,
+     "score_mate": null,
+     "reached_depth": 10,
+     "nodes": 2752768,
+     "seconds": 5.7,
+     "pv": [
+      "a7a6",
+      "b5c5",
+      "e7e6",
+      "g5f6",
+      "g7f6",
+      "c1d2",
+      "g8g3",
+      "h2g3"
+     ],
+     "is_played_move": false
+    },
+    "12": {
+     "best_move": "a7a6",
+     "score_cp": 142,
+     "score_mate": null,
+     "reached_depth": 12,
+     "nodes": 5281723,
+     "seconds": 10.5,
+     "pv": [
+      "a7a6",
+      "b5c5",
+      "h6g5",
+      "g3h3",
+      "e7e6",
+      "h3h5",
+      "f6h5",
+      "f3e4"
+     ],
+     "is_played_move": false
+    },
+    "14": {
+     "best_move": "a7a6",
+     "score_cp": 141,
+     "score_mate": null,
+     "reached_depth": 14,
+     "nodes": 5702438,
+     "seconds": 11.3,
+     "pv": [
+      "a7a6",
+      "b5c5",
+      "h6g5",
+      "g3h3",
+      "e7e6",
+      "h3h5",
+      "f6h5",
+      "f3e4"
+     ],
+     "is_played_move": false
+    }
+   }
+  },
+  {
+   "id": "akimbo-0.1.1-e4b-ply43",
+   "fen": "r3r1k1/1pbb1ppp/p2p1n2/1NpP4/P2qP3/1P1B3P/2QB1PP1/3RR1K1 b - - 10 22",
+   "played_move": "a6b5",
+   "trap_reply": "Bc3",
+   "depths": {
+    "8": {
+     "best_move": "a6b5",
+     "score_cp": -28,
+     "score_mate": null,
+     "reached_depth": 8,
+     "nodes": 63388,
+     "seconds": 0.1,
+     "pv": [
+      "a6b5",
+      "d2c3",
+      "d4c3",
+      "c2c3",
+      "c7a5",
+      "c3b2",
+      "a5e1",
+      "d1e1"
+     ],
+     "is_played_move": true
+    },
+    "10": {
+     "best_move": "a6b5",
+     "score_cp": -28,
+     "score_mate": null,
+     "reached_depth": 10,
+     "nodes": 289537,
+     "seconds": 0.7,
+     "pv": [
+      "a6b5",
+      "d2c3",
+      "d4c3",
+      "c2c3",
+      "c7a5",
+      "c3b2",
+      "a5e1",
+      "d1e1"
+     ],
+     "is_played_move": true
+    },
+    "12": {
+     "best_move": "a6b5",
+     "score_cp": -36,
+     "score_mate": null,
+     "reached_depth": 12,
+     "nodes": 630514,
+     "seconds": 1.4,
+     "pv": [
+      "a6b5",
+      "d2c3",
+      "d4c3",
+      "c2c3",
+      "c7a5",
+      "c3b2",
+      "a5e1",
+      "d1e1"
+     ],
+     "is_played_move": true
+    },
+    "14": {
+     "best_move": "a6b5",
+     "score_cp": -47,
+     "score_mate": null,
+     "reached_depth": 14,
+     "nodes": 1794339,
+     "seconds": 3.9,
+     "pv": [
+      "a6b5",
+      "d2c3",
+      "d4c3",
+      "c2c3",
+      "c7a5",
+      "c3b2",
+      "a5e1",
+      "d1e1"
+     ],
+     "is_played_move": true
+    }
+   }
+  },
+  {
+   "id": "akimbo-0.1.1-e4b-ply23",
+   "fen": "r1b2rk1/pp1nbppp/2p1p3/8/1B1Pq3/5NP1/PP3PBP/R2Q1RK1 b - - 1 12",
+   "played_move": "e7b4",
+   "trap_reply": "Nh4",
+   "depths": {
+    "8": {
+     "best_move": "e7b4",
+     "score_cp": 58,
+     "score_mate": null,
+     "reached_depth": 8,
+     "nodes": 38716,
+     "seconds": 0.1,
+     "pv": [
+      "e7b4",
+      "f3h4",
+      "d7c5",
+      "g2e4",
+      "c5e4",
+      "d1d3",
+      "f7f5",
+      "a1c1"
+     ],
+     "is_played_move": true
+    },
+    "10": {
+     "best_move": "c6c5",
+     "score_cp": 60,
+     "score_mate": null,
+     "reached_depth": 10,
+     "nodes": 126123,
+     "seconds": 0.3,
+     "pv": [
+      "c6c5",
+      "f3h4",
+      "e4d4",
+      "d1d4",
+      "c5d4",
+      "b4e7",
+      "f8e8",
+      "e7d6"
+     ],
+     "is_played_move": false
+    },
+    "12": {
+     "best_move": "e7b4",
+     "score_cp": 76,
+     "score_mate": null,
+     "reached_depth": 12,
+     "nodes": 450845,
+     "seconds": 0.8,
+     "pv": [
+      "e7b4",
+      "f3h4",
+      "e4g2",
+      "h4g2",
+      "d7f6",
+      "d1b3",
+      "b4e7",
+      "g2e3"
+     ],
+     "is_played_move": true
+    },
+    "14": {
+     "best_move": "e7b4",
+     "score_cp": 68,
+     "score_mate": null,
+     "reached_depth": 14,
+     "nodes": 1564953,
+     "seconds": 2.5,
+     "pv": [
+      "e7b4",
+      "f3h4",
+      "e4h4",
+      "g3h4",
+      "f8d8",
+      "a1c1",
+      "b4e7",
+      "h4h5"
+     ],
+     "is_played_move": true
+    }
+   }
+  }
+ ]
+}

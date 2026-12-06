@@ -77,7 +77,7 @@ jobs:
       mode: ${{ steps.r.outputs.mode }}
       import_run_id: ${{ steps.r.outputs.import_run_id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The dispatch gate diffs HEAD~1..HEAD; it needs the parent commit.
           fetch-depth: 0
@@ -131,7 +131,7 @@ jobs:
     timeout-minutes: 240
     steps:
       - name: Checkout harness (branch head carries scripts/)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # The "Commit study outputs" step pushes to the branch; the default
           # checkout must keep the Actions token for that push (revs 1-7 all
@@ -178,7 +178,7 @@ jobs:
           PY
 
       - name: Checkout frozen engine source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.ENGINE_REF }}
           path: engine-src
@@ -392,7 +392,7 @@ jobs:
 
       - name: Upload study artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: match-parallel-validation
           path: /tmp/study-all
@@ -405,14 +405,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The "Commit salvaged study evidence" step pushes to the branch;
           # keep the Actions token (rev 7 died with exit 128 on the push).
           persist-credentials: true
 
       - name: Download study artifact from the given run
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: match-parallel-validation
           path: /tmp/imported
@@ -471,7 +471,7 @@ jobs:
 
       - name: Upload re-analyzed artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: match-parallel-validation-salvaged
           path: /tmp/study-root

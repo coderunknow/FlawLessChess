@@ -103,7 +103,7 @@ jobs:
       jobs: ${{ steps.res.outputs.jobs }}
       run: ${{ steps.res.outputs.run }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
@@ -558,7 +558,7 @@ jobs:
         include: ${{ fromJson(needs.resolve.outputs.jobs) }}
     steps:
       - name: Checkout frozen commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJson(needs.resolve.outputs.config).resolved_target_commit }}
 
@@ -787,7 +787,7 @@ jobs:
 
       - name: Upload shard evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rating-${{ fromJson(needs.resolve.outputs.config).purpose }}-${{ fromJson(needs.resolve.outputs.config).batch }}-${{ fromJson(needs.resolve.outputs.config).anchor_id }}-job${{ matrix.job }}-${{ github.run_id }}
           path: |
@@ -818,7 +818,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
@@ -982,7 +982,7 @@ jobs:
 
       - name: Upload aggregate artifact (mirror)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: evidence-${{ fromJson(needs.resolve.outputs.config).purpose }}-${{ fromJson(needs.resolve.outputs.config).batch }}-${{ fromJson(needs.resolve.outputs.config).anchor_id }}-${{ github.run_id }}
           path: benches/evidence/

@@ -1676,3 +1676,55 @@ Each entry records the defect, its detection, and its fix commit. None of them w
   Lower outcome log-loss is not evidence of a stronger engine on this corpus. See `docs/TEXEL_2026-12-03.md`.
 - Protocol faults recorded in the same document: even-ply sampling produced White-only positions (v1 fit invalid); the
   λ grid was mis-scaled; fit labels were wrong for columns 3, 5 and 9 (values correct); four terms are identically zero.
+
+## 2026-12-06 — Benchmark-validation log triage: newline-translated digest-pinned writes; non-isolated negative fixtures (PR #12 branch)
+
+A user-supplied analysis of a "benchmark validation log" (16 records per set × two identical sets,
+"default" and "windows-latest summary") was reproduced against source first: the log is the stdout of
+`scripts/test_relative_benchmark.py` (`=== RELATIVE ENGINE BENCHMARK ===` blocks printed by
+`print_summary`), doubled because CI runs the suite on both ubuntu-latest and windows-latest. All 32
+records are TEST FIXTURES, not committed evidence: every committed `benches/evidence/**` summary
+validates (14 runs + 3 aggregates). The analysis was partly outdated; each claim was re-checked
+against a fresh run before acting.
+
+**Defect 1 (product, fixed): digest-pinned artifact written through newline translation.**
+`write_openings` used `Path.write_text`, so on Windows the saved `openings.used.txt` (the file whose
+SHA-256 the manifest records as `opening_order_sha256` and the aggregate re-hashes later) was
+written with CRLF bytes and LF on POSIX. The same seeded run therefore recorded a different
+provenance digest per OS — the two "identical" sets in the log disagreed on the tampered file's
+digest (`608486d…` vs `49b94ca…`), and the same divergence applied to every real windows-latest run.
+This contradicts the repository's own digest doctrine (`.gitattributes` header; hosted run
+46690771410). Fixed: `write_openings` writes exact bytes (`write_bytes`), same LF content as before
+on POSIX (no historical evidence changes). Regression test
+`test_saved_opening_order_bytes_are_platform_independent` asserts byte-exact LF output and that the
+digest covers those bytes; it runs on windows-latest, so a translated write fails CI there (the
+mechanism — CRLF bytes hash differently — is arithmetic, not reproducible on a single OS).
+
+**Defect 2 (test fixtures, fixed): negative fixtures that do not isolate the check under test.**
+(a) The digest-tamper fixture claimed "the file stays well-formed, so only the digest check can
+catch it", but its single-move mutation left an illegal continuation, so the record carried a second
+misleading error (`cannot read the saved opening order: … illegal move 'c4d5' at ply 5 …`) beside
+the digest mismatch. The tamper now swaps two openings' complete legal move lists and writes bytes
+exactly; the assertions require exactly ONE validation error (the digest mismatch). Negative control:
+the old tamper reproduces the two-error record and fails the new assertion.
+(b) The missing-digest/empty-digest/missing-file fixtures built a 1-replicate pool for a profile that
+requires 3, so every record also carried `expected exactly 3 extended replicate manifests, found 1`
+— an error unrelated to the defect under test. The pool is now complete with the defect only on
+replicate 1, and each scenario asserts its targeted error is the ONLY error.
+(c) `test_replicates_with_different_baseline_modes_cannot_be_combined` produced three errors
+(binaries, source SHAs, baseline modes) but asserted only the third, so `replicate binaries differ`
+and `replicate source SHAs differ` could silently stop firing unnoticed. Both are now asserted by
+name on the mixed record.
+
+**Dispositions with no code change (checked, intentional or already correct):** the `bogus_term`
+record is a deliberate negative control (`test_aggregate_refuses_unparseable_ablate_mask`); the
+ablation-mask and module-mask mismatch records each already carry exactly one error on one axis
+(the analysis had merged consecutive blocks into one record); classification text on invalid records
+renders with `(valid=False)` and the full error list inline, so it is kept as is. Intentional
+negative fixtures (`manifest lacks opening_order_sha256`, `missing openings.used.txt`, mask/mode
+mismatches) remain: a validation log showing their errors is the validator working, not failing.
+Suite after the fix: `test_relative_benchmark.py` 164 checks / 0 failed (was 155; 9 new checks),
+`test_null_control.py` 18/0, `test_publish_benchmark_summary.py` 22/0, `test_match.py` 151/0,
+`test_run_table.py` 127/0, `test_refresh_run_table.py` 22/0, `test_workflow_injection.py` 256/0.
+(`test_workflow_concurrency.py` cannot find real dispatch-shaped commits in this restored sandbox's
+history and crashes there; unrelated to this change and green in hosted CI.)

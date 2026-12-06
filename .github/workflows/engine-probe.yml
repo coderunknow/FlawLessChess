@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Resolve parameters (marker push or dispatch inputs)
         env:
@@ -76,7 +76,16 @@ jobs:
 
       - name: Apply candidate patch (working copy only)
         if: env.PATCH != ''
-        run: git apply --verbose "$PATCH"
+        run: |
+          # Record the apply output even on failure: a stale or already-landed
+          # patch must leave a readable diagnostic in benches/diagnostics/ (the
+          # commit step below runs `always`), instead of an early exit whose log
+          # blob is not downloadable (run 47608920180 lost the apply error).
+          set -o pipefail
+          if ! git apply --verbose "$PATCH" 2>&1 | tee "benches/diagnostics/probe-$LABEL-build.txt"; then
+            echo "::error::candidate patch $PATCH does not apply to this tree (output committed below)"
+            exit 1
+          fi
 
       - name: Build engine + release tests
         run: |
