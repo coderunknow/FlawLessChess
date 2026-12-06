@@ -93,3 +93,24 @@ collapse moves 30...Rf8 and 32...Qxg2+ are the engine's exact choice at d14/d15.
   external lichess-bot deployment is not obtainable from this repo (limitation, recorded);
   behavioral identity established instead (50/65 and 27/35 bestmove agreement; the
   collapse moves Qe1/Rf8/Qxg2+/g5 are the baseline engine's own deep choices).
+
+## Corrections after Phase-2 clean-room verification (2026-12-06, append-only)
+
+Two Phase-1 readings are **revised** by fresh-engine per-reply sweeps (see
+`phase2-root-causes.md` for full evidence):
+
+1. **Finding 1 (40.Qe1 queen-loss) revised:** `40.Qe1` was NOT a tactic-blindness blunder.
+   From the position after 39...Rd2, every other White reply is **Rd1# in 1** (each
+   verified by its own fresh d11 search); Qe1 is the unique move avoiding immediate mate
+   (child score +350 = queen-for-rook). The engine played it correctly and the deep-dive
+   PV contains the deflection. The real hjuZPsZx failure = the 33–37 activity bleed
+   (0 → −281) that allowed the Rc2+/Rd2 net (RC2), amplified by clock exhaustion.
+2. **Finding 3 (mate-march) refuted:** 30...Rf8 (before: all alternatives mate-in-2..4;
+   Rf8 leaves no forced mate at d10 — longest resistance) and 32...Qxg2+ (delays to
+   mate-in-4 vs mate-in-1..3 alternatives) were the **best defensive moves**. The engine
+   correctly played to the end in lost positions. Closed (RC4, no fix).
+
+The SQYGYC2X collapse origin (finding 2) is **confirmed and sharpened** by the depth
+matrix: 29...Rh4 is objectively mated in 7 via 30.Re1!! (d12) but scores only +158 at
+d10; the parent search backs up +169 where the child root at matched depth scores +676
+(RC1: shallow-depth king-attack mispricing + ~500 cp search-context instability).
