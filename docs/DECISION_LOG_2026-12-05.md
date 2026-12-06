@@ -230,3 +230,22 @@ else in the acceptance criteria is verified green and recorded above.
   evidence); self-review waiver (11 pre-closure + triage commits only);
   branch protection out of scope. Rating-gate FAIL = documented policy, kept
   separate from merge blockers.
+
+## MERGE RECORD (2026-12-06)
+
+* PR #11 merged with `merge_method=merge` and the expected-SHA pin
+  `sha=9aa106cdef51d497bdabb27572a6f88a5a5852f3` (atomic; a moved head would
+  have failed). GitHub API reported `merged: true`, "Pull Request successfully
+  merged". **Merge commit: `a3b351d0ec79efa28b4c5ede960a87c9f4183404`.**
+* Verified head at merge: `9aa106cdef51d497bdabb27572a6f88a5a5852f3` —
+  battery-equal to `10b10ce` (docs-only delta), code tree identical to the
+  deep-verified `5b44d60` (anchor-verify 47593619082). Mandatory gates at that
+  head: CI 4/4 job-level success, anchor-verify gate success (deep jobs skipped
+  by the docs-only rule — not counted as passing; covered by the identical-tree
+  proof), review threads 39/39 resolved, PR OPEN/MERGEABLE/CLEAN at merge time.
+* The stack preserved by the merge commit (path B / no rebase): 29870c8…75ed7ba
+  (integration), 0034346 (restore), 2dc0ef2 (review 6204022404 fixes, 9/9 with
+  fail-on-old tests), d8adb56 (F10 schema-2 multi-wave dispatch),
+  5b44d60 (outpost KEEP + evidence), 14ca679 (ENGINE-8 verification record),
+  aa2f0e8 (battery record), d476d51 (final-state summary), 10b10ce
+  (CodeRabbit outcome record), 9aa106c (2026-12-06 final verification).
