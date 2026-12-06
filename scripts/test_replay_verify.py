@@ -207,6 +207,14 @@ def main() -> int:
     expect_reject("clock forfeit with a boolean clock is rejected",
                   clock_record(clock_ms_at_end={"w": True, "b": 0}),
                   "is not a number")
+    # Review 2026-12-05: an integer beyond the float range must map onto the
+    # same fail-closed error, not escape as an uncaught OverflowError.
+    expect_reject("clock forfeit with an oversized integer clock is rejected",
+                  clock_record(clock_ms_at_end={"w": 10**400, "b": 0}),
+                  "not finite")
+    expect_reject("clock forfeit with an oversized integer loser clock is rejected",
+                  clock_record(clock_ms_at_end={"w": 4012, "b": 10**400}),
+                  "not finite")
     # The harness ends a game the moment the rules end it (match.py checks
     # is_game_over(claim_draw=True) before every move, claimable threefold
     # included). Moves past that point can be legal — no honest run produces

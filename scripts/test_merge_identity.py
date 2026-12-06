@@ -377,6 +377,60 @@ def main() -> int:
                                                         runs_root, man["provenance"]),
                      "an ADDITIONAL canonical record is rejected",
                      needle="deterministic merge of its provenance runs")
+
+        # 16. A PRODUCER-shaped manifest (merge_batch_runs output: schedule with
+        #     the merge-only facts n_counted/opening_clusters/slots_per_opening,
+        #     units WITHOUT schedule_indices, no hardware_provenance) must NOT
+        #     be classified as conflicting evidence: schema additions are
+        #     additions, and only a contradicting shared fact conflicts
+        #     (review 2026-12-05). --write adds the missing audit facts,
+        #     keeps the producer-only ones, and stays idempotent.
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp = tempfile.mkdtemp(prefix="merge-producer-")
+        games_path, runs_root, man = build_canonical(tmp, units=((0,), (1,)))
+        man_path = os.path.join(os.path.dirname(games_path), "manifest.json")
+        full = derive_fn("fixture", man, games_path)
+        producer = dict(man)
+        producer["schedule"] = dict(full["schedule"],
+                                    n_counted=man["n_counted"],
+                                    opening_clusters=2, slots_per_opening=4)
+        producer["units"] = [
+            {k: v for k, v in row.items() if k != "schedule_indices"}
+            for row in full["units"]
+        ]
+        producer["hardware_cpu_models"] = full["hardware_cpu_models"]
+        producer["hardware_out_of_family_units"] = full["hardware_out_of_family_units"]
+        producer["hardware_family"] = full["hardware_family"]
+        write_json(man_path, producer)
+        check(check_or_write([man_path], write=True) == 0,
+              "a producer-shaped manifest derives without conflict "
+              "(pre-fix: whole-object comparison reported CONFLICT)")
+        after = json.load(open(man_path, encoding="utf-8"))
+        check(all("schedule_indices" in u for u in after["units"]),
+              "--write adds the derived schedule_indices to producer units")
+        check(after["schedule"].get("n_counted") == man["n_counted"] and
+              after["schedule"].get("opening_clusters") == 2,
+              "--write keeps producer-only schedule facts")
+        check("hardware_provenance" in after,
+              "--write adds the derived hardware_provenance block")
+        before_bytes = open(man_path, "rb").read()
+        check(check_or_write([man_path], write=True) == 0 and
+              open(man_path, "rb").read() == before_bytes,
+              "the derivation is idempotent on a producer-shaped manifest")
+        # A contradicting shared fact still conflicts, on a producer shape too.
+        after["schedule"]["expected_games"] = 999
+        write_json(man_path, after)
+        before_bytes = open(man_path, "rb").read()
+        check(check_or_write([man_path], write=True) == 1 and
+              open(man_path, "rb").read() == before_bytes,
+              "a contradicting shared fact conflicts even on a producer shape")
+        # A units row that cannot be aligned (run lineage disagrees) conflicts.
+        after = json.load(open(man_path, encoding="utf-8"))
+        after["schedule"]["expected_games"] = full["schedule"]["expected_games"]
+        after["units"][0]["run"] = "run-9999"
+        write_json(man_path, after)
+        check(check_or_write([man_path], write=True) == 1,
+              "a units run-lineage disagreement is a conflict")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

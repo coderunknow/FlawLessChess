@@ -577,3 +577,42 @@ fn cmd_bench_eval() {
         );
     }
 }
+
+#[cfg(test)]
+mod metadata_tests {
+    /// Read one `rustc -vV` field. Panics when `rustc -vV` cannot be produced:
+    /// this test must never pass vacuously (the compile-time probe already fell
+    /// back to `unknown` if the build could not run it).
+    fn rustc_vv_field(key: &str) -> Option<String> {
+        let out = std::process::Command::new("rustc")
+            .arg("-vV")
+            .output()
+            .expect("rustc -vV must run in the test environment");
+        assert!(out.status.success(), "rustc -vV must exit cleanly");
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        text.lines()
+            .find_map(|l| l.strip_prefix(key).map(|r| r.trim().to_string()))
+    }
+
+    /// Review 2026-12-05: `FLAWLESS_RUSTC` must separate two compilers with the
+    /// same release but different `commit-hash:` values — one source SHA built
+    /// by two compilers is two experiments (see cmd_bench), so the recorded
+    /// metadata keeps the compiler build, not just the release number.
+    #[test]
+    fn bench_compiler_metadata_records_release_and_commit_hash() {
+        let recorded: &str = env!("FLAWLESS_RUSTC");
+        let release = rustc_vv_field("release: ").expect("rustc -vV reports a release");
+        assert!(
+            recorded.starts_with(&release),
+            "FLAWLESS_RUSTC {recorded:?} must start with the rustc release {release:?}"
+        );
+        let hash = rustc_vv_field("commit-hash: ").expect("rustc -vV reports a commit-hash");
+        if hash != "unknown" {
+            assert!(
+                recorded.contains(&hash),
+                "FLAWLESS_RUSTC {recorded:?} must contain the compiler commit {hash:?} \
+                 so one release with two compilers stays separable"
+            );
+        }
+    }
+}

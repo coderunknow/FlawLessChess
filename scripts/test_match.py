@@ -569,6 +569,61 @@ def test_nonpositive_limits_rejected():
                   f"{flag} {value} records no game")
 
 
+def test_opening_rules_terminal_rejection():
+    # Review 2026-12-05: book moves used to bypass the terminality check, so
+    # match.py could write game records that replay_verify rejects (the record
+    # plays past a claimable draw). The producer now refuses a book line that
+    # continues past a rules-terminal ply — the same rule the
+    # relative_benchmark.py loader already enforces.
+    import chess
+
+    book = ["g1f3", "g8f6", "f3g1", "f6g8"] * 3  # knight bounces: repetition
+    probe = chess.Board()
+    claim_ply = None
+    for i, uci in enumerate(book):
+        probe.push_uci(uci)
+        if probe.is_game_over(claim_draw=True):
+            claim_ply = i + 1
+            break
+    check(claim_ply is not None and claim_ply < len(book),
+          f"fixture must reach a claimable draw inside the book (ply {claim_ply})")
+    # A line ENDING exactly at the claimable ply stays legal (the game ends
+    # there; no record can contain moves past it).
+    board = chess.Board()
+    match.apply_opening(board, book[:claim_ply])
+    check(board.is_game_over(claim_draw=True),
+          "prefix ending exactly at the claimable ply applies cleanly")
+    # One move past that ply: rejected, naming the rule.
+    try:
+        match.apply_opening(chess.Board(), book[: claim_ply + 1])
+        check(False, "continuation past a rules-terminal ply must be rejected")
+    except ValueError as exc:
+        check("rules-terminal" in str(exc), f"rejection names the rule: {exc}")
+    # The full book: rejected as well.
+    try:
+        match.apply_opening(chess.Board(), book)
+        check(False, "full book past the terminal ply must be rejected")
+    except ValueError:
+        pass
+    # load_openings refuses such a line at LOAD time, before any game runs.
+    with tempfile.TemporaryDirectory() as td:
+        bad_path = os.path.join(td, "bad-openings.txt")
+        with open(bad_path, "w", encoding="utf-8") as fh:
+            fh.write("repetition|" + " ".join(book) + "\n")
+        try:
+            match.load_openings(bad_path)
+            check(False, "load_openings must reject a line past a rules end")
+        except ValueError as exc:
+            check("rules-terminal" in str(exc), f"load-time rejection: {exc}")
+        good_path = os.path.join(td, "good-openings.txt")
+        with open(good_path, "w", encoding="utf-8") as fh:
+            fh.write("fine|g1f3 g8f6\n")
+            fh.write("ends-at-claim|" + " ".join(book[:claim_ply]) + "\n")
+        loaded = match.load_openings(good_path)
+        check([name for name, _ in loaded] == ["fine", "ends-at-claim"],
+              f"load_openings still accepts legal lines: {loaded}")
+
+
 def main():
     test_parse_tc()
     test_game_clock()
@@ -585,6 +640,7 @@ def main():
     test_parse_env_overrides()
     test_e2e_per_engine_env_override()
     test_nonpositive_limits_rejected()
+    test_opening_rules_terminal_rejection()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
 

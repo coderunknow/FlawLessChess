@@ -344,9 +344,12 @@ jobs:
     env:
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       QUICK_SEED: ${{ needs.request.outputs.seed }}
-      # The ablation switch is honoured by the candidate only: the pinned baseline predates the
-      # module and ignores the variable, so the baseline always plays as it always did.
-      FLAWLESS_ABLATE: ${{ matrix.variant.ablate }}
+      # The candidate's ablation mask reaches the runner as an explicit per-engine
+      # option (review 2026-12-05): relative_benchmark.py REFUSES a non-empty
+      # FLAWLESS_ABLATE in its environment so an inherited variable can never
+      # alter either engine unnoticed. The pinned baseline predates the module
+      # and plays unmasked (explicit empty baseline mask).
+      CANDIDATE_ABLATE: ${{ matrix.variant.ablate }}
       FLAWLESS_MODULES: ${{ matrix.variant.modules }}
       QUICK_SUITES: ${{ needs.request.outputs.suites }}
       QUICK_PROFILE: ${{ needs.request.outputs.profile }}
@@ -444,6 +447,8 @@ jobs:
             --baseline-mode "$BASELINE_MODE" \
             --candidate-modules "$CANDIDATE_MODULES" \
             --baseline-modules "$BASELINE_MODULES" \
+            --candidate-ablate "$CANDIDATE_ABLATE" \
+            --baseline-ablate "" \
             --out "benchmark-output/quick-${GITHUB_RUN_ID}-${VARIANT_NAME}"
 
       - name: Publish the benchmark summary (job summary and pull request comment)

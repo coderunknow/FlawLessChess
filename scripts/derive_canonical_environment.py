@@ -165,6 +165,47 @@ def derive(label: str, man: dict, games_path: str) -> dict:
     }
 
 
+def overlap_merge(committed, derived, where: str):
+    """Overlap-compare derived audit facts with committed manifest facts.
+
+    Only SHARED facts are compared: producer-only fields are kept verbatim,
+    derived-only fields are additions, and a shared field whose committed value
+    disagrees with the derived one is a contradiction. Lists of dicts align by
+    the `run` key when both sides carry one, else positionally, and must have
+    equal length. Returns (merged, conflicts): `merged` is `committed` with the
+    missing derived facts added and nothing removed; `conflicts` names the
+    paths whose committed value contradicts the derived one.
+    """
+    conflicts: list[str] = []
+    if isinstance(derived, dict):
+        if not isinstance(committed, dict):
+            return committed, [f"{where}: committed value is not an object"]
+        merged = dict(committed)
+        for key, dval in derived.items():
+            if key not in merged:
+                merged[key] = dval
+            else:
+                merged[key], sub = overlap_merge(committed[key], dval, f"{where}.{key}")
+                conflicts.extend(sub)
+        return merged, conflicts
+    if isinstance(derived, list) and derived and all(isinstance(x, dict) for x in derived):
+        if not isinstance(committed, list) or len(committed) != len(derived):
+            return committed, [f"{where}: rows cannot be aligned with the derived rows"]
+        keyed = (all(isinstance(c, dict) and "run" in c for c in committed)
+                 and all("run" in d for d in derived))
+        if keyed and [c["run"] for c in committed] != [d["run"] for d in derived]:
+            return committed, [f"{where}: run lineage disagrees with the derived rows"]
+        merged_rows = []
+        for i, (crow, drow) in enumerate(zip(committed, derived)):
+            mrow, sub = overlap_merge(crow, drow, f"{where}[{i}]")
+            conflicts.extend(sub)
+            merged_rows.append(mrow)
+        return merged_rows, conflicts
+    if committed != derived:
+        return committed, [where]
+    return committed, conflicts
+
+
 def check_or_write(paths: list[str], write: bool) -> int:
     problems = 0
     for path in sorted(paths):
@@ -177,35 +218,48 @@ def check_or_write(paths: list[str], write: bool) -> int:
             print(f"derive: FAIL — {exc}", file=sys.stderr)
             problems += 1
             continue
-        stale = {key: value for key, value in derived.items() if man.get(key) != value}
-        if not stale:
-            print(f"derive: OK (unchanged) {label}")
-            continue
-        # --write only ADDS fields the manifest is missing. A committed field
-        # whose value DISAGREES with the derived one (e.g. schedule.expected_games)
-        # is a conflict between evidence and its own audit block: report it and
-        # leave the manifest unchanged — never silently overwrite committed
-        # evidence fields (review 2026-12-02).
-        conflicting = sorted(key for key in stale if key in man)
-        missing = {key: stale[key] for key in stale if key not in man}
-        if conflicting:
+        # Overlap comparison (review 2026-12-05): producer-only fields stay,
+        # derived-only facts are added, and only a shared fact whose committed
+        # value disagrees with the derived one conflicts. The previous
+        # whole-object block comparison classified schema additions (the merge
+        # tool's schedule.n_counted/opening_clusters/slots_per_opening, the
+        # derived units' schedule_indices) as conflicting evidence, so --write
+        # could never add audit fields to a producer-shaped manifest.
+        merged = dict(man)
+        conflicts: list[str] = []
+        additions: dict[str, object] = {}
+        for key, value in derived.items():
+            if key in man:
+                merged[key], sub = overlap_merge(man[key], value, key)
+                conflicts.extend(sub)
+                if merged[key] != man[key]:
+                    additions[key] = merged[key]
+            else:
+                merged[key] = value
+                additions[key] = value
+        if conflicts:
             print(
                 f"derive: CONFLICT {label} — committed fields disagree with the "
-                f"derived values: {conflicting}; leaving the manifest unchanged",
+                f"derived values: {sorted(set(conflicts))}; leaving the manifest unchanged",
                 file=sys.stderr)
             problems += 1
             continue
+        if not additions:
+            print(f"derive: OK (unchanged) {label}")
+            continue
+        # --write only ADDS missing derived facts and never rewrites raw
+        # evidence or producer-only fields (review 2026-12-02): a contradiction
+        # is handled above and leaves the manifest untouched.
         if not write:
             print(
-                f"derive: STALE {label} — missing audit fields: "
-                f"{sorted(missing)}", file=sys.stderr)
+                f"derive: STALE {label} — missing audit facts in: "
+                f"{sorted(additions)}", file=sys.stderr)
             problems += 1
             continue
-        man.update(missing)
         with open(path, "w", encoding="utf-8") as handle:
-            json.dump(man, handle, indent=2, sort_keys=True)
+            json.dump(merged, handle, indent=2, sort_keys=True)
             handle.write("\n")
-        print(f"derive: WROTE {label} — {sorted(missing)}")
+        print(f"derive: WROTE {label} — added audit facts in {sorted(additions)}")
     return 1 if problems else 0
 
 

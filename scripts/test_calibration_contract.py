@@ -145,6 +145,17 @@ def t_nonfinite_fields():
     rec = dict(GOOD)
     rec["factor_k"] = False
     expect_invalid(rec)
+    # Review 2026-12-05: an integer beyond the float range (10**400) must fail
+    # with the calibration error contract, not escape as an uncaught
+    # OverflowError from math.isfinite.
+    for field in ("ref_ms", "factor_k", "runner_median_ms",
+                  "equivalent_tc_minutes_per_40_moves"):
+        rec = dict(GOOD)
+        rec[field] = 10**400
+        expect_invalid(rec)
+    rec = dict(GOOD)
+    rec["runner_runs_ms"] = [1998.0, 10**400, 1996.0]
+    expect_invalid(rec)
 
 
 def t_load_missing_file():

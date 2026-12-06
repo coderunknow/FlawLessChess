@@ -460,15 +460,33 @@ def load_openings(path: str) -> list[tuple[str, list[str]]]:
             if not raw or raw.startswith("#"):
                 continue
             name, moves = raw.split("|", 1)
-            out.append((name.strip(), parse_opening_moves(moves.strip())))
+            parsed = parse_opening_moves(moves.strip())
+            # Reject at LOAD time a line that continues past a rules-terminal
+            # ply (same rule as apply_opening; see the review 2026-12-05 note
+            # there). Failing before any game runs beats dying mid-campaign.
+            board = chess.Board()
+            apply_opening(board, parsed)
+            out.append((name.strip(), parsed))
     return out
 
 
 def apply_opening(board: chess.Board, moves: list[str]) -> None:
-    for uci in moves:
+    for i, uci in enumerate(moves):
         move = chess.Move.from_uci(uci)
         assert move in board.legal_moves, f"opening move illegal: {uci} in {board.fen()}"
         board.push(move)
+        # A book line may not continue past a rules end (claimable threefold /
+        # 50-move included): the game loop ends a game the moment a claim is
+        # available (is_game_over(claim_draw=True) before every engine move),
+        # and the replay verifier rejects any record that plays past that point
+        # (review 2026-12-05 — book moves used to bypass the terminality
+        # check, so the producer could write records the verifier refuses).
+        # Refusing such lines keeps producer and verifier on one rule; the
+        # relative_benchmark.py loader already enforces exactly this.
+        if board.is_game_over(claim_draw=True) and i + 1 != len(moves):
+            raise ValueError(
+                f"opening continues past a rules-terminal position after ply "
+                f"{i + 1} of {len(moves)} ({uci} in {board.fen()})")
 
 
 def build_schedule(openings: list, repetitions: int) -> list[dict]:

@@ -857,6 +857,76 @@ def test_gate_fail_closed_under_three_eligible():
         check("SWEEP" in elig[0]["check"], "failing check names the excluded anchor and reason")
 
 
+def test_gate_finalizes_eligibility_after_bootstrap_exclusions():
+    # Review 2026-12-05: bootstrap boundary exclusions (§9.4) happen INSIDE
+    # batch_estimate AFTER the joint set is fixed. The gate must finalize the
+    # shared set on them: with 3 interior-observed anchors of which one is
+    # bootstrap-boundary in batch A only, both batch fits must drop it (pre-
+    # fix: batch B kept it and combine mixed the two anchor sets), the
+    # exclusion record must carry the §9.4 reason, and the >=3 check must fail
+    # on the TWO anchors that actually remain (pre-fix: it counted 3).
+    with tempfile.TemporaryDirectory() as td:
+        anchors = [("BAD", 1800), ("H1", 2300), ("H2", 2400)]
+        # BAD's batch-A clusters: interior observed score 4/6, but ~30% of
+        # cluster-resamples sweep -> bootstrap-boundary (§9.4). Its batch-B
+        # clusters are interior; H1/H2 are interior and HETEROGENEOUS in both
+        # batches (uniform clusters make the match variance degenerate).
+        sweep = [("o0", 2, 0, 0), ("o1", 2, 0, 0), ("o2", 0, 2, 0)]
+        h1 = [("o0", 2, 1, 0), ("o1", 1, 1, 0), ("o2", 1, 2, 0)]
+        h2 = [("o0", 1, 1, 0), ("o1", 2, 1, 0), ("o2", 1, 1, 0)]
+        bad_b = [("o0", 1, 2, 0), ("o1", 2, 1, 0), ("o2", 1, 1, 0)]
+        scores_a = {"BAD": sweep, "H1": h1, "H2": h2}
+        scores_b = {"BAD": bad_b, "H1": h2, "H2": h1}
+        pool = {"rating_source": "CCRL 40/15 list", "list_publication_date": "2026-11-13",
+                "retrieval_date": "2026-11-14", "time_control": "40 moves in 15 minutes",
+                "engines": [pool_entry(n, e, 30) for n, e in anchors]}
+        pj = os.path.join(td, "pool.json")
+        json.dump(pool, open(pj, "w"))
+        for n, _e in anchors:
+            write_jsonl(os.path.join(td, f"A-{n}.games.jsonl"), make_games(n, scores_a[n]))
+            write_jsonl(os.path.join(td, f"B-{n}.games.jsonl"), make_games(n, scores_b[n]))
+        ctrl = []
+        for oname, w, l, d in h1:
+            for res_ in ["1-0"] * w + ["0-1"] * l + ["1/2-1/2"] * d:
+                ctrl.append({"opening": oname, "white": "BAD", "black": "H1", "result": res_,
+                             "counted": True, "engine_error": False})
+        write_jsonl(os.path.join(td, "ctrl-anchor.jsonl"), ctrl)
+        write_jsonl(os.path.join(td, "ctrl-self.jsonl"),
+                    make_games("Opp", h2))
+        argv = [sys.executable, os.path.join(HERE, "rating_estimator.py"), "gate",
+                "--anchor-json", pj, "--focus", FOCUS,
+                "--batch-a"] + [f"{n}={os.path.join(td, f'A-{n}.games.jsonl')}" for n, _ in anchors] + \
+               ["--batch-b"] + [f"{n}={os.path.join(td, f'B-{n}.games.jsonl')}" for n, _ in anchors] + \
+               ["--control-anchor", os.path.join(td, "ctrl-anchor.jsonl"),
+                "--control-anchor-names", "BAD", "H1",
+                "--control-self", os.path.join(td, "ctrl-self.jsonl"),
+                "--min-games", "2000", "--threshold", "2000",
+                "--bootstrap", "2000", "--seed", "20261114",
+                "--out", os.path.join(td, "gate.json")]
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=600)
+        res = json.load(open(os.path.join(td, "gate.json")))
+        check(res["gate_eligible_anchors"] == ["H1", "H2"],
+              f"final shared set = the two non-bootstrap-boundary anchors "
+              f"(got {res['gate_eligible_anchors']})")
+        check("BAD" in res["excluded_anchors"],
+              "the bootstrap-boundary anchor appears in the exclusion record")
+        excl = res["excluded_anchors"]["BAD"]
+        check(any("§9.4" in str(excl.get(k, "")) for k in ("batch_a", "batch_b")),
+              f"its exclusion cites the registered §9.4 reason: {excl}")
+        for batch in ("batch_a", "batch_b"):
+            rows = {r["name"]: r for r in res["results"][batch]["per_anchor"]}
+            check(not rows["BAD"]["gate_eligible"],
+                  f"{batch}: the finalized refit excludes BAD in BOTH batches "
+                  f"(pre-fix: batch B kept it and combine mixed the sets)")
+        elig = [c for c in res["checks"] if ">= 3 gate-eligible anchors" in c["check"]]
+        check(elig and not elig[0]["pass"],
+              "the >=3 check FAILS on the 2 anchors that actually remain "
+              "(pre-fix: it counted the pre-bootstrap 3)")
+        check("['H1', 'H2']" in elig[0]["check"],
+              "the failing check names the finalized eligible set")
+        check(proc.returncode != 0, "gate exits nonzero under the failed design check")
+
+
 def test_joint_gate_set_and_cross_batch_restriction():
     # Review 2026-12-02 (RATING_PROTOCOL §8.2/§8.3 ordering): the joint gate
     # set is selected mechanically from each batch's own boundary/saturation
@@ -1064,6 +1134,7 @@ def main():
     test_gate_full()
     test_gate_boundary_anchor_reported_not_fatal()
     test_gate_fail_closed_under_three_eligible()
+    test_gate_finalizes_eligibility_after_bootstrap_exclusions()
     test_joint_gate_set_and_cross_batch_restriction()
     test_mismatched_opening_suite_rejected_before_exclusion()
     test_batch_cmd_reports_no_estimate()

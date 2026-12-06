@@ -61,6 +61,8 @@ def render(summary: dict, title: str) -> str:
         f"baseline reference `{str(summary.get('baseline_reference'))[:12]}`",
         f"- **Module masks:** candidate {_mask(summary.get('candidate_modules'))}, "
         f"baseline {_mask(summary.get('baseline_modules'))}",
+        f"- **Ablation masks:** candidate {_mask(summary.get('candidate_ablate'))}, "
+        f"baseline {_mask(summary.get('baseline_ablate'))}",
         f"- **Binaries (sha256):** candidate {_digest(summary.get('candidate_binary_sha256'))}, "
         f"baseline {_digest(summary.get('baseline_binary_sha256'))}",
         f"- **Opening clusters:** {summary.get('opening_clusters')}; "

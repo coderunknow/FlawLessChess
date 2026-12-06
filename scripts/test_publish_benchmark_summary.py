@@ -50,6 +50,8 @@ def base_summary(**overrides) -> dict:
         "baseline_mode": "pinned",
         "candidate_modules": "",
         "baseline_modules": "",
+        "candidate_ablate": "",
+        "baseline_ablate": "",
         "candidate_binary_sha256": "c" * 64,
         "baseline_binary_sha256": "d" * 64,
         "validation_errors": [],
@@ -63,6 +65,11 @@ def test_the_rendered_comment_names_the_measured_configuration() -> None:
     check("**Baseline mode:** `pinned`" in body, "the baseline mode is rendered")
     check("`bbbbbbbbbbbb`" in body, "the baseline reference is rendered")
     check("**Module masks:**" in body, "the module masks are rendered")
+    check("**Ablation masks:**" in body,
+          "the ablation masks are rendered (review 2026-12-05: for a same-binary "
+          "ablation comparison they are the only configuration difference)")
+    check("candidate `(none: default configuration)`, baseline `(none: default configuration)`" in body,
+          "empty ablation masks render explicitly as the default configuration")
     check("**Binaries (sha256):**" in body, "the binary digests are rendered")
     check("`cccccccccccc`" in body and "`dddddddddddd`" in body,
           "both binary digests are rendered")
@@ -85,6 +92,19 @@ def test_a_paired_module_run_is_rendered_distinctly() -> None:
     check("**Baseline mode:** `same-commit`" in body, "the same-commit mode is rendered")
     check("`king_attack`" in body, "the candidate module mask is rendered")
     check("`aaaaaaaaaaaa`" in body, "the candidate commit is the baseline reference")
+
+
+def test_ablation_masks_are_rendered() -> None:
+    """Review 2026-12-05: for a same-binary comparison with equal module masks
+    and different ablation masks, the published comment must name both masks —
+    otherwise the summary hides the only configuration difference measured."""
+    body = pbs.render(
+        base_summary(candidate_ablate="space", baseline_ablate="outpost,space"),
+        "Relative engine benchmark",
+    )
+    check("**Ablation masks:**" in body, "the ablation masks line is rendered")
+    check("candidate `space`" in body, "the candidate ablation mask is rendered")
+    check("baseline `outpost,space`" in body, "the baseline ablation mask is rendered")
 
 
 def test_a_legacy_summary_without_the_new_fields_still_renders() -> None:
@@ -146,6 +166,7 @@ def test_the_publisher_reads_a_summary_file_and_writes_the_step_summary() -> Non
 def main() -> int:
     test_the_rendered_comment_names_the_measured_configuration()
     test_a_paired_module_run_is_rendered_distinctly()
+    test_ablation_masks_are_rendered()
     test_a_legacy_summary_without_the_new_fields_still_renders()
     test_the_validation_errors_are_kept_in_the_comment()
     test_the_publisher_reads_a_summary_file_and_writes_the_step_summary()

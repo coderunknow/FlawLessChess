@@ -843,7 +843,9 @@ def print_summary(summary: dict) -> None:
             f.write(
                 f"- **Baseline mode:** `{summary.get('baseline_mode', 'pinned')}`; "
                 f"candidate modules `{summary.get('candidate_modules', '')}`, "
-                f"baseline modules `{summary.get('baseline_modules', '')}`\n"
+                f"baseline modules `{summary.get('baseline_modules', '')}`; "
+                f"candidate ablate `{summary.get('candidate_ablate') or ''}`, "
+                f"baseline ablate `{summary.get('baseline_ablate') or ''}`\n"
             )
             f.write("- **Interpretation:** screening only; inconclusive is not a pass for strength improvement.\n")
             for err in summary["validation_errors"]:
@@ -1021,8 +1023,20 @@ def aggregate_runs(args: argparse.Namespace) -> int:
     # The pooled summary repeats the identity of what was pooled: the module mask of
     # each side and the baseline mode. A pooled number without them is unreadable.
     summary["candidate_modules"] = next(iter(module_masks))[0] if len(module_masks) == 1 else None
-    summary["candidate_ablate"] = next(iter(ablate_masks)) if len(ablate_masks) == 1 else None
-    summary["baseline_ablate"] = next(iter(baseline_ablate)) if len(baseline_ablate) == 1 else None
+    # Ablation identity of the pool: serialize the UNIQUE EFFECTIVE mask in
+    # canonical term order (`space,outpost` and `outpost, space` are one
+    # configuration — review 2026-12-05: raw-spelling sets used to collapse to
+    # None and lose the ablation identity of a valid aggregate). The raw
+    # spellings are kept separately as provenance; different EFFECTIVE masks
+    # are still rejected above and leave the fields None.
+    summary["candidate_ablate"] = (
+        ",".join(next(iter(effective_ablate))[0]) if len(effective_ablate) == 1 else None
+    )
+    summary["baseline_ablate"] = (
+        ",".join(next(iter(effective_ablate))[1]) if len(effective_ablate) == 1 else None
+    )
+    summary["candidate_ablate_raw"] = sorted(ablate_masks)
+    summary["baseline_ablate_raw"] = sorted(baseline_ablate)
     summary["baseline_modules"] = next(iter(module_masks))[1] if len(module_masks) == 1 else None
     summary["baseline_mode"] = next(iter(baseline_modes)) if len(baseline_modes) == 1 else None
     # The aggregate pools the replicates, so its own elapsed time is the sum of the replicate

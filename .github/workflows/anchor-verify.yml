@@ -73,12 +73,24 @@ jobs:
           # 2026-12-02: inspect the full PR update). The change set of THIS update is
           # therefore the diff from the previous anchor-verify head on this branch (the
           # previous event's head) to the new head; on an initial event the update is the
-          # whole PR = merge base..head. Code, Cargo, anchor scripts/pool, or workflow
-          # changes run; a genuinely docs/marker-only update still skips.
+          # whole PR = merge base..head. The previous head is the newest run CREATED
+          # BEFORE this run — a later queued docs-only run must never become an earlier
+          # code run's diff base (review 2026-12-05); the selection and the touched-file
+          # classification live in scripts/deliberate_verify_gate.py where they are
+          # unit-tested. Code, Cargo, anchor scripts/pool, or workflow changes run; a
+          # genuinely docs/marker-only update still skips.
           run=true
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            prev=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/anchor-verify.yml/runs?per_page=50" \
-              --jq "[.workflow_runs[] | select(.id != ${RUN_ID}) | select(.head_branch == \"${HEAD_BRANCH}\") | select(.head_sha != \"${HEAD_SHA}\") | .head_sha] | .[0] // empty" 2>/dev/null || true)
+            runs_json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/anchor-verify.yml/runs?per_page=50" 2>/dev/null || true)
+            created_at=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}" --jq .created_at 2>/dev/null || true)
+            prev=""
+            if [ -n "$runs_json" ] && [ -n "$created_at" ]; then
+              printf '%s' "$runs_json" > "$RUNNER_TEMP/anchor-verify-runs.json"
+              prev=$(python3 scripts/deliberate_verify_gate.py select-prev \
+                --runs-file "$RUNNER_TEMP/anchor-verify-runs.json" \
+                --run-id "$RUN_ID" --created-at "$created_at" \
+                --head-branch "$HEAD_BRANCH" --head-sha "$HEAD_SHA")
+            fi
             range=""
             if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
               range="$prev..$HEAD_SHA"
@@ -93,20 +105,7 @@ jobs:
             else
               touched=$(git diff --name-only "$range" 2>/dev/null || echo unknown)
               echo "deliberate-verify gate: update range $range touches: $touched"
-              if [ "$touched" = "unknown" ]; then
-                run=true
-              else
-              run=false
-              while IFS= read -r f; do
-                [ -z "$f" ] && continue
-                case "$f" in
-                  docs/*|*.md|PREREGISTRATION.md|AGENTS_LOG.md|MERGE_REPORT*|.arena-drafts/*|benches/evidence/*|benches/evidence-request.json|benches/dispatch.json|benches/diagnostics/*) ;;
-                  *) run=true ;;
-                esac
-              done <<EOF
-          $touched
-          EOF
-              fi
+              run=$(printf '%s\n' "$touched" | python3 scripts/deliberate_verify_gate.py requires-verification)
             fi
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"

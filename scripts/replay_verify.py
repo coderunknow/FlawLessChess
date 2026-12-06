@@ -82,9 +82,16 @@ def _finite_number(value: object, where: str, what: str) -> float:
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ReplayError(f"{where}: {what} is not a number: {value!r}")
-    if not math.isfinite(value):
+    # `math.isfinite` raises OverflowError on integers beyond the float range
+    # (e.g. 10**400); map that onto the same fail-closed error (review
+    # 2026-12-05) instead of letting it escape as an uncaught exception.
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise ReplayError(f"{where}: {what} is not finite: {value!r}") from exc
+    if not math.isfinite(number):
         raise ReplayError(f"{where}: {what} is not finite: {value!r}")
-    return float(value)
+    return number
 # Registered non-rules terminations. `scripts/match.py` ends a game on a flag
 # fall and records `reason: "flag"` with the winner being the side that did not
 # run out of time; the resulting position is by construction NOT rules-terminal,
@@ -159,7 +166,10 @@ def replay_game(record: dict, label: str, ln: int,
         # The harness ends a game the moment the rules end it (match.py checks
         # `is_game_over(claim_draw=True)` before every move, so 75-move/fivefold
         # automatic ends and claimable threefold/50-move all terminate before a
-        # further move is requested). A record with moves past that point can be
+        # further move is requested — INCLUDING book moves: match.py's
+        # `apply_opening`/`load_openings` refuse a book line that continues past
+        # a rules-terminal ply, review 2026-12-05). A record with moves past
+        # that point can be
         # produced by NO honest run: reject them here rather than relying on
         # illegality alone (moves past an automatic end can still be legal and
         # would replay to a fabricated continuation).

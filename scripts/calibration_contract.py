@@ -63,9 +63,17 @@ def _num(where: str, name: str, value) -> float:
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise _err(where, f"{name} must be a number, got {value!r}")
-    if not math.isfinite(value):
+    # `math.isfinite` itself raises OverflowError on integers beyond the float
+    # range (e.g. 10**400); that must not escape the calibration contract as an
+    # uncaught exception (review 2026-12-05). Convert first, map the overflow
+    # onto the same validation error as every other non-finite value.
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise _err(where, f"{name} must be finite, got {value!r}") from exc
+    if not math.isfinite(number):
         raise _err(where, f"{name} must be finite, got {value!r}")
-    return float(value)
+    return number
 
 
 def validate_calibration_record(rec, where: str) -> None:

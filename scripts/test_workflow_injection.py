@@ -275,6 +275,12 @@ def test_verification_workflows_do_not_skip_or_poison() -> None:
         "actions/workflows/anchor-verify.yml/runs" in anchor and "merge-base" in anchor,
         "anchor-verify gate must diff the PR update range (previous-run head / merge base)",
     )
+    check(
+        "deliberate_verify_gate.py select-prev" in anchor
+        and "deliberate_verify_gate.py requires-verification" in anchor,
+        "anchor-verify gate decisions must go through the unit-tested helper "
+        "(review 2026-12-05)",
+    )
     mpv = (WORKFLOWS / "match-parallel-validation.yml").read_text(encoding="utf-8")
     check(
         'print("marker:", json.dumps(m), file=sys.stderr)' in mpv,
@@ -300,6 +306,98 @@ def test_workflow_files_covers_yaml_extension() -> None:
         canary.unlink(missing_ok=True)
 
 
+def test_relative_benchmark_caller_passes_explicit_ablation() -> None:
+    """Review 2026-12-05: relative_benchmark.py refuses a non-empty
+    FLAWLESS_ABLATE in the runner environment (the ablation mask is an explicit
+    per-engine option). The workflow caller must therefore pass the mask via
+    --candidate-ablate and keep the baseline mask explicit and empty — the old
+    caller exported FLAWLESS_ABLATE and passed no flag, so every nonempty
+    ablation variant aborted before writing evidence."""
+    rb = (WORKFLOWS / "relative-benchmark.yml").read_text(encoding="utf-8")
+    check(
+        "FLAWLESS_ABLATE: ${{ matrix.variant.ablate }}" not in rb
+        and "FLAWLESS_ABLATE:" not in rb,
+        "relative-benchmark must not export FLAWLESS_ABLATE to the runner",
+    )
+    check(
+        '--candidate-ablate "$CANDIDATE_ABLATE"' in rb,
+        "relative-benchmark must pass the candidate ablation mask explicitly",
+    )
+    check(
+        '--baseline-ablate ""' in rb,
+        "relative-benchmark must keep the explicit empty baseline mask",
+    )
+
+
+def test_deliberate_verify_gate_selection() -> None:
+    """Unit tests for scripts/deliberate_verify_gate.py (review 2026-12-05).
+
+    The race in the finding: update A (code) has not run yet; update B
+    (docs-only) is queued LATER. The old newest-first pick selected B as A's
+    diff base, so A's diff showed only README.md and verification was skipped
+    for the code change — and B could select A symmetrically, skipping BOTH.
+    The selection must only consider runs created BEFORE the current run.
+    """
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import deliberate_verify_gate as g
+
+    def run(rid, created, sha, branch="pr"):
+        return {"id": rid, "created_at": created, "head_sha": sha,
+                "head_branch": branch}
+
+    # The race scenario: A (current, 10:00, code head) must NOT pick the newer
+    # queued B (10:01, docs head); with no older run it falls back ("" -> the
+    # workflow diffs the merge base -> the code change is verified).
+    runs = [run(2, "2026-12-05T10:01:00Z", "docshead"),  # newer, queued
+            run(1, "2026-12-05T10:00:00Z", "codehead")]  # the current run
+    check(
+        g.select_previous_head(runs, 1, "2026-12-05T10:00:00Z", "pr", "codehead") == "",
+        "a NEWER queued run must never become the diff base of an earlier run",
+    )
+    # Normal case: the newest run created before the current one wins.
+    runs = [run(3, "2026-12-05T11:00:00Z", "docshead"),  # newer than current
+            run(2, "2026-12-05T09:30:00Z", "prev2"),
+            run(1, "2026-12-05T09:00:00Z", "prev1"),
+            run(9, "2026-12-05T10:00:00Z", "codehead")]  # the current run
+    check(
+        g.select_previous_head(runs, 9, "2026-12-05T10:00:00Z", "pr", "codehead") == "prev2",
+        "the previous head is the newest run created BEFORE this one",
+    )
+    # Exclusions: own id, own head sha, other branches, malformed entries.
+    runs = [run(9, "2026-12-05T10:00:00Z", "codehead"),
+            run(8, "2026-12-05T09:00:00Z", "codehead"),   # same head sha
+            run(7, "2026-12-05T09:00:00Z", "other", "x"),  # other branch
+            {"id": "junk", "created_at": "2026-12-05T09:00:00Z", "head_sha": "s"},
+            run(5, "", "nots"),                             # no created_at
+            run(4, "2026-12-05T09:00:00Z", "valid")]
+    check(
+        g.select_previous_head(runs, 9, "2026-12-05T10:00:00Z", "pr", "codehead") == "valid",
+        "run id, head sha, branch and malformed entries are all excluded",
+    )
+    # Ties on created_at break deterministically on the larger run id.
+    runs = [run(2, "2026-12-05T09:00:00Z", "tie2"),
+            run(1, "2026-12-05T09:00:00Z", "tie1")]
+    check(
+        g.select_previous_head(runs, 9, "2026-12-05T10:00:00Z", "pr", "codehead") == "tie2",
+        "created_at ties break on the larger run id (deterministic)",
+    )
+    # Touched-file classification: docs/marker/evidence only may skip.
+    check(not g.requires_verification(["docs/x.md", "AGENTS_LOG.md", "README.md"]),
+          "docs/markers only: verification may skip")
+    check(not g.requires_verification(["benches/evidence/batchA/t/games.jsonl",
+                                       "benches/diagnostics/a/b.txt",
+                                       "benches/dispatch.json"]),
+          "committed evidence artifacts may skip")
+    check(g.requires_verification(["src/search.rs", "docs/x.md"]),
+          "any code file requires verification")
+    check(g.requires_verification(["unknown"]), 'an unparsable diff ("unknown") fails open')
+    check(not g.requires_verification([]), "an empty diff may skip")
+    check(g.requires_verification(["scripts/deliberate_verify_gate.py"]),
+          "scripts are code: verification runs")
+    check(g.requires_verification([".github/workflows/ci.yml"]),
+          "workflow changes require verification")
+
+
 def main() -> int:
     test_no_expression_is_interpolated_into_a_run_body()
     test_every_run_body_is_valid_bash()
@@ -307,6 +405,8 @@ def main() -> int:
     test_workflows_parse_and_declare_a_concurrency_policy()
     test_verification_workflows_do_not_skip_or_poison()
     test_workflow_files_covers_yaml_extension()
+    test_relative_benchmark_caller_passes_explicit_ablation()
+    test_deliberate_verify_gate_selection()
     print(f"workflow injection checks: {PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
 

@@ -51,9 +51,21 @@ fn main() {
         .ok()
         .filter(|o| o.status.success())
         .and_then(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .find_map(|l| l.strip_prefix("release: ").map(|r| r.trim().to_string()))
+            let text = String::from_utf8_lossy(&o.stdout).into_owned();
+            let field = |key: &str| {
+                text.lines()
+                    .find_map(|l| l.strip_prefix(key).map(|r| r.trim().to_string()))
+            };
+            let release = field("release: ")?;
+            // Keep the compiler BUILD separable: two compilers with the same
+            // release but different `commit-hash:` values are two toolchains,
+            // and one source SHA built by two compilers is two experiments
+            // (review 2026-12-05). Record `release (commit)`; fall back to the
+            // release alone when the commit is not reported.
+            Some(match field("commit-hash: ") {
+                Some(hash) if hash != "unknown" => format!("{release} ({hash})"),
+                _ => release,
+            })
         })
         .unwrap_or_else(|| "unknown".to_string());
     println!("cargo:rustc-env=FLAWLESS_RUSTC={version}");

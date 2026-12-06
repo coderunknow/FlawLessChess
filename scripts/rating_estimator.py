@@ -837,24 +837,51 @@ def run_gate(args) -> int:
     # and the minimum-anchor check below; exclusions are reported with their
     # registered reasons — never silent.
     joint = joint_gate_set(games_a, games_b, used, focus)
-    joint_eligible = joint["joint_eligible"]
-    restrict = set(joint_eligible)
-    results = {}
-    results["batch_a"] = batch_estimate(games_a, used, focus,
-                                        args.bootstrap, args.seed,
-                                        restrict_to=restrict)
-    results["batch_b"] = batch_estimate(games_b, used, focus,
-                                        args.bootstrap, args.seed + 1,
-                                        restrict_to=restrict)
+    restrict = set(joint["joint_eligible"])
+    # Bootstrap boundary exclusions (§9.4) happen INSIDE batch_estimate, after
+    # the joint set is fixed: an anchor dropped that way in EITHER batch would
+    # otherwise leave the two batch fits on different anchor sets, and the
+    # minimum-anchor check would count anchors that no longer contribute
+    # (review 2026-12-05). Finalize the shared set AFTER the bootstrap
+    # exclusions: refit both batches on the reduced set until it is stable, so
+    # the batch estimates, combine_batches and the >=3 check all see the SAME
+    # anchors. When neither batch drops a further anchor the loop fits exactly
+    # once, i.e. the result is unchanged.
+    bootstrap_reasons: dict[str, dict[str, str]] = {}
+    while True:
+        results = {}
+        results["batch_a"] = batch_estimate(games_a, used, focus,
+                                            args.bootstrap, args.seed,
+                                            restrict_to=set(restrict))
+        results["batch_b"] = batch_estimate(games_b, used, focus,
+                                            args.bootstrap, args.seed + 1,
+                                            restrict_to=set(restrict))
+        dropped: set[str] = set()
+        for key, res in (("batch_a", results["batch_a"]),
+                         ("batch_b", results["batch_b"])):
+            per = {r["name"]: r for r in res["per_anchor"]}
+            for name in res["bootstrap_boundary_exclusions"]:
+                dropped.add(name)
+                bootstrap_reasons.setdefault(name, {})[key] = \
+                    per[name].get("excluded_reason")
+        if not dropped:
+            break
+        restrict -= dropped
+    joint_eligible = [n for n in joint["joint_eligible"] if n in restrict]
     per_a = {r["name"]: r for r in results["batch_a"]["per_anchor"]}
     per_b = {r["name"]: r for r in results["batch_b"]["per_anchor"]}
-    exclusion_report = {
-        n: {
+    exclusion_report = {}
+    for n in per_a:
+        if n in joint_eligible:
+            continue
+        exclusion_report[n] = {
             "batch_a": per_a[n].get("excluded_reason"),
             "batch_b": per_b[n].get("excluded_reason"),
         }
-        for n in per_a if n not in joint_eligible
-    }
+        # A bootstrap-boundary drop carries its precise registered reason from
+        # the round that observed it, not the generic joint-set reason.
+        for key, reason in bootstrap_reasons.get(n, {}).items():
+            exclusion_report[n][key] = reason
     if results["batch_a"]["theta"] is not None and results["batch_b"]["theta"] is not None:
         results["combined"] = combine_batches(results["batch_a"], results["batch_b"])
     else:

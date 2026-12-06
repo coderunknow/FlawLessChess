@@ -1472,6 +1472,73 @@ def test_aggregate_refuses_unparseable_ablate_mask() -> None:
               "the unparseable mask is reported as a validation error")
 
 
+def test_aggregate_serializes_effective_ablate_canonically() -> None:
+    """Review 2026-12-05: replicates whose raw ablation spellings differ
+    (`space,outpost` vs `outpost, space`) are ONE configuration; the pooled
+    summary must keep the ablation identity instead of collapsing it to None.
+    The raw spellings stay recorded as provenance. Different EFFECTIVE masks
+    remain uncombinable (rejected)."""
+    def build(root: Path, spellings: list[str]) -> None:
+        suite_lines = random_legal_opening_lines(100, 7)
+        for run_no, spelling in enumerate(spellings, start=1):
+            run = root / f"replicate-{run_no}"
+            match = run / "match"
+            match.mkdir(parents=True)
+            rb.write_openings(run / "openings.used.txt", suite_lines, 20261123 + run_no)
+            games: list[dict] = []
+            for index, (name, _moves) in enumerate(suite_lines):
+                pair = make_pair(name, "1-0", "1/2-1/2")
+                for row in pair:
+                    row["schedule_index"] = index * 2 + (0 if row["color_pair"] == "AB" else 1)
+                games.extend(pair)
+            (match / "games.jsonl").write_text(
+                "".join(json.dumps(row) + "\n" for row in games), encoding="utf-8"
+            )
+            (run / "summary.json").write_text(json.dumps({"valid": True}), encoding="utf-8")
+            manifest = {
+                "kind": "relative_engine_match", "profile": "extended", "status": "completed",
+                "seed": 20261123 + run_no, "candidate_commit": "candidate-sha",
+                "baseline_commit": "baseline-sha",
+                "candidate_binary": {"sha256": "c" * 64}, "baseline_binary": {"sha256": "b" * 64},
+                "opening_suites": [{"path": "suite.txt", "sha256": "a" * 64}],
+                "opening_order_file": "openings.used.txt",
+                "opening_order_sha256": rb.sha256_file(run / "openings.used.txt"),
+                "flawless_ablate": spelling,
+                "candidate_ablate": spelling,
+                "baseline_ablate": "",
+                "elapsed_seconds": 1.0,
+            }
+            (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "runs"
+        build(root, ["space,outpost", "outpost, space", "space,outpost"])
+        out = Path(td) / "aggregate-canon"
+        code = rb.aggregate_runs(Namespace(runs_root=str(root), out=str(out), bootstrap_seed=74))
+        result = json.loads((out / "aggregate-summary.json").read_text(encoding="utf-8"))
+        check(code == 0 and result["valid"],
+              "raw-spelling variance of ONE effective mask pools as valid")
+        check(result["candidate_ablate"] == "outpost,space",
+              f"the effective mask is serialized in canonical term order "
+              f"(got {result['candidate_ablate']!r})")
+        check(result["baseline_ablate"] == "",
+              "the (empty) baseline mask is serialized explicitly")
+        check(result["candidate_ablate_raw"] == ["outpost, space", "space,outpost"],
+              f"raw spellings are kept as provenance (got {result['candidate_ablate_raw']})")
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "runs"
+        build(root, ["space,outpost", "space", "space,outpost"])
+        out = Path(td) / "aggregate-differ"
+        code = rb.aggregate_runs(Namespace(runs_root=str(root), out=str(out), bootstrap_seed=74))
+        result = json.loads((out / "aggregate-summary.json").read_text(encoding="utf-8"))
+        check(code != 0 and not result["valid"],
+              "different EFFECTIVE masks are still rejected (review: keep the reject)")
+        check(any("effective ablation masks differ" in e for e in result["validation_errors"]),
+              "the disagreement is reported as a validation error")
+        check(result["candidate_ablate"] is None,
+              "no ablation identity is claimed for a rejected pool")
+
+
 def main() -> int:
     test_openings_are_verified_and_shuffle_reproducible()
     test_color_pairing_and_wdl_summary()
@@ -1504,6 +1571,7 @@ def main() -> int:
     test_ablation_axis_same_commit_e2e_env_isolation()
     test_runner_env_ablate_refusal_is_end_to_end()
     test_aggregate_refuses_unparseable_ablate_mask()
+    test_aggregate_serializes_effective_ablate_canonically()
     test_replicates_with_different_baseline_modes_cannot_be_combined()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
