@@ -338,3 +338,11 @@ INTEGRATION-READY only when the owner picks a path and rules on review/waiver, a
 MERGE-READY only when the battery above is re-confirmed on the exact integration head. No
 strength or absolute-rating claim is made; the documented rating-gate FAIL is policy, not a
 merge blocker.
+
+## Append-only decision/evidence log
+
+`docs/DECISION_LOG_2026-12-05.md` is the append-only decision/evidence log for
+this mandate: the owner decisions as received (path B, ENGINE-8 fresh
+verification, self-review waiver, branch-protection out of scope, F10
+commission, outpost investigation), the outpost KEEP decision with its full
+before/after evidence, and the CodeRabbit lifecycle record.

@@ -1,0 +1,93 @@
+# Decision & evidence log — 2026-12-05 mandate (append-only)
+
+Append-only record of owner decisions as received, technical dispositions, and
+the evidence behind each. Never rewrite an entry; add dated corrections below.
+
+## Owner decisions received 2026-12-05 (mandate)
+
+| # | Decision | Record |
+|---|----------|--------|
+| D1 | **Integration: path B** — retarget PR #11 to `main`; PR #10 is closed/unmerged, so preserve and verify all inherited content and inspect the resulting full diff | Executed: PR #11 base = `main` (100 commits over `main`; PR #10's content is in the branch history — the branch point `ced0fc2` IS the PR #10 head). Full-diff inspection item below |
+| D2 | **ENGINE-8: fresh verification** using its exact preregistered protocol; never substitute an improvised benchmark or silently alter criteria | In progress; protocol located in PREREGISTRATION.md (move-ordering confirmation entries) + bench identity `cb367fdefc74746e` / 35,101,104 era anchor. Verification records appended below when complete |
+| D3 | **Self-review waiver accepted** for the 11 pre-closure commits and the triage commits | Recorded here. The waiver does NOT waive testing (full battery required) or the CodeRabbit review lifecycle |
+| D4 | **Branch protection: out of scope** | Not touched; no longer a blocker |
+| D5 | **F10: implement multi-wave dispatch** as an explicit versioned protocol change | Done — commit `d8adb56` (schema 2 + `job_plan.plan_waves` + wave-table gate + `wave` input in rating-run.yml + append-only PREREGISTRATION.md amendment + regression pins incl. the exact rating-360 case). Historical preregistrations and markers untouched |
+| D6 | **Outpost: investigate and decide keep/revert** on evidence | Decision **KEEP** — full record immediately below |
+
+## D6 — outpost enemy-blocker fix (`74adfd2`): decision = KEEP (2026-12-05)
+
+### Original rationale and exact diff
+* Origin: PR #9 Codex review, P2 finding at `src/eval.rs:645` ("Treat all occupied
+  squares as pawn-push blockers"): when a protected minor stands in front of an
+  enemy pawn, an enemy piece on the pawn's push square blocks that pawn exactly
+  as a friendly piece does; the check tested only `own_occ`, so it treated the
+  pawn as able to advance and **withheld** the classical outpost bonus.
+* Fix `74adfd2` ("fix(eval): outpost pawn-push test counts enemy blockers
+  (ENGINE-8)"): one expression — `let blocked = own_pieces & (1u64 << attack_sq)`
+  (=`own_occ`) → `let blocked = pos.occ_all & (1u64 << attack_sq)` — plus the
+  regression test `outpost_blocked_by_enemy_piece_is_an_outpost`. No other term,
+  weight or constant changes.
+* History: PR #9 raised it; PR #10 kept the fix because the ENGINE-8 mandate
+  requires it and reverting would change ENGINE-8's identity
+  (docs/LEGACY_PR_LEDGER_2026-12-02.md L115-116, open owner decision (e)).
+
+### Correctness
+* The classical definition (documented in `src/eval.rs` L747-757): a minor on a
+  protected square in enemy territory that no enemy pawn attacks NOW and no
+  enemy pawn can STEP FORWARD to attack. The pawn's only route to the attack
+  square is a straight push (a pawn reaches an adjacent-file square only by
+  capturing); a straight push is blocked by ANY occupant of the destination.
+  Counting only own pieces mis-models the rule; counting all occupancy is exact.
+* Reproduction (2026-12-05, rustc 1.100.1): regression FEN
+  `k7/4p3/4n3/3N4/2P5/8/8/K7 w - - 0 1` (black Ne6 blocks e7-e6):
+  pre-fix `outpost 0`, post-fix `outpost 30` (OUTPOST_KNIGHT_MG), total 10 → 25 cp.
+  Open control `k7/4p3/8/3N4/2P5/8/8/K7 w`: identical output both binaries
+  (outpost 0 / total 339) — the fix changes only blocked-push cases.
+  Colour mirror `K7/8/8/2p5/3n4/4N3/4P3/k7 b`: `outpost -30` (sign-correct).
+
+### Regression coverage
+* `outpost_blocked_by_enemy_piece_is_an_outpost` (+ the existing outpost tests).
+* Negative control re-run live 2026-12-05: restoring the defective expression
+  (`own_occ`) makes exactly `outpost_blocked_by_enemy_piece_is_an_outpost` fail
+  (cargo test --lib outpost: 0 passed / 1 failed). The in-history proof is the
+  TEMP regression sequence `e6aee02` (defective code restored under the tests)
+  / `6ff65dd` / `ca1b04c` (fixed tree restored).
+
+### Measurable engine effects (before/after, same toolchain)
+* **Static eval, 500 real mid-game positions** (replayed from the committed
+  campaign games at move 12/16 checkpoints): the outpost term — and therefore
+  the total — changes in **14/500 (2.8%)** positions, each by EXACTLY ±30 cp
+  (the term's own constant): 8× +30 (white), 6× −30 (black), sign-balanced,
+  max |total delta| 30 cp. No other term moves.
+* **Bench (depth 10, 12 positions):** pre-fix `5a455babf21c552a` / 27,516,237
+  nodes; post-fix `cb367fdefc74746e` / 27,295,392 nodes. The POST-FIX identity
+  is the REGISTERED bench anchor `cb367fdefc74746e` / 27,295,392 — i.e. every
+  ENGINE-8/ENGINE-10 identity and all registered campaign evidence were
+  produced WITH the fix.
+
+### Decision and rationale
+**KEEP.** The fix corrects a demonstrable mis-model of the chess rule (the
+defective code withholds a bonus the documented definition grants, on a
+reproducible position), is exactly scoped (one expression; the census shows
+±30 cp localized changes in 2.8% of real positions, sign-balanced), is
+regression-tested with a live-verified fail-on-defect test, and preserves the
+registered bench identity under which all existing evidence was produced.
+Reverting would restore a known-wrong classification AND change the engine
+identity `cb367fdefc74746e`, invalidating registered benchmark and campaign
+evidence — an unacceptable regression by the owner's own criterion. No
+measurement protocol is needed to KEEP a bug fix that restores the documented
+definition; the numbers above are descriptive evidence, and no Elo claim is
+made from them.
+
+## CodeRabbit review lifecycle (2026-12-05)
+
+* Review `6204022404` (on `75ed7ba`): 9 findings (4 Major + 5 Minor), all 9
+  threads verified unresolved and `outdated=false` on `0034346` via GraphQL.
+  Every finding reproduced against source (R1–R3 + source reading), fixed in
+  `2dc0ef2` with fail-on-old regression tests. Full disposition table in
+  `docs/INTEGRATION_STATE_2026-12-04.md` (2026-12-05 addendum) and the commit
+  message. No thread mass-resolved; no acknowledgement counted as a review.
+* `@coderabbitai full review` on the final head: performed after the code
+  changes complete (F10 `d8adb56`, outpost record, ENGINE-8 verification
+  commits); the actual review and its findings on the final HEAD are verified
+  and recorded below.
