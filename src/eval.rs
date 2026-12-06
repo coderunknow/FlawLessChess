@@ -262,7 +262,7 @@ pub struct EvalBreakdown {
     /// Attacker-weighted king-zone danger (module `king_danger`; default off).
     pub king_danger: i32,
     /// Attacker-material-weighted pressure on the 5x5 sphere around the king
-    /// (module `king_attack`; default off).
+    /// (module `king_attack`; enabled by default since the 2026-12-06 upgrade).
     ///
     /// Like every other field of this struct this is the COLOUR-NORMALISED
     /// difference: the danger to White's king minus the danger to Black's king.
@@ -1030,10 +1030,13 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
     //   units  = sum over enemy attackers of (piece value x pressed squares)
     //   danger = -(units^2 / DANGER_DIVISOR)
     // The attack sets are the real, block-aware magic-bitboard sets, so a
-    // piece hidden behind its own blocker contributes nothing. Default OFF:
-    // with the module disabled the default eval path is unchanged and the
-    // ENGINE-7 identity (bench 4ba9e3cc338dcba7) is preserved. Tapered like
-    // the other king terms (mg full, eg quarter).
+    // piece hidden behind its own blocker contributes nothing. Default ON
+    // since the 2026-12-06 evidence-driven upgrade (src/ablation.rs::
+    // DEFAULT_MODULES): it prices the SQYGYC2X mating net that the default
+    // evaluation scored at +0.64 static. `FLAWLESS_ABLATE=king_attack` restores
+    // the pre-2026-12-06 eval byte-exactly (bench signature cb367fdefc74746e,
+    // 27,295,392 nodes at depth 10). Tapered like the other king terms (mg
+    // full, eg quarter).
     if crate::ablation::module_active(crate::ablation::KING_ATTACK) {
         let ka = crate::king_attack::danger(pos, color);
         out.king_attack = ka;
@@ -1607,7 +1610,7 @@ mod tests {
         assert_eq!(b.king_danger, -27 * TEMPO, "net 27 units x TEMPO");
     }
 
-    // ---- king_attack module tests (module `king_attack`, DEFAULT OFF) ----
+    // ---- king_attack module tests (module `king_attack`, default ON) ----
     // Independent positions only (none of them come from the trap-fixture
     // needle set); the term is validated by formula pins, attacker weighting,
     // blocker awareness and colour symmetry — never fitted to fixtures

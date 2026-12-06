@@ -1,0 +1,7 @@
+case                                                 engine    bestmove   depth time(ms)
+stable (Ruy Lopez, move 6)                           baseline  bestmove b5c6    13     6167
+stable (Ruy Lopez, move 6)                           candidate bestmove b5c6    12     3378
+critical (SQYGYC2X ply 58, M7 available)             baseline  bestmove f1e1    11     4341
+critical (SQYGYC2X ply 58, M7 available)             candidate bestmove f1e1    11     1897
+bullet (1s + 0s, stable)                             baseline  bestmove b5c4     6       76
+bullet (1s + 0s, stable)                             candidate bestmove b5c4     5       36

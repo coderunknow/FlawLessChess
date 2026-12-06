@@ -65,10 +65,15 @@
 //!
 //! # Ship status
 //!
-//! The term is **opt-in and off by default** (`FLAWLESS_MODULES=king_attack`),
-//! so the accepted engine identity (bench signature `4ba9e3cc338dcba7`) and
-//! every registered result are unaffected. It can be switched off again with
-//! `FLAWLESS_ABLATE=king_attack`.
+//! The term ships **enabled by default** since the 2026-12-06 evidence-driven
+//! upgrade (`src/ablation.rs::DEFAULT_MODULES`): the Lichess game SQYGYC2X
+//! collapsed through a mating net that the default evaluation prices at +0.64
+//! static, and this term makes the engine find the mating move `Re1` at depth
+//! 10 (`benches/diagnostics/lichess-2026-12-06/phase2-root-causes.md` RC1).
+//! Bench identity with the term on: `a5705924fdd4b5d1` / 28,293,211 nodes at
+//! depth 10. It can be switched off per process with `FLAWLESS_ABLATE=king_attack`,
+//! which restores the pre-2026-12-06 eval byte-exactly (bench signature
+//! `cb367fdefc74746e` / 27,295,392 nodes).
 
 use crate::attack;
 use crate::eval::{PIECE_VALUE_MG, TEMPO};
