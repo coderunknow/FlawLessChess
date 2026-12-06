@@ -26,7 +26,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0  # test_run_table.py needs full branch history (last src/ change attribution)
@@ -38,7 +38,7 @@ jobs:
           components: rustfmt, clippy
 
       - name: Cache cargo
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -188,7 +188,7 @@ jobs:
 
       - name: Upload evidence artifacts (bench signature, binary SHA-256, manifest)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: flawless-evidence-${{ matrix.os }}
           path: |
@@ -260,7 +260,7 @@ jobs:
     name: msrv (rust 1.80)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0  # test_run_table.py needs full branch history (last src/ change attribution)
@@ -294,7 +294,7 @@ jobs:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: "utf-8"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
@@ -306,12 +306,12 @@ jobs:
           targets: x86_64-pc-windows-msvc
 
       - name: Set up Python 3.12 (artifact checker)
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Cache cargo
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -341,7 +341,7 @@ jobs:
             --run-attempt "${GITHUB_RUN_ATTEMPT}"
 
       - name: Upload Windows x64 artifact (mandatory)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: flawless-windows-x64-${{ github.event.pull_request.head.sha || github.sha }}
           path: |

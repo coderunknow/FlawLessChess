@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Python + python-chess (pinned)
         run: python3 -m pip install --user chess==1.11.2
@@ -105,7 +105,7 @@ jobs:
 
       - name: Upload machine-readable summary
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rating-gate-result-${{ github.run_id }}
           path: benches/evidence/rating-gate-result.json
