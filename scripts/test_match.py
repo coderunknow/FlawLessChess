@@ -66,6 +66,9 @@ while True:
         continue
     cmd = parts[0]
     if cmd == "uci":
+        if mode == "envreport" and marker:
+            with open(marker, "w") as fh:
+                fh.write(os.environ.get("FLAWLESS_MODULES", ""))
         print("uciok", flush=True)
     elif cmd == "isready":
         print("readyok", flush=True)
@@ -88,6 +91,10 @@ while True:
         if mode == "illegal":
             print("bestmove 0000", flush=True)
             continue
+        if mode == "panic":
+            # Panic-FALLBACK exactly as the real engine emits it: a panic marker
+            # on stdout followed by a normal bestmove. The game continues.
+            print("info string thread 'search' panicked at 'synthetic panic'", flush=True)
         if mode == "slow":
             time.sleep(0.2)
         moves = list(board.legal_moves)
@@ -95,7 +102,7 @@ while True:
             print("bestmove 0000", flush=True)
             continue
         pick = None
-        if mode in ("mate", "crash-once"):
+        if mode in ("mate", "crash-once", "panic"):
             for m in moves:
                 board.push(m)
                 mate = board.is_checkmate()
@@ -278,13 +285,15 @@ def test_anchor_schema():
 
 def test_e2e_clock_batch():
     with tempfile.TemporaryDirectory() as td:
-        proc, meta, games = run_match(td, ["--tc", "40/5s", "--repetitions", "2"],
+        proc, meta, games = run_match(td, ["--tc", "40/5s", "--repetitions", "2",
+                                           "--threads", "1"],
                                       OPENINGS_MATE, "batch1")
         check(proc.returncode == 0, f"clock batch exit 0 (got {proc.returncode})")
         check(meta["completion_status"] == "completed", "manifest finalized: completed")
         check(meta["time_control"]["mode"] == "clock" and meta["time_control"]["period_moves"] == 40,
               "manifest records clock TC")
         check(meta["time_control"]["ponder"] is False, "pondering disabled")
+        check(meta["threads"] == 1, "explicit single-thread engine option recorded")
         check(meta["n_games_planned"] == 8 and meta["n_games_counted"] == 8, "8 planned = 8 counted")
         check(meta["schedule"]["n_scheduled"] == 8, "schedule count recorded")
         check(meta["openings_file_sha256"] == hashlib.sha256(
@@ -412,6 +421,209 @@ def test_e2e_exact_schedule_index_recovery():
         check(proc.returncode != 0 and meta is None,
               "recovery rejects combination with --games cap")
 
+def test_e2e_error_abort_alternating_seats():
+    # Protocol §3 aborts the batch after 2 engine-error failures "at the same
+    # anchor" — per ENGINE identity across AB/BA color reversal. A failing
+    # engine alternates seats between the AB and BA game of a pair; per-seat
+    # counting would split its failures (white:1, black:1) and never abort at
+    # 2. Regression: the same engine failing once per seat must abort.
+    with tempfile.TemporaryDirectory() as td:
+        proc, meta, games = run_match(td, ["--movetime", "50", "--repetitions", "1",
+                                           "--max-errors-per-side", "2",
+                                           "--max-replays-per-game", "0"],
+                                      ["opX|e2e4 e7e5"], "batch-alt",
+                                      white_mode="crash", black_mode="mate")
+        check(proc.returncode == 2, "alternating-seat failures abort at 2 (rc=2)")
+        check(meta["completion_status"] == "aborted_engine_errors", "manifest records abort")
+        check(meta["engine_errors_by_engine"] == {"engine-white": 2},
+              f"per-ENGINE identity count is 2 (got {meta.get('engine_errors_by_engine')})")
+        check(meta["engine_errors_by_side"] == {"white": 1, "black": 1},
+              f"seats alternated across the pair (got {meta.get('engine_errors_by_side')})")
+        check(len(games) == 2 and all(g["engine_error"] and not g["counted"] for g in games),
+              "exactly the two failing attempts recorded, uncounted")
+        check(all(g["error_engine"] == "engine-white" for g in games),
+              "both failures attributed to the same engine identity")
+        check({g["error_side"] for g in games} == {"white", "black"},
+              "failures occurred in opposite seats (AB/BA reversal)")
+
+
+def test_e2e_panic_attribution_and_eval_weights_record():
+    # Review 2026-12-02 (match.py): a recovered panic-fallback is a failure of
+    # the ENGINE that panicked and must be counted under its identity — never
+    # under "unknown", which dodged the per-engine failure limit. The manifest
+    # must also record the FLAWLESS_EVAL_WEIGHTS override the engine processes
+    # inherited: without it a weighted run and an identity run from the same
+    # commit and seed are indistinguishable in the file.
+    os.environ["FLAWLESS_EVAL_WEIGHTS"] = "P:100,300,0,0"
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            # opB leaves white a mate-in-1 (Qxf7#): the AB game is the panic
+            # engine's one move (panic marker + fallback mate), the BA game ends
+            # before the panicking engine moves and stays clean.
+            proc, meta, games = run_match(
+                td, ["--movetime", "50", "--repetitions", "1",
+                     "--max-replays-per-game", "0"],
+                ["opB|e2e4 e7e5 f1c4 b8c6 d1h5 g8f6"], "batch-panic",
+                white_mode="panic", black_mode="mate")
+            check(proc.returncode == 0, "panic-fallback game completes normally (rc=0)")
+            check(games[0]["engine_error"] is True and games[0]["counted"] is False,
+                  "the recovered-panic attempt is an uncounted engine-error record")
+            check(games[0].get("error_engines") == {"engine-white": 1},
+                  "the record attributes the panic to its engine identity")
+            check(meta["engine_errors_by_engine"] == {"engine-white": 1},
+                  f"the panic is counted under its engine identity, not 'unknown' "
+                  f"(got {meta.get('engine_errors_by_engine')})")
+            check(games[1]["engine_error"] is False and games[1]["counted"] is True,
+                  "the mate game without panics stays a clean counted record")
+            check(meta["flawless_eval_weights"] == "P:100,300,0,0",
+                  "manifest records the inherited eval-weights override")
+            check(meta["flawless_eval_weights_effective"] ==
+                  {"white": "P:100,300,0,0", "black": "P:100,300,0,0"},
+                  "manifest records the effective eval-weights per engine process")
+    finally:
+        os.environ.pop("FLAWLESS_EVAL_WEIGHTS", None)
+
+
+def test_e2e_per_engine_env_override():
+    """The module mask travels with the ENGINE process, not with the batch.
+
+    The paired A/B screen runs ONE binary in two configurations (a module on for
+    the candidate, off for the baseline). The override must therefore reach the
+    spawned engine process, and the manifest must record what each side ran
+    with — otherwise the two sides of the comparison are indistinguishable in
+    the saved evidence.
+    """
+    with tempfile.TemporaryDirectory() as td:
+        stub = write_stub(td)
+        white_marker = os.path.join(td, "white_modules.txt")
+        black_marker = os.path.join(td, "black_modules.txt")
+        op = os.path.join(td, "openings.txt")
+        with open(op, "w") as f:
+            f.write("\n".join(OPENINGS_MATE) + "\n")
+        out = os.path.join(td, "batch-env")
+        cmd = [sys.executable, os.path.join(HERE, "match.py"),
+               "--white-cmd", f"{sys.executable} {stub} envreport {white_marker}",
+               "--black-cmd", f"{sys.executable} {stub} envreport {black_marker}",
+               "--openings", op, "--out", out,
+               "--movetime", "50", "--repetitions", "1",
+               "--max-errors-per-side", "1", "--max-replays-per-game", "0",
+               "--white-env", "FLAWLESS_MODULES=king_attack",
+               "--black-env", "FLAWLESS_MODULES="]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        check(proc.returncode == 0, f"the batch with per-engine env runs (rc={proc.returncode})")
+        check(os.path.exists(white_marker), "the white engine reported its module mask")
+        check(os.path.exists(black_marker), "the black engine reported its module mask")
+        if os.path.exists(white_marker):
+            check(open(white_marker).read() == "king_attack",
+                  "the white engine process saw its own module mask")
+        if os.path.exists(black_marker):
+            check(open(black_marker).read() == "",
+                  "the black engine process saw the baseline module mask")
+        meta = json.load(open(os.path.join(out, "meta.json")))
+        check(meta.get("engine_env") == {"white": {"FLAWLESS_MODULES": "king_attack"},
+                                         "black": {"FLAWLESS_MODULES": ""}},
+              f"the manifest records the per-engine env (got {meta.get('engine_env')})")
+        check(meta.get("flawless_modules") == {"white": "king_attack", "black": ""},
+              f"the manifest records the effective module masks (got {meta.get('flawless_modules')})")
+
+
+def test_parse_env_overrides():
+    check(match.parse_env_overrides([]) == {}, "no overrides -> empty mapping")
+    check(match.parse_env_overrides(["A=1", "B=x=y"]) == {"A": "1", "B": "x=y"},
+          "KEY=VALUE pairs parse, value may contain '='")
+    try:
+        match.parse_env_overrides(["nope"])
+        check(False, "a malformed override is a hard error")
+    except ValueError:
+        check(True, "a malformed override is a hard error")
+    try:
+        match.parse_env_overrides(["=1"])
+        check(False, "an empty override key is a hard error")
+    except ValueError:
+        check(True, "an empty override key is a hard error")
+
+
+def test_nonpositive_limits_rejected():
+    """A zero or negative fixed limit must never reach the engine or the evidence record.
+
+    Regression for review thread PRRT_kwDOVgPdlM6-mqpc: `--nodes 0` passed the mode check and
+    the manifest recorded it as `movetime`, so unsearched games could be counted as evidence.
+    """
+    print("\n[nonpositive limits are rejected before any game is played]")
+    with tempfile.TemporaryDirectory() as td:
+        stub = write_stub(td)
+        op = os.path.join(td, "openings.txt")
+        open(op, "w").write(OPENING_BLACK_MATES + "\n")
+        for flag, value in (("--nodes", "0"), ("--depth", "0"), ("--movetime", "-5")):
+            out = os.path.join(td, f"out{flag.strip('-')}{value.strip('-')}")
+            proc = subprocess.run(
+                [sys.executable, os.path.join(HERE, "match.py"),
+                 "--white-cmd", f"{sys.executable} {stub} mate",
+                 "--black-cmd", f"{sys.executable} {stub} mate",
+                 "--openings", op, "--out", out, "--games", "1", flag, value],
+                capture_output=True, text=True, timeout=120)
+            check(proc.returncode != 0, f"{flag} {value} is refused (rc={proc.returncode})")
+            check("must be a positive integer" in proc.stderr,
+                  f"{flag} {value} gives the positive-integer message")
+            check(not os.path.exists(os.path.join(out, "games.jsonl")),
+                  f"{flag} {value} records no game")
+
+
+def test_opening_rules_terminal_rejection():
+    # Review 2026-12-05: book moves used to bypass the terminality check, so
+    # match.py could write game records that replay_verify rejects (the record
+    # plays past a claimable draw). The producer now refuses a book line that
+    # continues past a rules-terminal ply — the same rule the
+    # relative_benchmark.py loader already enforces.
+    import chess
+
+    book = ["g1f3", "g8f6", "f3g1", "f6g8"] * 3  # knight bounces: repetition
+    probe = chess.Board()
+    claim_ply = None
+    for i, uci in enumerate(book):
+        probe.push_uci(uci)
+        if probe.is_game_over(claim_draw=True):
+            claim_ply = i + 1
+            break
+    check(claim_ply is not None and claim_ply < len(book),
+          f"fixture must reach a claimable draw inside the book (ply {claim_ply})")
+    # A line ENDING exactly at the claimable ply stays legal (the game ends
+    # there; no record can contain moves past it).
+    board = chess.Board()
+    match.apply_opening(board, book[:claim_ply])
+    check(board.is_game_over(claim_draw=True),
+          "prefix ending exactly at the claimable ply applies cleanly")
+    # One move past that ply: rejected, naming the rule.
+    try:
+        match.apply_opening(chess.Board(), book[: claim_ply + 1])
+        check(False, "continuation past a rules-terminal ply must be rejected")
+    except ValueError as exc:
+        check("rules-terminal" in str(exc), f"rejection names the rule: {exc}")
+    # The full book: rejected as well.
+    try:
+        match.apply_opening(chess.Board(), book)
+        check(False, "full book past the terminal ply must be rejected")
+    except ValueError:
+        pass
+    # load_openings refuses such a line at LOAD time, before any game runs.
+    with tempfile.TemporaryDirectory() as td:
+        bad_path = os.path.join(td, "bad-openings.txt")
+        with open(bad_path, "w", encoding="utf-8") as fh:
+            fh.write("repetition|" + " ".join(book) + "\n")
+        try:
+            match.load_openings(bad_path)
+            check(False, "load_openings must reject a line past a rules end")
+        except ValueError as exc:
+            check("rules-terminal" in str(exc), f"load-time rejection: {exc}")
+        good_path = os.path.join(td, "good-openings.txt")
+        with open(good_path, "w", encoding="utf-8") as fh:
+            fh.write("fine|g1f3 g8f6\n")
+            fh.write("ends-at-claim|" + " ".join(book[:claim_ply]) + "\n")
+        loaded = match.load_openings(good_path)
+        check([name for name, _ in loaded] == ["fine", "ends-at-claim"],
+              f"load_openings still accepts legal lines: {loaded}")
+
+
 def main():
     test_parse_tc()
     test_game_clock()
@@ -419,10 +631,16 @@ def main():
     test_anchor_schema()
     test_e2e_clock_batch()
     test_e2e_error_abort()
+    test_e2e_error_abort_alternating_seats()
+    test_e2e_panic_attribution_and_eval_weights_record()
     test_e2e_replay_recovery()
     test_e2e_move_cap()
     test_e2e_shard_manifest()
     test_e2e_exact_schedule_index_recovery()
+    test_parse_env_overrides()
+    test_e2e_per_engine_env_override()
+    test_nonpositive_limits_rejected()
+    test_opening_rules_terminal_rejection()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
 

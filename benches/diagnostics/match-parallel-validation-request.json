@@ -1,0 +1,21 @@
+{
+  "study": "serial-vs-parallel game execution validation",
+  "registration": "PREREGISTRATION.md \u2014 Operational amendment 2026-11-29: parallel game execution",
+  "diagnostic_only": true,
+  "tc": "40/2",
+  "clock_games": 8,
+  "movetime_games": 16,
+  "movetime_ms": 300,
+  "parallel_games": 4,
+  "engine_ref": "cb7242cbb9a88a17e9c1a2b11437a507733e46eb",
+  "opponent": "topple-0.2.1 (benches/anchor-pool.json, pool-verified build via scripts/anchor_build.sh)",
+  "schedule": "first 8 openings of benches/rating-openings-batchA.txt, repetitions 1, AB/BA pairs (identical both arms)",
+  "gates": {
+    "G1_utilization": "parallel arm busy-cores >= 3.0",
+    "G2_nps": "per-engine median-NPS ratio parallel/serial in [0.85, 1.15]",
+    "G3_results": "per-(opening,pair) score deltas + exact discordance; color-correlated divergence = bias finding"
+  },
+  "revision": 9,
+  "rerun_note": "Study COMPLETE (salvage of run 46367948837 committed at benches/diagnostics/match-parallel-validation/run-46367948837/): G1 PASS (3.578 / 3.123 busy cores) but G2 FAIL in both modes - per-engine median-NPS ratios parallel/serial 0.48-0.65, far below the registered [0.85, 1.15] band; four concurrent games mean EIGHT single-threaded engine processes on a 4-vCPU runner, so every engine runs near half strength. Registered verdict verdict_accept_parallel=false. Per the operational amendment the confirmatory workflow stays at serial execution; no evidence dispatch is affected. Re-dispatching the study would require a new preregistered hypothesis (e.g. --parallel-games 2, which implies 4 engine processes on 4 vCPUs); none is registered, so this marker schedules nothing further.",
+  "artifact_import_run_id": "46367948837"
+}

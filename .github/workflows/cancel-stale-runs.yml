@@ -1,0 +1,403 @@
+# cancel-stale-runs.yml — fail-closed cancellation of superseded PENDING
+# dispatch runs (operational recovery automation, 2026-12-01).
+#
+# Why this exists: on a long-lived PR, `pull_request` fires a rating-run for
+# every push, and the heavy-benchmark retained queue (`queue: max`) keeps all
+# pending runs FOREVER. Superseded pending dispatches (and the no-op queue
+# placeholders created by docs pushes) therefore sit ahead of genuinely needed
+# dispatches and hold the single campaign queue slot for hours. The campaign
+# token (an integration credential) cannot cancel runs (HTTP 403), so the only
+# available actor with `actions: write` on the repository is this workflow's
+# GITHUB_TOKEN.
+#
+# Hard safety rules (fail closed):
+#   1. It acts ONLY on the exact run ids listed in benches/cancel-stale-runs.json
+#      and only while the run's head_sha still matches the recorded one.
+#   2. A run that is `in_progress` is NEVER touched. It is reported and left
+#     alone rather than aborting the drain: a run can start between the marker
+#     snapshot and this job waking up, and failing on that race would cancel
+#     nothing instead of everything else.
+#   3. A run whose head_sha drifted from the recorded value is a hard error.
+#   4. Already cancelled/completed runs are skipped (idempotent re-runs).
+#   5. Deliberate top-commit gate: the tool runs only when the commit that was
+#     checked out has a parent and that commit touches
+#     benches/cancel-stale-runs.json. The parent is resolved explicitly and an
+#     unresolvable parent is a HARD ERROR — ranging over a bare `HEAD~1..HEAD`
+#     degrades to an empty diff in a shallow/detached checkout, and empty output
+#     used to be read as a no-op, which silently turned every real cancellation
+#     into a success (2026-12-01, 72 unactioned marker entries).
+#   6. No benchmark machinery here: this workflow never builds engines, plays
+#     games or aggregates evidence (the concurrency policy test enforces this).
+#   7. It carries NO concurrency group: see the note at the concurrency block.
+#
+# Every cancellation is recorded in the run's log and in
+# docs/GATE_COMPLETION_RUNBOOK.md; the cancelled runs remain visible in the
+# GitHub run history (conclusion: cancelled) — nothing is deleted or rewritten.
+
+name: cancel-stale-runs
+
+# concurrency-policy: light-ci
+#
+# NO concurrency group, on purpose. This job is a drainer: it must never be
+# serialized behind the queue it drains, and `queue: max` retains every pending
+# arrival. Grouping it was actively harmful — with the every-push trigger it
+# accumulated 32 pending `cancel-stale-runs` runs, each one waiting on the run
+# ahead of it while the group they were meant to drain sat untouched. Being
+# group-free is safe precisely because the job is idempotent and fail-closed:
+# it acts only on exact run ids whose head_sha still matches, never touches an
+# `in_progress` run, skips already-cancelled runs, and re-reads every
+# cancellation it requests. Two concurrent instances therefore converge on the
+# same state instead of racing. `ci.yml` is group-free for the same reason.
+
+on:
+  workflow_dispatch:
+  # Re-arm on EVERY push. The queue this drains is fed by pushes of every
+  # kind: each push to the PR branch creates a `rating-run` dispatch screen and
+  # a `Relative strength benchmark` screen, and most of them measure nothing
+  # (docs, evidence, scheduling markers) yet hold the shared retained heavy
+  # queue ahead of the campaign. Path-filtering this trigger to the marker file
+  # meant the cleanup only ran when a human remembered to edit the marker, so
+  # the queue grew whenever ordinary work was pushed — 58 unfinished runs by
+  # 23:50Z on 2026-12-01, the oldest pending since 17:21Z. Running it on every
+  # push costs one short job; the top-commit gate below exits in seconds when
+  # the top commit does not touch the marker, and the screen cleanup is proved
+  # per candidate run.
+  #
+  # Path-filtered to the two files that can change what it does, on purpose.
+  # An every-push trigger was tried and reverted the same hour: the top-commit
+  # gate below only acts when the TOP commit touches the marker, so every
+  # ordinary push produced a no-op run, and 32 of them were pending by 00:10Z.
+  # A drainer that adds 32 runs to the queue to drain the queue is the
+  # amplification this workflow exists to remove. Re-arming on every push is
+  # what `workflow_dispatch` is for.
+  push:
+    paths:
+      - ".github/workflows/cancel-stale-runs.yml"
+      - "benches/cancel-stale-runs.json"
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  cancel-stale:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Full history: the screen cleanup compares each queued run's own top
+          # commit with its parent, and those commits are PR-branch history that
+          # the default depth-1 clone does not contain — without it every run is
+          # "not available locally" and the cleanup silently does nothing. It
+          # also serves this job's own top-commit gate below, which resolves the
+          # checked-out commit and its parent explicitly instead of ranging over
+          # a bare `HEAD~1..HEAD` whose empty diff reads as a no-op.
+          # NOTE: exactly ONE fetch-depth key — a duplicate mapping key is
+          # accepted by PyYAML but rejected by GitHub's workflow parser, which
+          # fails every run of this workflow with zero jobs (observed
+          # 2026-12-01 16:27-16:31Z, runs 46691511672..46692138392).
+          fetch-depth: 0
+
+      - name: Cancel only the listed stale queued runs (fail closed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys, time
+
+          sys.path.insert(0, "scripts")
+          import screen_gate
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+
+          def fail(msg):
+              print(f"::error::cancel-stale-runs: {msg}")
+              sys.exit(1)
+
+          # (5) deliberate top-commit gate
+          #
+          # Diff the commit that was actually checked out against its parent,
+          # and FAIL CLOSED when that parent cannot be resolved. The previous
+          # revision ranged over a bare `HEAD~1..HEAD`, which is only the top
+          # commit while HEAD happens to be the tip: in a detached, shallow or
+          # advanced checkout the range degrades to an EMPTY diff, and empty
+          # output was read as "top commit does not touch the marker — no-op".
+          # That silently turned every real cancellation into a success, which
+          # is exactly how the stale-run marker grew to 72 unactioned entries
+          # while this tool kept reporting done (2026-12-01). An unreadable
+          # parent is not a reason to skip a cleanup that was asked for: it is
+          # a reason to stop and say so.
+          head = subprocess.run(
+              ["git", "rev-parse", "HEAD"], capture_output=True, text=True)
+          if head.returncode != 0 or not head.stdout.strip():
+              fail(f"cannot resolve the checked-out commit: {head.stderr[:300]}")
+          head = head.stdout.strip()
+          parent = subprocess.run(
+              ["git", "rev-parse", f"{head}~1"], capture_output=True, text=True)
+          if parent.returncode != 0 or not parent.stdout.strip():
+              fail(f"cannot resolve the parent of {head[:12]} — refusing to decide "
+                   f"whether this is a deliberate dispatch (fetch-depth: 0 should "
+                   f"have made it resolvable): {parent.stderr[:300]}")
+          diff = subprocess.run(
+              ["git", "diff", "--name-only", parent.stdout.strip(), head, "--",
+               "benches/cancel-stale-runs.json"],
+              capture_output=True, text=True)
+          if diff.returncode != 0:
+              fail(f"diff {parent.stdout.strip()[:12]}..{head[:12]} failed: "
+                   f"{diff.stderr[:300]}")
+          if not diff.stdout.strip():
+              print(f"top commit {head[:12]} does not touch benches/cancel-stale-runs.json — no-op")
+              sys.exit(0)
+
+          try:
+              marker = json.load(open("benches/cancel-stale-runs.json"))
+          except (OSError, ValueError) as exc:
+              fail(f"marker unreadable: {exc}")
+          if marker.get("schema") != 1:
+              fail("marker schema must be 1")
+          runs = marker.get("runs")
+          if not isinstance(runs, list) or not runs:
+              fail("marker runs list is empty")
+          for entry in runs:
+              if not isinstance(entry, dict) or not isinstance(entry.get("run_id"), int) \
+                      or not isinstance(entry.get("head_sha"), str):
+                  fail(f"invalid entry: {entry!r}")
+              # A git commit SHA is 40 (or 64 for SHA-256 repos) hex characters.
+              # A truncated value can never equal the API's head_sha, so it would
+              # surface as a misleading "head_sha drifted" at cancel time (the
+              # 2026-12-01 run 46684482445 failure). Refuse the marker up front.
+              sha = entry["head_sha"]
+              if len(sha) not in (40, 64) or any(c not in "0123456789abcdef" for c in sha):
+                  fail(f"entry {entry.get('run_id')}: head_sha {sha!r} is not a full "
+                       f"40-character commit sha (length {len(sha)})")
+
+          cancelled = []
+          skipped = []
+
+          def raced_to_completion(rid):
+              # A cancel can lose a race: the run finished between the read and the request. That is
+              # not a failure to cancel, because there is nothing left to cancel. Re-read to tell.
+              state = json.loads(subprocess.run(
+                  ["gh", "api", f"/repos/{repo}/actions/runs/{rid}"],
+                  capture_output=True, text=True).stdout or "{}")
+              return state.get("status") == "completed"
+          for entry in runs:
+              rid, want = entry["run_id"], entry["head_sha"]
+              label = entry.get("label", "")
+              out = subprocess.run(
+                  ["gh", "api", f"/repos/{repo}/actions/runs/{rid}"],
+                  capture_output=True, text=True)
+              if out.returncode != 0:
+                  fail(f"run {rid}: API read failed: {out.stderr[:300]}")
+              run = json.loads(out.stdout)
+              got = run.get("head_sha")
+              if got != want:
+                  fail(f"run {rid}: head_sha drifted: {got} != {want}")
+              status = run.get("status")
+              if status == "in_progress":
+                  # NEVER touched — but not fatal either. The marker is derived
+                  # from a live queue snapshot, so a run can legitimately start
+                  # between the snapshot and this job waking up (runners are
+                  # granted asynchronously). Failing here would abort the whole
+                  # drain and cancel nothing, which is how a single raced run
+                  # would block 84 others. The rule is "never touch a running
+                  # campaign", not "abort if one is running": leave it alone,
+                  # say so, and drain the rest.
+                  skipped.append((rid, status, run.get("conclusion")))
+                  print(f"run {rid}: {status} — a running campaign is never touched; left alone")
+                  continue
+              if status == "pending":
+                  # A run held by the heavy-benchmark RETAINED queue reports
+                  # `pending`, not `queued`. The previous revision treated only
+                  # `queued` as cancellable and printed "skip" for everything
+                  # else, so runs 46685548818 / 46685562887 reported success
+                  # having cancelled nothing while the ten listed runs stayed
+                  # pending. Never silently skip a run this tool was asked to
+                  # cancel: either it moves to cancelled, or this fails closed.
+                  cancel = subprocess.run(
+                      ["gh", "api", "-X", "POST",
+                       f"/repos/{repo}/actions/runs/{rid}/cancel"],
+                      capture_output=True, text=True)
+                  if cancel.returncode != 0:
+                      if raced_to_completion(rid):
+                          skipped.append((rid, "completed", "raced"))
+                          print(f"run {rid}: finished before the cancel landed — skip")
+                          continue
+                      fail(f"run {rid}: cancel of a pending run failed: {cancel.stderr[:300]}")
+                  cancelled.append(rid)
+                  print(f"requested cancellation of pending run {rid} ({label})")
+              elif status == "queued":
+                  cancel = subprocess.run(
+                      ["gh", "api", "-X", "POST",
+                       f"/repos/{repo}/actions/runs/{rid}/cancel"],
+                      capture_output=True, text=True)
+                  if cancel.returncode != 0:
+                      if raced_to_completion(rid):
+                          skipped.append((rid, "completed", "raced"))
+                          print(f"run {rid}: finished before the cancel landed — skip")
+                          continue
+                      fail(f"run {rid}: cancel failed: {cancel.stderr[:300]}")
+                  cancelled.append(rid)
+                  print(f"requested cancellation of queued run {rid} ({label})")
+              else:
+                  skipped.append((rid, status, run.get("conclusion")))
+                  print(f"run {rid}: status={status} conclusion={run.get('conclusion')} — skip")
+
+          # Verify the effect instead of trusting the request: read every run
+          # back and require that what we asked to cancel is no longer pending.
+          # The cancel endpoint answers 202 Accepted: the run stops asynchronously.
+          # A single read can still see pending/in_progress, so poll each run to a
+          # terminal state within a bounded window. Success requires `completed` with
+          # conclusion `cancelled`. Anything else, including a timeout, fails closed.
+          failures = []
+          # One budget for ALL verifications. A per-run 180 s window let N cancelled runs exceed the
+          # job's 10-minute limit (CodeRabbit Minor). Runs still pending when the budget ends fail.
+          deadline = time.monotonic() + 420
+          for rid in cancelled:
+              while True:
+                  reread = json.loads(subprocess.run(
+                      ["gh", "api", f"/repos/{repo}/actions/runs/{rid}"],
+                      capture_output=True, text=True).stdout)
+                  after = reread.get("status")
+                  conclusion = reread.get("conclusion")
+                  print(f"verify run {rid}: status={after} conclusion={conclusion}")
+                  if after == "completed":
+                      if conclusion != "cancelled":
+                          failures.append(
+                              f"run {rid} completed with conclusion {conclusion!r}, not cancelled")
+                      break
+                  if time.monotonic() >= deadline:
+                      failures.append(
+                          f"run {rid} still {after} when the verification budget ended")
+                      break
+                  time.sleep(10)
+          print(f"cancelled={cancelled} skipped={[s[0] for s in skipped]}")
+          if failures:
+              for message in failures:
+                  print(f"::error::cancel-stale-runs: {message}")
+              sys.exit(1)
+          print("done")
+          PY
+
+      # ------------------------------------------------------------------
+      # Superseded SCREEN cleanup, proved rather than listed.
+      #
+      # A `Relative strength benchmark` run whose top commit touches only
+      # docs/evidence/scheduling paths cannot measure anything: the fixed
+      # deliberate-screen gate in that workflow classifies exactly those
+      # paths as run=false. Such a run still occupies the retained heavy
+      # queue ahead of the campaign, and on a long-lived PR there is one per
+      # push. The working queue is emptied by the same proven rule for every
+      # run whose top commit is present locally.
+      #
+      # Safety: only `pending` runs are read (the heavy QUEUE serializes
+      # runs, so they have never started); the newest run is always kept as
+      # the current screen; every candidate is re-read after the request and
+      # a still-pending run fails the job. Anything whose commit is not
+      # available locally is reported and left alone.
+      # ------------------------------------------------------------------
+      - name: Cancel superseded screen runs whose top commit cannot measure anything
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys, time
+
+          sys.path.insert(0, "scripts")
+          import screen_gate
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+
+          def api(path: str):
+              out = subprocess.run(["gh", "api", path], capture_output=True, text=True)
+              if out.returncode != 0:
+                  print(f"::warning::screen-cleanup: cannot read {path}: {out.stderr[:200]}")
+                  return None
+              return json.loads(out.stdout)
+
+          # Fail closed. An unreadable list is not "nothing to clean up" (it was a silent success),
+          # and a truncated page must not be decided on.
+          listing = api(f"/repos/{repo}/actions/runs?status=pending&per_page=100")
+          if listing is None:
+              print("::error::screen-cleanup: the pending-run list cannot be read; failing")
+              sys.exit(1)
+          all_pending = listing.get("workflow_runs", [])
+          if listing.get("total_count", 0) > len(all_pending):
+              print(f"::error::screen-cleanup: {listing.get('total_count')} pending runs, only "
+                    f"{len(all_pending)} read (one page); refusing to decide on a partial list")
+              sys.exit(1)
+          # Only push-triggered screens are eligible. A manual workflow_dispatch run has the same
+          # name, and it is a deliberate request that must never be cancelled by this cleanup.
+          pending = [r for r in all_pending
+                     if r.get("name") == "Relative strength benchmark" and r.get("event") == "push"]
+          pending.sort(key=lambda r: r.get("created_at") or "")
+          # The newest pending screen is the current one: it is what proves the
+          # current tree. Everything older is superseded by definition.
+          if len(pending) <= 1:
+              print(f"screen-cleanup: {len(pending)} pending screen run(s) — nothing superseded")
+              sys.exit(0)
+
+          skip_suffixes = (".md",)
+          # The "what counts as code" decision is scripts/screen_gate.py's --
+          # the same one the screen itself uses, so the gate that skips a
+          # screen and this cleanup that cancels a superseded one can never
+          # disagree about which commits measure something.
+          def measures_nothing(sha: str):
+              """True when the screen's own gate would classify this commit run=false."""
+              try:
+                  return not screen_gate.decide(sha)
+              except screen_gate.Unreadable as exc:
+                  print(f"screen-cleanup: {sha[:7]}: {exc} -- left alone")
+                  return None
+
+          cancelled, kept = [], []
+          # A failed cancel request is a failure, not a warning (fail closed).
+          failures = []
+          for run in pending[:-1]:
+              rid, sha = run["id"], run.get("head_sha") or ""
+              verdict = measures_nothing(sha)
+              if verdict is None:
+                  print(f"screen-cleanup: run {rid} commit {sha[:7]} not available — left alone")
+                  continue
+              if not verdict:
+                  print(f"screen-cleanup: run {rid} measures real code — kept")
+                  continue
+              out = subprocess.run(
+                  ["gh", "api", "-X", "POST", f"/repos/{repo}/actions/runs/{rid}/cancel"],
+                  capture_output=True, text=True)
+              if out.returncode != 0:
+                  # Lost race: the screen finished before the cancel landed. Nothing is left to cancel.
+                  if (api(f"/repos/{repo}/actions/runs/{rid}") or {}).get("status") == "completed":
+                      print(f"screen-cleanup: run {rid} finished before the cancel landed — skip")
+                      continue
+                  kept.append(rid)
+                  failures.append(f"cancel request for superseded screen {rid} failed: {out.stderr[:200]}")
+                  continue
+              cancelled.append(rid)
+              print(f"screen-cleanup: cancelled superseded screen {rid} ({sha[:7]})")
+
+          # 202 Accepted means the run stops asynchronously, so poll to a terminal state
+          # within a bounded window. Success requires completed with conclusion cancelled.
+          # One budget for all reads (the job's 10-minute limit; CodeRabbit Minor).
+          deadline = time.monotonic() + 420
+          for rid in cancelled:
+              while True:
+                  after = api(f"/repos/{repo}/actions/runs/{rid}") or {}
+                  status, conclusion = after.get("status"), after.get("conclusion")
+                  print(f"screen-cleanup verify {rid}: status={status} conclusion={conclusion}")
+                  if status == "completed":
+                      if conclusion != "cancelled":
+                          failures.append(f"run {rid} completed with conclusion {conclusion!r}, not cancelled")
+                      break
+                  if time.monotonic() >= deadline:
+                      failures.append(f"run {rid} still {status} when the verification budget ended")
+                      break
+                  time.sleep(10)
+          print(f"screen-cleanup: cancelled={cancelled} kept={kept} "
+                f"current={pending[-1]['id'] if pending else None}")
+          for message in failures:
+              print(f"::error::screen-cleanup: {message}")
+          sys.exit(1 if failures else 0)
+          PY

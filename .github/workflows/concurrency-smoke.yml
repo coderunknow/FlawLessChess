@@ -1,0 +1,37 @@
+# concurrency-smoke.yml — live canary for the concurrency policy
+# (docs/WORKFLOW_CONCURRENCY.md). Deliberately tiny: one short job, triggered
+# only by changes to THIS file. It exists so the queue behaviour (pending runs
+# retained, FIFO wait, nothing cancelled) can be demonstrated live with two
+# rapid pushes without ever touching a benchmark campaign. It cannot dispatch
+# games, shards or engines.
+#
+# concurrency-policy: light-utility
+
+name: concurrency-smoke
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/concurrency-smoke.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flawlesschess-light-concurrency-smoke
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  hold-the-lock:
+    name: Hold the smoke lock briefly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Sleep so a second run must queue behind this one
+        run: |
+          echo "concurrency-smoke: holding group flawlesschess-light-concurrency-smoke for 60s"
+          echo "A second run created while this is running must show status=pending"
+          echo "and must complete afterwards WITHOUT this one or that one being cancelled."
+          sleep 60
+          echo "concurrency-smoke: done"

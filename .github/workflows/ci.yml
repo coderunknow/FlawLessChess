@@ -1,3 +1,8 @@
+# concurrency-policy: light-ci
+# Ordinary lint/format/unit-test PR checks stay responsive and independent of
+# the heavy benchmark queue (docs/WORKFLOW_CONCURRENCY.md) — deliberately no
+# repository-wide concurrency group here.
+
 name: CI
 
 on:
@@ -24,11 +29,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0  # test_run_table.py needs full branch history (last src/ change attribution)
 
       - name: Install Rust (pinned)
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned from master on 2026-11-20
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
           components: rustfmt, clippy
 
       - name: Cache cargo
@@ -42,36 +48,78 @@ jobs:
           restore-keys: ${{ runner.os }}-cargo-
 
       - name: Format (rustfmt)
-        run: cargo fmt --all -- --check
+        shell: bash
+        run: |
+          if ! cargo fmt --all -- --check > fmt-diff.txt 2>&1; then
+            echo "::error::cargo fmt --check failed"
+            # The Actions log host is not reachable from every sandbox, so the real diff is
+            # surfaced through annotations (the only reliable channel).
+            # `tr` cannot do this: its second argument is a character *set*, so `tr '\n' '%0A'`
+            # would replace a newline with a bare `%`. The percent sign is encoded first so the
+            # escape sequences introduced afterwards are not encoded a second time.
+            sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/\n/%0A/g' fmt-diff.txt \
+              | head -c 60000 | sed 's/^/::error::fmt: /'
+            exit 1
+          fi
 
       - name: Clippy (deny warnings)
         run: cargo clippy --release --all-targets -- -D warnings
 
       - name: Tests (release)
-        run: cargo test --release --locked
+        shell: bash
+        run: |
+          # Same test set and gate as before. On failure the failing test names and panic lines
+          # are surfaced as annotations (the Actions log host is not reachable from every
+          # sandbox). --no-fail-fast reports every failing test binary in one run; it runs the
+          # same tests and does not weaken the gate, which still fails on any failure.
+          if ! cargo test --release --locked --no-fail-fast > test-output.txt 2>&1; then
+            grep -E "panicked|FAILED|^test result|^error" test-output.txt \
+              | cut -c1-400 | head -n 80 | sed 's/^/::error::test: /'
+            sed -n '/^failures:$/,$p' test-output.txt | cut -c1-400 | head -n 80 \
+              | sed 's/^/::error::test-failures: /'
+            exit 1
+          fi
+          tail -n 3 test-output.txt
 
       - name: Python harness + estimator regression tests
         shell: bash
+        env:
+          # UTF-8 mode, not a per-call `encoding=`: it fixes BOTH legacy-codec
+          # surfaces at once (open()/read_text() defaulting to the locale codec,
+          # and stdout using the console codec). Without it windows-latest fails
+          # on the em-dashes and section signs these scripts write and read
+          # (runs 46688344157, and the "read workflow text as utf-8" fixes that
+          # followed). Verified load-bearing in an ASCII locale by
+          # scripts/test_ci_encoding.py, which also fails if this line is
+          # dropped. PEP 686 makes this the default in Python 3.15 anyway.
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
         run: |
           PY=$(command -v python3 || command -v python)
           "$PY" --version 2>&1 | sed 's/^/::notice::python: /'
-          "$PY" -m pip install --user chess==1.11.2 2> pip-err.txt || "$PY" -m pip install chess==1.11.2 2>> pip-err.txt
+          "$PY" -m pip install --user chess==1.11.2 pyyaml 2> pip-err.txt || "$PY" -m pip install chess==1.11.2 pyyaml 2>> pip-err.txt
           status=$?
           if [ $status -ne 0 ]; then
             echo "::error::pip install chess==1.11.2 failed"
-            tr '\n' '%0A' < pip-err.txt | head -c 3500 | sed 's/^/::error::pip: /'
+            sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' pip-err.txt | head -c 3500 | sed 's/^/::error::pip: /'
             exit $status
           fi
           "$PY" -c "import chess; print('::notice::chess', chess.__version__)"
-          for suite in scripts/test_match.py scripts/test_rating_estimator.py scripts/test_reduced_sample.py scripts/test_make_batch_dispatch.py scripts/test_power_analysis.py scripts/test_merge_batch_runs.py scripts/test_windows_artifact.py; do
+          for suite in scripts/test_match.py scripts/test_texel_fit.py scripts/test_match_parallel.py scripts/test_relative_benchmark.py scripts/test_rating_estimator.py scripts/test_reduced_sample.py scripts/test_make_batch_dispatch.py scripts/test_make_gate_plan.py scripts/test_power_analysis.py scripts/test_merge_batch_runs.py scripts/test_merge_identity.py scripts/test_calibration_contract.py scripts/test_collect_completed_shards.py scripts/test_windows_artifact.py scripts/test_aggregate_60.py scripts/test_analyze_game_losses.py scripts/test_benchmark_request_resolver.py scripts/test_publish_benchmark_summary.py scripts/test_null_control.py scripts/test_diagnose_weaknesses.py scripts/test_evidence_request.py scripts/test_eval_symmetry_probe.py scripts/test_mate_proof_classify.py scripts/test_probe_io.py scripts/test_recover_download.py scripts/test_replay_verify.py scripts/test_verify_seating.py scripts/test_run_table.py scripts/test_refresh_run_table.py scripts/test_adjudicate_traps.py scripts/test_workflow_concurrency.py scripts/test_evidence_bytes.py scripts/test_screen_gate.py scripts/test_audit_terminations.py scripts/test_ci_encoding.py scripts/test_king_danger_probe.py scripts/test_recovery_dispatch.py scripts/test_probe_deadlines.py scripts/test_workflow_injection.py scripts/test_job_plan.py scripts/test_parallel_policy.py scripts/test_ci_binary_staging.py; do
             if ! "$PY" "$suite" > suite-out.txt 2>&1; then
               echo "::error::$suite FAILED"
+              echo "::error::pyver: $("$PY" --version 2>&1)"
               # Surface the REAL diagnostic through annotations (logs are unreadable
               # from the dev sandbox; annotations API is the only reliable channel).
-              tail -c 3500 suite-out.txt | tr '\n' '%0A' | sed 's/^/::error::out: /'
+              # FAIL/Traceback/Error lines FIRST — the annotation budget is capped,
+              # and the raw tail can bury the one line that matters.
+              grep -E "FAIL|Traceback|Error|error:|assert|first diff|in STATUS.md|generated:|resolved BRANCH_REF|sys.version" suite-out.txt | tail -7 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | sed 's/^/::error::diag: /'
+              tail -c 2500 suite-out.txt | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | sed 's/^/::error::out: /'
               exit 1
             fi
-            tail -1 suite-out.txt | sed 's/^/::notice::ok: /'
+            # Plain stdout: ::notice annotations are capped per job and were
+            # crowding out the failing suite's ::error::diag lines.
+            tail -1 suite-out.txt
           done
 
       - name: Verify amended 50-opening suites and prospective power model
@@ -86,22 +134,60 @@ jobs:
       - name: Release build
         run: cargo build --release --locked
 
-      - name: Bench (informational — prints fixed-depth-10 signature)
-        continue-on-error: true
+      # One source of truth for the release executable. Cargo emits `flawless.exe` on Windows
+      # and `flawless` elsewhere. Every later step (bench, smoke tests, hashing, manifest,
+      # staging) takes this exact path, so the executable that is hashed is the one that ran.
+      # Fail-closed: a missing binary terminates the job here.
+      - name: Resolve release binary path (per platform)
+        id: binary
         shell: bash
+        env:
+          RUNNER_OS_NAME: ${{ runner.os }}
         run: |
-          ./target/release/flawless bench | tee "bench-signature-${{ matrix.os }}.txt"
+          set -euo pipefail
+          case "$RUNNER_OS_NAME" in
+            Windows) exe="target/release/flawless.exe" ;;
+            *)       exe="target/release/flawless" ;;
+          esac
+          if [ ! -f "$exe" ]; then
+            echo "::error::release binary not found at $exe"
+            exit 1
+          fi
+          echo "resolved release binary: $exe"
+          echo "path=$exe" >> "$GITHUB_OUTPUT"
+
+      # Fail-closed on every OS (2026-12-02). The Windows bench was informational in an
+      # earlier revision, which turned a mandatory check into an advisory one. It passed on
+      # windows-latest in hosted run 46876523314, so the signature is stable there.
+      # `pipefail` makes the job fail on the bench's own exit code through `tee`.
+      - name: Bench (fail-closed; prints fixed-depth-10 signature)
+        shell: bash
+        env:
+          MATRIX_OS: ${{ matrix.os }}
+          EXE: ${{ steps.binary.outputs.path }}
+        run: |
+          set -euo pipefail
+          "$EXE" bench | tee "bench-signature-${MATRIX_OS}.txt"
 
       - name: Stage release binary evidence (SHA-256 + commit)
-        continue-on-error: true
         shell: bash
+        env:
+          MATRIX_OS: ${{ matrix.os }}
+          GIT_SHA: ${{ github.sha }}
+          EXE: ${{ steps.binary.outputs.path }}
         run: |
-          sha256sum target/release/flawless > "release-binary-${{ matrix.os }}.sha256"
-          printf 'git_commit=%s\nbinary=%s\n'             "${{ github.sha }}" "target/release/flawless" > "release-manifest-${{ matrix.os }}.txt"
+          set -euo pipefail
+          test -f "$EXE" || { echo "::error::release binary missing: $EXE"; exit 1; }
+          # The checksum names the same path that was resolved, and `sha256sum -c` re-reads the
+          # file to prove the recorded digest matches the executable (no silent hash failure).
+          sha256sum "$EXE" > "release-binary-${MATRIX_OS}.sha256"
+          sha256sum -c "release-binary-${MATRIX_OS}.sha256"
+          printf 'git_commit=%s\nbinary=%s\n' "${GIT_SHA}" "$EXE" > "release-manifest-${MATRIX_OS}.txt"
+          grep -qx "binary=$EXE" "release-manifest-${MATRIX_OS}.txt" \
+            || { echo "::error::manifest does not name the resolved binary"; exit 1; }
 
       - name: Upload evidence artifacts (bench signature, binary SHA-256, manifest)
         if: always()
-        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: flawless-evidence-${{ matrix.os }}
@@ -109,13 +195,15 @@ jobs:
             bench-signature-${{ matrix.os }}.txt
             release-binary-${{ matrix.os }}.sha256
             release-manifest-${{ matrix.os }}.txt
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 90
 
       - name: UCI handshake smoke test
         shell: bash
+        env:
+          EXE: ${{ steps.binary.outputs.path }}
         run: |
-          out=$(printf 'uci\nisready\nquit\n' | ./target/release/flawless uci)
+          out=$(printf 'uci\nisready\nquit\n' | "$EXE" uci)
           echo "$out"
           echo "$out" | grep -q '^uciok$' || { echo "missing uciok"; exit 1; }
           echo "$out" | grep -q '^readyok$' || { echo "missing readyok"; exit 1; }
@@ -124,19 +212,22 @@ jobs:
         shell: bash
         # Waits for each reply and sends quit only after bestmove; requires a completed
         # depth-2 info line. The former pipe-based version could pass on a depth-0 move.
+        env:
+          EXE: ${{ steps.binary.outputs.path }}
         run: |
           PY=$(command -v python3 || command -v python)
-          "$PY" scripts/uci_bestmove_smoke.py ./target/release/flawless
+          "$PY" scripts/uci_bestmove_smoke.py "$EXE"
 
       - name: UCI protocol, malformed-input and full-game probes (real process, python-chess referee)
         shell: bash
         # python-chess (installed above in the Python harness step) is the independent move
         # oracle. Each probe waits for every reply; nothing is sent as a single burst.
+        env:
+          EXE: ${{ steps.binary.outputs.path }}
         run: |
           PY=$(command -v python3 || command -v python)
-          exe=./target/release/flawless
-          [ -f "$exe.exe" ] && exe="$exe.exe"
-          "$PY" -m pip install --user chess==1.11.2 >/dev/null 2>&1 || "$PY" -m pip install chess==1.11.2
+          exe="$EXE"
+          "$PY" -m pip install --user chess==1.11.2 pyyaml >/dev/null 2>&1 || "$PY" -m pip install chess==1.11.2 pyyaml
           "$PY" scripts/uci_protocol_probe.py "$exe" || { echo "::error::uci_protocol_probe failed"; exit 1; }
           "$PY" scripts/uci_malformed_probe.py "$exe" || { echo "::error::uci_malformed_probe failed"; exit 1; }
           "$PY" scripts/selfplay_games.py "$exe" "${RUNNER_TEMP:-/tmp}/selfplay" --tc 3000+50 \
@@ -149,15 +240,19 @@ jobs:
         shell: bash
         # Interactive: waits for every reply. Fails on timeout, EOF, a missing bestmove, or a
         # non-zero exit after quit. The printed numbers are evidence, not a pass threshold.
+        env:
+          EXE: ${{ steps.binary.outputs.path }}
         run: |
           PY=$(command -v python3 || command -v python)
-          "$PY" scripts/resource_probe.py ./target/release/flawless 1000 16 64 256 \
+          "$PY" scripts/resource_probe.py "$EXE" 1000 16 64 256 \
             || { echo "::error::resource_probe failed"; exit 1; }
 
       - name: Perft sanity (depth 3 startpos)
         shell: bash
+        env:
+          EXE: ${{ steps.binary.outputs.path }}
         run: |
-          out=$(./target/release/flawless perft 3)
+          out=$("$EXE" perft 3)
           echo "$out"
           echo "$out" | grep -q '8902' || { echo "perft d3 mismatch"; exit 1; }
 
@@ -168,6 +263,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0  # test_run_table.py needs full branch history (last src/ change attribution)
 
       - name: Install Rust 1.80.0
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned from master on 2026-11-20
@@ -192,6 +288,11 @@ jobs:
       # For pull_request events GITHUB_SHA is GitHub's synthetic merge commit; the artifact
       # must be labelled and built from the exact pushed PR head commit instead.
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      # Same reason as the `test` job: windows-latest legacy cp1252/console
+      # codecs must not decide whether the artifact checker can read the
+      # manifest text this repository writes.
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -201,7 +302,7 @@ jobs:
       - name: Install Rust (pinned, x86_64-pc-windows-msvc)
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned from master on 2026-11-20
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
           targets: x86_64-pc-windows-msvc
 
       - name: Set up Python 3.12 (artifact checker)

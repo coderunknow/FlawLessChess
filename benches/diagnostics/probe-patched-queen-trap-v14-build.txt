@@ -1,0 +1,17 @@
+   Compiling flawless v0.1.0 (/home/runner/work/FlawLessChess/FlawLessChess)
+warning: method `quiesce` is never used
+   --> src/search.rs:942:8
+    |
+144 | impl<'a> Searcher<'a> {
+    | --------------------- method in this implementation
+...
+942 |     fn quiesce(&mut self, pos: &mut Position, alpha: i32, beta: i32, ply: i32) -> i32 {
+    |        ^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `flawless` (lib) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 5.37s
+98f544a525ee8f6ea8ff0eb3e45bc184a353e44415c7294f4fc0fb0a7d51360a  target/release/flawless
+bench signature: f888ca99ca4ddd00
+bench: 12 positions at depth 10 — 71655260 nodes in 141.23s (507361 nps)

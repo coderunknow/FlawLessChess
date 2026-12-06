@@ -22,7 +22,9 @@
 ## Build & test
 
 ```bash
-# Toolchain: Rust 1.99.0 in /home/user/.toolchain/sysroot (see docs/ENVIRONMENT.md;
+# Toolchain: Rust 1.100.1 in /home/user/.toolchain/sysroot-1.100.1 (validated 2026-12-05;
+# 1.99.0 baseline kept in /home/user/.toolchain/sysroot; MSRV 1.80 unchanged and still CI-checked;
+# see docs/ENVIRONMENT.md;
 # after any sandbox restore, reinstall toolchain + venv + opponents and chmod 755
 # the npm-extracted rust-lld/gcc-ld files first — see docs/ENVIRONMENT.md)
 source /home/user/.toolchain/env

@@ -1,0 +1,315 @@
+{
+  "arms": {
+    "serial-clock": {
+      "cpu": {
+        "arm": "serial-clock",
+        "mode": "clock",
+        "wall_seconds": 3465.2,
+        "cpu_seconds": 3483.8,
+        "busy_cores_avg": 1.005
+      },
+      "n_games": 8,
+      "results": [
+        "1-0",
+        "0-1",
+        "0-1",
+        "1-0",
+        "0-1",
+        "1-0",
+        "0-1",
+        "1/2-1/2"
+      ],
+      "score_flawless": 2.5,
+      "nps_median": {
+        "flawless": 851500,
+        "topple": 3006000
+      },
+      "nps_samples": {
+        "flawless": 7895,
+        "topple": 16379
+      },
+      "wall_seconds_per_game_mean": 432.67
+    },
+    "parallel-clock": {
+      "cpu": {
+        "arm": "parallel-clock",
+        "mode": "clock",
+        "wall_seconds": 841.3,
+        "cpu_seconds": 3010.1,
+        "busy_cores_avg": 3.578
+      },
+      "n_games": 8,
+      "results": [
+        "0-1",
+        "1/2-1/2",
+        "0-1",
+        "1-0",
+        "1/2-1/2",
+        "1-0",
+        "1-0",
+        "1-0"
+      ],
+      "score_flawless": 2.0,
+      "nps_median": {
+        "flawless": 459000,
+        "topple": 1956000.0
+      },
+      "nps_samples": {
+        "flawless": 6663,
+        "topple": 13536
+      },
+      "wall_seconds_per_game_mean": 377.7
+    },
+    "serial-movetime": {
+      "cpu": {
+        "arm": "serial-movetime",
+        "mode": "movetime",
+        "wall_seconds": 575.4,
+        "cpu_seconds": 556.4,
+        "busy_cores_avg": 0.967
+      },
+      "n_games": 12,
+      "results": [
+        "0-1",
+        "1-0",
+        "1/2-1/2",
+        "1-0",
+        "0-1",
+        "1-0",
+        "0-1",
+        "1-0",
+        "0-1",
+        "1-0",
+        "1-0",
+        "1-0"
+      ],
+      "score_flawless": 1.5,
+      "nps_median": {
+        "flawless": 892550.0,
+        "topple": 2706000
+      },
+      "nps_samples": {
+        "flawless": 9798,
+        "topple": 18779
+      },
+      "wall_seconds_per_game_mean": 47.59
+    },
+    "parallel-movetime": {
+      "cpu": {
+        "arm": "parallel-movetime",
+        "mode": "movetime",
+        "wall_seconds": 119.6,
+        "cpu_seconds": 373.5,
+        "busy_cores_avg": 3.123
+      },
+      "n_games": 12,
+      "results": [
+        "0-1",
+        "0-1",
+        "1/2-1/2",
+        "1-0",
+        "1-0",
+        "1-0",
+        "1-0",
+        "0-1",
+        "1-0",
+        "0-1",
+        "1/2-1/2",
+        "0-1"
+      ],
+      "score_flawless": 1.0,
+      "nps_median": {
+        "flawless": 430500,
+        "topple": 1746000
+      },
+      "nps_samples": {
+        "flawless": 5623,
+        "topple": 11775
+      },
+      "wall_seconds_per_game_mean": 32.8
+    }
+  },
+  "gates": {
+    "clock": {
+      "G1_utilization": true,
+      "G2_nps_ratios": {
+        "flawless": 0.539,
+        "topple": 0.6507
+      },
+      "G2_pass": false,
+      "G3_pair_deltas": [
+        {
+          "i": 0,
+          "pair": "AB",
+          "opening": "Ruy Lopez Morphy",
+          "serial": 1.0,
+          "parallel": 0.0,
+          "delta": -1.0
+        },
+        {
+          "i": 1,
+          "pair": "BA",
+          "opening": "Ruy Lopez Morphy",
+          "serial": 1.0,
+          "parallel": 0.5,
+          "delta": -0.5
+        },
+        {
+          "i": 2,
+          "pair": "AB",
+          "opening": "Ruy Lopez Berlin",
+          "serial": 0.0,
+          "parallel": 0.0,
+          "delta": 0.0
+        },
+        {
+          "i": 3,
+          "pair": "BA",
+          "opening": "Ruy Lopez Berlin",
+          "serial": 0.0,
+          "parallel": 0.0,
+          "delta": 0.0
+        },
+        {
+          "i": 4,
+          "pair": "AB",
+          "opening": "Italian Game",
+          "serial": 0.0,
+          "parallel": 0.5,
+          "delta": 0.5
+        },
+        {
+          "i": 5,
+          "pair": "BA",
+          "opening": "Italian Game",
+          "serial": 0.0,
+          "parallel": 0.0,
+          "delta": 0.0
+        },
+        {
+          "i": 6,
+          "pair": "AB",
+          "opening": "Italian Two Knights",
+          "serial": 0.0,
+          "parallel": 0.0,
+          "delta": 0.0
+        },
+        {
+          "i": 7,
+          "pair": "BA",
+          "opening": "Italian Two Knights",
+          "serial": 0.5,
+          "parallel": 1.0,
+          "delta": 0.5
+        }
+      ]
+    },
+    "movetime": {
+      "G1_utilization": true,
+      "G2_nps_ratios": {
+        "flawless": 0.4823,
+        "topple": 0.6452
+      },
+      "G2_pass": false,
+      "G3_pair_deltas": [
+        {
+          "i": 0,
+          "pair": "AB",
+          "opening": "Ruy Lopez Morphy",
+          "serial": 0.0,
+          "parallel": 0.0,
+          "delta": 0.0
+        },
+        {
+          "i": 1,
+          "pair": "BA",
+          "opening": "Ruy Lopez Morphy",
+          "serial": 0.0,
+          "parallel": 0.0,
+          "delta": 0.0
+        },
+        {
+          "i": 2,
+          "pair": "AB",
+          "opening": "Ruy Lopez Berlin",
+          "serial": 0.5,
+          "parallel": 0.5,
+          "delta": 0.0
+        },
+        {
+          "i": 3,
+          "pair": "BA",
+          "opening": "Ruy Lopez Berlin",
+          "serial": 0.0,
+          "parallel": 0.0,
+          "delta": 0.0
+        },
+        {
+          "i": 4,
+          "pair": "AB",
+          "opening": "Italian Game",
+          "serial": 0.0,
+          "parallel": 0.0,
+          "delta": 0.0
+        },
+        {
+          "i": 5,
+          "pair": "BA",
+          "opening": "Italian Game",
+          "serial": 0.0,
+          "parallel": 0.0,
+          "delta": 0.0
+        },
+        {
+          "i": 6,
+          "pair": "AB",
+          "opening": "Italian Two Knights",
+          "serial": 0.0,
+          "parallel": 0.0,
+          "delta": 0.0
+        },
+        {
+          "i": 7,
+          "pair": "BA",
+          "opening": "Italian Two Knights",
+          "serial": 0.0,
+          "parallel": 0.0,
+          "delta": 0.0
+        },
+        {
+          "i": 8,
+          "pair": "AB",
+          "opening": "Scotch Game",
+          "serial": 0.0,
+          "parallel": 0.0,
+          "delta": 0.0
+        },
+        {
+          "i": 9,
+          "pair": "BA",
+          "opening": "Scotch Game",
+          "serial": 0.0,
+          "parallel": 0.0,
+          "delta": 0.0
+        },
+        {
+          "i": 10,
+          "pair": "AB",
+          "opening": "Petroff Defence",
+          "serial": 1.0,
+          "parallel": 0.5,
+          "delta": -0.5
+        },
+        {
+          "i": 11,
+          "pair": "BA",
+          "opening": "Petroff Defence",
+          "serial": 0.0,
+          "parallel": 0.0,
+          "delta": 0.0
+        }
+      ]
+    }
+  },
+  "verdict_accept_parallel": false
+}

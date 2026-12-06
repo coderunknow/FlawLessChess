@@ -1,0 +1,101 @@
+{
+  "manifest_version": 2,
+  "completion_status": "completed",
+  "white_cmd": "/home/user/work/flawless-cand-cebb878 uci",
+  "black_cmd": "/home/user/work/flawless-base-3a2324a uci",
+  "white_name": "candidate",
+  "black_name": "baseline",
+  "batch_id": "relative-extended-seed-20262021",
+  "shard_id": null,
+  "time_control": {
+    "mode": "movetime",
+    "depth": null,
+    "movetime_ms": 100,
+    "nodes": null,
+    "note": "screening only \u2014 never gate evidence"
+  },
+  "hash_mb": 64,
+  "threads": 1,
+  "parallel_games": 1,
+  "engine_threads_per_game": 1,
+  "cpu_budget": 2,
+  "cpu_count_detected": 2,
+  "skill_white": null,
+  "skill_black": null,
+  "openings_file": "/home/user/FlawLessChess/benches/evidence/move-order-confirm-2026-12-04/rep-20262021/openings.used.txt",
+  "openings_file_sha256": "786d6c98f41d8112333b1285db7bf34760c42c6f8ec3d835af134903b50f4abb",
+  "schedule": {
+    "repetitions": 1,
+    "colors": "AB/BA exact reversal per (opening, repetition)",
+    "order": "opening-major, repetition-minor, AB then BA",
+    "schedule_sha256": "a8df7b53d5fbd684e5ec8dbc47f358b6747b385b1f0b23a0a4b434da4421d1b2",
+    "n_scheduled": 200,
+    "shard": null
+  },
+  "n_games_planned": 200,
+  "error_policy": {
+    "max_errors_per_side": 1,
+    "max_replays_per_game": 0,
+    "move_cap_policy": "unadjudicated",
+    "note": "engine-error attempts are recorded uncounted and replayed; batch aborts as invalid when ONE ENGINE accumulates max_errors_per_side failures (counted by engine identity across AB/BA color reversal \u2014 protocol \u00a73: 2 failures at the same anchor invalidate it)"
+  },
+  "white_artifact": {
+    "cmd": "/home/user/work/flawless-cand-cebb878 uci",
+    "artifacts": [
+      {
+        "path": "/home/user/work/flawless-cand-cebb878",
+        "sha256": "bbf4bd79f823c17a7b552d4a73adf369584c9aeae5dcc610c722bb794259cd00"
+      }
+    ],
+    "binary_path": "/home/user/work/flawless-cand-cebb878",
+    "sha256": "bbf4bd79f823c17a7b552d4a73adf369584c9aeae5dcc610c722bb794259cd00"
+  },
+  "black_artifact": {
+    "cmd": "/home/user/work/flawless-base-3a2324a uci",
+    "artifacts": [
+      {
+        "path": "/home/user/work/flawless-base-3a2324a",
+        "sha256": "47668022affc278d64574494769eae333570a2b533b55ac94c3b9ad84c83acfe"
+      }
+    ],
+    "binary_path": "/home/user/work/flawless-base-3a2324a",
+    "sha256": "47668022affc278d64574494769eae333570a2b533b55ac94c3b9ad84c83acfe"
+  },
+  "git_commit": "27e9097472825c30f262df6465d6302f3998d9c5",
+  "hardware": {
+    "platform": "Linux-6.1.158+-x86_64-with-glibc2.36",
+    "os": "Linux 6.1.158+",
+    "kernel": "#1 SMP PREEMPT_DYNAMIC Mon May 11 18:48:24 UTC 2026",
+    "cpu_model": "Intel(R) Xeon(R) Processor @ 2.60GHz",
+    "cpu_count": 2,
+    "ram_bytes": 4131278848,
+    "hostname": "e2b.local",
+    "python": "3.11.2",
+    "machine": "x86_64"
+  },
+  "flawless_ablate": "",
+  "engine_env": {
+    "white": {
+      "FLAWLESS_MODULES": ""
+    },
+    "black": {
+      "FLAWLESS_MODULES": ""
+    }
+  },
+  "flawless_modules": {
+    "white": "",
+    "black": ""
+  },
+  "anchor_pool": null,
+  "color_pairs": "AB/BA alternating per (opening, repetition) (exact color reversal)",
+  "adjudication": "FIDE termination via python-chess outcome(claim_draw=True) (50-move/3-fold claims enforced); flag-on-time => loss; illegal/exit/timeout => engine_error attempt (recorded, replayed per policy); move_cap => unadjudicated '*' by default",
+  "match_utc_start": "2026-12-04T06:15:52Z",
+  "match_utc_end": "2026-12-04T07:03:15Z",
+  "n_attempts": 200,
+  "n_games_counted": 200,
+  "n_replays": 0,
+  "n_engine_errors": 0,
+  "n_unadjudicated": 0,
+  "engine_errors_by_side": {},
+  "engine_errors_by_engine": {}
+}

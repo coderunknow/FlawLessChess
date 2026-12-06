@@ -716,3 +716,119 @@ All required hosted code/build checks passed on final audit head `2456223f5daf60
 ## 2026-11-23 12:55 UTC — deeper F-66 A/B holdout
 
 At depth 7 on 92 deterministic random legal positions (seed 2112026), F-65 pre-reuse and F-66 matched exact bestmove, score, and node count for every position; total nodes 5,581,590 each, both exits 0. No strength inference.
+
+## 2026-12-02 — Unified integration: mate-band port, default-behaviour audit (branch arena/3661c211-flawlesschess)
+
+- **Mate band (PR #2 `32ad8ab`, ported).** `eval::MAX_PLY = 128` and `eval::MATE_BOUND = MATE_SCORE - MAX_PLY`
+  replace the separate `MATE_SCORE - 100` constants in `search.rs`, `tt.rs` and `uci.rs::format_score`. A mate
+  100–128 plies from the root was outside the old band: the TT stored it root-relative and the UCI layer printed
+  `cp`. Regressions: `tests/mate_distance.rs` (8 tests, #2's file; `probe` calls adapted to the current
+  `probe(key, ply, halfmove)` signature with `halfmove = 0`, assertions unchanged). Pre-fix band is rejected by the
+  compile-time assertion `the mate band is narrower than the reachable mate range`.
+- **Progress gain orientation (PR #9 finding (d), default OFF module).** `progress` reads the PST through
+  `worst_placed_piece`'s side-normalised square (`sq ^ 56` for Black); the gain now uses the same mirror. Regression:
+  `progress_gain_uses_the_black_orientation` (fails on the raw-square code, passes on the fix). `progress` is
+  `FLAWLESS_MODULES`-gated, so the default engine is unaffected.
+- **Outpost blocker (PR #9 finding (e)) — NOT PORTED, owner decision required.** The outpost term is default ON.
+  The defect is real: a pawn push blocked by an ENEMY piece is treated as open, so the outpost bonus is withheld.
+  The fix changes default evaluation: 12-position bench nodes moved 52,972,222 → 55,078,114 (same best-move
+  signature). A default-behaviour change is a new engine identity and would invalidate the registered ENGINE-7
+  campaign evidence, so it was reverted in this branch. Proposed follow-up: ENGINE-8 under a new preregistered
+  hypothesis.
+- **Move-ordering bands (PR #2 `61dd642`) — NOT PORTED, owner decision required.** Main's quiet band is
+  `50_000 + history` with `history ∈ [0, 100_000]` (`search.rs` history clamp), i.e. `[50_000, 150_000]`. That overlaps
+  promotions (100_000+), sound captures (110_000+), and killers (80_000/90_000). Losing captures also take the
+  promotion bonus. Fixing the layout changes default move ordering, the same identity issue as above.
+- **Default-behaviour check.** After the revert and the mate-band port, the default bench reproduces `62fb30e` exactly:
+  signature `4ba9e3cc338dcba7`, 52,972,222 nodes. Note that the signature is an FNV over FEN, depth and root best move
+  only; it does not cover scores or node counts, so the node count is recorded as the stronger check.
+- **Engine-side #8 defects.** `null_control.py` pins both engines' `FLAWLESS_MODULES` and `FLAWLESS_ABLATE` explicitly and
+  fails closed on an invalid summary. `relative_benchmark.py` and the relative-benchmark workflow compare EFFECTIVE module
+  configurations (`scripts/module_spec.py`) and reject an unknown term and a non-empty baseline mask in pinned mode.
+  Same-commit runs refuse a non-empty `FLAWLESS_ABLATE`.
+- **Confirmatory parallelism (PR #9 finding (a)).** `rating-run.yml` no longer enables `--parallel-games` for confirmatory
+  shards unless `benches/diagnostics/match-parallel-validation/run-46367948837/analysis.json` records
+  `verdict_accept_parallel: true`. That verdict is `false` (G2 failed, NPS ratio 0.48–0.65).
+
+## 2026-12-02 — ENGINE-8 scope (mandate phase; supersedes the "owner decision required" notes above for these two items)
+
+- Scope decision: the outpost enemy-blocker fix and the quiescence empty-queen-flight fix change default behaviour, so
+  they are carried under a NEW engine identity, ENGINE-8, not under ENGINE-7. ENGINE-7 (`4ba9e3cc338dcba7`) stays the
+  identity of its own records. ENGINE-8's identity is to be read from hosted CI output, not asserted in advance.
+- Quiescence: `queen_flight_mode` requires a legal flight from an attacked queen. Stand-pat is disabled only when a flight
+  exists, so a node with no flight scores its static evaluation instead of returning the alpha bound.
+- Outpost: the straight-push blocker test uses all occupancy. Candidate O is unaffected and remains default OFF, REJECTED.
+- Pending: move-ordering band redesign (§5.3), `WANT_SIG` update in `anchor-verify.yml`, and ENGINE-8 registration in
+  PREREGISTRATION.md (append-only, parent ENGINE-7).
+
+## 2026-12-02 — ENGINE-8 status at the code head (supersedes the pending items above)
+
+- Identity: ENGINE-8 bench signature `cb367fdefc74746e`, verified on hosted Ubuntu (verify-flawless, run 46849198241) and
+  unchanged by the all-enemy-queens scan. It differs from ENGINE-7 `4ba9e3cc338dcba7` and from the campaign engine recorded
+  as ENGINE-4 (`bbf9582…`).
+- Consequence for the registered rating campaign: the campaign evidence in `benches/` was produced by the ENGINE-4 binary,
+  not by ENGINE-8. It cannot gate ENGINE-8. A rating-gate PASS for ENGINE-8 needs a new preregistered campaign under the
+  ENGINE-8 identity, or the owner must decide the gate applies to a different identity. This is an owner decision: no
+  seed, threshold or sample size was changed to make the gate pass.
+- Rating-gate: last known FAIL on the earlier heads (missing committed evidence for batch A `topple-0.2.1` and batch B
+  `akimbo-0.1.1`). Not rerun on the ENGINE-8 head; the integration token cannot dispatch workflows.
+- Candidate O: default OFF, REJECTED (13.5/40 = 33.75%, threshold 50%). Unchanged.
+- Verdict: NOT MERGE-READY. Blocking items are the rating campaign and gate for ENGINE-8 (owner decision), branch-protection
+  read/write (token scope), and the manual relative benchmark (token scope). Hosted correctness, MSRV, Windows, artifact
+  and anchor verification are green on the code head.
+
+## 2026-12-02 — Execution partition and validation provenance (PR #10, review P1/P2)
+
+- **Partition.** One counted game per shard job, derived from the harness, not hand-tuned. Inputs: the 300-move default
+  cap, the 40/15 `add`-policy clock (each side's total granted time = 900 × (1 + 300 // 40) = 7200 s), a 60 s flag
+  slack and a 300 s margin, which gives a 246-minute worst case per counted game. Usable time is 360 − 60 setup = 300
+  minutes, so `games_per_job = 1`. Observed evidence agrees: the longest counted game is 228.5 minutes, and mean game
+  length is about 48 minutes.
+- **Alternatives rejected.** Four games per job (the old design) cannot be guaranteed inside 360 minutes. Changing the
+  move cap or the time control would change the protocol and is not permitted. Splitting into more shards would
+  change the registered schedule map and the counted slot identities. Per-slot jobs keep every identity.
+- **Provenance.** The parallel decision is taken in the resolve job from this workflow's checkout, against a pinned
+  digest, and it is published in the dispatch. The frozen target can no longer influence it. Confirmatory evidence is
+  always serial (registered protocol). The 2026-11-29 validation rejected parallel play (`verdict_accept_parallel =
+  false`, NPS ratios 0.48–0.65), and that verdict stands.
+- **Not changed.** Seeds, openings, suites, hashes, thresholds, sample sizes, schedules and raw evidence. No campaign
+  was dispatched or restarted. The rating gate remains fail-closed.
+
+### Correction (2026-12-02, addendum to the entry above)
+
+- The validation record `benches/diagnostics/match-parallel-validation/run-46367948837/analysis.json` carries no date
+  field. The entry above dated it 2026-11-29 from the operational amendment, which the record does not state. The
+  record is identified by its run id, and its verdict (`verdict_accept_parallel = false`) is what the policy uses.
+
+## 2026-12-02 addendum — job partition consumers and the no-masking policy (append-only)
+
+- Partition: one counted game per rating-run job (`job_plan.py`). The shard index comes from the declared `meta.json`
+  `shard_index`, not from the job number in the shard id. Several jobs may share one index only with disjoint declared
+  schedule slots. `aggregate_shards.py` already keys games by the unique per-job shard id and the
+  `(shard, schedule_index, replay_depth)` triple, so it needs no change. `try_merge_confirmatory.py` and
+  `rating_estimator.py` read only the merged output.
+- Masking policy: no `continue-on-error`, no `|| true`, and no warning-only test failure in any workflow. A check that is
+  not mandatory is removed or documented, not made advisory by a flag. This supersedes the earlier informational Windows
+  bench design (`7aec91a`).
+- Cancellation: a cancel request is verified by polling to a terminal state, not by one read (`633057d`).
+
+## 2026-12-02 — ENGINE-7 identity correction (addendum)
+
+- `141943aa23b3fc68` is ENGINE-3's pinned-baseline signature. ENGINE-7 is `4ba9e3cc338dcba7`. The two never conflict. The
+  earlier "conflict" was a misreading of `anchor-verify.yml` lineage comments L228–248. Corrected in
+  `docs/PR10_MERGE_READINESS_2026-12-02.md` §11.8. Design decisions are unchanged.
+- The `king_danger_probe` referee comparison is corrected to use one point of view (White). It was wrong for every
+  Black-to-move position. The committed report
+  (`benches/diagnostics/king-danger-independent-2026-12-01/report.json`) is historical, and its values are not revised.
+
+## 2026-12-03 — Per-term evaluation weights and display accounting (addendum)
+
+- `eval` now has `TermWeights` (milli-units in `TERM_NAMES` order, plus tempo) and `breakdown_with`. Every total and
+  display field comes from the same weighted per-term sums. The default is the identity, selected by
+  `FLAWLESS_EVAL_WEIGHTS` (read once; unknown means identity). `term_vector` stays raw for the tuner.
+- Display correction: the `king_safety` field printed an unconditional score that did not enter the total when the module
+  was off. It now shows only contributing values. Totals are unchanged (300 FENs). The ENGINE-8 bench signature
+  `cb367fdefc74746e` and node count 35,098,299 are unchanged.
+- Rejected: the Texel-B table (see FAILURE_LEDGER 2026-12-03). It is opt-in only and is not a default change.
+- Tuning pipeline: `scripts/texel_fit.py` (engine-faithful features, exact reconstruction on every row, game-grouped CV,
+  held-out and bootstrap). Protocol and corrections: `docs/TEXEL_2026-12-03.md`.

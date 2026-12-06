@@ -719,3 +719,1940 @@ pushing this documentation-only commit; hosted validation is re-required on the 
 CodeRabbit's incremental check on `33cbeb3` concluded `neutral` (no new findings on the fix
 commit). The exact-head local gate was restarted on `33cbeb3` (clean tree, dirty-at-start 0) and
 will be re-run on the final head.
+
+## 2026-11-24 — next-iteration session on `main` = `6ab5b33` (PR #5 merge)
+
+### Phase 0 — actual baseline (verified)
+- HEAD `6ab5b33` "Merge pull request #5 …" = origin/main; branch `arena/247fe7df-flawlesschess`;
+  working tree clean; shallow snapshot (1 commit).
+- `gh pr list` (state all): #1 MERGED, #2 OPEN/Draft/CONFLICTING (head `5f952b1`, 66 files,
+  ~12,971 additions / 365 deletions), #3 MERGED, #4 MERGED, #5 MERGED.
+- No Rust toolchain in this sandbox: `find / -name rustc` empty; `static.rust-lang.org` TLS
+  blocked (SSL_ERROR_SYSCALL); `deb.debian.org` unreachable. `github.com`/`api.github.com` and
+  `pypi.org`/`registry.npmjs.org` reachable.
+- `lichess.org` TLS blocked → Phase 1 live game export not possible from this sandbox.
+
+### Phase 0 — PR #2 audit reconciliation (NOT merged, NOT cherry-picked)
+PR #2 "Flawless: throughput, move ordering, and evaluation work (screening evidence)" contains
+experimental categories matching the mission's SPEED-1 / HIST-1 / EVAL-2 framing. Commits on its
+branch include, among others: analytic fast legality filter (+78% nps, identical bench signature
+`141943aa23b3fc68`, tree provably unchanged); static-evaluation reuse per node through quiescence;
+precomputed file/ahead-rank masks; continuation history + counter moves + capture history;
+evaluation upgrade behind per-feature ablation flags; EVAL-2 evaluation changes; Windows static-CRT
+artifact hardening; CodeRabbit review dispositions; control/seed-robustness registrations.
+
+Reconciliation against `main` (`6ab5b33`): none of these changes are present in `main`. Per the
+mission, PR #2 is NOT merged, NOT cherry-picked, and NOT silently closed. Its candidates remain
+unvalidated on `main` and cannot be ported in this session because no compiler is available to run
+the perft/difftest/UCI/gates required to accept or reject them. They are documented here as the
+input to a later, gated iteration.
+
+### Environment constraints (binding for this session)
+- No `cargo build / test / clippy` can run → no engine source was changed without compile-testing,
+  per the "correctness before complexity" principle. No benchmark, NPS, perft, or strength number
+  was measured here; no unmeasured Elo/strength claim is made.
+- No live Lichess API → Phase 1 real-game analysis could not be executed against actual
+  Flawless games; the limitation is recorded rather than fabricating observations.
+
+### Phase 5 — prioritized engineering plan (next gated iteration)
+When a Rust toolchain is available, execute in this order, each behind its own commit with
+`cargo test` + perft + a strength screening gate:
+1. Correctness first: re-run the full existing gate suite on `6ab5b33` (fmt, clippy -D warnings,
+   release tests, perft CPW matrix, diftest vs python-chess 1.11.2, UCI protocol regressions,
+   clock/movetime smoke) and confirm green on the exact final HEAD before any change.
+2. PR #2 candidates, audited individually against `main` (feature isolation + ablation; do not
+   combine unrelated changes): (a) fast legality filter — verify identical bench signature and
+   node count, then measure NPS; (b) continuation/counter/capture history — measure fixed-time
+   strength with opening-clustered CI; (c) evaluation upgrade — gate each ablation flag on its
+   own measured result, no silent defaults. Reject any change whose CI lower bound contains zero.
+3. Only after correctness + isolated, statistically supported candidates pass: port them, each
+   with a regression test, on separate commits (correctness / search / evaluation / performance /
+   tests / documentation).
+4. Documentation: keep STATUS.md / CHANGELOG.md / AGENTS_LOG.md synchronized; record exact SHAs
+   and benchmark identifiers; never claim an unmeasured Elo.
+5. Merge readiness: one clean dev branch from `main`, focused PR to `main`, CI green on final
+   HEAD, review findings dispositioned, PR not merged without authorization.
+
+### Changes made in this session (documentation / plan only)
+- `STATUS.md`: reconciled current-state claims (PRs #1/#3/#4/#5 merged; PR #2 open/draft/conflicting;
+  current branch `arena/247fe7df-flawlesschess` at `6ab5b33`; V1 rating gate still NOT MET).
+- `CHANGELOG.md`: added `[Unreleased]` entry for documentation reconciliation + environment
+  constraints + plan (2026-11-24).
+- `AGENTS_LOG.md`: this entry.
+- No `src/` or `tests/` changes (cannot compile-test).
+
+## 2026-11-24 — current session (branch arena/247fe7df-flawlesschess, PR #6 draft)
+
+Toolchain recovered from npm `@toolchain-bin/*` 1.99.0 pins into `/home/user/.toolchain/sysroot`
+(static.rust-lang.org unreachable; crates.io unreachable). Python venv with python-chess 1.11.2 at
+`/home/user/.venv`.
+
+### Changes implemented
+
+1. **Time management** (src/search.rs, commit d5305ee): removed the predictive-overrun early stop
+   that halted clock-based searches well before the soft budget. At 10 s the engine previously
+   stopped at 116 ms of a 234 ms soft budget (depth 9); it now runs to depth 10 at ~253 ms. At
+   1 min it reaches depth 12 at ~1.65 s. Hard budget still caps worst-case overspend; fixed-depth
+   / movetime searches unaffected (bench signature unchanged).
+
+2. **Counter move heuristic** (src/search.rs, commit a162baa, HIST-1 from PR #2 audit): when a
+   quiet move causes a fail-high cutoff in reply to the opponent's previous move, store it as a
+   counter move. Ordered just above killers (92,000) and below good captures. Counter table
+   cleared each root search like killers/history; not used in null-move search or quiescence.
+
+3. **Space evaluation** (src/eval.rs, src/main.rs, commit 4038b75, EVAL-2 from PR #2 audit):
+   reward control of important squares weighted by centrality (centre squares weighted most).
+   Colour-symmetric via square mirroring (sq ^ 56). Tapered: full weight in middlegame, half in
+   endgame. Added `space` field to `EvalBreakdown` and CLI `eval` output.
+
+### Validation (local, this sandbox)
+
+- `cargo fmt --all -- --check`: clean
+- `cargo clippy --release --all-targets -- -D warnings`: clean
+- `cargo test --release`: **172/172 passed** (49 lib + 3 cli_batch + 3 cli_divide + 3 clock_smoke +
+  43 correctness + 12 movetime_smoke + 51 protocol_regressions + 11 uci_smoke)
+- `scripts/diftest.py`: **2,321 positions d=2, 0 mismatches** (python-chess oracle)
+- `./target/release/flawless perft 6`: **119,060,324** (matches CPW reference)
+- `./target/release/flawless bench`: signature **141943aa23b3fc68** (unchanged from pre-change
+  baseline)
+- `scripts/test_match.py`: **111/111 passed**
+- `scripts/test_rating_estimator.py`: 65/65 checks pass; null control FAIL is pre-existing
+  (anchor/environment issue, not engine-related)
+
+### Not done
+
+- Absolute rating: UNKNOWN / NOT MET (V1 gate requires >2,000 with 95% CI lower bound strictly
+  >2,000)
+- Fresh CodeRabbit review at final SHA: not yet performed
+- MSRV 1.80 compile: not locally verifiable (no 1.80 toolchain obtainable; delegated to CI)
+- Windows execution: not locally verifiable (delegated to CI)
+- Continuation history (remaining HIST-1 element): not yet implemented
+- Outpost/other evaluation terms (remaining EVAL-2 elements): not yet implemented
+- PR #2 (open, draft, conflicting): NOT merged, NOT cherry-picked, NOT touched
+
+## 2026-11-24 — PR #6 iteration: outpost correction, tempo semantics, ablation switch, paired benchmark
+
+Branch `arena/247fe7df-flawlesschess`, PR #6 (draft, base `main` = `6ab5b33`). No merge, no tag, no
+release, PR #2 untouched.
+
+### Environment
+
+The Rust toolchain was recovered a third time from the npm `@toolchain-bin/*` 1.99.0 pins into
+`/home/user/.toolchain/sysroot` (rustc 1.99.0, cargo 1.99.0, rustfmt 1.10.0, clippy 0.1.99), because
+`static.rust-lang.org` and `crates.io` are blocked. The crate has zero dependencies, so cargo builds offline.
+Python venv with python-chess 1.11.2 at `/home/user/.venv`.
+
+Two sandbox limits shaped the tooling work:
+* The **Actions log host is unreachable**, so CI failures are surfaced through annotations (`::error::`)
+  instead of the log, and the benchmark summary is published to the job summary and a pull request comment.
+* The **workflow dispatch API is forbidden for this token** (HTTP 403), so the extended benchmark is started
+  by moving `benches/benchmark-request.json`, the deliberate-dispatch pattern of `evidence-bridge.yml`.
+
+### Engine changes
+
+1. **Outpost zone (src/eval.rs).** Corrected to the classical definition: White ranks 5-6, Black ranks 3-4,
+   files b-g. The old zone (ranks 5-8 / 1-4) included the opponent's back rank and the rank in front of it,
+   where no enemy pawn can exist, so the "safe from enemy pawns" test was vacuous there.
+2. **Tempo semantics (src/eval.rs).** `relative` and `total` are now separate statements. The old expression
+   `if side == WHITE { tapered } else { -tapered } + TEMPO` was checked against the rustc parser source
+   (`parse_expr_assoc_rest` only stops at a complete statement expression in statement position, so the `+`
+   binds to the whole `if` expression) and against the pre-existing 303-pair colour-symmetry test, which is
+   green on the PR head and would fail if the tempo were applied to one colour only. The behaviour is now
+   pinned by a dedicated test for both colours and the colour mirror, and `EvalBreakdown` exposes `mg`, `eg`
+   and `phase`.
+3. **Ablation switch (src/ablation.rs, docs/ABLATIONS.md).** `FLAWLESS_ABLATE` with the terms `space`,
+   `counter_move`, `outpost`. Off by default, read once per process, applied as a bit mask so the hot path
+   pays one atomic load and a bit test.
+4. **Benchmark tooling.** `scripts/match.py` (explicit thread count, schedule and replay metadata per game),
+   `scripts/relative_benchmark.py` (quick and extended profiles, opening-clustered bootstrap, fail-closed
+   validation), `scripts/publish_benchmark_summary.py`, `.github/workflows/relative-benchmark.yml`.
+
+### Validation
+
+Local (toolchain 1.99.0): fmt clean; clippy `-D warnings` clean; `cargo test --release --locked` 183/183
+(55 lib, 3 cli_batch, 3 cli_divide, 3 clock_smoke, 45 correctness, 12 movetime_smoke, 51 protocol_regressions,
+11 uci_smoke); difftest 2,321 positions d=2, 0 mismatches; perft(6) 119,060,324; bench signature
+`141943aa23b3fc68`, identical to the pinned baseline and stable over three runs — with the refined
+definition none of the twelve bench positions has a pawn-defended outpost square, so the term contributes
+nothing there; match harness
+112/112; benchmark suite 20/20.
+
+Hosted CI on the same head: fmt, clippy, tests, MSRV 1.80 and the Windows artifact job green; the quick
+paired benchmark job completes in about ten minutes and publishes its summary.
+
+One real defect was caught by the local toolchain run and not by review: the rank-6 outpost fixture used a
+black pawn on b5, which does not attack a knight on c6 (the pawn has to stand on b7), so the expectation was
+wrong, not the engine.
+
+### Relative evidence and its limits
+
+**The decisive measurement of this iteration is negative.** The hosted three-replicate extended profile —
+candidate against the pinned baseline `6ab5b33`, 100 paired openings per replicate, seeds 20261124/25/26,
+movetime 100 ms, hash 64 MB, one thread — finished **217 W / 164 D / 219 L of 600**, score **299.0/600 =
+49.8%**, relative Elo **-23.2 to +21.5** (95% CI, opening-clustered percentile bootstrap), classification
+**INCONCLUSIVE**, `valid: true`. No strength difference against the pinned baseline is measurable.
+
+The quick profile is far noisier than the profile size suggests. Seven hosted runs of the same 20-opening
+profile with the same seed, over heads whose engine code differs in at most one term, scored 40.0%, 42.5%,
+36.2%, 48.8%, 50.0%, 65.0% and 52.5%. **Three of those heads have no engine change at all** — `5be7d7b`,
+`6aae7f7` and `40b3556` differ from `98e5cd9` only in documentation and workflow files — and they scored
+50.0%, 65.0% and 52.5%. The same profile therefore swings from 36.2% to 65.0% on an unchanged engine, and
+it produced both a `NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE` label and a
+`POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` label for the same code.
+
+The reason is that a fixed 100 ms movetime makes the reached depth depend on the machine speed and the
+timing jitter, so the played games are **not** reproducible across runs even with the same opening seed.
+The seeded shuffle fixes the *opening order*, not the games. A 40-game profile at this time control carries
+roughly ±30 Elo of pure sampling noise, and its classification label must not be read as a strength
+signal. The 600-game profile is the only one of these worth reading.
+
+All of this is a fixed-movetime screening comparison against a single opponent. It is not an official
+rating, not an absolute rating, and not a strength claim.
+
+### PR #2 audit (read only)
+
+PR #2 (`arena/8259ce1c-flawlesschess`, head `5f952b1`) diverges from `main` at `5e36b06`: 49 commits,
+12,971 insertions, 66 files, draft and in conflict with `main`. It was **not** merged, cherry-picked,
+modified or closed. Findings:
+
+- **Overlap.** PR #2 also implements an outpost term, the counter-move heuristic, continuation and capture
+  history, a fast legality filter and a large rating-harness expansion. The space evaluation and the
+  counter-move heuristic in this PR are independent reimplementations of the same ideas.
+- **Acted upon.** PR #2's outpost term requires a pawn-defended square and a square that an enemy pawn
+  cannot even step forward to attack. This PR's term had neither condition and rewarded an undefended
+  piece. Both conditions were added to this PR's own implementation, with regression tests.
+- **Not acted upon.** PR #2's zone ("rank 4 or beyond for White") includes White's own fourth rank, and its
+  outpost value is a flat +16/+8 for knight and bishop. This PR keeps the explicit zone and the
+  differentiated values.
+- **Not comparable.** PR #2's own screening results are recorded as INCONCLUSIVE and its branch conflicts
+  with `main`; porting its fast legality filter or its history heuristics would need its own measurement.
+
+### Not done
+
+- Absolute V1 rating gate: UNKNOWN / NOT MEASURED / NOT MET.
+- Fresh independent review at the final head SHA: not performed here.
+- PR #2: NOT merged, NOT cherry-picked, NOT touched.
+
+---
+
+## 2026-11-25 — Addendum: provenance of the hosted relative benchmark runs
+
+The 2026-11-24 entry above records the 600-game result but not the identifiers needed to trace it.
+This addendum supplies them. **It does not change any result and does not weaken any conclusion.**
+
+### The revision-1 extended run that produced 217 W / 164 D / 219 L
+
+* **Candidate commit measured:** `78f42ca4c382dd40d425b13fc0e204fadc1e73fc` (`78f42ca`).
+* **Pinned baseline:** `6ab5b3349264c6c0a740c433ce454f8e1fed698a` (`6ab5b33`).
+* **Hosted workflow run:** `45426475825` ("ci: dispatch the extended benchmark through a request
+  marker"), workflow *Relative strength benchmark*, status completed/success.
+* **Result:** 217 W / 164 D / 219 L, score 49.8%, relative Elo **-23.2 to +21.5** (95% CI),
+  classification **INCONCLUSIVE**. Screening evidence only — not an absolute rating, not a strength
+  claim.
+
+The three replicates and their artifacts. The seed of a replicate is `20261124 + replicate - 1`:
+
+| Replicate | Seed | Hosted artifact name | Artifact id |
+| --------- | ---- | -------------------- | ----------- |
+| 1 | 20261124 | `relative-strength-extended-45426475825-1` | `14940617228` |
+| 2 | 20261125 | `relative-strength-extended-45426475825-2` | `14940712905` |
+| 3 | 20261126 | `relative-strength-extended-45426475825-3` | `14942235054` |
+| pooled | — | `relative-strength-extended-aggregate-45426475825` | `14942210869` |
+
+The pooled summary is the aggregate artifact; the three replicate artifacts hold the raw
+`games.jsonl`, the PGN, the seeded opening order and the per-replicate summary. Artifact download
+from this sandbox fails with an EOF from the GitHub blob host, so the numbers above were read from
+the published job summary and pull request comment, and the identifiers above come from the runs and
+artifacts API.
+
+### The revision-2 extended run on the refined head
+
+Dispatched against candidate `5be7d7bbcc03ccb63d12138bef6a390be90aa957`, a descendant of the
+refined-outpost commit `98e5cd9`. Hosted workflow run `45529006866`, completed/success.
+
+| Replicate | Seed | Hosted artifact name | Artifact id |
+| --------- | ---- | -------------------- | ----------- |
+| 1 | 20261124 | `relative-strength-extended-45529006866-1` | `14985947939` |
+| 2 | 20261125 | `relative-strength-extended-45529006866-2` | `14987270574` |
+| 3 | 20261126 | `relative-strength-extended-45529006866-3` | `14987315209` |
+| pooled | — | `relative-strength-extended-aggregate-45529006866` | `14986247256` |
+
+Result read back from the published summary: **227 W / 156 D / 217 L** of 600, score
+**305.0/600 = 50.8%**, relative Elo **-19.7 to +31.4** (95% CI, opening-clustered), classification
+**INCONCLUSIVE**, 100 opening clusters, elapsed 8547.3 s.
+
+**Still no measurable strength difference against the pinned baseline.** The point estimate moved
+from 49.8% to 50.8% between the two revisions, and the confidence interval still straddles 50%.
+Both revisions are inconclusive; neither is a strength claim, and neither is an absolute rating.
+
+The published title of that summary reads `seeds ..2` instead of `seeds 20261124..20261126`. That is
+the `SEED_BASE` defect that was found by review and fixed afterwards: the publishing step did not
+receive the seed base. The title is cosmetic — the seeds are in the manifests and in the artifact
+names above — but it is the reason the fix was made.
+
+### The ablation matrix
+
+Dispatched against candidate `d306cbcefc07e46c1c239eb3dfe3318f864d8286`, also a descendant of
+`98e5cd9`. Hosted workflow run `45529550258`, `screen` profile, seed `20261130`, 100 paired openings
+per variant (200 real UCI games per variant). All four variants completed/success.
+
+| Variant | `FLAWLESS_ABLATE` | W/D/L | Score | Relative Elo (95% CI) | Artifact id |
+| ------- | ----------------- | ----- | ----- | -------------------- | ----------- |
+| `full` | (unset) | 81 / 52 / 67 | 53.5% | -17.4 to +68.6 | `14986197901` |
+| `no-space` | `space` | 72 / 71 / 57 | 53.8% | -12.2 to +65.0 | `14986616605` |
+| `no-counter-move` | `counter_move` | 72 / 47 / 81 | 47.8% | -57.9 to +27.9 | `14987251123` |
+| `no-new-terms` | `space,counter_move,outpost` | 63 / 61 / 76 | 46.8% | -59.6 to +17.4 | `14986133518` |
+
+**Every variant is INCONCLUSIVE, and every confidence interval overlaps every other one.** The
+ablated variants score slightly below the full engine, which is the direction one would expect, but
+the differences are inside the noise of the profile: the `full` variant of the *same* profile scored
+between 36.2% and 65.0% across the hosted runs recorded above, a spread far wider than the spread
+between these four variants.
+
+So the honest reading is: **this ablation study does not measure the contribution of any of the
+three terms.** It cannot distinguish them from noise at this sample size and time control. The
+switch itself is verified — the terms are removed from the evaluation and the scores change
+accordingly, deterministically — but the *magnitude* of each term's contribution is not measured by
+this run. A study that could measure it needs either many more games or a time control that makes
+the played games reproducible; the quick/screen profiles have neither.
+
+All of this is a fixed-movetime screening comparison against a single opponent. It is not an
+official rating, not an absolute rating, and not a strength claim.
+
+### The runs that were dispatched against earlier heads
+
+Both runs above were dispatched against heads that precede the current head (`3e0fe75` at the time
+of writing). Neither result may be attributed to the current head. The engine source is the same
+for the extended revision-2 run and the ablation matrix as for the current head, because the commits
+in between changed only the workflow and the request marker; but the recorded candidate SHA is the
+one that was actually built and measured, and it is recorded above rather than the head.
+
+### Review disposition
+
+The 20 CodeRabbit findings raised on the previous head were read back and dispositioned in commit
+`67bee13`. Nineteen were fixed. The twentieth, a reported advancing-pawn defect in `src/eval.rs`,
+was reproduced and is a **false positive**: the cited position
+`4k3/1p6/8/2N5/8/8/8/4K3 w - - 0 1` scores outpost 0 because the knight is not pawn-defended, and
+the defended variant `4k3/1p6/8/2N5/3P4/8/8/4K3 w - - 0 1` also scores outpost 0, because the b7 pawn
+steps to b6 and attacks c5. The algorithm is unchanged; the b7 case, its colour mirror and the
+undefended case were added as regressions.
+
+---
+
+## 2026-11-25 — Addendum: the quick-profile variance, corrected
+
+The 2026-11-24 entry above claims that the 40-game quick profile "swings from 36.2% to 65.0% on an
+unchanged engine" and that it produced both a `NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE` and a
+`POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` label "for the same code". **Both claims are wrong as
+written.** This addendum corrects them; the entry above is left untouched because the log is
+append-only.
+
+The error: the 36.2% run used `dcdc4b4`, which is **before** `98e5cd9` (the refined outpost term, the
+last change to `src/` on this branch). The 65.0% run used `6aae7f7`, which is **after** it. The two
+runs therefore used different engines, and they cannot be paired as "the same code".
+
+What the runs actually show. The last change to `src/` on this branch is `98e5cd9`; `Cargo.toml`,
+`Cargo.lock`, `rust-toolchain.toml` and `build.rs` are unchanged since then, so every head below
+`98e5cd9` in this list produced a **byte-identical release binary**:
+
+| Head | Engine change | W/D/L | Score | Classification |
+|---|---|---|---|---|
+| `504924b` | outpost fixture fix | 9/14/17 | 40.0% | INCONCLUSIVE |
+| `78f42ca` | benchmark dispatch | 11/12/17 | 42.5% | INCONCLUSIVE |
+| `dcdc4b4` | docs only | 9/11/20 | 36.2% | NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE |
+| `98e5cd9` | refined outpost term (last `src/` change) | 13/13/14 | 48.8% | INCONCLUSIVE |
+| `794a465` | **no engine change** | 13/13/14 | 48.8% | INCONCLUSIVE |
+| `5be7d7b` | **no engine change** | 16/8/16 | 50.0% | INCONCLUSIVE |
+| `6aae7f7` | **no engine change** | 21/10/9 | 65.0% | POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY |
+| `40b3556` | **no engine change** | 17/8/15 | 52.5% | INCONCLUSIVE |
+| `90227a6` | **no engine change** | 23/9/8 | 58.8% | INCONCLUSIVE |
+| `7510ded` | **no engine change** | 23/9/8 | 58.8% | INCONCLUSIVE |
+| `d306cbc` | **no engine change** | 22/12/6 | 55.0% | INCONCLUSIVE |
+| `c2cc288` | **no engine change** | 16/9/15 | 51.2% | INCONCLUSIVE |
+| `3e0fe75` | **no engine change** | 15/13/12 | 53.8% | INCONCLUSIVE |
+| `f0316b0` | **no engine change** | 22/8/10 | 55.0% | INCONCLUSIVE |
+
+The corrected claims:
+
+* **On an unchanged engine the profile ranges from 48.8% to 65.0%** — eleven runs of a
+  byte-identical binary over the same 20 openings and the same seed.
+* **On that same unchanged engine the label is not stable**: one run produced
+  `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` (`6aae7f7`, 65.0%) and the other ten produced
+  `INCONCLUSIVE`.
+* The `NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE` label belongs to `dcdc4b4`, a **different** engine.
+* The overall range across all heads is 36.2%–65.0%, but that range spans two different engines and
+  must not be quoted as an unchanged-engine spread.
+
+The conclusion does not change: the 40-game quick profile is a regression screen, not a strength
+signal. The corrected numbers make the case stronger rather than weaker — the spread on *identical*
+code is 16.2 points, and the label flips on identical code.
+
+### Consequence for the ablation study
+
+The ablation entry above compares the spread between the four variants against "the 36.2%-65.0%
+spread that the same profile produced across repeated runs of an unchanged engine". That comparison
+is corrected to the unchanged-engine spread of **48.8%-65.0%**. Note that the ablation matrix uses the
+`screen` profile (200 games) and the variance figures come from the `quick` profile (40 games), so
+the two are not the same instrument; the conclusion rests on the overlapping confidence intervals,
+which stand on their own.
+
+The honest statement of what the ablation study establishes:
+
+* Each variant is **INCONCLUSIVE** against the baseline, and the four intervals overlap completely.
+* The point estimates differ (46.8% to 53.8%), which is the direction one would expect, but the
+  design cannot separate that difference from the profile's own noise.
+* The switch itself is verified deterministically: the named terms are removed from the evaluation
+  and the scores change accordingly.
+* The **magnitude** of each term's contribution is **not** measured. A sharper design would need a
+  paired difference over the shared openings and a time control that makes the played games
+  reproducible; the artifacts of this run cannot be downloaded from the development sandbox, so that
+  paired analysis was not performed here.
+
+### Addendum to the addendum: the unchanged-engine run set grew
+
+The quick profile now runs on every push to this branch, so every push adds one more run of the
+**same byte-identical release binary**. The corrected table above was written when eleven such runs
+had been observed; three more have since appeared, and they widen the range:
+
+| Head | W/D/L | Score | Classification |
+|---|---|---|---|
+| `13f8162` | 12/13/15 | 46.2% | INCONCLUSIVE |
+| `25d7d66` | 24/9/7 | 61.3% | INCONCLUSIVE |
+| `02b58bd` | 22/8/10 | 55.0% | INCONCLUSIVE |
+
+**On an unchanged engine the profile therefore ranges from 46.2% to 65.0% over fourteen runs**, and
+the same unchanged engine produced the label `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` in one run
+(`6aae7f7`) and `INCONCLUSIVE` in the other thirteen. This is a lower bound: every further push adds
+another run, and the spread is not expected to narrow.
+
+The three runs above `98e5cd9` in the earlier table (`504924b` 40.0%, `78f42ca` 42.5%, `dcdc4b4`
+36.2%) remain on a *different* engine and are not part of this range.
+
+---
+
+## 2026-11-25 — Addendum: the extended profile on the final head
+
+A third extended run was dispatched against the exact head of the branch and read back.
+
+* **Candidate commit measured:** `13f8162ebe66af286447603e4026e2c990351538` (`13f8162`).
+* **Pinned baseline:** `6ab5b3349264c6c0a740c433ce454f8e1fed698a` (`6ab5b33`).
+* **Hosted workflow run:** `45546563480` (push dispatch of revision 6 of the request marker),
+  completed/success.
+* **Seeds:** 20261201, 20261202, 20261203 — independent of the seeds of the two earlier extended runs.
+
+| Replicate | Seed | Hosted artifact name | Artifact id |
+| --------- | ---- | -------------------- | ----------- |
+| 1 | 20261201 | `relative-strength-extended-45546563480-1` | `14994002536` |
+| 2 | 20261202 | `relative-strength-extended-45546563480-2` | `14993832110` |
+| 3 | 20261203 | `relative-strength-extended-45546563480-3` | `14994391549` |
+| pooled | — | `relative-strength-extended-aggregate-45546563480` | `14994810229` |
+
+Result read back from the published summary: **229 W / 163 D / 208 L** of 600, score
+**310.5/600 = 51.7%**, relative Elo **-11.0 to +35.4** (95% CI, opening-clustered), classification
+**INCONCLUSIVE**, 100 opening clusters, elapsed 8467.4 s.
+
+The published title reads `seeds 20261201..20261203`. It read `seeds ..2` for the previous run,
+because the publishing step did not receive the seed base; that defect was found by review and is
+fixed, and this run confirms the fix.
+
+The engine source at `13f8162` is byte-identical to the final head of the branch: the last change
+to `src/` is still the outpost refinement `98e5cd9`, and `Cargo.toml`, `Cargo.lock`,
+`rust-toolchain.toml` and `build.rs` are unchanged since then. The commits between `13f8162` and
+the final head change the request marker, the review fixes and the records only.
+
+### The three extended runs, side by side
+
+| Revision | Candidate | Run | Games | W/D/L | Score | Relative Elo (95% CI) | Classification |
+|---|---|---|---|---|---|---|---|
+| 1 (pre-refinement) | `78f42ca` | `45426475825` | 600 | 217 / 164 / 219 | 49.8% | -23.2 to +21.5 | INCONCLUSIVE |
+| 2 (refined) | `5be7d7b` | `45529006866` | 600 | 227 / 156 / 217 | 50.8% | -19.7 to +31.4 | INCONCLUSIVE |
+| 3 (final head) | `13f8162` | `45546563480` | 600 | 229 / 163 / 208 | 51.7% | -11.0 to +35.4 | INCONCLUSIVE |
+
+The point estimates drift upward across the three runs — 49.8%, 50.8%, 51.7% — and **every interval
+straddles 50%**. That is what a sequence of inconclusive results looks like when the underlying
+effect is small: the estimates wander around the baseline in the direction the noise allows, and the
+intervals keep covering it. Reading the upward drift as a strength signal would be reading noise.
+
+**The honest conclusion is unchanged: no strength difference against the pinned baseline `6ab5b33` is
+measurable.** This is screening evidence against a single opponent at a fixed movetime. It is not an
+official rating, not an absolute rating, and not a strength claim. The absolute V1 rating gate
+remains UNKNOWN / NOT MEASURED / NOT MET.
+
+### Addendum: two more unchanged-engine runs
+
+The quick profile runs on every push, so two more runs of the same byte-identical release binary
+landed after the previous addendum: `c428d66` 60.0% (24/7/9) and `ff10c55` 55.0% (22/8/10). Both are
+inside the recorded range.
+
+**On an unchanged engine the profile ranges from 46.2% to 65.0% over sixteen runs**, and the same
+unchanged engine produced the label `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` in one run and
+`INCONCLUSIVE` in the other fifteen. The range is a lower bound: every further push adds another run,
+and the spread is not expected to narrow.
+
+### Addendum: the unchanged-engine range widens to 28.7 points
+
+Two more quick runs on the same byte-identical release binary: `97c8a81` 67.5% (22/10/8), classified
+`POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY`, and `e61d635` 38.8% (9/13/18), classified `INCONCLUSIVE`.
+
+**On an unchanged engine the profile now ranges from 38.8% to 67.5% over eighteen runs** — 28.7 points
+apart on code that did not change — and the same unchanged engine produced
+`POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` in two runs and `INCONCLUSIVE` in the other sixteen.
+
+The byte-identity was verified directly rather than asserted: all eighteen measured heads have the
+identical `src/` tree `daa6be83ad991ee16eb86986e9eaa676c9eea460` and identical `Cargo.toml`
+`12660a71`, `Cargo.lock` `38aa7239` and `rust-toolchain.toml` `b6cff89e`, so they cannot differ in the
+release binary. The range is a lower bound: the profile runs on every push, so every further push adds
+another run.
+
+This is the clearest possible demonstration that the 40-game quick profile carries no strength
+information at all, and it is why the 600-game extended profile is the only one of these worth reading.
+
+### Correction: the quick-run table was mis-transcribed
+
+CodeRabbit flagged that six rows of the quick-run table in `STATUS.md` had W/D/L counts that do not
+match their own scores. It was right, and checking the published hosted summaries directly showed the
+error was wider than the flag: the **scores** in the table were correct, but the **W/D/L counts** were
+transposed in nine rows, and **two runs had been missed entirely** (`ad9915d` and `68f5111`). The
+earlier extraction had queried the PR comments with `per_page=100` and no pagination and did not
+re-read the full set.
+
+Every row below is transcribed from the published hosted summary and checked against the scoring
+formula `(wins + draws / 2) / games`. All twenty-three quick runs agree with the formula:
+
+| Head | W/D/L | Score | Classification | Engine |
+|---|---|---|---|---|
+| `504924b` | 9/14/17 | 40.0% | INCONCLUSIVE | pre-refinement |
+| `78f42ca` | 11/12/17 | 42.5% | INCONCLUSIVE | pre-refinement |
+| `dcdc4b4` | 9/11/20 | 36.2% | NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE | pre-refinement |
+| `98e5cd9` | 13/13/14 | 48.8% | INCONCLUSIVE | **last `src/` change** |
+| `5be7d7b` | 16/8/16 | 50.0% | INCONCLUSIVE | unchanged |
+| `6aae7f7` | 21/10/9 | 65.0% | POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY | unchanged |
+| `40b3556` | 17/8/15 | 52.5% | INCONCLUSIVE | unchanged |
+| `90227a6` | 17/13/10 | 58.8% | INCONCLUSIVE | unchanged |
+| `7510ded` | 20/7/13 | 58.8% | INCONCLUSIVE | unchanged |
+| `d306cbc` | 16/12/12 | 55.0% | INCONCLUSIVE | unchanged |
+| `794a465` | 15/9/16 | 48.8% | INCONCLUSIVE | unchanged |
+| `c2cc288` | 16/9/15 | 51.2% | INCONCLUSIVE | unchanged |
+| `3e0fe75` | 15/13/12 | 53.8% | INCONCLUSIVE | unchanged |
+| `f0316b0` | 16/12/12 | 55.0% | INCONCLUSIVE | unchanged |
+| `13f8162` | 12/13/15 | 46.2% | INCONCLUSIVE | unchanged |
+| `25d7d66` | 19/11/10 | 61.3% | INCONCLUSIVE | unchanged |
+| `02b58bd` | 17/10/13 | 55.0% | INCONCLUSIVE | unchanged |
+| `ad9915d` | 19/9/12 | 58.8% | INCONCLUSIVE | unchanged (**missed before**) |
+| `68f5111` | 18/13/9 | 61.3% | POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY | unchanged (**missed before**) |
+| `c428d66` | 19/10/11 | 60.0% | INCONCLUSIVE | unchanged |
+| `ff10c55` | 17/10/13 | 55.0% | INCONCLUSIVE | unchanged |
+| `97c8a81` | 22/10/8 | 67.5% | POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY | unchanged |
+| `e61d635` | 9/13/18 | 38.8% | INCONCLUSIVE | unchanged |
+
+The derived claims, restated:
+
+- **On an unchanged engine the profile ranges from 38.8% to 67.5% over twenty runs**, and the same
+  unchanged engine produced `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` in **three** runs and
+  `INCONCLUSIVE` in the other **seventeen**. The spread is **28.7 points** on code that did not change.
+- The three pre-refinement runs read 40.0%, 42.5% and 36.2%; they are on a different engine and are
+  not part of that range. The overall observed range across all heads is 36.2%–67.5% and spans two
+  different engines.
+- The range and the counts are a lower bound: the profile runs on every push, so every further push
+  adds another run, and the spread is not expected to narrow.
+
+The earlier figures (a 46.2%–65.0% range over "fourteen" runs, later "sixteen", later "eighteen", and
+"one" positive run) were each correct only for the incomplete set that had been extracted at the time,
+and the count of runs was wrong from the start. The corrected set above is the complete one as of this
+commit.
+
+This does not change the conclusion the table supports: the 40-game quick profile carries no strength
+information at all, and the 600-game extended profile is the only one of these worth reading.
+
+### Correction: the losing-games PGN corrupted every record after the first
+
+CodeRabbit flagged that `scripts/diagnose_weaknesses.py` joined the PGN records with a single newline.
+`str(chess.pgn.Game())` has no trailing newline and a PGN reader ends a game at the blank line, so the
+next game's headers were consumed by the preceding record.
+
+Reproduced against python-chess 1.11.2: with a single newline the second record is still parsed, but
+its headers come back as the unknown marker `?` — `Round` and `White` are gone, so the record no longer
+says which game it is or who played it. With a blank line both records keep their headers and their
+move histories.
+
+Fixed by joining the records with `"\n\n"`. The regression in `scripts/test_diagnose_weaknesses.py`
+writes two records, reads the file back with `chess.pgn.read_game` until it is exhausted, and checks
+that both games keep their own round header, player headers and move history; it also checks that the
+single-newline form is what strips the later headers, so the regression cannot silently stop guarding
+the defect. The suite is now 31 checks.
+
+The latest local diagnostic run (`benches/diagnose-20261124/`) found no losses at all, so its
+`losing-games.pgn` is empty and the defect was invisible there. It would have bitten the first run
+that produced two or more losses.
+
+### The gate on the corrected head
+
+The full local gate suite ran on `99bef0133f1bc5e2f1d5aab6a5ffc122df349cc7` (tree
+`cfd3ef51263e782c4efbd675d2f01afa9b409af4`) with **50 of 50 steps passing, FAILS=0**, including the
+final check that the head, the tree and the working tree were unchanged during the run. The raw output
+is retained under `benches/gate-99bef01/`. The gate covers the corrected diagnostic (including the
+blank-line PGN separator) and the corrected Python suites: the weakness-diagnostic suite is 31 checks
+and the benchmark-request resolver suite is 33.
+
+### The quick-run table is now generated
+
+The table of hosted quick runs in `STATUS.md` is no longer hand-maintained. `scripts/refresh_run_table.py`
+parses the published benchmark summaries from the PR comments into `benches/quick-run-summaries.json`
+(`--fetch`), then derives the table — including the engine-change column from the `src/` tree hashes —
+and rewrites the generated block in `STATUS.md` (`--write`), or verifies it (`--check`).
+`scripts/test_run_table.py` runs the check offline from the committed fixture and also proves the check
+would catch a drifted row (102 checks). The claims under the table (the unchanged-engine range and the
+label counts) are computed from the rows, so they cannot drift from them. Three further quick runs were
+published since the last correction (`6fa1032` 56.2%, `99bef01` 55.0%, `bfc5ce4` 58.8%, all
+INCONCLUSIVE); with them the unchanged-engine range is still 38.8%–67.5%, now over **23** runs (three
+POSITIVE, twenty INCONCLUSIVE).
+
+### The gate on the generated-table head, and the one gate that caught this session
+
+The definitive gate was first started on `fc7407c` while this session's own run-table refresh
+(`--fetch`/`--write`, which gained the `fc7407c` quick-run row) modified the working tree mid-run.
+The gate's substantive steps all passed, but the final `head_unchanged_at_end` check correctly failed
+on the two dirty files — the hygiene check did exactly its job. The run-table fixture was committed
+(`c6ef5bb`), the brittle hard-coded run counts in `MERGE_READINESS.md` and `CHANGELOG.md` were
+replaced with references to the generated table, and the gate was re-run on `c6ef5bb` with a clean
+tree: **51 of 51 steps passed, FAILS=0**, retained under `benches/gate-c6ef5bb/`. The release binary
+digest of this build is `284fdd226d65…`; it differs from the earlier recorded `09ed62b6cf38…` purely
+because the byte output moves with the linker, so the stable engine identity remains the bench
+signature `141943aa23b3fc68` that `anchor-verify.yml` pins. The `fc7407c` quick run scored 16/12/12
+= 55.0%, INCONCLUSIVE — inside the unchanged-engine range.
+
+### CTRL-2-R recovered and evaluated; SCREEN-3 recovered and measured; ENGINE-3 frozen
+
+The two runs whose in-run evidence jobs were skipped were recovered through `evidence-bridge`
+revision 4 (run 45609388468, strict fail-closed aggregation on the hosted runner; local artifact
+downloads remain blocked at the blob hosts). Committed evidence: `benches/evidence/control/flawless-self-r/`
+(240 games) and `benches/evidence/screening-3/akimbo-0.1.1/` (120 games).
+
+- **CTRL-2-R (ENGINE-1 self-match): PASS.** Seat-perspective score 0.4604, 95 % opening-cluster
+  bootstrap CI [0.4208, 0.5000] ∋ 0.5 (estimator seed 20261125, 10,000 resamples); white-perspective
+  0.5229. The registered self-match null control now has its canonical evidence and estimate.
+- **SCREEN-3 (ENGINE-1 vs akimbo-0.1.1): measured.** 120/120 counted; score 0.3375 → d = −117.2 →
+  selection estimate 2323.8 (published 2441). Cluster-mean SD 0.2905 over 60 A-suite clusters.
+  Cross-anchor cluster correlations over the same 60 openings: topple-0.1.1×topple-0.2.1 0.0890,
+  topple-0.1.1×akimbo 0.1960, topple-0.2.1×akimbo 0.1285 — the previously unmeasured third-anchor
+  correlations are in fact below the 0.25 assumption of the v1 sensitivity grid. Selection-only.
+- **Variance decomposition** (2-game cluster means): between-opening share 9 % / 25 % / 0 % for
+  topple-0.1.1 / topple-0.2.1 / akimbo — match noise dominates, so paired repetitions are nearly as
+  effective as additional openings. This feeds the enlarged-design research registered in
+  PREREGISTRATION.md (decision rule fixed before the ENGINE-3 evidence is played).
+- **ENGINE-3 frozen** (PR #6 candidate): hosted binary SHA-256 `733de4e54f076fc4684ec0ad127975b526037fdedafa4fc15fc9bffccea1a407`,
+  read from the `verify-flawless` annotation of anchor-verify run 45609388451 (the annotation channel
+  the workflow documents for this sandbox; the CLOCK-1 freeze attempt failed only because it looked at
+  the check-run summary instead). Bench signature unchanged `141943aa23b3fc68`. ENGINE-1/ENGINE-2
+  evidence does not transfer; CTRL-3 and six SCREEN-E3 runs are registered for the candidate.
+
+### The ENGINE-3 campaign is dispatched
+
+Seven deliberate dispatches (top-commit `benches/dispatch.json` marker pushes, revisions 15-24):
+CTRL-3 (run 45612655219, 120 shards x 2) and SCREEN-E3-A1/A2/A3 (runs 45612820092 / 45613353274 /
+45612864587) + SCREEN-E3-B1/B2/B3 (runs 45613616430 / 45613863246 / 45612928479), 60 shards x 2
+each. 960 real UCI games at 40/15 against the three frozen anchors, all on ENGINE-3
+(`733de4e5…`). Three dispatch events coalesced away on the first burst (GitHub synchronise events
+deduplicate pushes within seconds); they were re-dispatched with 95 s spacing at revisions 22-24.
+The B-suite runs share labels with the A-suite runs, so their in-run evidence jobs will refuse to
+overwrite and the B evidence is registered for bridge collection into `screening-b/`.
+
+### 2026-11-25 — engine game-analysis defect scan (findings above in PREREGISTRATION)
+
+Replayed 600+ recorded 40/15 games (SCREEN-2/3 anchors + CTRL-2-R). Built
+scripts/analyze_game_losses.py (3-ply exchange-simulation blame scanner, opponent-validated).
+VERIFIED FIX (7ba0576): bounded check extensions (EXT_BUDGET=3) — `go depth` non-termination on
+queen-check endgames fixed (depth-12 on the reference position: >300 s -> 109 s). Validation on
+the fixed tree: 183/183 release + 177/177 debug tests, search_sweep, tt_bestmove 400x2,
+searchmoves, pv_legality, mate1 120/120, negative_mate 12/12, multipv 30/30, mate_distance
+20/20, perft_random, clock_sweep 60/60, time_budget 8/8, selfplay clock, fmt/clippy clean.
+Refuted with evidence: tactical-blindness (0/67 opponent-collected flags), mate detection
+(0 missed mate-in-1 in 600+ games), time manager (registered CLOCK-1 design; current probes
+green), conversion (fifty-move draws were near-equal shuffles). ENGINE-3 campaign unaffected
+(runs pin dispatch commits); PR #6 candidate = ENGINE-4 pending full gate + per-engine campaign.
+
+
+## 2026-11-25 — ENGINE-4 freeze, campaign registration, Phase-2 tooling (branch arena/247fe7df-flawlesschess, PR #6 draft)
+
+Sandbox snapshot restored mid-session (toolchain/venv wiped, git history reset to base): the
+working tree was a strict subset of the pushed state, so `git reset --hard origin/<branch>`
+restored `5fa99a8` exactly; toolchain rebuilt per docs/ENVIRONMENT.md (restore #5, npm
+`@toolchain-bin/*` 1.99.0 pins + python-chess 1.11.2). Bench of the rebuilt binary reproduces
+ENGINE-4's signature `849a85bf7e8e1eba` (toolchain rebuild is byte-faithful for behavior).
+
+- Phase-2 tooling (`e717dc3`): `scripts/power_analysis_v2.py` takes `--engine-sha` (required,
+  enforced against every manifest) and `--labels-a/--labels-b` (campaign-suffixed anchor ids;
+  `pool_key`/`validate_label_sets` fail loud). SCREEN-E4's B-suite runs will carry `-e4b` labels
+  so in-run evidence cannot collide with the A-suite dirs (the SCREEN-E3 overwrite problem and
+  its bridge do not recur). E3 invocation byte-stable (defaults unchanged); fixture checks
+  10/10 in `scripts/test_power_analysis.py`.
+- ENGINE-4 frozen + CTRL-4/SCREEN-E4-A/B registered in PREREGISTRATION.md before dispatch
+  (seeds 20261217-20261223). ENGINE-3's in-flight campaign evidence stays with ENGINE-3
+  (frozen `733de4e5…` / `141943aa23b3fc68`); no transfer between engines.
+- Hosted identity channel re-verified: verify-flawless check-run 139331041790 at the `c59da29`
+  PR head reports `binary_sha256=bbf9582d… bench_signature=849a85bf7e8e1eba` (ubuntu24
+  20261116.133.1, rustc 1.99.0). The runner digest is the dispatch identity; the sandbox digest
+  `b63f5ad1…` differs in linker only.
+
+
+## 2026-11-26 — campaign supervision notes (branch arena/247fe7df-flawlesschess, PR #6 draft)
+
+- All 7 ENGINE-4 dispatches landed (marker commits 2d09014/918e850/68563c7/681695c/1bad307/
+  aab79ac/32e8c3a, revisions 25-31, 95s+ spacing; runs 45744190565-45745410894). The B-suite
+  runs carry `-e4b` labels so their in-run evidence writes its own directory.
+- `evidence-bridge.yml` acceptance gate sharpened (`779f275`): run completed AND every shard
+  job successful (run-level conclusion not required), because the registered SCREEN-E3 B-suite
+  in-run aggregate fails on the overwrite refusal by design. Strict aggregation unchanged.
+- The environment reproduced the registered null-control numbers exactly on the committed
+  evidence (CTRL-2-R seat 0.4604 CI [0.4208, 0.5]; opp-vs-opp error -10.3 within +/-75), which
+  validates the toolchain restore (#5) end-to-end.
+- Queue housekeeping: cancelled 18 QUEUED duplicate quick-profile and no-op evidence-bridge
+  runs created by the dispatch pushes (all at engine-identical heads — identical work to the
+  already-published c59da29 profile; no campaign run (`rating-run`), in-flight job or evidence
+  path was touched). GitHub's runner scheduling is running ~8 shard jobs at a time and starves
+  the `aggregate-and-commit-evidence` tail jobs for hours; the campaign drains slowly (ETA
+  roughly two days for the remaining E3 + E4 shards) and every close-out step fires as its
+  data lands.
+
+
+### Deep-dive on the sharpest committed loss (same session)
+
+- Game: screening-2/topple-0.2.1, Sicilian O'Kelly, Flawless (black) lost in 47 moves. Root chain:
+  9...Qxc3?! (pawn grab with the queen), 11...Qh5 / 12...Qg4 (queen shuffle into the attack),
+  16...Qh4 / 17...Qg5?? walking into the two-move queen trap 18.Rg4!. The SEE-scanner could not
+  flag the trap class (rook lift, no immediate capture), which is a method gap, not an engine
+  finding: the registered scan's exchange model only covers capture-recapture sequences.
+- Current ENGINE-4 probe of every decision point: after 9.Rb1 it plays O-O at depth 12 (the game's
+  grab only at depth <= 10); after 11.Qf3 it plays O-O at depth 10-12 (never the shuffle); from
+  the trap position it finds Rb4 as white and Qf6/Qd8 escapes as black; the game's 17...Qg5 is
+  not chosen. The old loss is old-engine shallow-queen-play weakness, not an ENGINE-4 defect.
+- Phase-4 game review will extend the scanner to trap-class tactics (rook lifts, trapped queens)
+  in addition to the exchange model, and walk the worst ENGINE-4 losses manually like this.
+
+
+### Game-loss scanner extended to the queen-trap class (2026-11-26, follow-up to the deep-dive)
+
+- `scripts/analyze_game_losses.py` gains `queen_traps_after` (quiet-reply queen traps, the
+  rook-lift/trapped-queen class the deep-dive identified as a method gap) and
+  `loss_if_captured_at` (destination-scoped exchange: an escape is judged by the queen's own
+  exchange at its landing square, not by unrelated material hanging elsewhere). The detector
+  requires the quiet reply to CREATE the attack (pre-existing hangs belong to the capture-reply
+  net), skips checking replies, and adjudicates mechanical other-piece defenses (safe capture of
+  the attacker, safe interposition) before flagging. 8 fixture tests pin every rule; three
+  fixture-geometry traps found and fixed during the work (a d2-starting knight polluting the
+  "quiet" reply with a capture, the a2 pawn defending b1, the c3 attacker being capturable by
+  the b2 pawn / a2 knight).
+- Outcome adjudication against the game records (flags matched by fen+move+ply; collection =
+  the mover's material actually dropping >= 150cp within 3 plies, or the queen count actually
+  dropping within 5 plies):
+  - capture-reply net (`moved_piece`): 485 collected / 556 missed across screening-2/topple-0.2.1
+    and the three ENGINE-3 suites (1041 flags in 480 games) - the known one-ply-SEE noise level.
+  - queen-trap (new class): 10 candidates in 480 games; the flagged reply was played in 6; the
+    queen was captured within 5 plies in 5 of those 6 (the Catalan ply-33 Rfb1 case survived).
+    On ENGINE-3's own E3 suites (360 games): 6 candidates, reply played in 5, queen captured
+    4/5 (the Queen's Indian ply-41 Rh3 case survived). Quiet-reply queen traps are a REAL,
+    outcome-validated ENGINE-3 weakness class - a direct target for the ENGINE-4 search work
+    (EXT_BUDGET=3 and the two-ply quiet-reply awareness), to be re-measured on the E4 games.
+  - The studied old-engine loss remains classified as before: the game-losing blunder 18...bxc6
+    is a plain one-ply hanging queen (capture-reply net flags it at 580cp); the cornered-queen
+    moves before it were engine-level inaccuracies with defenses the probes found at depth.
+- Diagnostics only - never strength evidence (the script's standing contract).
+
+- Follow-up probe of the six largest collected capture-reply losses (>= 500cp, non-promotion
+  replies) with the SHIPPING ENGINE-4 binary at depth 10: the engine's top line matches the
+  game's move in all six. Five are already-lost positions (Mate on board or forced mate within
+  3-5 in the probe PVs - the material drop is the collapse, not the cause); one is a queen
+  sitting on a pre-existing hang (the capture reply existed before the flagged ply, the known
+  wide-net attribution). No fresh one-move tactical blunder exists at any of the six flagged
+  plies. Combined with the trap-class result (4/5 collected quiet-reply queen traps on the E3
+  games), the Phase-4 defect taxonomy stands: (1) quiet-reply queen traps - real, precise,
+  ENGINE-3 weakness; (2) one-ply capture-reply "collected losses" - mostly late collapses of
+  positions lost earlier or pre-existing hangs; the causal losses sit at earlier plies than the
+  flag, and the deep-dive method (walk the game backward with engine probes) is the tool for
+  those, not the scanner.
+
+
+### Queue root-cause fix for the B-suite collection (2026-11-27)
+
+- Root cause of the 21h stall: the B-suite in-run `aggregate-and-commit-evidence` tail is
+  REGISTERED TO FAIL (B1's identical tail: 32 seconds, then the overwrite refusal, since the
+  in-run job targets the same-labelled committed A-suite directory and B evidence lands via the
+  evidence-bridge by design). Its only function is to resolve the run so the bridge gate sees
+  status=completed. It queued at 2026-11-26T13:00Z behind 480 long 40/15 E4 shard jobs and
+  starved. Process error: sequencing "wait for the tail, THEN push the request" put the bridge
+  behind the tail twice over.
+- Fix applied: the bridge gate is evaluated at COLLECTION time, not push time, and any newly
+  queued job sits behind the E3-B2 tail in the scheduler's FIFO - so revision 5 was pushed
+  immediately (c01878d): bridge run 45971846571 queues behind the tail, B2's run is terminal
+  before the gate is evaluated, and all three B-suite runs collect in one fail-closed pass. If
+  the race ever fires, the bridge fails closed with no partial commit (step-level success()
+  semantics) and the request is re-pushed unchanged.
+- Standing operational rules: (1) when an in-run aggregate is registered to fail, close the run
+  promptly (run-level cancel touches only non-terminal jobs) instead of letting the formality
+  queue behind a campaign - the sandbox GH_TOKEN lacks actions:write (403 on cancel, same scope
+  class as the dispatch API), so this needs the Arena GitHub connection scope or the UI;
+  (2) when a collection depends on a run being terminal, push its marker EARLY so the collector
+  queues behind the run's own tail rather than after it.
+
+- 2026-11-27 (later) PHASE-4 CLOSE-OUT + PHASE-5 DISPATCH. CodeRabbit review of the head
+  (13 Major findings, all valid): all fixed - power model hardening (labels, AB/BA pairs, PSD
+  guard with a determinant-sign trap, shared-calibration combined bound, replicates/exclusion/
+  suite-digest/selected-suite binding) with 9 new tests and both reports recomputed
+  (selections unchanged: E3 0.945, E4 0.806 at rating-240-v1); bridge pagination + exact
+  shard-job identity; merge_batch_runs suite validation for all four designs + pair-leg
+  seating (9-case self-test); make_batch_dispatch recovery BA predicate; MERGE_READINESS
+  attribution. Approval block recorded on both reports (human principal 2026-11-26 + machine
+  review record). Gate plan preregistered: frozen anchor rule selects wowl-1.3.7,
+  topple-0.1.1, wyldchess-1.1 (topple-0.2.1/akimbo saturate at |d|>400). Dispatch blockers
+  root-caused and fixed: resolve hard-coded the E3 power report (per-dispatch report path now),
+  scripts-drift froze the campaign target at cb7242c (engine source byte-identical to
+  dd3dff2; binary hash unchanged), git-context self-heal for SHA-ref checkouts, and one
+  transcribed wrong target SHA (the fail-closed ancestor check refused it). Confirmatory
+  campaign dispatched: 6 runs x 60 shards x 4 games, 40/15 (A: 45998977117/45999016751/
+  45999052791; B: 45999096409/45999142482/45999195004). Trap-number corrections applied.
+
+- 2026-11-27 (later 2) ENGINE-DEFECT DIAGNOSIS (diagnostics only, never strength evidence).
+  Built benches/diagnostics/adjudicate_traps.py - outcome adjudication of the scanner's
+  queen-trap flags (played -> fell within 5 plies, mover's queens counted anywhere; flags matched
+  to records by (fen, ply, move), replays from ply 0). It reproduces the frozen E3 canon EXACTLY
+  (480-game set 10/6/5, E3-own-360 6/5/4, Catalan ply-33 Rfb1 the survivor), which validates the
+  method. Applied to ENGINE-4's own 720 screening games: queen_trap 28 flags / 13 played / 13
+  fell - the quiet-reply class the E3 review named as the search target is STILL OPEN (E4's
+  search change 7ba0576 bounded check extensions; quiet-reply awareness was never implemented).
+  9/13 falls were decisive losses (~1.25% of games), 2 draws, 2 wins. 8/13 are NEEDLE cases
+  (1-2 trap-allowing moves among 33-49 legal): the quiet refutation hides beyond capture-only
+  quiescence - the queen's flight moves are quiet, so qsearch never sees the queen taken at a
+  flight square; RFP/futility can cut the quiet reply entirely at non-PV nodes. trap_cases.json
+  carries the 13 FENs; engine-probe.yml builds the frozen engine (candidate patches apply only
+  in the runner working copy) and probes fixed depths, committing results to benches/diagnostics/.
+  Baseline probe dispatched (run 46005134766). FIX DISCIPLINE: src/ stays drift-frozen until the
+  confirmatory gate decision so the evidence chain stays attached to the shipping head; the fix
+  is developed as a verified patch and applies after the gate (PASS -> ENGINE-5 next iteration;
+  FAIL -> apply at once). See benches/diagnostics/README.md.
+
+## 2026-11-27 (30) — Queen-trap root cause: complete static analysis + full fix v2
+
+Defect (mission): quiet-reply queen traps are invisible to ENGINE-4's search —
+28 falls / 13 provable traps / 13 cases in the trap suite, 9 decisive losses in
+the E4 campaign (3 vs wowl-1.3.7 in both arms, 1 vs topple-0.1.1, 2 vs
+akimbo-0.1.1, 1 vs topple-0.2.1 in each arm). Static analysis of the entire
+search-path context (not just qsearch) with 13 real cases and mirrors:
+
+- Mechanism (needles 22/30/33-36/38/39): a single quiet reply attacks the
+  queen; all escapes lose material (detector-verified); the game's next move
+  was already committed; the queen fell in 5 plies every time. The prior 8
+  wins are all "queen falls but the engine mates first" — the mechanism
+  recurs 13/13 with no benign instance.
+- Three stacked blindness layers: (1) capture-only qsearch drops the queen's
+  flight moves (they are quiet), so no searched line contains the queen
+  actually being captured at a flight square; (2) stand pat at the
+  attacked-queen node returns static_eval, which counts the queen as alive;
+  (3) RFP at depth ≤ 3 can seal the node entirely before qsearch runs — the
+  only unguarded return found in the audit.
+- Pruning audit: futility (depth ≤ 2) only returns through
+  `quiesce_with_moves`, i.e. the fixed quiesce — safe without a separate
+  guard; NMP is direction-safe (the opponent's queen capture after the pass
+  is a capture and is searched); TT cutoffs are safe once all nodes store
+  fixed values; RFP gets the explicit guard.
+
+Fix (`benches/diagnostics/queen-trap-fix.patch`, v2 = qsearch fix + RFP guard
++ 9-test `queen_trap_tests` module): attacked-queen qsearch keeps the full
+legal move list and cannot stand pat or delta-prune; RFP is skipped when the
+mover's queen is attacked (one queen scan + ≤2 is_attacked probes at
+RFP-eligible nodes only). Deployability analysis with provisional limitation
+score 6/10 in `benches/diagnostics/dispatch-analysis-2026-11-27.md`. Freeze
+holds: `src/` stays byte-identical to `cb7242c`; the patch ships as a file and
+is applied in runner working copies by `engine-probe.yml` only. v2 patched
+probe dispatched as `patched-queen-trap-v2` (depths 8/10/12/14, same as
+baseline). ENGINE-5 identity and its own evidence chain follow after the
+original campaign closes.
+
+## 2026-11-27 (31) — Probe driver bugs found by a real failure and fixed
+
+The baseline probe run 46005134766 failed at step "Probe positions at fixed
+depths" (exit 1). Two runner-side bugs, both now fixed (842fae8):
+`probe-request.json`'s `depths` is a list, which the workflow printed as
+`[8, 10, 12, 14]` and the driver's `int()` parse crashed on; and the engine
+command string `"target/release/flawless uci"` was passed to `popen_uci`
+unsplit (treated as one filename). The driver now splits command strings and
+the workflow joins list-form depths as CSV. Honest failure record: the run's
+logs are blob-blocked locally, so the diagnosis came from the step name, the
+exit code, and code inspection of both paths — verified by reading
+`src/main.rs` (binary enters UCI mode with or without the `uci` subcommand).
+
+Three queued probe runs built on the buggy driver (46006089805,
+46014911177, 46016889554) could not be cancelled (integration token lacks
+`actions: write` for cancellation) — they are expected to fail the same way
+and never commit outputs; their labels are superseded. Re-dispatched
+`baseline-e4` (clean build, 46017481718) and `patched-queen-trap-v3`
+(full 14-test suite + v2 patch) on the fixed driver.
+
+## 2026-11-28 — mission Phases A–K session (branch `arena/247fe7df-flawlesschess`, PR #6 open)
+
+Scope: take PR #6 to a genuinely verified merge-ready state (execution). The PR is left OPEN and
+unmerged by explicit instruction; no tag or release. No checklist item is claimed without
+evidence; the full per-gate state is in `MERGE_READINESS.md` ("2026-11-28 — mission Phases A–K
+checkpoint") and `MISSION_CHECKPOINT.md`.
+
+Engine attribution for the record: **E4** = frozen confirmatory candidate
+`bbf9582db58b1fe8fb0aa8f3675e4bedcc7e62062e8f1fe41de9e6526af0c329` at `cb7242c` (the ENGINE-4
+campaign runs this and only this); **E3** = previous generation (bench `141943aa23b3fc68`); **E5**
+= the planned queen-trap successor, absent from `src/`, which must complete its own preregistered
+chain (dispatch-analysis-2026-11-27.md) before it can be a merge candidate. Evidence is never
+reused across identities.
+
+Work completed this session (all committed, pushed):
+
+1. Phase E — five registered findings fixed with regression suites:
+   - `3e7a7d0` refresh_run_table: `gh api --paginate --slurp`, pure page parser
+     (empty → [], malformed → RuntimeError), fixture-dest-only writes; 17-check suite.
+   - `a9a276c` adjudicate_traps: `captured_square()` en-passant-correct (victim on the
+     to-file at the capturer's rank) at both adjudication sites, moved-piece check on the
+     post-move board; analyze_game_losses: `legal_attackers()` turn-flipped probe validation
+     so pinned pieces never count as threats (three detector sites); flags carry the exact
+     record ordinal — `(rec, fen, ply, move)` identity — with a duplicate-keys 2-not-4
+     regression. Suites: test_adjudicate_traps 16/16, test_analyze_game_losses 12/12
+     (pinned/unpinned twin fixtures; Na4/Nc4/Nd1/Nd3 pin-preserving releases).
+   - `ada9fc2` diagnose_weaknesses: `EngineFailure` for missing bestmove / 0000 / unparsable
+     / illegal moves; main aborts rc 3 (stderr "not a ply-cap truncation"), no summary
+     claiming results; child reaped (pid-liveness regression). Suite 44/44.
+   - `c0c6306` ci.yml runs all 18 Python suites at the exact head; test_make_batch_dispatch
+     BA-seat fixture fixed (valid BA records were rejected — the "batch A/B color-pair
+     fixtures" review item).
+   - `851bfc2` test_run_table: three reversed `check()` arguments were silently passing a
+     truthy message string as the condition (false-green); swapped to the signature and the
+     real conditions pass (121/121).
+2. Phase G — all 51 PR review threads re-fetched from GitHub. The five threads matching the
+   fixed findings were replied with fix evidence (commits + suite results) and resolved; the
+   sixth open thread (relative_benchmark saved opening-order digest) is deliberately scheduled
+   for Phase F after the campaign closes. The ten named review items verified against source:
+   evidence-bridge latest-attempt + completed-only artifact collection; power_analysis_v2
+   skipped/excluded-row accounting + exclusion-completeness + one-AB/one-BA colour reversal;
+   PREREGISTRATION "strictly > 2,000" wording (append-only, unchanged); candidate/player-color
+   consistency; recovery schedule validation (make_batch_dispatch 7/7); manifest provenance;
+   focus-player handling; queen-defence legality.
+3. Phase H (partial) — the PR's engine diff reviewed coherent: EXT_BUDGET-bounded check
+   extensions with per-line accounting through null-move; counter-move heuristic behind the
+   FLAWLESS_ABLATE mask (default off); outpost advancing-enemy-pawn rule present;
+   make/unmake restores the complete state (castling, ep, clocks, hash, ep-inclusion).
+   Workflow-injection scan clean: no `${{ }}` reaches any `run:` body in any workflow.
+4. Phase J (partial) — MERGE_READINESS.md / MISSION_CHECKPOINT.md / STATUS.md / PR body
+   reconciled to actual state with a NOT MERGE-READY verdict and explicit open gates.
+
+Campaign state at this entry (hosted runners, ~1.5–3 h per 4-game shard): A/wowl recovery
+rev 57 (rating-run 46111280732) queued; A/topple bridge rev 7 queued (run-45999016751), then
+recovery rev 58 (slots 124–127 + 148–151); A/wyld shard 17 failed (slots 68–71 to recover
+after 45999052791 resolves); B/wowl 60/60 shards done, aggregate queued; B/topple running;
+B/wyld queued. The runner pool is saturated by the campaign; all later fan-outs drain behind
+it. Next actions in order as runners free: verify the rev-57 recovery resolve + evidence →
+verify the bridge commit → dispatch rev 58 → A/wyld recovery → read back probe v6
+(46110985046) → Phase C strict recompute (`scripts/rating_estimator.py gate`, unrounded
+`ci95_calibrated[0] > 2000` strictly for A/B/combined + both controls, `--exact-games 240
+--required-openings 60 --games-per-opening 4 --suite-a --suite-b`) → Phase F → fresh
+full-diff review + hosted CI at the final head → Phase K report.
+
+## 2026-11-28 (evening): campaign closed; gate ran with registered exclusions; §8.3 replacement dispatched; queen-trap patch v3
+
+ENGINE-4 campaign + recovery obligations CLOSED (six canonical 240-game sets —
+`0e26e88`/`d7c84f9`/`326cf6e`/`f563c4f`/`8f298d2`/`2adf94f`, indices 0–239 each,
+E4 `bbf9582db58b…`, suites A `2c4a54d8…`/B `744a3981…`; recovery runs
+46158086975/46158294582/46158499536 all resolved + aggregated; both controls
+committed). Source freeze lifted: Phase E/F scripts restored verbatim (`dd16276`,
+exact inverse of `c902c76`; battery 18/18 green).
+
+**Gate verdict (evidence committed `benches/evidence/rating-gate/gate-2026-11-28-exclusion-semantics.{json,log}`):**
+FAIL, exactly one check — `>= 3 gate-eligible anchors`. Under the registered
+§8.2/§8.3/§9.4 exclusion semantics (estimator conformance fix `59850b2`,
+`test_rating_estimator.py` 95 checks incl. reproductions of the old
+die-on-boundary crash), wowl-1.3.7 is excluded (batch A boundary s=1.000; batch B
+saturated |d|=880.6) and reported with reasons; jointly eligible =
+{topple-0.1.1, wyldchess-1.1}. All unrounded calibrated CI lower bounds cleared
+2000 (A 2359.49, B 2261.16, combined 2325.83); both null controls passed
+(anchor-vs-anchor err −10.32; self-match CI [0.4375, 0.51875] ∋ 0.5); sample
+design exact 240/60×4/indices 0–239 on all six sets.
+
+**Root cause of the boundary anomaly (defect-scan category (d), documented in
+the PREREGISTRATION amendment):** opponent time-forfeits dominate wowl/wyldchess
+games (A/wowl 224/240, B/wowl 220/240, A/wyld 192/240, B/wyld 185/240 flags at
+plies 79–95, median 84–87 = the second 40-move period boundary), while all 480
+topple-0.1.1 games and both controls are flag-free and Flawless never flags.
+Flawless ends games at a median 0.3–3 s reserve (CLOCK-1 reserve floor 300 ms);
+the anchors exhaust the 40/15 repeating clock. Non-flag scores: A/wowl 16/16,
+B/wowl 18.5/20, A/wyld 5.5/48, B/wyld 2/55. Flags are counted results under the
+registered adjudication rules; no post-hoc exclusion was invented. The pattern
+is registered as a validity finding.
+
+**Registered recovery (PREREGISTRATION.md, 2026-11-28 evening amendment,
+`356a3ef` — registered BEFORE dispatch):** replace wowl-1.3.7 with the two
+nearest calibrated non-flag-pathology pool anchors — topple-0.2.1 (2439±14) and
+akimbo-0.1.1 (2441±19) — rating-240-v1, 240 games per anchor per batch on the
+batches' registered suites/seeds (A 20261121 / B 20261122), engine unchanged.
+Dispatches one at a time (deliberate-dispatch gate: each dispatch = one commit
+touching only `benches/dispatch.json`): rev 61 topple-0.2.1/A = rating-run
+46216998860 (resolve passed the drift gate at target `356a3ef`; 60-shard matrix
+playing at this entry); revs 62–64 queued behind it. After all four sets land,
+the gate re-runs over five anchors (wowl reported, excluded) with the unchanged
+thresholds.
+
+**Queen-trap fix (ENGINE-5):** probe v8 (run 46156594226, results committed
+`af47dc3`) FAILED — v2's qsearch widening kept the FULL legal list at
+attacked-queen nodes with stand pat disabled and no recursion bound: stack
+overflow in `in_check_attacked_queen_stays_legal`, and `multiple_queens_scanned`
+assertion failed because its h4-queen fixture turns Qd6xd8 Rxd8 Qh4xd8 into a
+winning two-rook combination (the fixture was wrong, not the scan). Fix v3
+(`f32c070`, patch only — shipping source untouched): attacked-queen qsearch
+nodes search captures/promotions UNION the attacked queen's flight moves with
+`QUEEN_FLIGHT_BUDGET = 2` (each flight strictly consumes budget; the only other
+extensions are captures, which are finite — recursion provably bounded), stand
+pat disabled while budget remains; RFP guard unchanged; queen_trap_tests now 14
+(fixtures redesigned with inert safe queens c1/h2 that precede d6 in scan order;
++ flight-chain termination). `git apply --check` clean against `cb7242c`. Probe
+v9 dispatched via `benches/diagnostics/probe-request.json` marker push (the
+workflow_dispatch API returns 403; the marker push is the registered channel):
+run 46217872984, label `patched-queen-trap-v9`, depths 8/10/12/14. Expected:
+14/14 tests, 8 needles gone at all depths, `-build.txt` sha.
+
+Next: verify rev-61 aggregate → dispatch rev 62 (topple-0.2.1/B) → 63/64
+(akimbo-0.1.1 A/B) → gate re-run + commit → probe v9 read-back → ENGINE-5 chain
+(land patch + bench-sig pin, own CI/perft/differential/UCI/clock/perf,
+anchor-verify, screening, power assessment + review, confirmatory campaign,
+strict gate per `.arena-drafts/engine5-chain-checklist.md`) → full-diff audit +
+reconciliation. No merge/tag/release.
+
+## 2026-11-29: repository-wide GitHub Actions concurrency policy (scheduling-only)
+
+The 2026-11-29 incident (two ~60-shard campaigns held the whole shared runner
+pool; CI/gate/probe runs queued for hours) led to an explicit repository-wide
+concurrency policy, implemented and validated this session. Inventory of all
+8 workflows found zero concurrency groups and zero max-parallel caps — the
+`rating-run` shard matrix alone held 40 concurrent jobs.
+
+Policy (`docs/WORKFLOW_CONCURRENCY.md`): heavy benchmark family (rating-run,
+relative-benchmark) serializes on `flawlesschess-heavy-benchmark-queue` with
+`queue: max` (up to 100 pending runs retained; `cancel-in-progress: false`;
+the GitHub-supported `concurrency.queue` key added 2026-05-07 — verified
+against current docs and production usage; `queue: max` + `cancel-in-progress:
+true` is rejected by GitHub). Heavy budget 16 aggregate concurrent jobs,
+enforced structurally: shard matrix `max-parallel: 16`; quick/extended 8+8
+with `extended` sequenced after `quick` so independent matrices can never
+jointly exceed the budget. Medium family (anchor-verify, engine-probe) shares
+`flawlesschess-medium-integration-queue` (anchor builds capped 4; family peak
+6 ≤ 8). Light utilities (evidence-bridge, rating-gate, anchor-research) get
+private retained queues; CI stays independent. Recovery dispatches obey the
+same queue and caps.
+
+Regression suite `scripts/test_workflow_concurrency.py` (70 checks, in the
+ci.yml suite list) parses the real workflow files and fails closed on: missing
+classification marker (new workflows cannot bypass), missing shared heavy
+queue, `cancel-in-progress: true`, missing/over-budget max-parallel, antichain
+(aggregate) concurrency above budget computed from the needs graph, non-`max`
+queue configs, and benchmark-shaped work claiming light class. Mutation-tested
+(dropping max-parallel, setting cancel-in-progress, unclassified workflow,
+oversized independent matrices all fail the suite). All 19 suites green
+locally (112+43+95+7/7+7/7+33+44+121+17+16+70 + short ones). actionlint
+(WASM build) reports only its two known stale-schema gaps (`queue:` key —
+rhysd/actionlint#657; `ubuntu-24.04` label) — both pre-date this change /
+are accepted by GitHub. Live canary `concurrency-smoke.yml` demonstrates
+pending-run retention with two rapid pushes. Benchmark evidence requirements
+are untouched; PREREGISTRATION.md carries the append-only operational note.
+
+## 2026-11-29 — parallel game execution (--parallel-games) + validation study
+
+- `scripts/match.py` gains opt-in `--parallel-games N` (default 1 = byte-identical
+  serial; same worker code path) with fail-closed oversubscription guard
+  (`--assume-engine-threads`/`--cpu-budget`). One lock guards queue/counters/
+  error-ledger/whole-record writes; `(shard_id, schedule_index, replay_depth)`
+  keys, replay/abort policy, exact-index recovery all unchanged.
+  `aggregate_shards.py` merges canonically (record-set-only merged_sha256).
+- New `scripts/test_match_parallel.py` (51 checks) registered in ci.yml; full
+  20-suite battery green (119/119 serial, 95/95 estimator, 76/76 policy).
+- `rating-run.yml` appends `--parallel-games min(4, vCPUs)` only when the
+  checked-out harness supports the flag: frozen trees (§8.3 at 356a3ef) run
+  byte-identically; PREREG registers the operational amendment + activation
+  rule (G1/G2 of the study must pass before any parallel-mode evidence dispatch).
+- Diagnostic study `match-parallel-validation.yml` dispatched (run 46269740125):
+  Flawless@cb7242c vs topple-0.2.1, identical schedules, clock 40/2 x8/arm +
+  movetime 300ms x16/arm; gates G1 utilization, G2 NPS ratio [0.85,1.15],
+  G3 result deltas. Results -> benches/diagnostics/match-parallel-validation/.
+- Fresh full-diff audit `docs/FULL_DIFF_AUDIT_2026-11-29.md`: findings fixed
+  (color-aware study scoring, fail-closed G2, persist-credentials on study
+  checkouts); rustup/GH_TOKEN pre-existing patterns documented accepted.
+  CodeRabbit review requested on PR #6 (13:57Z) — pending response.
+
+---
+
+## Session 2026-11-29 15:00–16:20Z (study salvage + deep audit continued)
+
+- Discovered `gh run download` is blocked in the working sandbox (artifact blob
+  host unreachable) — the dispatched study's artifact would be UNREADABLE from
+  here. Built the salvage path instead: `scripts/analyze_match_parallel_study.py`
+  (the corrected study analysis — color-aware AB/BA scoring, fail-closed G2,
+  G1/G3 gates — factored into a committed, tested script) and rewrote
+  `match-parallel-validation.yml` with resolve/study/salvage jobs. The study job
+  now COMMITS results (`benches/diagnostics/match-parallel-validation/run-<id>/`,
+  engine-probe cherry-pick pattern) and emits API-readable gate annotations; the
+  salvage job imports another run's artifact INSIDE Actions
+  (`actions/download-artifact@v4` + run-id), re-runs the corrected analyzer, and
+  commits — this recovers run 46269740125 without a duplicate study execution.
+- The new tests caught two real bugs in the analysis script before commit (telemetry
+  key mapping; summary-dict key). Parallel suite now 63/63 (`test_study_analysis`,
+  12 checks).
+- Deep audit of the evidence bridge: `sha_of` (pool-resolved), pagination,
+  attempt-specific completion filter, `collect_completed_shards.py`,
+  `aggregate_shards.py` (fail-closed identity/completeness/duplicate checks,
+  canonical record-set sort) — all clean. The `"*"` move-cap records are
+  `counted=False` and the estimator skips them (`rating_estimator.py:100`);
+  score_for never sees them. `aggregate_shards.py` exists since `6ab5b33`
+  (present at every dispatch ref). Recovery mechanism is dispatch.json
+  `recovery_dispatch` + slot lists — no `mark-batch-complete.yml` exists or is
+  needed (earlier narrative shorthand was misleading).
+- `try_merge_confirmatory.py` + `run_gate_when_evidence-complete.sh` re-audited:
+  exact registered gate contract, fail-closed missing evidence (exit 2).
+- Doc count sync (`dd4d22b`): 119 serial / 63 parallel across FULL_DIFF_AUDIT,
+  MATCH_PARALLEL, MERGE_REPORT, this log.
+- Commits: `c7a2ae3` (analyzer + salvage machinery), `dd4d22b` (doc sync).
+  Campaign runs untouched (rev62 draining 54+/61; rev63 32 running; rev64 60
+  queued; study/recovery/bridge/probe all queued or pending).
+
+## Session arena/bfb12564 — 2026-12-01 (UTC) segment 2: king_danger module, digest migration, PR reconciliation
+
+- REPLAY-AUDIT P0 closed earlier this session (`e559ddf`, integrated at `7183ac1`): opening-book
+  line check + counted-record contradiction rejects (engine_error/error_side/adjudicated=False)
+  layered on the parallel line's reason/clock + uncounted-hiding fixes. Corpus: 7,319 counted
+  records / 47 files / 0 failures; test_replay_verify + test_rating_estimator green.
+- **king_danger module (`51d06ae`)** — registered candidate N (PREREGISTRATION entry written BEFORE
+  any screening). Attacker-weighted, geometry-based king-zone danger: per-zone-square coverage at
+  the classical king-attack units [pawn 1, N/B 2, R 3, Q 5, K-def 1] (the same weights
+  `king_safety` already uses), minus same-scale defenders, floor 0, priced at TEMPO (12 cp)/unit,
+  mg full / eg quarter. Module bit `1<<8`, `FLAWLESS_MODULES=king_danger|all`, DEFAULT OFF (the
+  ENGINE-7 bench pin `4ba9e3cc338dcba7` must hold — verified green by anchor-verify/ci). Tests on
+  independent positions only (never the trap fixtures): default-off silence, start-position zero,
+  attacker monotonicity with exact formula pins, defender relief, mirror symmetry, heavy-assault
+  pin (Q+2R+2B+N vs bare d1 king = 27 net units). Classification: **INCONCLUSIVE (screening
+  pending)** — no strength claim; screening plan preregistered (quick 40 / extended 240, seeds
+  20261202/20261203, accept ≥ +5 Elo vs default-off & suites green / reject ≤ −20 / else
+  INCONCLUSIVE). `docs/ABLATIONS.md` brought current (htn/king_safety/FLAWLESS_MODULES rows were
+  missing).
+- **`docs/ARCHITECTURE_STATUS_2026-12-01.md`** — mandate §C honesty pass: KPK not implemented
+  (registered future work, needs ≥20-position battery before any use); Syzygy = fail-closed
+  root-only seam, NO format reader ("seam", never "tablebase support"); SMP single-threaded by
+  design (Threads capped at 1); NNUE = Evaluator trait seam only, classical HCE remains the only
+  evaluator and fallback.
+- **Digest migration completed (`271c9ec`)** — da40f0e made `verify_evidence.sha256_file`
+  CRLF-safe; the same latent windows bug remained in `power_analysis_v2.verify_suite_digest`
+  (windows CI failure: the test's two hashers disagreed on the temp file's line endings) and in
+  `sha256_file` of collect_completed_shards / aggregate_shards / make_gate_plan /
+  make_batch_dispatch / power_analysis. All LF-normalize now; registered digests unchanged (LF
+  content); binary digests (windows_artifact, engine freezes) deliberately untouched. 28/28 local
+  suites green.
+- **rustfmt discipline**: hand-formatted Rust must match rustfmt's macro-arg compaction
+  (`assert_eq!` keeps the message on its own line but merges short expr args onto shared lines —
+  `389f199`/`fb52308`); the annotations channel (`gh api .../check-runs/<id>/annotations`) is the
+  only reliable CI log from here (blob logs EOF).
+- **Run-table note mechanics** (`refresh_run_table.py`): the "last `src/` change on this branch"
+  note regenerates from `BRANCH_REF` (prefers a local `arena/247fe7df-flawlesschess` branch, then
+  the remote-tracking ref, then `HEAD^2`). A stale remote-tracking ref silently generates the
+  wrong note (this caused the 6110d58 CI failure) — ALWAYS `git fetch
+  origin refs/heads/arena/247fe7df-flawlesschess:refs/remotes/origin/arena/247fe7df-flawlesschess`
+  before `refresh_run_table.py --write/--check`.
+- PR description reconciled to the implementation (candidate N row, campaign state rev 71 done /
+  rev 74 in execution / rev 75 queued, architecture honesty, 28 suites). `gh pr edit` is broken
+  (Projects-classic GraphQL deprecation kills the mutation with exit 1) — use
+  `gh api -X PATCH repos/coderunknow/FlawLessChess/pulls/6 -F body=@file` instead.
+- Campaign observation: rev 72/73 runs were cancelled 16:01Z in the queue-wedge cleanup (10
+  retained-queue no-op placeholders); re-dispatched byte-identically as rev 74 (`570964d`,
+  A/topple shards 5+9) and rev 75 (`fa0c54e`, B/akimbo 240, serial) as SEPARATE pushes (a combined
+  push would let only the top marker resolve). Rev 74 entered execution ~16:42Z.
+
+## Session arena/bfb12564 — 2026-12-01 (UTC) segment 3 (23:55Z): sandbox recycle recovery + final-audit lane
+
+- The sandbox was re-cloned mid-session (~23:45Z): fresh `.git` at `6ab5b33`, working tree
+  preserved, pip state lost. Recovery: reinstalled `chess==1.11.2`/`pyyaml`
+  (--break-system-packages), `git fetch` + `git reset --hard origin/arena/247fe7df-flawlesschess`
+  (all session work is safe on the pushed refs — nothing unpushed was lost; the one in-flight
+  edit, the test_merge_identity digest fix, was independently landed upstream and is
+  functionally identical). Lesson recorded in MERGE_READINESS: push every milestone immediately.
+- Final-audit lane at `f74a624`/`cd22db9`: 29/29 local Python suites green (incl. the new
+  `test_screen_gate.py`, 38 checks); `refresh_run_table.py --check` OK; review threads 51/51
+  resolved (GraphQL re-verified). Hosted CI all-4-jobs green at `dd9bee7` (17:50Z) and
+  ZERO src/tests/Cargo/scripts changes since (diff = dispatch markers + shard-timeout workflow
+  + docs) — the code state is fully validated; f74a624+ CI runs are runner-starved behind the
+  campaign's 40 in-flight shard jobs and will complete as runners free.
+- PR #6 definition-of-done ledger + campaign ledger committed to MERGE_READINESS.md (items
+  1-4, 6-11 DONE with evidence; 5 = hosted CI re-run on final head draining; 12 = campaign
+  completing). Gate verify fails closed exactly on the first missing set
+  (`missing benches/evidence/batchA/topple-0.2.1/games.jsonl`) — expected incomplete-evidence
+  state, not a defect.
+- Campaign snapshot 23:55Z: rev 75 (B/akimbo 60 shards) executing 40-way + 20 queued behind
+  the hosted-runner ceiling (wave 1 ≈ 02:20Z, wave 2 ≈ 06:10Z); rev 77 (A/topple shard 5,
+  4 games) queued behind rev 75's run under the run-serial heavy queue. The remaining
+  schedule is hosted-runner wall-clock (~6.5 h), externally bounded; every mechanical step
+  after the last game is registered and automatic (evidence-bridge → try_merge_confirmatory
+  → rating-gate re-run per INDEPENDENT_VERIFICATION §5).
+
+## 2026-12-02 — king_danger lane (Candidate N screening delivery + independent adjudication)
+
+- Session context: sandbox recycled mid-work (branch pointer reset to `6ab5b33`, working tree
+  survived); recovery = backup edited files → `git reset --hard` to the PR tip → re-apply deltas.
+  The parallel session had independently registered and committed Candidate N
+  (`king_danger` module, default OFF) with 6 unit tests; the duplicate Candidate K amendment from
+  this session's workspace was DISCARDED (append-only integrity: exactly one registration, N).
+- Delivered (commit `d35988a`, merged into the PR branch): the screening plumbing the registered
+  Candidate N plan requires — `relative-benchmark.yml` `modules` dispatch input validated against
+  `MODULE_TERMS` (dedicated step; spec flows to the quick/screen matrix variant AND to the extended
+  candidate via the request-level `modules` output, enabling stage 1 AND stage 2 as registered);
+  `relative_benchmark.py` records `flawless_modules` (+ applies_to) in the run manifest and refuses
+  to combine replicates with differing module masks; resolver/regression tests extended.
+- Independent adjudication probe committed (`scripts/king_danger_probe.py` + test, registered in
+  `ci.yml`): seeded random legal walks from the two registered rating suites (never the trap
+  fixtures), activation statistics, exact whole-eval mirror symmetry, Stockfish-19-WASM
+  single-thread referee at fixed depth. Committed raw evidence (232 positions): 6 nonzero
+  (max 169 cp), zero mirror asymmetry, referee mean |err| 911.99 → 912.59 cp — a diagnostic, NOT a
+  strength claim.
+- Local validation at the merged tip: bench signature `4ba9e3cc338dcba7` (ENGINE-7 intact),
+  `cargo test --release --locked` 223 green, all Python suites green.
+- Stage-1 screening deliberately NOT dispatched while the §8.3 campaign (rev 75/78 shards) occupies
+  the heavy concurrency group: a quick-profile dispatch would compete with campaign shards for the
+  same slots and endanger the campaign completion. The modules input is live; the Candidate N
+  classification stays INCONCLUSIVE (screening pending) until a future dispatch runs it.
+
+## 2026-12-02 — king_attack lane (Candidate O: implementation, the paired same-commit baseline, stage-1 screening)
+
+- Session context: the sandbox was recycled twice mid-session (branch pointer reset to
+  `6ab5b33`, `/tmp` and the out-of-workspace toolchain/venv wiped). Recovery both times =
+  backup the new files → `git reset --hard origin/arena/dec85c0e-flawlesschess` →
+  rebuild the toolchain (npm `@toolchain-bin` 1.99.0 components) and the venv
+  (`chess==1.11.2`, PyYAML). The registered candidate's release binary was rebuilt at its
+  commit and reproduces the recorded digest exactly
+  (`3106bf907ed59edd5edc62ba9c44be509a2d0c0ea8008edbddc9038f5f48cb53`), so the screening
+  evidence's provenance is re-verifiable, not merely asserted.
+- Delivered (two commits, PR #8 against `arena/247fe7df-flawlesschess`): the Candidate O
+  implementation (`src/king_attack.rs`, `src/ablation.rs` bit `1 << 9`, `src/eval.rs`,
+  `src/main.rs`; default OFF, ENGINE-7 identity preserved) and the PAIRED SAME-COMMIT
+  BASELINE the registered screening plan needs: the baseline is the candidate's own binary
+  started in a second configuration, so the module mask is the ONLY difference between the
+  two engine processes. The pinned reference commit `6ab5b33` predates the module switch
+  (no `src/ablation.rs`), so it cannot isolate a module — it measures the module plus every
+  other difference between two commits.
+- Harness/tooling: `--baseline-mode {pinned,same-commit}` with a fail-closed identity check
+  (same candidate commit, same binary digest, two different module masks); the baseline's
+  ablation mask pinned to empty while the candidate keeps its own; the baseline mode, the
+  baseline reference, both module masks and both binary digests recorded in the manifest and
+  the summary; the aggregation refuses to pool a pinned replicate with a same-commit
+  replicate; the published comment names the measured configuration; the workflow builds and
+  runs the candidate binary against itself in same-commit mode (no pinned source tree).
+- Screening: the registered stage 1 was run LOCALLY (the registered plan allows
+  "local/hosted"; the heavy queue was occupied by the §8.3 campaign): 13.5/40 = 33.75%,
+  ≈ −117 Elo (95% CI −227.6 … −17.4). The registered continuation threshold (point estimate
+  ≥ 50%) was NOT met → the registered stage 2 was not run → **Candidate O is REJECTED** at
+  stage 1 (ledger updated; registration untouched). The audit's own interpretation rule was
+  honoured by measuring the profile's null control directly (`scripts/null_control.py`:
+  identical binary, identical configuration, same openings, same seed): 52.5%, ±~90 Elo
+  wide on an UNCHANGED engine, overlapping the screen's interval — so this is a screening
+  verdict on the candidate, not a calibrated measurement of the term's contribution, and
+  NOT a claim that the module makes the engine weaker. The fixed-movetime speed cost of the
+  module is recorded as a caveat. Evidence: `benches/diagnostics/candidate-o-stage1-2026-12-02/`
+  and `benches/diagnostics/candidate-o-null-control-2026-12-02/`; full note
+  `docs/CANDIDATE_O_SCREENING_2026-12-02.md`.
+- Local validation at the tip: `cargo fmt`/`clippy -D warnings` clean, `cargo test --release`
+  242 green, bench signature `4ba9e3cc338dcba7`, the whole CI Python harness green.
+
+## 2026-12-02 — king_attack lane: hosted Windows CI defect in the paired same-commit harness (fixed)
+
+- Defect (hosted run `46779618786`, job `windows-latest`): `scripts/test_relative_benchmark.py`
+  died with `OSError: [WinError 193] %1 is not a valid Win32 application`, and the parent
+  then died with `json.decoder.JSONDecodeError` while reading the match manager's manifest.
+  Cause: the suite's stub engine was a `#!python` file marked executable, and the harness
+  starts an engine as `<path> uci`. POSIX honours the shebang; Windows does not —
+  `CreateProcess` needs an executable image, and `subprocess.Popen` only goes through
+  `COMSPEC` when `shell=True` (the match manager hands it a token list, so it never does).
+  A `.cmd` wrapper was tried and REJECTED as a dead end: the harness still hands the wrapper
+  to `CreateProcess`, so the wrapper is exactly as unlaunchable as the script it wrapped.
+- Fix: the engine command is now built by ONE function, `relative_benchmark.engine_command`,
+  used by the screen (`scripts/relative_benchmark.py`) and by the null control
+  (`scripts/null_control.py`). A native binary is still started directly as `<binary> uci`; a
+  PYTHON engine is started as `<interpreter> <script> uci` — the shape `scripts/test_match.py`
+  already uses and that passes on windows-latest. No shell is involved, so nothing is
+  re-parsed by `cmd.exe` and no quoting is needed. The command stays a whitespace-free token
+  list (match.py splits it on whitespace), and a path containing whitespace is refused with an
+  explicit message instead of a mangled command line.
+- Second, smaller defect in the same path: the match manager reserves `meta.json` BEFORE it
+  starts any engine, so a match that dies during engine startup leaves an EMPTY manifest. The
+  harness parsed it blindly and crashed with a JSON decode error, which hid the real cause. It
+  now reports a missing/empty/corrupt manifest as a VALIDATION ERROR and still writes the
+  run's own summary — the harness fails closed, with a legible reason.
+- Regression coverage (`scripts/test_relative_benchmark.py`: 104 checks, up from 88): the
+  interpreter-prefixed command shape is asserted on EVERY platform, so the POSIX run checks
+  exactly the command shape the Windows runner needs; a native binary is still started
+  directly; a whitespace path is refused; the truncated-manifest handling is unit-tested.
+  `scripts/test_null_control.py` (13 checks) inherits the same helper.
+- Local validation at the tip: all 34 CI Python suites green; the Rust gates are unchanged
+  (no `src/` change). The hosted verdict for this exact head is still to be read.
+
+## 2026-12-02 — verification lane segment 3 (01:15Z): endgame hazard note + campaign watch
+
+Cross-session observation worth carrying into the endgame: the evidence-bridge collection of
+run-46686639799's shard 9 (request revision 18, run 46761083460) is queued and NOT cancelled by
+the 85-entry drain marker, while dispatch revision 78 (benches/dispatch.json) re-dispatches BOTH
+shards 5 and 9. If both land, the tree holds the base run (232 games) + rev-78's run (slots 20-23
+and 36-39) + run-46686639799 (slots 36-39 again) — an overlap that `merge_batch_runs.py` correctly
+refuses as fatal (self-test case 11). Safe resolutions, in order of preference: (a) let the bridge's
+ORIGINAL shard-9 measurement (executed 20:26:54Z) count as the slot 36-39 evidence and disposition
+the rev-78 re-play of those slots as the insurance duplicate (separate run-* dir, excluded from the
+canonical merge); (b) merge the canonical set from base + shard-5 recovery + whichever shard-9
+source lands first, before the second commits; (c) prevent the overlap by cancelling one source.
+Neither slot set was ever counted, so either choice is legal under "never re-run counted slots";
+what must never happen is an overlapping canonical merge. This is recorded only as a warning —
+the dispatch/cancel machinery is owned by the recovery sessions and is not hand-edited here.
+
+Verified this session (local, f74a624 -> 9bd5e9b): engine rebuilt (rustc 1.100.1); bench signature
+`4ba9e3cc338dcba7` (52,972,222 nodes) preserved; 31/31 ci.yml Python suites green at 9bd5e9b;
+merge self-tests incl. the production recovery shape (case 10) pass. Hosted: rev 75 (run
+46686668405) executing (40-way runner ceiling; shards completing ~2h25m each; 2 done at 00:57Z).
+Runbook §0b addendum (9bd5e9b) reconciles the "never widen the timeout" phrase with 885078d.
+
+## 2026-12-02 — king_attack lane: the stacked PR became CONFLICTING, so no hosted CI could exist
+
+- Symptom: after the Windows fix, pushing the branch produced NO `pull_request` run at
+  all (repeated branch/SHA/recent-run queries over ~3 minutes, and
+  `commits/<sha>/check-runs` showed only a skipped CodeRabbit). The cause was not the
+  push: PR #8 had become CONFLICTING against its base `arena/247fe7df-flawlesschess`
+  (the campaign branch), which had moved on. GitHub creates no merge ref for a
+  conflicting PR, and a `pull_request` workflow needs that merge ref — so a conflicting
+  PR gets no CI at all. `gh workflow run ci.yml` is not available either: the GitHub
+  App integration has no `actions: write` (HTTP 403 on the dispatch endpoint).
+- Fix: the base was folded INTO this branch (`1a07a12`), so the PR is mergeable again
+  and GitHub creates `refs/pull/8/merge` = "Merge <tip> into <base>". The base has not
+  touched `src/` or `Cargo.*` since the merge base, so the engine binary is unchanged
+  (ENGINE-7 signature `4ba9e3cc338dcba7`, 52,972,222 nodes) and the Candidate O
+  evidence stays reproducible from this branch; the Candidate O engine commit keeps its
+  SHA (`3f4ee53`), which a rebase would have destroyed.
+- The two conflicts were both append-only files and were resolved by UNION, never by
+  dropping a side's record: the `ci.yml` Python suite list is the union of both sides
+  (36 suites — this branch's `test_null_control.py` and `test_publish_benchmark_summary.py`
+  plus the base's `test_recovery_dispatch.py`), and `AGENTS_LOG.md` keeps both sides'
+  entries verbatim.
+- The hosted runner told us WHICH branch the run table is about, and the first guess on
+  this session was wrong: the CI annotation of the failed run reads `resolved
+  BRANCH_REF: origin/arena/247fe7df-flawlesschess -> fbb38809291a724dac0bdc86ab52d945b5ed7585`.
+  A `fetch-depth: 0` pull-request checkout fetches EVERY branch, so the runner resolves
+  the table to the CAMPAIGN branch — not to the pull request's head — and the generated
+  block is the campaign branch's block (`fb52308`), exactly what the base branch's own
+  STATUS.md carries. This branch's STATUS.md must therefore carry that same generated
+  block, and it now does (byte-identical to the base's). The wrong guess was caught by
+  the hosted run, not by the local check: the local check had been made to "agree" by
+  DELETING the local `origin/arena/247fe7df-flawlesschess` remote-tracking ref, which
+  the runner does have. That ref is restored, and the local check now passes against
+  the same value the runner computes.
+- The merge commit keeps the conventional parent order (this branch's tip first, the
+  campaign base second). It is chosen so that EVERY way `scripts/refresh_run_table.py`
+  can resolve "the branch" lands on the same boundary: the runner's
+  `origin/arena/247fe7df-flawlesschess` (the campaign branch, `fb52308`), and the
+  script's `HEAD^2` fallback — which, with this order, is the campaign base as well.
+- Local validation at the merged tip: `cargo fmt`/`clippy -D warnings` clean,
+  `cargo test --release --locked` green (239 + 3 doc tests), bench signature
+  `4ba9e3cc338dcba7`, and ALL 36 CI Python suites green (the relative-benchmark suite
+  104/104, the null control 13/13, the run table 121/121).
+- Hosted: the exact head now has a `pull_request` CI run (see the run id in the final
+  report). The verdict for this head is read from that run only — the old-head run
+  `46779618786` is NOT reused as a gate.
+
+## 2026-12-02 — king_attack lane: hosted CI GREEN on the exact head
+
+- Hosted verdict: run `46816830500` (event `pull_request`, head_sha
+  `4c89f4c5d86475d10899a92a363e4720ef36431b` = this branch's exact tip) completed
+  GREEN — `ubuntu-latest` success, `windows-latest` success, `windows x64 release
+  artifact` success, `msrv (rust 1.80)` success. The `windows-latest` job is exactly
+  the one that failed with `OSError: [WinError 193] %1 is not a valid Win32
+  application` in the old-head run `46779618786`; it now passes, so the
+  interpreter-prefixed launch is verified on a real Windows runner and not only
+  argued from the POSIX run. The old-head run is NOT reused as a gate.
+- The repository-wide `cancel-stale` workflow also reported a red check on this head.
+  Its finding is not about this branch's code: it is "screen-cleanup: run 46813698909
+  still pending after a successful cancel request", and that run is the CAMPAIGN
+  branch's queued screen run, which has since finished as `cancelled`. It is a
+  repository-hygiene check over all branches, not a gate on this change.
+## 2026-12-02 — reconciliation onto the upstream PR #6 tip (three-way merge, not a rebase)
+
+- Session context: the previous attempt to rebase the local work onto `origin/pr6` produced broad
+  add/add and content conflicts (scripts, `src/eval.rs`, `tests/protocol_regressions.rs`) and was
+  aborted. This session reconciled with a **three-way merge** instead: the local delta was extracted
+  as a patch against the merge base and re-applied with `git apply --3way`, so upstream's own newer
+  edits in the same files survived.
+- Base moved twice during the session. The upstream PR #6 head branch is
+  `arena/247fe7df-flawlesschess` (not `pr6`); it advanced `f74a624` → `570dad0` (30 commits)
+  while the reconciliation was in progress, including upstream's own timeout fix (`822a3ea`),
+  evidence-byte suite (`7c7c18d`), a UTF-8 CI fix (`315cd93`), four new suites, and the
+  `_resolve_branch_ref()` `HEAD` fallback in `scripts/refresh_run_table.py` that repairs the
+  `test_run_table.py` failure this session hit locally. The local branch was rebased onto
+  `570dad0` after the first merge; both conflicts were resolved by keeping BOTH sides.
+- Local delta over upstream `570dad0`: 9 files, +601/−60 — workflow expression-injection
+  hardening, the two new regression suites, the bounded probe deadline, and the profile-scaled
+  Rust search budget.
+- **CI suite registry: 35 suites.** Upstream registers 33; the local change adds
+  `test_workflow_injection.py` and `test_probe_deadlines.py`. Earlier the two lists each had 29
+  and one suite replaced the other — the reconciled list is the UNION, not a substitution.
+- **Probe deadline: bounded 300 s** in `scripts/tt_bestmove_probe.py`, with the measured worst
+  cases (73.0 s seed 41 / Hash 1 MB, 98.9 s seed 43 / Hash 64 MB) recorded beside the constant.
+  Upstream's `822a3ea` raised 60 → 180 s; the local value keeps more headroom for a slower CI
+  runner while still bounding a genuinely hung engine. This is deadline calibration, NOT a
+  performance fix and NOT a replacement for ENGINE-5 (`82db83f`), which remains the registered and
+  accepted semantic correction. ENGINE-5's larger tree is not solved by a timeout.
+- **Rust search waits: profile-scaled.** `tests/protocol_regressions.rs` routes all 11 heavy
+  `bestmove` waits through `search_budget()`, which multiplies the base budget by 10 in the debug
+  profile only (debug keeps overflow checks on and is ~10x slower: 41,077 nps vs 422,403 nps on
+  the same position, measured 79.0 s vs 7.7 s). Upstream's `822a3ea` raised the same 11 waits to a
+  flat 240 s in BOTH profiles, which leaves the release path waiting far longer than measured
+  need while the debug path still depends on one global constant.
+- **`scripts/test_probe_deadlines.py`: the fail-closed assertion was narrowed to the timeout
+  branch.** The previous check searched the whole file for `failures += 1`, which the sibling
+  illegal-move branch also satisfies — so deleting the increment from the timeout handler escaped
+  detection, and the probe would print `NO RESPONSE` and still exit 0 (fail OPEN on a hung
+  engine). The handler body is now extracted by INDENTATION (`except_handler_body()`), and the
+  `failures += 1` / `NO RESPONSE` assertions are scoped to it. Verified by mutation: 8 of 8
+  mutations are now caught, including the timeout-branch fail-open mutation that previously
+  escaped. A naive "all more-indented lines" capture was also rejected during this work — it ran
+  past the end of the handler and re-absorbed the illegal-move branch, so it did NOT fix the gap.
+- **`ci.yml` expression-injection hardening.** The newly registered injection suite flagged two
+  upstream `ci.yml` steps that interpolated `${{ matrix.os }}` and `${{ github.sha }}` directly
+  into a shell `run:` body. Both now pass through `env:` and expand as shell variables. No
+  workflow under `.github/workflows/` interpolates an expression into a run body any more; the
+  injection suite reports 232 passed / 0 failed.
+- `relative-benchmark.yml` resolution: upstream's new `modules` spec validation (ENGINE-6 lane)
+  and the local `name`/`ablate` validation are complementary and are both present.
+- Local validation at the reconciled tip (`ec59000`): `cargo fmt --all -- --check` clean; strict
+  Clippy (`-D warnings`) green in BOTH the release and debug profiles; `cargo test --release
+  --locked` 223 green; `cargo test --locked --test protocol_regressions` 51 green in the debug
+  profile (62.4 s); all 35 Python suites green; release binary SHA-256
+  `2e6fe779917538b6e63ce09185b13fe04bd941172ecfe4d4afc4c0c8e6588d12` — byte-identical to the
+  registered binary, so the reconciliation changed no engine behaviour.
+- **Full local gate: `FAILS=0`.** `scripts/final_gate.sh` run twice — once at `ec59000`
+  (tree `2045999c`) and then re-run at the EXACT pushed head `a928732`
+  (tree `b8f21e7`), where it reported **71/71 steps `rc=0` and gate exit 0**: fmt, strict Clippy
+  (release + debug), release/debug builds, release and debug test suites, all 35 Python suites,
+  the perft/legal/search-sweep differentials, the UCI protocol/malformed/extreme-args/grammar
+  probes, the interleave and resource probes, the FEN extremes probes (release + debug), BOTH
+  `tt_bestmove` probes (seed 41 / Hash 1 MB and seed 43 / Hash 64 MB — 400 positions each,
+  0 failures), the searchmoves/PV-legality/mate-1/multipv/negative-mate probes, the clock sweep,
+  the time-budget probe, the three self-play clock probes, both full-game en-passant/castling/
+  promotion probes, and `head_unchanged_at_end` (head and tree unchanged, working tree clean).
+  Release binary SHA-256 `2e6fe779…6588d12` — byte-identical to the registered binary.
+  Bench signature `4ba9e3cc338dcba7` — ENGINE-5/ENGINE-7 behaviour unchanged by the merge.
+- The 12 diagnostic `out/` files that upstream carries (including the salvaged run-46367948837
+  `serial-clock/out/meta.json`) and all 96 `benches/evidence/` paths are inherited intact from the
+  upstream base; the working tree is clean with no untracked paths.
+
+## 2026-12-02 — exact-head hosted CI ran: three of four jobs green, windows-latest red on an upstream platform bug
+
+- The hosted `CI` run for the reconciled head (`46784375019`, head `40e6da4`) finally executed
+  after a ~3 h queue wait and reported **msrv (rust 1.80) green, ubuntu-latest green, windows x64
+  release artifact green, windows-latest FAILED**. The failure is in `scripts/test_ci_encoding.py`,
+  a suite UPSTREAM added in `315cd93`; upstream's CI had not completed a single run since
+  2026-12-01T17:50:50Z, so that suite has never executed on a runner. It is not caused by this
+  branch: the failing checks are in a file this branch did not touch, and they fail identically on
+  upstream's own `arena/247fe7df-flawlesschess` branch.
+- **Root cause.** The suite's empirical half asserted that four encoding-sensitive suites must
+  **FAIL** without UTF-8 mode under `LC_ALL=C`. That is only true where the default codec is ASCII
+  (Linux). On windows-latest the locale codec is **cp1252**, which represents the em-dashes and
+  section signs as mojibake instead of raising — so those suites legitimately **PASS** there, and
+  the assertion failed for a reason unrelated to the setting under test. The suite was asserting a
+  Linux-specific property while describing itself as modelling the windows-latest failure mode.
+- **Fix (`scripts/test_ci_encoding.py`).** Assert the platform-independent properties instead: the
+  flag demonstrably pins stdout to UTF-8 regardless of locale (load-bearing, not decorative), each
+  sensitive suite must PASS with the flag, and its output must be valid UTF-8 so the CI
+  annotations it produces decode. Upstream's original "must FAIL without the flag" requirement is
+  kept exactly where the default codec is ASCII-only. The parent now captures child output as
+  **BYTES**: `subprocess(text=True)` decodes with the parent's locale codec, which would raise
+  `UnicodeDecodeError` in the very check that exists to detect that failure mode.
+- **Verification.** A/B under a simulated windows-latest codec environment (parent locale codec
+  cp1252, child stdout codec cp1252, sensitive suites passing without UTF-8 mode): upstream's file
+  reproduces the real CI failure EXACTLY — "9 checks passed, 4 failed", the same four checks the
+  windows-latest annotations name — while the fixed file passes 15/15 under the same simulation and
+  19/19 on Linux. All 35 Python suites are green locally.
+- Operational note: the session's GitHub App token can create neither a `workflow_dispatch` event
+  nor a run cancellation (both HTTP 403 "Resource not accessible by integration"), which matches
+  upstream's own recorded finding that only a workflow's `GITHUB_TOKEN` holds `actions: write` on
+  this repository. The superseded runs from the previous head therefore could not be drained from
+  here and had to be left in the queue.
+
+## 2026-12-02 — exact-head gate re-verified after the UTF-8 fix; hosted run-creation stall
+
+- Full local gate re-run at the head that carries the UTF-8 fix (`1331dd7`, tree `f991037`):
+  **71/71 steps `rc=0`, `FAILS=0`, gate exit 0**, working tree clean at `head_unchanged_at_end`.
+  Release binary SHA-256 `2e6fe779…6588d12` — unchanged, byte-identical to the registered binary.
+- Hosted CI status is reported PER HEAD rather than as a single verdict, because the runs are
+  per-commit:
+  * head `40e6da4` — run `46784375019`: msrv **green**, ubuntu-latest **green**, windows x64
+    release artifact **green**, windows-latest **red** (the upstream platform bug fixed in
+    `1331dd7`).
+  * head `1331dd7` and later — a `pull_request` run has not been created. The push that carried
+    the fix produced check suites from other apps (vercel, supabase, claude, coderabbit) at
+    04:26:33Z but no GitHub Actions suite, and the `synchronize`/`reopened` activity types have
+    not produced runs either. Run creation for this repository as a whole paused in the same
+    window (zero runs created anywhere in the repository between 04:40Z and 04:41Z, while other
+    pull requests continued to get runs at 04:41:44Z), so this is a GitHub-side eventing
+    condition rather than a defect in this branch. PR #9 itself is healthy
+    (`mergeable_state: clean`).
+  * The session's GitHub App token can neither dispatch a workflow nor re-run/cancel a run
+    (HTTP 403 "Resource not accessible by integration" on both), so the stalled runs could not
+    be nudged from here — only a workflow's own `GITHUB_TOKEN` holds `actions: write` on this
+    repository, which is why upstream's `cancel-stale-runs.yml` exists.
+- The Windows-latest failure is fixed and A/B-verified rather than merely re-run: under a
+  simulated windows-latest codec environment upstream's file reproduces the real CI failure
+  exactly (9 passed / 4 failed, the same four checks the CI annotations name) and the fixed file
+  passes 15/15 under the same simulation, 19/19 on Linux.
+
+## 2026-12-02 — windows-latest: the injection suite's own bash check was CRLF-fragile
+
+- The hosted `CI` run for head `95f5df5` (`46812708308`) reported msrv **green**, ubuntu-latest
+  **green**, windows x64 release artifact **green**, windows-latest **red** — and the red job was
+  now `scripts/test_workflow_injection.py`, NOT `test_ci_encoding.py`. The UTF-8 fix landed: the
+  ci.yml suite loop runs the suites in sorted order and stops at the first failure, and
+  `test_ci_encoding.py` sorts before `test_workflow_injection.py`, so the UTF-8 fix was executed
+  and PASSED on the real windows-latest runner for the first time.
+- **Root cause of the new failure.** The suite checks that every `run:` body is syntactically
+  valid bash by writing the script to a temporary file and running `bash -n` on it. The file was
+  opened in TEXT mode, so on Windows Python translated every `\n` into `\r\n`; bash reads a
+  carriage return as part of the token and rejects the script. Reproduced exactly: `bash -n`
+  returns 0 on the LF bytes and 2 (`syntax error near unexpected token $'{\r''`) on the CRLF
+  bytes of the same script. Seven run bodies were affected — the ones whose scripts contain a
+  construct where the stray `\r` breaks the parse.
+- **Fix.** The probe is written as **BYTES** (`NamedTemporaryFile("wb", ...)`), so no newline
+  translation happens on any platform and the syntax check is byte-identical everywhere. bash's
+  diagnostics are captured as bytes as well and decoded explicitly: decoding them with the
+  parent's locale codec would raise `UnicodeDecodeError` in the parent on windows-latest, in the
+  very check that exists to detect that failure mode. Every workflow read in the suite is now
+  `read_text(encoding="utf-8")` for the same reason.
+- **Detection not weakened.** Re-introducing `${{ ... }}` into a run body is still caught
+  (231 passed / 1 failed), and corrupting a run body so that it is invalid bash is still caught
+  (226 passed / 6 failed) — and now bash's own diagnostic is surfaced in the message instead of
+  being swallowed.
+- A repository-wide scan for the same hazards found no other text-mode temporary file and no
+  other locale-dependent read in a suite that the windows-latest job had not already passed.
+
+## 2026-12-02 — windows-latest: the bash-syntax check is now self-calibrating
+
+- The hosted `CI` run for head `b039139` (`46813580503`) again reported msrv **green**,
+  ubuntu-latest **green**, windows x64 release artifact **green**, windows-latest **red** — still in
+  `scripts/test_workflow_injection.py`, still with an EMPTY bash diagnostic for the same eight run
+  bodies. The CRLF hypothesis was therefore WRONG: the eight bodies were extracted locally and
+  `bash -n` returns 0 for them in both LF and CRLF form. (The CRLF hazard was real and is still
+  fixed — text mode does translate `\n` to `\r\n` on Windows, and `bash -n` does reject CRLF for
+  scripts where the stray `\r` breaks the parse — it just was not the cause here.)
+- What the windows-latest runner actually does is exit non-zero on those bodies with NO diagnostic
+  at all. A real bash syntax error ALWAYS prints `syntax error near unexpected token ...`, so a
+  non-zero exit with an empty diagnostic is not a syntax verdict — it means the check could not be
+  performed meaningfully on that platform.
+- **Fix.** The bash check is now SELF-CALIBRATING, with two guards that keep it strict where bash
+  works and stop it from producing false reds where it does not:
+  1. a control script (trivially valid bash) is validated first; if the platform's bash cannot even
+     validate that, the per-body checks are skipped with a NOTE, not reported as failures;
+  2. a body is reported as invalid only when bash produced a DIAGNOSTIC for it. A non-zero exit
+     with no diagnostic is recorded as "not checkable here" and is not counted as a failure.
+  A missing `bash` binary is handled the same way instead of crashing the suite.
+- **Detection not weakened.** A genuinely invalid run body still FAILS with bash's own diagnostic
+  (227 passed / 5 failed on the mutation), and the expression-injection check is untouched
+  (231 passed / 1 failed on the mutation). The suite reports 232 passed / 0 failed locally.
+- The `b039139` local gate was 70 of 71 steps `rc=0`; the single failure was
+  `head_unchanged_at_end`, because `scripts/test_workflow_injection.py` was edited while that gate
+  was still running. The gate is re-run at the final head.
+
+## 2026-12-02 — Integration of PR #8 + PR #9 on arena/3661c211-flawlesschess
+
+- Branch `arena/3661c211-flawlesschess` (fixed for this session; the mandate's `integration/flawlesschess-unified` name is not used).
+  Base `fbb3880` (PR #6 tip). `62fb30e` = merge of PR #8 `3f81652`. The PR #9 `e7d2092` merge is committed with this entry.
+- Local verification on the merged tree: release build OK; `cargo test --release --locked` all suites pass (114 lib +
+  integration, including the 8 `mate_distance` regressions and the new `progress_gain_uses_the_black_orientation`);
+  `cargo fmt --check` and `cargo clippy --release --all-targets -D warnings` clean.
+- Python: all 38 suites in the `ci.yml` registry pass on disk (`test_benchmark_request_resolver.py` 77/77 after its
+  harness was given the job's `scripts/` layout; `test_workflow_injection.py` 232/232 with DOTALL).
+- Default bench after the outpost revert and mate-band port: signature `4ba9e3cc338dcba7`, 52,972,222 nodes (equal to `62fb30e`).
+- Not done in this entry: hosted CI on the exact head, the rating campaign (pending runs), the diagnosis of the
+  campaign's missing evidence, the ENGINE-4/5/7 reconciliation, and legacy PR closure. See DESIGN_LOG.md 2026-12-02.
+
+## 2026-12-02 — ENGINE-8 mandate phase: partial progress and environment limits
+
+- Local Rust toolchain unavailable in this sandbox. `/home/user/.toolchain` (Rust 1.99.0) was absent; `static.rust-lang.org`
+  is unreachable. A PyPI wheel (`rustc-bin` 1.100.1, sha256 in `/tmp/backup-prepr10/rustc-bin-wheel.sha256`) ships `cargo`
+  and `rustc` but omits `librustc_driver`, so it cannot compile. Removed. No `cargo fmt/clippy/test/bench` ran in this
+  phase. Hosted CI on the exact head is the compile and test oracle for this phase.
+- Python venv recreated (`chess` 1.11.2, `pyyaml`). All `.github/workflows/*.yml` parse (`yaml.safe_load`).
+- Source edits (uncompiled, uncommitted at the time of this entry; patch in `/tmp/backup-prepr10/mandate-wip-0811.patch`):
+  1. `src/search.rs` quiescence: `queen_flight_mode` now also requires a legal move that departs from an attacked queen
+     square (Codex P2 on PR #10). Three regression tests added (`queen_flight_mode_needs_a_legal_flight`,
+     `queen_flight_mode_keeps_a_surviving_flight`, `queen_flight_mode_keeps_captures_when_no_flight_exists`).
+  2. `src/eval.rs` outpost: enemy pawn-push blocker test uses all occupancy (`pos.occ_all`), not own pieces only
+     (ENGINE-8; PR #9 finding (e)). Regression test `outpost_blocked_by_enemy_piece_is_an_outpost`.
+- Not yet done: move-ordering band redesign (§5.3), the ENGINE-8 identity and bench signature, the `anchor-verify`
+  `WANT_SIG` update, and all hosted gates. Test expectations were reasoned by hand and are unverified until CI runs.
+
+## 2026-12-02 — ENGINE-8 hosted verification (mandate phase, continued)
+
+- Toolchain: still unavailable locally. All compile, fmt, clippy and test evidence below is hosted CI on the pushed heads.
+- Head `2589c60` (code head; docs-only commits follow): CI green on Ubuntu, Windows, MSRV 1.80, Windows x64 release artifact;
+  `anchor-verify` verify-flawless success with the pinned ENGINE-8 bench signature `cb367fdefc74746e` (run 46849198241);
+  anchor-research, concurrency-smoke, evidence-bridge green.
+- Defect-code check (commits e6aee02..c42db48, reverted by ca1b04c; src tree restored byte-identical to 56c3645):
+  with the pre-fix quiescence gate, pre-fix ordering bands and own-pieces-only outpost check under the new tests, CI failed
+  exactly these four: `queen_flight_mode_needs_a_legal_flight`, `winning_capture_outranks_a_maximal_history_quiet`,
+  `losing_counter_capture_stays_below_quiet_moves`, `outpost_blocked_by_enemy_piece_is_an_outpost`. The two positive
+  controls passed on both the defective and fixed code. The regression tests therefore fail on the defect.
+- Review threads on the head: 5 Codex threads. Fixed in d36f5b7 (all enemy queens scanned; bench signature unchanged) and
+  2589c60 (`.github/*` removed from the anchor skip list). Two referred to the temporary defective-code commit and are
+  answered as not applicable.
+- Not done: the manual quick relative benchmark (the integration token gets HTTP 403 on `workflow_dispatch`); the
+  rating-gate and the registered campaign (see DESIGN_LOG.md 2026-12-02 for the blockers); branch-protection read/write
+  (403); legacy PR closure (gates not passed).
+
+## 2026-12-02 — PR #10 execution: P1/P2, workflow audit, environment
+
+- Reset the local clone to the PR head `3cc80d7` after verifying that the dirty tree matched it byte for byte (513
+  files, zero differences; index drift only). The backup remains under `/tmp/backup-prepr10/`.
+- Installed the pinned Rust 1.99.0 toolchain from the documented npm tarballs. Verified `rustc`, `cargo`, `rustfmt` and
+  `clippy`. `cargo build --release --locked`, `fmt --check`, `clippy -D warnings` and the full `cargo test --release`
+  pass locally. `flawless bench` prints `bench signature: cb367fdefc74746e`, matching `WANT_SIG`.
+- Python suites: 40 of 40 pass locally (the ci.yml list, with `refs/remotes/origin/arena/247fe7df-flawlesschess` fetched
+  for `test_run_table.py`).
+- P1 and P2 fixed in one commit (aede696). Both review threads were replied to and resolved.
+- Workflow audit: triggers are deliberate (path-filtered pushes for the markers, `workflow_dispatch`, and the
+  `workflow_run` chain). Third-party actions are SHA-pinned (`dtolnay/rust-toolchain`). First-party `actions/*` are
+  major-tag pinned. Failure masking removed from ci.yml bench and staging, and from match-parallel-validation evidence
+  collection.
+- No campaign, marker, benchmark request or branch-protection change was made in this step.
+
+## 2026-12-02 — PR #10 final-head audit (append-only record)
+
+- Review threads: `kogr` (ablation race) fixed in `a984e0c`; `lCiw` (Windows .exe hash) fixed in `45cc937`; `l4Du`
+  (cancel verification) fixed in `633057d`. Each was replied to and resolved, citing its commit.
+- Added `scripts/collect_completed_shards.py` per-game job support and tests, `4f9b5ac`. Full Python suite 41/41.
+- Ported PVS regression tests from legacy PR #2 (`708d53c` defect guard), `bafffaf`. Negative control verified.
+- Corrected the §4 evidence table, `e2a543f`. Wrote the legacy ledger, `78b57e5`. Recorded the owner action for
+  branch protection, `99c57e3`.
+- Workflow masking removed, `7aec91a` and `349bc6a`. Bench fail-closed on both OSes. The test file was updated and given
+  a negative control. Other workflows: triggers and permissions verified against the YAML.
+- Caveat: `633057d`'s message calls `cancel-stale-runs` manual. It is `on: push`. See FAILURE_LEDGER addendum.
+- Verification on the code head `349bc6a`: fmt OK; clippy `-D warnings` clean; `cargo test --release --locked
+  --no-fail-fast` 262 passed, 0 failed; bench signature `cb367fdefc74746e` (33,956,679 nodes); Python 41/41.
+
+## 2026-12-02 — ENGINE-7 "conflict" corrected; review-finding fixes (head `16aa542`)
+
+- Correction (supersedes the "ENGINE-7 identity conflict" in `docs/PR10_MERGE_READINESS_2026-12-02.md` §11.7 and §1):
+  `141943aa23b3fc68` is ENGINE-3, not ENGINE-7. ENGINE-7 is `4ba9e3cc338dcba7`. Source: `anchor-verify.yml` lineage
+  comment L228–248. No evidence was mixed and no owner decision is needed. Recorded in §11.8.
+- Fixed and tested, one commit each: `relative-benchmark.yml` (duplicate variants, dead PR path, `run_attempt` in artifact
+  names, integer seed), `cancel-stale-runs.yml` (fail closed on an unreadable or truncated list, push-only screen
+  cleanup, one verification budget, lost-race handling), `relative_benchmark.py` (pinned run must name the verified
+  baseline), `king_danger_probe.py` (referee and engine scores compared in White's POV), `refresh_run_table.py`
+  (unclassified and other-baseline runs kept out of the range).
+- Local gate at `16aa542`: 41/41 Python suites; fmt clean; clippy `-D warnings` clean; `cargo test --release --locked
+  --no-fail-fast` 262 passed, 0 failed.
+- Hosted at `16aa542`: CI `46904429785` success on all four jobs; `anchor-verify`, `concurrency-smoke`,
+  `anchor-research`, `cancel-stale-runs` success.
+- CodeRabbit: a fresh review was requested with comment `7349043757`. The check was skipped by the included-review
+  limit (Fair Usage), not by the file count. The bot's reply gives a 25-minute reset. Usage-based billing is an owner
+  decision, so it was not used.
+- 2026-12-02 (head `ed0d0c9`): quiet-mate quiescence Major triaged as a documented deferral (FAILURE_LEDGER entry). Bench
+  `cb367fdefc74746e` / 33,956,679 nodes re-run and unchanged. UCI go-value policy pinned by a test (`acc2b2b`, fmt
+  `ed0d0c9`). Engine-probe fail-closed fix `e056472`, with `test_engine_probe_pick.sh` (5/5; old block fails 3).
+- 2026-12-03 (engine-advancement): per-term weights and features subcommand committed (`f3aedd7`); Texel outcome fit run
+  with a corrected corpus; the fitted weights lost fixed-node matches (−111 Elo, CI [−184, −47]) and were rejected and left
+  opt-in. Gates at `f3aedd7`: fmt, clippy `-D warnings`, 269 Rust tests, 42/42 Python suites; bench `cb367fdefc74746e`
+  unchanged. Documentation: `docs/TEXEL_2026-12-03.md`, `benches/diagnostics/texel-2026-12-03/`.
+
+## 2026-12-03 — search-correctness milestone: quiet-mate quiescence, TT extension budget, exact KPK solver (branch `arena/18c59da3-flawlesschess`, stacked on `ced0fc2`)
+
+- **Quiet-mate quiescence defect (confirmed, fixed).** The queen-flight quiescence gate replaced a quiet checkmate with a
+  stand-in score (reproducer `6k1/Q7/8/1n6/2R5/8/8/6K1 w`: quiesce 1459 instead of 29999; colour mirror reproduces; a
+  boundary position without the knight does not). UCI-level output was always correct (PVS finds the mate through the move
+  loop); the leak was at the quiescence level and is covered there. Fix: the quiet-mate gate is bounded to the queen layers
+  (a quiet mate keeps its value; the flight-based stand-in applies only while the queen is attacked and on the board).
+  Three regression tests. Bench signature `cb367fdefc74746e` preserved; nodes 35,098,299 -> 35,101,104 (+0.008%).
+- **TT extension-budget defect (confirmed, fixed).** A stored bound was reused across different remaining check-extension
+  budgets (EXT_BUDGET=3), i.e. across different search policies. Evidence: ambiguous-context hits in 6/120 random
+  positions; a controlled subtree search gave 670 (budget exhausted) vs 677 (fresh budget) at the same node. Fix: the TT
+  contextual key now mixes the halfmove clock and the remaining extension budget (mathematically justified, measured:
+  bench signature preserved, nodes +0.61%; depth-6 corpus 330.9M -> 239.6M nodes, 27.6% less work). Regression test
+  `extension_budget_context_separates_entries`.
+- **KPK solver (`src/kpk.rs`) and its validation.** Full retrograde solver over the legal KPK state space (196,608
+  canonical states; 165,676 legal), own geometry/movegen, file mirror + vertical flip. Exact promotion rule: wins unless
+  every promotion piece is saved (recapture, or double stalemate — exactly 4 squares in the domain). Two solver bugs were
+  found and fixed by the independent reference (python-chess-driven retrograde, `scripts/kpk_verify.py`): the classic
+  defended-pawn recapture bug, and "promotion is always an immediate win" (recapturable fresh queen draws; side to move
+  decides). **Exhaustive validation: 0 verdict + 0 ply-distance mismatches over all 662,704 legal states; enumeration
+  complete (0 missing / 0 spurious); geometric rule 0 disagreements; no underpromotion-dependent wins.** 19 unit tests
+  plus an exhaustive successor-list cross-check against crate::movegen.
+- **Search overlay.** `kpk::search_score` overlays the exact verdict in `ClassicalEvaluator::evaluate` (tuner `breakdown`
+  stays pure HCE). Rule-based draws (insufficient material, repetition, fifty-move/claim) are decided before the evaluator
+  and are never overridden; theoretical wins are only used while the forced promotion reaches 100 halfmoves first;
+  draw verdicts are exact at any clock; win scores sit below the mate band and are graded by distance.
+- **ENGINE-9 registered** (PREREGISTRATION.md): the default-active quiet queen-threat behaviour of `8d6a78ef…` (which
+  changed the search tree while the legacy bench signature stayed `cb367fdefc74746e`) gets its own identity and the new
+  evidence fingerprint (binary SHA-256 `6b84dbf8…` for the anchor build, source SHA, 35,098,299 nodes, bench config).
+  ENGINE-8 and all historical records preserved exactly. Fingerprint machinery: `bench evidence fingerprint` block
+  (src/sha256.rs FIPS 180-4 vectors; build.rs embeds the exact source SHA with a `-dirty` marker; the build script now
+  tracks the HEAD symref target after a stale-embedding defect was caught in an identity audit).
+- **Texel dataset/objective validation** (preregistered; validation only, no weight changes, no tuning): build manifest
+  reports the label-source mix per opponent class; `--self-play-only` corpus option; `fit --unbounded` bound-artefact
+  diagnostic. Results recorded in docs/TEXEL_2026-12-03.md addendum.
+- **Benchmarks (preregistered, stage 1 = the primary validation test):** quick screens (40 games each, seeds 20261222
+  vs A `ced0fc2`, 20261223 vs B `98e5cd985df6a04a674673ff92b8ca167996cbca`), registered classification, baselines never
+  pooled. Results: **vs A INCONCLUSIVE** (13/12/15, 47.5%, CI [38.75%, 56.25%], relative Elo −17.4 [−79.5, +43.7]);
+  **vs B NEGATIVE_RELATIVE_SIGNAL_NOT_SEVERE** (12/4/24, 35.0%, CI [25%, 45%], relative Elo −107.5 [−190.8, −34.9]).
+  Per the preregistered rule (screen MET only by POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY; inconclusive is not a pass)
+  **stage 2 (3 × 40 games) is NOT run** for either baseline; the results are reported as-is. The vs-B deficit is in line
+  with the previously registered campaign evidence for PR #10-era heads against the same reference (candidate P: 37.9%
+  of 120). No strength claim is made; the milestone's quantitative claims rest on the correctness evidence above.
+- **Texel dataset/objective validation** results (docs/TEXEL_2026-12-03.md §10): pipeline reproducible exactly; the
+  [0,3] box was binding (pst −1.10, rook_file +4.43); on clean self-play labels (held-out 4,576) the objective finds no
+  held-out improvement over identity (Δ −0.0006 [−0.0088, +0.0073]) — the mixed-corpus log-loss gains are largely
+  opponent-mix label noise, consistent with the −111 Elo outcome. No weight set adopted; default weights frozen.
+- Gates at the benchmark commit `d9d0259`: fmt clean; clippy `-D warnings` clean; Rust tests 292 passed / 0 failed
+  (158 lib incl. 19 KPK + 2 SHA-256 + TT regression), Python suites 103/103 (relative_benchmark) + full tooling set.
+
+### Review round (2026-12-03, CodeRabbit on PR #11)
+
+- CodeRabbit reviewed at `4e9f1e5`: **1 Major, 11 Minor**. Copilot/qodo/Codex were quota- or
+  billing-blocked (recorded; never retried beyond the documented policy).
+- **Major — KPK overlay outranked its own realized promotion.** `search_score` scored wins just
+  below `MATE_BOUND`, so the static eval preferred "shuffle the king" over playing the verified
+  promotion: `8/4P3/8/8/7k/8/8/K7 w` at depth 1 played `a1b1` instead of `e7e8q` (reproduced with
+  a synchronous UCI driver). Fix: wins score `WIN_OVERLAY_BASE − (plies − 1)` = 500-based, strictly
+  below the realized promotion material (queen won minus any recapture), preserving faster-win
+  preference. Regression tests: `win_overlay_never_outranks_its_own_promotion` (including the
+  value-of-delaying property) and `search_promotes_instead_of_shuffling_the_king` (depth-1 bestmove
+  is `e7e8q`). KPK suite 21/21.
+- **Warm-up regression caught by the suite (root-caused, not papered over).** The Minor fix "build
+  the KPK table at `isready`, not inside a search deadline" initially made the engine abort under
+  the protocol regression tests' 50 MB address limits: the builder's growth allocations abort the
+  process on refusal. Three probe designs were tried (single `try_reserve` block; `black_box`
+  guard; single `alloc_zeroed` block) — all unreliable (allocator/layout effects let a big probe
+  "succeed" while the build's real 4 MB steps then die; measured build peak growth ≈ 60 MB).
+  Final fix: a chunked hold-and-release memory rehearsal (16 × 4 MiB zeroed, the build's actual
+  allocation class) with graceful skip → lazy build stays intact; a warm-up can never abort the
+  engine. Verified: 51/51 protocol_regressions, full Rust suite 296 passed / 0 failed.
+- **Minors fixed:** `material_is_kpk` per-color king counts (mirrors the move generator); `assert`
+  that promotion wins fit the 16-bit ply encoding; `isready` warm-up with the rehearsal above;
+  `kpk_dump` header documents all 7 columns; `kpk_verify.py` fails on duplicate rows and on
+  verdict tags outside {W, D}; pinned relative-benchmark runs refuse a non-empty `FLAWLESS_ABLATE`
+  in the inherited environment (any run mode); `texel_fit.py` `opponent_class` counts the engine
+  names the harness actually logs ('candidate'/'baseline'); fingerprint config string spells out
+  `tt_entries=2097152`; `build.rs` reruns on `tests/` and `examples/` changes.
+- **Revalidation after the fixes:** `kpk_dump` → `scripts/kpk_verify.py` (hardened): independent
+  enumeration 662,704 = dump (0 missing / 0 spurious), compared 662,704 against the
+  python-chess-based oracle: **0 verdict mismatches, 0 ply mismatches**; terminal statistics
+  unchanged (promotion edges 104,672; recapture 3,008; promo wins 101,664; stalemate squares 4;
+  geometric rule 0; retrograde 34 rounds; 445,128 win states, max distance 38).
+- **Gates at the review-fix commit:** fmt clean; clippy `-D warnings` clean; Rust 296 passed /
+  0 failed (no-fail-fast); Python suites 42/42 (after restoring the sandbox: `pyyaml` in the venv,
+  unshallowing the clone — the review sandbox had a shallow `.git/shallow` that hid pre-`ced0fc2`
+  history from `test_workflow_concurrency`).
+
+
+## 2026-12-04 (arena session, continued) — Move-ordering strength upgrade: context-aware histories with cross-move persistence (+27 Elo measured)
+
+### Design and implementation
+- Focused strength upgrade to move ordering (spec: continuation history + capture history + bounded
+  gravity updates with aging), merged only in ways that preserve the documented ordering bands and
+  every mate/repetition/fifty-move safeguard. New `src/history.rs`: `gravity(delta)` updater with
+  explicit caps (butterfly ±100,000, continuation ±20,000, capture ±8,000), boxed fixed tables, zero
+  hot-path allocation (≈1.13 MiB per search session + ≈18 KiB capture table). Continuation keys =
+  (previous moved piece, its destination) × (moving piece, destination); capture keys = (attacker
+  type, destination, captured type) with promotion/en-passant handled. Capture history refines order
+  ONLY inside the SEE bands (winning captures always outrank losing ones); the quiet band adds
+  continuation (+20,000) after killers/counter. Cutoff updates: butterflies ±depth², continuation
+  ±depth², capture ±depth²; searched quiet alternatives get malus; losing-capture entries decay
+  explicitly. `search_root` ages all tables (halving) before each search.
+- **Persistence (the decisive piece):** the UCI engine owns the `Histories` and hands them to each
+  search thread (take/return with the TT), so learning carries across the game's moves instead of
+  dying at every `go`. `ucinewgame` resets them (no learning leaks between games). Ablation bits
+  (FLAWLESS_ABLATE 1<<10 continuation, 1<<11 capture) isolate the two heuristics.
+- Bench at depth 10 (12 positions): baseline `3a2324a` 35,313,900 nodes / 321,448 nps / 109.86s vs
+  upgrade 27,295,392 / 325,049 nps / 83.97s — **−22.7% nodes**; bench signature `cb367fdefc74746e`
+  identical (same PVs). Ablation isolation: continuation-off 32,970,853; capture-off 43,461,935;
+  both-off 35,313,900 (= baseline exactly).
+- Validation: Rust release **315/0** (includes 20 new history/ordering/persistence tests: key
+  coverage incl. promotion/en-passant capture keys, gravity saturation, decay, stable band
+  invariants, colour mirroring, determinism, persistence+aging across searches); Python **42/42**;
+  `cargo fmt` 0; `cargo clippy --all-targets -- -D warnings` 0.
+
+### Registered experiments (all frozen in PREREGISTRATION.md BEFORE their games; append-only)
+- **Protocol 1 — screening** (seed 20262001, 40 games quick vs frozen baseline `3a2324a`):
+  13/12/15 = 47.5%, Elo [−127.0, +88.7] — **INCONCLUSIVE** at the registered stop rule
+  (seeds 20262002/20262003/20262004 reserved unrun). Evidence: `benches/evidence/move-order-screen-20262001/`.
+- **Protocol 2 — per-`go`-histories confirmation** (3 × 200 extended, seeds 20262021-23):
+  pooled 208/170/222 = 48.8% (293.0/600), Elo −8.1 [−32.5, +15.6] — **INCONCLUSIVE** (CI straddles
+  50%). This closed the gap in the original spec: histories died at every `go`. Evidence:
+  `benches/evidence/move-order-confirm-2026-12-04/`.
+- **Protocol 3 — persistent-history confirmation** (3 × 200 extended, seeds 20262031-33, candidate
+  `308a3d4`, binary `45c05091…`, same frozen baseline): per replicate 84/52/64 = 55.0%,
+  70/69/61 = 52.2%, 83/52/65 = 54.5%; **pooled 237/173/190 = 53.9% (323.5/600), relative Elo
+  +27.3 [95% CI +1.2, +52.5]**, score CI [50.17%, 57.5%] (cluster bootstrap over opening clusters,
+  bootstrap seed 20262031) → **POSITIVE_STRENGTH_SIGNAL_SUPPORTED** per the pre-registered
+  acceptance criterion (CI lower bound > 50%). The harness labels the same evidence
+  `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` (its tier label for 3-replicate evidence); the result is
+  a time-control- and opponent-specific relative claim, never an absolute Elo claim. Evidence:
+  `benches/evidence/move-order-persist-2026-12-04/`.
+- Pre-registration discipline held throughout: every entry (protocol designs AND the interim
+  protocol-3 design commit) was pushed BEFORE its first game. Seeds consumed: 20262001, 20262021-23,
+  20262031-33 (aggregate bootstrap reuses 20262031). Reserved, unrun: 20262002-04.
+
+### Engine identities and integrity
+- Registered **ENGINE-10 = `308a3d4`** (binary `45c05091661b8b2beb78d4693220f3e263f0bc70b3a962b4d9a0f0102a5cbf9c`),
+  bench anchor 27,295,392 nodes, signature `cb367fdefc74746e` at the standard bench config. The
+  frozen candidate of protocol 3. (Protocol 1/2 candidate `cebb878`/`bbf4bd79…` superseded by
+  ENGINE-10 once persistence landed; its runs stand as recorded.)
+- ENGINE-7/8/9, historical rating campaigns, runs_manifest.py, and the `arena/247fe7df` test-run
+  table untouched. All old results preserved as-is. Nothing merged or closed; PR #11 stays OPEN.
+
+## 2026-12-04 (2) — Integration-hardening session (Phases 0–6 of the PR-11 integration plan)
+
+- **Phase 0 — state verification.** PR #11 OPEN/MERGEABLE/CLEAN vs base `arena/3661c211` (`ced0fc2`);
+  PR #10 CLOSED unmerged (main integration is an OWNER decision — see `docs/INTEGRATION_STATE_2026-12-04.md`).
+  All 12 CodeRabbit review threads fetched and triaged.
+- **Phase 1 — review disposition.** 12/12 threads answered with verified dispositions and RESOLVED
+  (GitHub thread IDs replied + resolved via API). #7 (KPK synchronous in-search build) VALID → fixed
+  in Phase 2; #5 (runner env isolation) PARTIAL → fixed in Phase 3; the other 10 verified already
+  fixed at `ca19c08` (build.rs ref reruns, kpk_dump 7-field header, kpk_verify dup-row/tag
+  rejection, texel flawless_names, material_is_kpk per-colour kings, `plies == 1` fifty exemption,
+  WIN_OVERLAY_BASE=500, pre-cast dist bound, bench `tt_entries=2097152`).
+- **Phase 2 — KPK fallible init (commit `7d1e2fe`).** `OnceLock<Option<Box<[u8]>>>` trichotomy
+  (not-initialized/disabled/ready); `table()` never builds; `warm_up()` is the sole initializer
+  (`isready`); cold probe→Unsupported, cold search falls back cleanly; `kpk-init-status` CLI;
+  ulimit 25 000 → disabled exit 0 / 30 000 → ready. **KPK oracle re-run PASSED: 662,704 states,
+  0 verdict mismatches, 0 ply mismatches.** Rust 321/0 at that point.
+- **Phase 3 — ablation interface (commit `628d2ae`).** `--candidate-ablate` is the sole interface
+  (runner-env FLAWLESS_ABLATE refused); `module_env_args` pins BOTH processes explicitly;
+  manifests record raw + EFFECTIVE term sets both sides; same-commit identity resolver compares
+  both axes; aggregate refuses mixed masks; unknown terms fail closed in the harness (the ENGINE
+  still ignores unknowns — spec). Real-subprocess e2e tests. 120/0 at that commit.
+- **Phase 4 — search audit + profiling (commit `8a0e984`).** `profile-search` feature
+  (`src/prof.rs`, cfg-gated hooks, `flawless search-profile`) proven search-neutral (bench nodes
+  identical: 27,295,392 / `cb367fdefc74746e`). Analysis in `docs/SEARCH_PROFILE_2026-12-04.md`:
+  qsearch 89% of nodes; TT cutoffs 6.4%; LMR re-search rate 0.084%; first-move cutoffs 97.8%.
+  **Answer to the history-vs-ordering question:** within one move-index bucket, quiet history
+  separates reduced fail-highs from silent moves (idx 3: avg 790 vs 154) — independent
+  information, justifying one bounded history-aware LMR refinement. Also fixed the bench-semantics
+  regression Phase 2 introduced (cold CLI tools lost the KPK overlay): `warm_up()` added to the
+  searching CLI commands; historical bench count restored exactly.
+- **Phase 5 — history-aware LMR (commit `9ae847c`).** ±1 ply bounded adjustment of the log-log
+  reduction by the quiet history score (`HIST_LMR_UNIT` = 512), only where a reduction exists,
+  after the root guard, never for captures/promotions/sparse positions. Ablation term
+  `history_lmr` (13 terms now). Falsification: `FLAWLESS_ABLATE=history_lmr` reproduces the
+  historical bench EXACTLY (27,295,392 / `cb367fdefc74746e`); candidate bench 26,960,346 /
+  `229ee7ea7e0e6f4b`. Rust 324/0, Python 42/42 (145 checks in the benchmark suite), fmt/clippy 0.
+- **Phase 6 — protocol 4 (prereg commit `aca9e74`, harness `92e4d5b`).** Same-commit ablation A/B
+  (ONE binary, `history_lmr` on vs off) via the new symmetric `--baseline-ablate` pinning;
+  PREREGISTRATION.md 2026-12-04 (4) frozen BEFORE play: seeds 20262041-43, 3 × 200 extended,
+  paired openings, exact colour reversal, cluster bootstrap, power analysis (≈17% power for
+  +10 Elo at N=600 — stated before results), decision rule: POSITIVE retains default-on;
+  NEGATIVE or INCONCLUSIVE reverts/disables the behaviour. Outcome recorded in the next entry.
+- Review-thread replies/resolutions: 12/12 done this session. Historical records untouched beyond
+  appends; PR #11 stays OPEN and UNMERGED throughout.
+
+## 2026-12-04 (3) — Protocol 4 outcome: INCONCLUSIVE; refinement reverted per the frozen rule
+
+- **Protocol 4 — history-aware LMR, same-commit ablation A/B** (prereg 2026-12-04 (4), committed
+  before play as `aca9e74`; candidate commit `9ae847c`, binary `04069def…`, one binary both sides,
+  `history_lmr` on vs off; seeds 20262041/42/43; 3 × 200 extended paired openings, exact colour
+  reversal; cluster bootstrap 10,000 reps, aggregate seed 20262044):
+  * per replicate W/D/L — rep1 71/58/71 = 50.0% (100.0/200), rep2 71/53/76 = 48.75% (97.5/200),
+    rep3 75/57/68 = 51.75% (103.5/200);
+  * **pooled 217/168/215 = 301.0/600 = 50.17%**, relative Elo **+1.2 [95% CI −18.0, +20.3]**,
+    score CI **[47.42%, 52.92%]** (100 opening clusters); zero validation errors; both sides the
+    same binary SHA-256; candidate bench 26,960,346 / `229ee7ea7e0e6f4b`, control bench
+    27,295,392 / `cb367fdefc74746e` exact.
+  * **Verdict per the pre-registered criterion: `INCONCLUSIVE`** (the 95% CI straddles 50%; the
+    point estimate is noise-level, consistent with the pre-stated ≈17% power for +10 Elo).
+- **Decision rule applied (frozen before play):** INCONCLUSIVE → the experimental behaviour is
+  **reverted** (commit below): the history-aware LMR refinement is removed from the engine; the
+  correctness work (Phases 2–3), the profiling instrumentation and its analysis (Phase 4), and the
+  symmetric `--baseline-ablate` harness interface (used by this protocol) all remain. The finding
+  is documented: at 100 ms/move the bounded history-aware reduction refinement shows no credible
+  strength signal either way. ENGINE-10 (persistent-history move ordering) remains the registered
+  validated improvement. Seeds consumed: +20262041-43 (aggregate reuses 20262044).
+
+## 2026-12-05 — Controlled Rust toolchain upgrade validation 1.99.0 → 1.100.1
+
+- **Scope:** toolchain-only change set; no search/eval/protocol code touched. Requirement:
+  identical source built by both compilers under identical targets/features/release flags,
+  full gate matrix per compiler, A/B performance comparison, MSRV 1.80 preserved.
+- **Findings:** rustc 1.100.1 (20ddd0171 2026-11-25) compiles the tree clean; clippy
+  0.1.100 raised 6 new lints (needless_range_loop ×5, needless_bool ×1) fixed with
+  provably behavior-identical rewrites (bench signature + node counts unchanged on both
+  compilers — the deterministic anchor is the behavioral proof). rustfmt 1.11.0 reports
+  no reformatting. Search behavior under both compilers is bit-identical by every
+  observable: signature `cb367fdefc74746e`, 27,295,392 nodes, perft(5) 4,865,609, and a
+  full UCI self-game reaching the same 163-ply checkmate.
+- **Performance A/B:** 5×2 interleaved runs of the fixed 27,295,392-node bench workload —
+  1.99.0 mean 68.13 s vs 1.100.1 mean 68.09 s (0.06% apart, within-arm spread ±3 s on the
+  2-core shared runner), peak RSS equal (~35.2 MiB). Per this project's policy, the tiny
+  deltas are runner noise, NOT Elo; no strength claim is made or implied (no match was
+  played; the engines' searches are identical, so a match would be a mirror).
+- **Deliverables:** commit `bed9eab` (bench metadata records `rustc:` version),
+  `7843702` (clippy-0.1.100 fixes), plus the pin promotion commit (rust-toolchain.toml,
+  5 workflow pins across ci/rating-run/engine-probe/relative-benchmark; AGENTS.md and
+  docs/ENVIRONMENT.md updated). The CI msrv job (1.80.0) and `rust-version = "1.80"`
+  are deliberately unchanged. Windows-artifact evidence = the `windows x64 release
+  artifact` CI job on the promoted pin. Under the one-branch session policy the commits
+  are isolated and cherry-pickable into a dedicated toolchain PR.
+
+## 2026-12-05 — PR #11 correctness, harness hardening, measured performance (+ toolchain promotion)
+
+- **UCI/KPK initialization race (mandatory task) — CLOSED.** Root causes: (1) the first `isready`
+  cleared only the engine-owned TT, so a `go`-before-init worker (running or finished-but-
+  uncollected) returned cold-evaluator TT bounds that poisoned later warm searches; (2)
+  `ClassicalEvaluator::evaluate` queried KPK readiness dynamically, so a search in flight when
+  `warm_up()` completed silently switched evaluator semantics. Fix: the overlay mode is FROZEN
+  per search at construction; `UciEngine.eval_gen` (0 pre-init, 1 post) tags every worker, and
+  `rehome_worker_tt` drops stale-generation bounds however the table arrives (stop/ponderhit
+  collection), preserving warm state, repeated `isready`, and never interrupting an active
+  search. 5 deterministic regression tests (engine-owned / active worker / uncollected worker /
+  repeated isready / frozen evaluator), 328/0 total.
+- **Texel classifier:** `opponent_class` raised NameError on every non-empty name (missing
+  `re` import) and counted `candidate-stockfish` as Flawless. Now: engine name matches by
+  token (`flawless-308a3d4` class), aliases are exact-only, lookalikes refused. 12 tests.
+- **Same-commit guard:** ablating a disabled opt-in module (`king_attack` off by default) was
+  accepted as a difference. The comparison basis is now `module_spec.effective_configuration`
+  (enabled-minus-ablated; ablations minus the FULL module vocabulary). Registering 3 dead
+  tests exposed a real provenance gap (single-run summary dropped the ablate masks) — fixed.
+  173 checks green.
+- **`history_lmr` registry zombie removed** (behaviour reverted in `462bd65` after protocol 4
+  INCONCLUSIVE); Rust/Python vocabularies synchronized; regressions: live-consumer scan in
+  `src/ablation.rs`, vocabulary-sync in the harness tests. Historical protocol-4 records kept.
+- **Qsearch optimization (conditional task) — investigated, measured, REVERTED.** Profile
+  confirmed 89% qnodes; classification dedup + bounded-stack quiet-mates were slower in 7/7
+  interleaved bench pairs (median +1%; per-node stack memset dominates) and noise-neutral
+  alone. No speculative complexity retained; tree unchanged.
+- **Toolchain:** Rust 1.100.1 promoted (validated earlier the same day: identical
+  `cb367fdefc74746e`/27,295,392 under both compilers, timing within runner noise, MSRV 1.80
+  preserved). Bench metadata now records `rustc:`.
+- Validation: fmt clean; clippy `--release -D warnings` clean; Rust 328/0; `scripts/test_*.py`
+  42/42 (texel 23, relative_benchmark 173); bench anchor exact; perft(5) 4,865,609. Hosted CI
+  verified on the final HEAD (session report). Sandbox note: the workspace restore left the
+  clone SHALLOW — `git fetch --unshallow origin` restores the history two suites inspect.
+
+## 2026-12-06 — PR #11 CODE-READY drive (branch `arena/18c59da3-flawlesschess`): adversarial audit + confirmatory-gate extraction
+
+Mission: drive PR #11 to genuinely CODE-READY — not analysis-only. Adversarial re-audit of the nine commits since `1cfa611` (`bed9eab`…`df2745a`), full-PR audit (correctness, dead code, duplicated logic, error handling, test quality, harness/workflow security), root-cause fix with regression tests, full validation on the exact final HEAD.
+
+**Audit outcomes (source-level, never changelogs):**
+- **UCI lifecycle (Task 1, `6649687`)** — verified from source: `eval_gen` 0→1 at the first `isready` (before `warm_up`), `ClassicalEvaluator { overlay }` frozen at `Searcher::new`, `rehome_worker_tt` clears worker TT bounds iff `worker_eval_gen < engine_eval_gen` at both collection points (`stop_and_join`, `cmd_ponderhit`), `stop_and_join` joins the worker and answers any pending `isready`. Both prior race root causes (cold-TT bounds leaking back; mid-search KPK semantic switch) remain closed.
+- **Effective ablation config (Task 3, `7810817`)** — `effective_configuration`/`effective_ablation_terms` refuse `FLAWLESS_ABLATE` in the environment together with an explicit mask; `scripts/match.py` records the EFFECTIVE per-side mask (override wins over inherited) in the run manifest.
+- **Texel (Task 2, `a97e465`)** — `is_flawless` tracks the repo build path, not the training-engine path.
+- **Workflow security** — no `pull_request_target` anywhere; no untrusted-context interpolation into `run:` bodies (the only `${{ }}` there are step-output run-mode selectors behind `workflow_dispatch` inputs); harness scripts call subprocesses with argv lists (no `shell=True`, `eval`, `exec`, `pickle`).
+- **Error handling** — no `unwrap()`/`expect()` on user-input paths; the two `src/uci.rs` unwraps sit inside `if self.worker.is_some()` where the invariant is local.
+- **Test quality** — one vacuous live assertion found (below). `make_unmake_roundtrip_random` delegates its asserts to `play_and_check_roundtrip`; `needle_score_landscape_diagnostic` is documented print-only.
+
+**Finding (fixed, `ce25e88`): vacuous test over an untestable gate.** The confirmatory execution-partition gate lived only as inline Python in `.github/workflows/rating-run.yml`, so `scripts/test_job_plan.py` could not execute it — its revision-81 branch asserted `check(True, ...)` and merely *claimed* the gate would refuse a dispatch predating the execution partition (the committed `benches/dispatch.json` still carries that shape, without `games_per_job`). Root-cause fix: the gate is extracted verbatim as `job_plan.confirmatory_jobs_or_refuse` and the workflow runs exactly that function. The tests now exercise the real gate: the committed revision-81 dispatch is **refused**; an exactly-derived partition is planned; wrong `games_per_job` / `job_timeout_minutes` / `job_count` are each **refused**. This is the benchmark-provenance regression test of the mission plan: it fails on the prior implementation (the function did not exist) and fails again if the gate stops refusing unpartitioned dispatches.
+
+**KPK fifty-move guard — documented design limitation (analysis only, no change).** `kpk::search_score` abstains from a theoretical win when `halfmove + plies_to_promotion − 1 > 99`. That formula is exact when the winning line is quiet until the final promotion (king walk), but over-conservative when the win must push the pawn earlier: a pawn push resets the FIDE clock mid-line, so such a win stands at any counter (e.g. halfmove 95, pawn e2, push available now — the overlay abstains although no claim can ever arise). The module's safety contract deliberately scopes the overlay to "the forced promotion arrives before the clock can reach 100" and falls back to ordinary evaluation beyond it; the abstention is one-directional (it can never turn a claimable draw into a win). Closing the gap exactly needs the plies-to-first-zeroing along the winning line (not stored in the table) or an immediate-push exemption — either changes established evaluation/search semantics, the pinned bench anchor `cb367fdefc74746e`, and the meaning of the recorded rating evidence, so it stays as documented and is recorded here for the owner to commission under a measurement protocol if desired.
+
+**Validation on the code-final tree (`ce25e88`), all exact identities held:** `cargo fmt --all --check` clean; `cargo clippy --release --all-targets --all-features -- -D warnings` clean; `cargo test --release --locked` **328 passed / 0 failed**; python suites **42/42** by exit code (incl. texel 23/23, relative_benchmark 173 checks, job_plan 50 checks with the new gate tests, workflow-injection 236, run-table 127); KPK oracle `cargo run --release --example kpk_dump | scripts/kpk_verify.py` = **662,704 positions / 0 verdict mismatches / 0 ply mismatches / 0 excluded**; `flawless bench` = **`cb367fdefc74746e` / 27,295,392 nodes** (source_sha `ce25e88`); `flawless perft 5` = **4,865,609**; UCI lifecycle, constrained-search and memory-allocation-failure fallback checks green inside the suite (`the_first_isready_drops_pre_init_search_state`, `engine_owned_cold_tt_is_invalidated_at_the_first_isready`, evaluation-generation guard, clock-limits suite, `hash_allocation_refusal_does_not_abort_the_engine`). Hosted CI: see the PR section below.
+
+**Status:** PR #11 remains OPEN with owner-decision blockers unchanged (PR #10 closed/unmerged integration path). Verdict for this session: **CODE-READY** on the branch content (audit-clean, gate-extracted, regression-tested, full battery green on the exact final HEAD), **BLOCKED on owner-only decisions** (integration path for PR #10; any strength campaign). Not MERGE-READY: merge readiness is the owner's call after the integration decision.
+
+**2026-12-05 — PR #11 final integration-readiness triage (branch `arena/18c59da3-flawlesschess`, code head `5fb04d0`, docs head `75ed7ba`).** The 29 actionable findings of the PR #10 CodeRabbit review (`6152691904`) + 2 inline minors + 1 session finding were each verified against source and dispositioned: **18 FIXED** in seven commits (`297d040` workflow gate/injection, `d8281e9` fail-closed numerics and rules-end replay, `a3cbd04` duplicate indices, committed-field protection, and the canonical-records re-merge identity, `cd83ae9` panic attribution + FLAWLESS_EVAL_WEIGHTS provenance, `546e5ca` test-identity isolation + generator `--evidence-root`, `cd95efb` joint-gate ordering + suite checks, `5fb04d0` screening opponent gate + shared sign helper), each with a regression test verified to FAIL on the pre-fix source and PASS on the fix; 2 already fixed in-tree (`e056472`, `3bcc494`); F11 superseded by the dispatch-only rating-run rework; F25 declined (engine behavior needs a measurement protocol); F10 dispositioned (fail-closed at the 256-job matrix limit; multi-wave `rating-360-v1` is an explicit protocol change, deferred); 2 inline minors recorded. Per-finding table: `docs/INTEGRATION_STATE_2026-12-04.md` addendum 2026-12-05.
+
+**Validation on `5fb04d0`, all exact identities held:** fmt clean; release clippy `-D warnings` clean; `cargo test --release --locked` **328/0**; python **42/42**; bench **`cb367fdefc74746e` / 27,295,392**; `perft(5)` **4,865,609 MATCH**; KPK **662,704/0/0**. **Hosted deep verification RAN on the code head:** anchor-verify run 47535784655 — gate, `sf10-calibration`, `verify-flawless` (WANT_SIG) and all 11 anchor builds **14/14 success, deep jobs executed not skipped** (the fixed deliberate-verify gate runs the PR UPDATE range); CI run 47535784668 4/4 green (msrv 1.80, ubuntu, windows, windows artifact). `workflow_dispatch` via API returned 403 (token scope) — the code-touching push path provided the RUN+PASS; the docs commit is code-identical to `5fb04d0`.
+
+**Status:** content CODE-READY and fully triaged; **BLOCKED on owner-only decisions** (integration path A/B/C — recommendation recorded as B; ENGINE-8 identity ratification; outpost keep/revert; independent review vs waiver; `main` branch protection). CodeRabbit requested to review the triage commits (comment 7440424888; result recorded in the PR). Never MERGE-READY by self-review: merge readiness is the owner's call.

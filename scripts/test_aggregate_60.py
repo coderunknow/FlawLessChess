@@ -53,13 +53,15 @@ for i in range(60):
             f.write(json.dumps(g, sort_keys=True) + "\n")
 
 out = os.path.join(root, "agg")
+CAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "benches", "rating-calibration-record.json")
 r = subprocess.run([sys.executable, "scripts/aggregate_shards.py",
                     "--shards-root", root, "--batch", "A", "--anchor", "topple-0.1.1",
                     "--engine-sha256", PIN, "--anchor-sha256", ANCHOR,
                     "--opening-suite-sha256", SUITE, "--tc-moves", "40",
                     "--tc-seconds", "900", "--expected-shards", "60",
                     "--out", os.path.join(out, "games.jsonl"),
-                    "--manifest", os.path.join(out, "manifest.json")],
+                    "--manifest", os.path.join(out, "manifest.json"),
+                    "--calibration", CAL],
                    capture_output=True, text=True)
 ok = r.returncode == 0
 n = len([l for l in open(os.path.join(out, "games.jsonl"))]) if ok else 0

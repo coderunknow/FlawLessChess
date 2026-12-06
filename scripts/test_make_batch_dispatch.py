@@ -8,7 +8,12 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from make_batch_dispatch import TIME_CONTROL, read_committed_runs, validate_power
+from make_batch_dispatch import (
+    TIME_CONTROL,
+    read_committed_runs,
+    uncovered_recovery_shards,
+    validate_power,
+)
 
 
 IDENTITY = {
@@ -39,12 +44,20 @@ def write_run(root, name, games, *, identity=None):
 
 
 def game(index, *, counted=True, pair=None):
+    pair = pair or ("AB" if index % 2 == 0 else "BA")
+    # Seated identities follow the pair leg: AB = Flawless white / anchor black,
+    # BA = reversed. The fixture must seat both legs correctly or every valid BA
+    # record is rejected as a wrong-seats slot.
+    if pair == "AB":
+        white, black = "flawless", "akimbo-0.1.1"
+    else:
+        white, black = "akimbo-0.1.1", "flawless"
     return {
         "schedule_index": index,
-        "white": "flawless",
-        "black": "akimbo-0.1.1",
+        "white": white,
+        "black": black,
         "opening": OPENINGS[index // 2],
-        "color_pair": pair or ("AB" if index % 2 == 0 else "BA"),
+        "color_pair": pair,
         "counted": counted,
         "engine_error": not counted,
         "adjudicated": True,
@@ -65,12 +78,14 @@ def expect_system_exit(call, label):
 
 
 def read(root):
+    # Fixture layout: 50 opening pairs, one repetition -> 50 shards x 2 color slots.
     return read_committed_runs(
         root, batch="A", anchor="akimbo-0.1.1",
         engine_sha=IDENTITY["engine_sha256"],
         anchor_sha=IDENTITY["anchor_sha256"],
         suite_sha=IDENTITY["opening_suite_sha256"],
         opening_names=OPENINGS,
+        clusters=len(OPENINGS), repetitions=1,
     )
 
 
@@ -111,6 +126,7 @@ def main():
         power_path = os.path.join(td, "power.json")
         power = {
             "design": "rating-100-v1",
+            "sample_design": "rating-100-v1",
             "status": "PASS",
             "eligible_for_confirmatory_dispatch": True,
             "engine_sha256": IDENTITY["engine_sha256"],
@@ -125,16 +141,29 @@ def main():
         with open(power_path, "w", encoding="utf-8") as handle:
             json.dump(power, handle)
         accepted = validate_power(
-            power_path, "a" * 64, "b" * 64, IDENTITY["engine_sha256"]
+            power_path, "rating-100-v1", "a" * 64, "b" * 64, IDENTITY["engine_sha256"]
         )
         assert accepted["engine_sha256"] == IDENTITY["engine_sha256"]
         print("PASS matching engine SHA is accepted by the power guard")
         expect_system_exit(
-            lambda: validate_power(power_path, "a" * 64, "b" * 64, "d" * 64),
+            lambda: validate_power(power_path, "rating-100-v1", "a" * 64, "b" * 64, "d" * 64),
             "power assessment engine-SHA mismatch",
         )
 
-    print("make_batch_dispatch recovery tests: 7/7 PASS")
+    # --- the coverage rule: a recovery must cover every short shard -------
+    # Dispatch revision 77 shipped shard 5 alone, believing shard 9 had been
+    # collected. It had not. Every gate check passed because they only ever
+    # examined the shards the dispatch NAMED.
+    missing = {5: [20, 21, 22, 23], 9: [36, 37, 38, 39]}
+    assert uncovered_recovery_shards([5, 9], missing) == {}, "full coverage must flag nothing"
+    assert uncovered_recovery_shards([5], missing) == {9: [36, 37, 38, 39]}, \
+        f"shard 9 must be reported, got {uncovered_recovery_shards([5], missing)}"
+    assert uncovered_recovery_shards([9], missing) == {5: [20, 21, 22, 23]}, "symmetric case"
+    assert uncovered_recovery_shards([], {}) == {}, "a complete set flags nothing"
+    assert uncovered_recovery_shards([], missing) == missing, "an empty dispatch leaves all short"
+    print("PASS a recovery that leaves a shard short of games is refused")
+
+    print("make_batch_dispatch recovery tests: 8/8 PASS")
 
 
 if __name__ == "__main__":

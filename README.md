@@ -14,7 +14,7 @@ An independent, from-scratch chess engine written in Rust. **Not a Stockfish der
 ## Quick start
 
 ```bash
-cargo build --release   # Rust ≥ 1.80 (MSRV); rust-toolchain.toml pins 1.99.0
+cargo build --release   # Rust ≥ 1.80 (MSRV); rust-toolchain.toml pins 1.100.1
 cargo +1.80 build --release   # force the MSRV toolchain instead of the pinned one
 ./target/release/flawless                  # no arguments: UCI mode on stdin/stdout (for GUIs)
 ./target/release/flawless uci              # same as above, explicit

@@ -1,0 +1,94 @@
+{
+  "baseline": "baseline",
+  "baseline_ablate": "history_lmr",
+  "baseline_binary_sha256": "04069defe8b4f19d8a8e13512a69be9f80657af4cc9f0c4edb2e2942d3dbce5a",
+  "baseline_commit": "9ae847c46f0e235496e07b4e60c8f429f96340af",
+  "baseline_mode": "same-commit",
+  "baseline_modules": "",
+  "baseline_reference": "9ae847c46f0e235496e07b4e60c8f429f96340af",
+  "candidate": "candidate",
+  "candidate_ablate": "",
+  "candidate_binary_sha256": "04069defe8b4f19d8a8e13512a69be9f80657af4cc9f0c4edb2e2942d3dbce5a",
+  "candidate_commit": "9ae847c46f0e235496e07b4e60c8f429f96340af",
+  "candidate_modules": "",
+  "ci_method": {
+    "cluster_unit": "opening name, retaining all color-reversed games and replicate games",
+    "limitations": [
+      "short fixed movetime is not a calibrated tournament time control",
+      "opening-cluster bootstrap uncertainty can be wide with few clusters",
+      "this comparison does not estimate absolute platform or official Elo",
+      "the quick profile is a regression screen, not a strength gate"
+    ],
+    "name": "percentile cluster bootstrap over opening positions",
+    "replicates": 10000,
+    "seed": 20262044
+  },
+  "classification": "INCONCLUSIVE",
+  "elapsed_seconds": 8309.803,
+  "games": 600,
+  "opening_clusters": 100,
+  "opening_suite_identities": [
+    [
+      [
+        "/home/user/FlawLessChess/benches/rating-openings-100-batchA.txt",
+        "5abdcdbddec0f22d7e6eff8974ee402363c8c3df318b8110d7204adf69f5c1df"
+      ],
+      [
+        "/home/user/FlawLessChess/benches/rating-openings-100-batchB.txt",
+        "ccb4901742eca25b0b10f1a3c9fdfc17b2967a1939c2d7e466c2c5495b6d4253"
+      ]
+    ]
+  ],
+  "profile": "extended-aggregate",
+  "relative_elo": {
+    "ci95": [
+      -17.966837139625234,
+      20.290110989014863
+    ],
+    "display": [
+      "-18.0",
+      "+20.3"
+    ],
+    "estimate": 1.158122907765491,
+    "model": "logistic transform of score fraction; descriptive relative estimate only"
+  },
+  "replicates": [
+    {
+      "elapsed_seconds": 2761.947,
+      "games_path": "/home/user/FlawLessChess/benches/evidence/hist-lmr-ab-2026-12-04/rep1/match/games.jsonl",
+      "seed": 20262041,
+      "status": "completed"
+    },
+    {
+      "elapsed_seconds": 2721.727,
+      "games_path": "/home/user/FlawLessChess/benches/evidence/hist-lmr-ab-2026-12-04/rep2/match/games.jsonl",
+      "seed": 20262042,
+      "status": "completed"
+    },
+    {
+      "elapsed_seconds": 2826.129,
+      "games_path": "/home/user/FlawLessChess/benches/evidence/hist-lmr-ab-2026-12-04/rep3/match/games.jsonl",
+      "seed": 20262043,
+      "status": "completed"
+    }
+  ],
+  "score": {
+    "bootstrap_sd_fraction": 0.013864144601372976,
+    "ci95_cluster_bootstrap": [
+      0.4741666666666667,
+      0.5291666666666667
+    ],
+    "fraction": 0.5016666666666667,
+    "percent": 50.16666666666667,
+    "points": 301.0
+  },
+  "severe_regression": false,
+  "severe_regression_threshold_elo": -50.0,
+  "valid": true,
+  "validation_errors": [],
+  "wdl": {
+    "D": 168,
+    "L": 215,
+    "W": 217
+  }
+}

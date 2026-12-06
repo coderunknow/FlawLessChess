@@ -37,7 +37,9 @@ def sha256_file(path: str) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
+            # CRLF-normalized (platform-independent) like verify_evidence.sha256_file:
+            # a Windows checkout may CRLF-ify committed LF files (core.autocrlf).
+            h.update(chunk.replace(b"\r\n", b"\n"))
     return h.hexdigest()
 
 
@@ -53,6 +55,9 @@ def main() -> int:
     ap.add_argument("--tc-seconds", type=float, required=True)
     ap.add_argument("--expected-shards", type=int, required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--calibration", required=True,
+                    help="runner-calibration record JSON (required; embedded in the manifest "
+                         "per the registered calibration contract)")
     ap.add_argument("--manifest", required=True)
     args = ap.parse_args()
 
@@ -66,6 +71,7 @@ def main() -> int:
         fail(f"missing shards: found {len(shard_dirs)} of {args.expected_shards} under {args.shards_root}")
 
     seen_shard_ids: set[str] = set()
+    shard_hardware: dict[str, dict] = {}
     merged_games: list[dict] = []
     seen_game_keys: set[tuple] = set()
     suite_hashes: set[str] = set()
@@ -106,6 +112,7 @@ def main() -> int:
 
         hw = meta.get("hardware", {}) or {}
         hw_models.add(str(hw.get("cpu_model")))
+        shard_hardware[sid] = {"cpu_model": str(hw.get("cpu_model"))}
 
         games_path = os.path.join(sd, "games.jsonl")
         if not os.path.exists(games_path):
@@ -147,12 +154,27 @@ def main() -> int:
         print(f"WARNING: mixed runner hardware across shards (documented, recorded): {sorted(hw_models)}")
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    # Canonical deterministic merge order: (shard_id, schedule_index, replay_depth).
+    # Parallel shards complete games in scheduling-dependent order; sorting here
+    # makes the merged bytes — and therefore merged_sha256 and every seeded
+    # downstream resample — depend only on the record SET, never on file line
+    # order. The strict key check above already guarantees the sort is total.
+    def _record_key(g: dict) -> tuple:
+        si, rd = g.get("schedule_index"), g.get("replay_depth")
+        if not isinstance(si, int) or not isinstance(rd, int):
+            fail(f"record with non-integer schedule_index/replay_depth: {si!r}/{rd!r}")
+        return (str(g.get("_shard_id")), si, rd)
+
+    merged_games.sort(key=_record_key)
     with open(args.out, "w") as f:
         for g in merged_games:
             f.write(json.dumps(g) + "\n")
 
     counted = sum(1 for g in merged_games if g.get("counted"))
+    from calibration_contract import load_calibration_record
+    calibration = load_calibration_record(args.calibration, "aggregate_shards")
     manifest = {
+        "calibration": calibration,
         "batch": args.batch,
         "anchor": args.anchor,
         "engine_sha256": args.engine_sha256,
@@ -170,6 +192,11 @@ def main() -> int:
         "n_engine_errors": total_engine_errors,
         "n_unadjudicated": total_unadj,
         "hardware_cpu_model": sorted(hw_models),
+        # Per-shard measurement record: which CPU model played which shard, and
+        # which schedule indices each shard produced. A downstream merge audit
+        # needs this to prove a canonical set was measured on the documented
+        # machine family instead of trusting one frozen calibration record.
+        "shard_hardware": shard_hardware,
         "merged_sha256": sha256_file(args.out),
     }
     with open(args.manifest, "w") as f:

@@ -1,8 +1,37 @@
 {
-  "batch": "CTRL",
   "anchor": "topple-0.1.1-vs-topple-0.2.1",
-  "engine_sha256": "db75d4d816710b77810fb3b5d544b0f6f025542ff992a1c12301d7dffad5ffac",
   "anchor_sha256": "c5443e6f81aef3bfa033ee6233e2064c9fcc50c64cd41f74adbbf66d61c38ac6",
+  "batch": "CTRL",
+  "calibration": {
+    "equivalent_tc_minutes_per_40_moves": 14.5764,
+    "factor_k": 1.0291,
+    "method": "Stockfish 10 (official sf_10 tag) bench vs CCRL reference machine",
+    "ref_ms": 2054.0,
+    "ref_nodes": 3939338,
+    "runner_median_ms": 1996.0,
+    "runner_runs_ms": [
+      1998,
+      1984,
+      1996
+    ],
+    "source": "benches/anchor-pool.json calibration block (frozen 2026-11-14): SF10 bench vs the CCRL reference machine i7-4770K (3,939,338 nodes in 2054 ms), evidence anchor-verify.yml run 43597866181 job sf10-calibration (artifact sf10-calibration-43597866181). Registered decision (anchor-pool.json calibration.decision): batches play the registered 40/15 wall-clock TC with this ~3% documented deviation from the i7-4770K equivalence; the registered null controls are the experimental validation of score transferability at this TC."
+  },
+  "engine_sha256": "db75d4d816710b77810fb3b5d544b0f6f025542ff992a1c12301d7dffad5ffac",
+  "hardware_cpu_model": [
+    "AMD EPYC 7763 64-Core Processor",
+    "AMD EPYC 9V45 96-Core Processor",
+    "AMD EPYC 9V74 80-Core Processor",
+    "INTEL(R) XEON(R) PLATINUM 8573C",
+    "Intel(R) Xeon(R) 6973P-C",
+    "Intel(R) Xeon(R) 6975P-C",
+    "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz"
+  ],
+  "merged_sha256": "bdc70d1e49940723e8008b441d1aff86fa48e2c23ae113ca1639fe9002b2608c",
+  "n_attempts": 240,
+  "n_counted": 240,
+  "n_engine_errors": 0,
+  "n_shards": 120,
+  "n_unadjudicated": 0,
   "opening_suite_sha256": "2c4a54d8a16f36d597cb2378ff74c1faafc636568647a257313274bd0969fc96",
   "shard_ids": [
     "control-CTRL-topple-0.1.1-vs-topple-0.2.1-0",
@@ -125,20 +154,5 @@
     "control-CTRL-topple-0.1.1-vs-topple-0.2.1-97",
     "control-CTRL-topple-0.1.1-vs-topple-0.2.1-98",
     "control-CTRL-topple-0.1.1-vs-topple-0.2.1-99"
-  ],
-  "n_shards": 120,
-  "n_attempts": 240,
-  "n_counted": 240,
-  "n_engine_errors": 0,
-  "n_unadjudicated": 0,
-  "hardware_cpu_model": [
-    "AMD EPYC 7763 64-Core Processor",
-    "AMD EPYC 9V45 96-Core Processor",
-    "AMD EPYC 9V74 80-Core Processor",
-    "INTEL(R) XEON(R) PLATINUM 8573C",
-    "Intel(R) Xeon(R) 6973P-C",
-    "Intel(R) Xeon(R) 6975P-C",
-    "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz"
-  ],
-  "merged_sha256": "bdc70d1e49940723e8008b441d1aff86fa48e2c23ae113ca1639fe9002b2608c"
+  ]
 }

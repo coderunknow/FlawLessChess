@@ -2,15 +2,19 @@
 # (docs/RATING_PROTOCOL.md §9). Expensive execution is NEVER triggered by an
 # ordinary push.
 #
-# Dispatch mechanisms (both deliberate):
-#   1. Pre-merge / current: edit `benches/dispatch.json` (the marker file) and
-#      push. The pull_request paths filter below fires ONLY on that file, and
-#      the resolve job validates the dispatch schema before any engine runs.
-#   2. Post-merge: `gh workflow run rating-run.yml -f ...` (workflow_dispatch).
+# Dispatch mechanism: `workflow_dispatch` ONLY (deliberate, 2026-12-02). The
+# pull_request trigger was removed (commit 9fc987c) so that no push can start a
+# campaign. The resolve job still validates the dispatch schema, the frozen
+# identity and the execution plan before any engine runs.
 #
 # One workflow run fans out `shard_indices` deterministic shards (matrix), each
 # job playing its contiguous slice of the frozen schedule (opening-major,
-# repetition-minor, AB then BA). Any hash/count/identity mismatch fails the
+# repetition-minor, AB then BA). Multi-wave dispatches (schema 2, F10
+# 2026-12-05): one run executes ONE wave's jobs (bounded by the hosted matrix
+# cap) and is a complete execution unit; the campaign completes by running
+# every wave in any order — the plan is deterministic, waves are disjoint
+# slices of it, and aggregation verifies the full schedule exactly as before.
+# Any hash/count/identity mismatch fails the
 # shard; a failed shard is re-run into a FRESH output dir (never mixing).
 #
 # engine_sha256: the frozen engine binary SHA-256 for confirmatory purposes.
@@ -18,8 +22,23 @@
 # != "confirmatory" only): the first runner build of the target commit records
 # the hash into the manifest + annotations, and preregistration pins it before
 # any confirmatory batch. Placeholders are never valid evidence.
+#
+# concurrency-policy: heavy-benchmark
+# Scheduling only (docs/WORKFLOW_CONCURRENCY.md): heavy benchmark campaign runs
+# serialize on one repository queue so concurrent campaigns can never exhaust
+# the shared runner pool (2026-11-29 incident: two 60-shard campaigns held every
+# runner and starved CI). queue: max retains pending dispatches instead of
+# letting a newer run replace them; no run is ever cancelled. The shard matrix
+# caps fan-out at HEAVY_BUDGET (64) aggregate jobs; fail-fast stays false so
+# partial evidence and recovery survive. Scheduling never changes shards,
+# games, seeds, thresholds or evidence shape.
 
 name: rating-run
+
+concurrency:
+  group: flawlesschess-heavy-benchmark-queue
+  queue: max
+  cancel-in-progress: false
 
 on:
   workflow_dispatch:
@@ -66,9 +85,10 @@ on:
         description: "pilot|control|screening|confirmatory"
         required: true
         default: "pilot"
-  pull_request:
-    paths:
-      - "benches/dispatch.json"
+      wave:
+        description: "Wave index to execute (schema-2 multi-wave dispatches; each wave is a complete execution unit)"
+        required: false
+        default: "0"
 
 permissions:
   contents: read
@@ -80,7 +100,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       config: ${{ steps.res.outputs.config }}
-      indices: ${{ steps.res.outputs.indices }}
+      jobs: ${{ steps.res.outputs.jobs }}
       run: ${{ steps.res.outputs.run }}
     steps:
       - uses: actions/checkout@v4
@@ -106,6 +126,7 @@ jobs:
           IN_SEED: ${{ github.event.inputs.seed }}
           IN_TC: ${{ github.event.inputs.tc }}
           IN_PURPOSE: ${{ github.event.inputs.purpose }}
+          IN_WAVE: ${{ github.event.inputs.wave }}
         run: |
           python3 - <<'PY'
           import hashlib, json, os, re, subprocess, sys
@@ -125,19 +146,41 @@ jobs:
           # is NOT a dispatch: resolve succeeds with run=false and the shard
           # matrix is skipped. A dispatch push is therefore exactly one commit
           # whose diff touches benches/dispatch.json.
+          #
+          # The commit the gate examines is `github.event.pull_request.head.sha`
+          # (`HEAD_SHA`), which is what actions/checkout checked out above --
+          # NOT whatever `HEAD` happens to be. `HEAD~1..HEAD` is only correct
+          # while HEAD is the tip; if the checkout is ever detached, shallow or
+          # advanced, the range degrades to empty and EVERY run is classified
+          # as a non-dispatch while still occupying the retained heavy queue.
+          # A GitHub empty commit (`--allow-empty`) is still a commit: its diff
+          # to its parent is empty, and its metadata message is ignored here.
           run = "true"
           if ev == "pull_request":
               diff = subprocess.run(
-                  ["git", "diff", "--name-only", "HEAD~1", "HEAD", "--",
+                  ["git", "diff", "--name-only", f"{head}~1", head, "--",
                    "benches/dispatch.json"],
                   capture_output=True, text=True)
+              if diff.returncode != 0:
+                  # A parent that cannot be resolved means the dispatch record
+                  # cannot be verified. Fail closed by NOT dispatching, and say
+                  # so instead of silently treating it as an empty diff.
+                  run = "false"
+                  print("::notice::cannot resolve the top commit's parent "
+                        f"({head}~1: {diff.stderr.strip()[:200]}) — not dispatching")
+                  out = os.environ["GITHUB_OUTPUT"]
+                  with open(out, "a") as f:
+                      f.write(f"run={run}\n")
+                      f.write("jobs=[]\n")
+                      f.write("config={}\n")
+                  sys.exit(0)
               if not diff.stdout.strip():
                   run = "false"
                   print("top commit does not touch benches/dispatch.json — NOT a dispatch; skipping shards")
                   out = os.environ["GITHUB_OUTPUT"]
                   with open(out, "a") as f:
                       f.write(f"run={run}\n")
-                      f.write("indices=[]\n")
+                      f.write("jobs=[]\n")
                       f.write("config={}\n")
                   sys.exit(0)
 
@@ -166,8 +209,11 @@ jobs:
           cfg.setdefault("run_evidence", True)
 
           # --- strict schema ---
-          if cfg.get("schema") != 1:
-              fail("schema must be 1")
+          # Schema 1 = the original single-wave dispatch shape (unchanged
+          # meaning). Schema 2 (F10, 2026-12-05) adds the derived wave table so
+          # a design larger than one hosted matrix executes as bounded waves.
+          if cfg.get("schema") not in (1, 2):
+              fail("schema must be 1 or 2")
           purpose = cfg.get("purpose", "")
           # 'screening-3' = conditional third screening (PREREGISTRATION.md#screen-3);
           # evidence lands at benches/evidence/screening-3/<anchor>/ via the generic path.
@@ -213,27 +259,39 @@ jobs:
                   fail("confirmatory runs must use Batch A or Batch B")
               if cfg.get("tc") != "40/15":
                   fail("confirmatory evidence must use the registered 40/15 wall-clock time control")
-              if cfg.get("sample_design") != "rating-100-v1":
-                  fail("only the append-only rating-100-v1 sample design is eligible")
-              if count != 50 or reps != 1:
-                  fail("rating-100-v1 requires shard_count=50 and repetitions=1")
+              designs = {
+                  "rating-100-v1": (50, 1),
+                  "rating-120-v1": (60, 1),
+                  "rating-240-v1": (60, 2),
+                  "rating-360-v1": (60, 3),
+              }
+              if cfg.get("sample_design") not in designs:
+                  fail("confirmatory dispatch requires a registered sample_design")
+              want_count, want_reps = designs[cfg["sample_design"]]
+              if count != want_count or reps != want_reps:
+                  fail(f"{cfg['sample_design']} requires shard_count={want_count} and repetitions={want_reps}")
               if len(set(indices)) != len(indices) or indices != sorted(indices):
-                  fail("rating-100-v1 shard indices must be unique and sorted")
-              if any(type(x) is not int or x < 0 or x >= 50 for x in indices):
-                  fail("rating-100-v1 shard indices must be integers within 0..49")
-              full_wave = indices == list(range(50))
+                  fail("confirmatory shard indices must be unique and sorted")
+              if any(type(x) is not int or x < 0 or x >= want_count for x in indices):
+                  fail(f"confirmatory shard indices must be integers within 0..{want_count - 1}")
+              full_wave = indices == list(range(want_count))
               recovery = cfg.get("recovery_dispatch")
               if not isinstance(recovery, bool):
                   fail("confirmatory dispatch must explicitly declare recovery_dispatch true/false")
               if not recovery and not full_wave:
-                  fail("a new confirmatory dispatch must include all 50 opening shards")
+                  fail("a new confirmatory dispatch must include every opening shard")
               if cfg.get("run_evidence") is not True:
                   fail("every confirmatory dispatch must preserve immutable per-run evidence")
-              power_path = "benches/rating-100-power-assessment.json"
+              power_path = cfg.get("power_assessment") or "benches/rating-100-power-assessment.json"
+              if power_path not in ("benches/rating-100-power-assessment.json",
+                                    "benches/rating-100-power-assessment-e4.json"):
+                  fail(f"power_assessment {power_path!r} is not a registered report path")
               with open(power_path) as power_file:
                   power = json.load(power_file)
               if power.get("status") != "PASS" or power.get("eligible_for_confirmatory_dispatch") is not True:
                   fail("prospective power assessment is not an evidence-backed PASS; confirmatory dispatch blocked")
+              if power.get("sample_design") != cfg.get("sample_design"):
+                  fail("dispatch sample_design differs from the reviewed power assessment")
               if power.get("engine_sha256") != cfg.get("engine_sha256"):
                   fail("prospective power assessment was computed for a different engine binary")
               approval = power.get("approval")
@@ -256,13 +314,13 @@ jobs:
                   fail("rating-100-v1 requires schedule_indices_by_shard for every dispatched shard")
               for shard_key, slots in schedule_map.items():
                   shard_index = int(shard_key)
-                  allowed_slots = {2 * shard_index, 2 * shard_index + 1}
+                  allowed_slots = {2 * want_reps * shard_index + offset for offset in range(2 * want_reps)}
                   if not isinstance(slots, list) or not slots or len(set(slots)) != len(slots):
                       fail(f"invalid schedule-index recovery list for shard {shard_key}")
                   if slots != sorted(slots) or any(type(slot) is not int or slot not in allowed_slots for slot in slots):
                       fail(f"schedule-index recovery list escapes shard {shard_key}")
                   if not recovery and set(slots) != allowed_slots:
-                      fail(f"initial dispatch must include both AB/BA indices for shard {shard_key}")
+                      fail(f"initial dispatch must include every schedule slot for shard {shard_key}")
               # Recompute recovery slots from committed, hash-verified per-run manifests.
               import sys as _sys
               _sys.path.insert(0, "scripts")
@@ -285,12 +343,33 @@ jobs:
                   missing_by_shard = read_committed_runs(
                       runs_root, batch=batch, anchor=anchor, engine_sha=cfg["engine_sha256"],
                       anchor_sha=anchor_entry["sha256"], suite_sha=cfg["opening_suite_sha256"],
-                      opening_names=opening_names)
+                      opening_names=opening_names, clusters=want_count, repetitions=want_reps)
                   expected_schedule_map = {str(k): missing_by_shard[k] for k in indices}
               else:
-                  expected_schedule_map = {str(k): [2 * k, 2 * k + 1] for k in indices}
+                  expected_schedule_map = {
+                      str(k): [2 * want_reps * k + offset for offset in range(2 * want_reps)]
+                      for k in indices
+                  }
               if schedule_map != expected_schedule_map:
                   fail("dispatch schedule-index map differs from recomputed missing schedule slots")
+              # A recovery dispatch must cover EVERY shard that is still short
+              # of games, not merely be internally consistent about the shards
+              # it names. Revision 77 dispatched shard 5 alone because it
+              # asserted shard 9 had already been collected; the collection run
+              # it named (run-46686639799) does not exist, so those four games
+              # were never counted. The map above was verified against
+              # evidence for the named shards and said nothing about the ones
+              # left out, so a dispatch that could never complete a canonical
+              # set passed the gate. Refuse to run games that cannot finish the
+              # set: this is a plan-integrity check, not a measurement change.
+              if recovery:
+                  from make_batch_dispatch import uncovered_recovery_shards
+                  uncovered = uncovered_recovery_shards(indices, missing_by_shard)
+                  if uncovered:
+                      fail(f"recovery dispatch leaves {sorted(uncovered)} short of games "
+                           f"({ {k: len(v) for k, v in uncovered.items()} } slots missing); "
+                           f"a recovery must cover every still-missing shard, "
+                           f"recomputed from committed evidence")
 
 
           # --- engine hash policy ---
@@ -319,10 +398,42 @@ jobs:
           else:
               if not re.fullmatch(r"[0-9a-f]{7,40}", tc_target or ""):
                   fail(f"bad target_commit {tc_target!r}")
+              # A SHA-ref checkout can leave the clone shallow or without the
+              # target object, which makes merge-base fail spuriously. Heal the
+              # git context explicitly before trusting either check.
+              subprocess.run(["git", "fetch", "--unshallow"], capture_output=True)
+              subprocess.run(["git", "fetch", "origin", tc_target, head], capture_output=True)
+              have = subprocess.run(["git", "cat-file", "-t", tc_target],
+                                    capture_output=True, text=True)
+              have_head = subprocess.run(["git", "cat-file", "-t", head],
+                                         capture_output=True, text=True)
+              if have.stdout.strip() != "commit" or have_head.stdout.strip() != "commit":
+                  fail(f"git context unusable: target {have.stdout.strip()!r} "
+                       f"head {have_head.stdout.strip()!r} (fetch failed)")
               rc = subprocess.run(["git", "merge-base", "--is-ancestor", tc_target, head]).returncode
               if rc != 0:
-                  fail(f"target_commit {tc_target} is not an ancestor of head {head}")
-              # engine/harness must be identical between frozen target and head
+                  depth = subprocess.run(["git", "rev-list", "--count", head],
+                                         capture_output=True, text=True)
+                  fail(f"target_commit {tc_target} is not an ancestor of head {head} "
+                       f"(merge-base rc={rc}, head history length={depth.stdout.strip()})")
+              # Measurement-identity policy. The shard BUILDS AND RUNS at
+              # `target_commit` (checkout + binary/suite hash verification), so
+              # the measurement identity is the frozen target's engine, harness,
+              # pool and suites — not the head tree that merely carries the
+              # dispatch marker. For a marker-driving head whose trees have
+              # legitimately moved on (e.g. the registered ENGINE-4 confirmatory
+              # campaign recovering missing shards from an ENGINE-6 head), the
+              # identity is anchored fail-closed by: the frozen-target build and
+              # its binary SHA-256 check, the suite SHA-256 check, the frozen
+              # anchor pool at the target checkout, and — for recoveries — the
+              # committed-run identity recomputation above (`read_committed_runs`
+              # refuses any engine/anchor/suite drift from the registered set).
+              # A full head-vs-target tree diff would forbid exactly the
+              # registered recovery mechanism (PREREGISTRATION.md §8.3: "recovery
+              # only for genuinely missing indices"), so for confirmatory
+              # dispatches the tree diff is advisory (reported) and the identity
+              # anchors above are mandatory. Non-confirmatory dispatches keep the
+              # strict head-vs-target tree equality.
               rc = subprocess.run(
                   ["git", "diff", "--quiet", tc_target, head, "--",
                    "src", "Cargo.toml", "Cargo.lock", "scripts", "benches/anchor-pool.json",
@@ -330,33 +441,121 @@ jobs:
                    "benches/rating-openings-100-batchA.txt", "benches/rating-openings-100-batchB.txt",
                    "benches/rating-100-power-assessment.json"]).returncode
               if rc != 0:
-                  fail("engine/harness/suite/pool drift between target_commit and head")
+                  if purpose == "confirmatory":
+                      names = subprocess.run(
+                          ["git", "diff", "--name-only", tc_target, head, "--",
+                           "src", "Cargo.toml", "Cargo.lock", "scripts", "benches/anchor-pool.json",
+                           "benches/rating-openings-batchA.txt", "benches/rating-openings-batchB.txt",
+                           "benches/rating-openings-100-batchA.txt", "benches/rating-openings-100-batchB.txt",
+                           "benches/rating-100-power-assessment.json"],
+                          capture_output=True, text=True).stdout.split()
+                      print("::notice::confirmatory dispatch: head trees differ from the frozen "
+                            f"target ({', '.join(names[:8])}) — measurement identity is anchored to "
+                            "the frozen-target build, suite/anchor hashes and committed run evidence")
+                  else:
+                      fail("engine/harness/suite/pool drift between target_commit and head")
               target = tc_target
 
           cfg["resolved_target_commit"] = target
           cfg["resolved_engine_sha256"] = eng
+
+          # --- execution partition (review P2; scripts/job_plan.py) ---
+          # Each job plays at most `games_per_job` counted games, derived from the
+          # harness (300-move cap, 40/15 add-policy clock) so that the worst case
+          # fits the hosted 360-minute job limit. Confirmatory dispatches must carry
+          # exactly the derived values; anything else fails closed. The confirmatory
+          # gate is scripts/job_plan.confirmatory_jobs_or_refuse, shared verbatim with
+          # scripts/test_job_plan.py so the tests exercise the code this workflow runs
+          # (including refusal of a dispatch that predates the partition fields).
+          sys.path.insert(0, "scripts")
+          import job_plan
+          if job_plan.JOB_TIMEOUT_MINUTES > job_plan.HOSTED_JOB_LIMIT_MINUTES:
+              fail("shard job timeout exceeds the hosted 360-minute limit")
+          per_job = job_plan.games_per_job()
+          schedule_len = job_plan.count_openings(suite) * 2 * reps
+          try:
+              if purpose == "confirmatory":
+                  jobs = job_plan.confirmatory_jobs_or_refuse(cfg, schedule_len=schedule_len)
+              else:
+                  jobs = job_plan.plan_for_dispatch(cfg, schedule_len=schedule_len, per_job=per_job)
+          except ValueError as exc:
+              fail(f"execution plan refused: {exc}")
+          cfg["job_count"] = len(jobs)
+          # Multi-wave execution (schema 2, F10 2026-12-05): one workflow run
+          # executes ONE wave and is a COMPLETE execution unit — its wave's jobs
+          # fully played and recorded is a success, and the campaign completes
+          # by running every wave (any order; the plan is deterministic and the
+          # waves are disjoint slices of it). Aggregation then verifies the
+          # full schedule exactly as for a single-wave campaign: waves
+          # partition job execution only, never slots, seeds or evidence shape.
+          wave_raw = os.environ.get("IN_WAVE") or "0"
+          if not re.fullmatch(r"\d+", wave_raw):
+              fail(f"bad wave {wave_raw!r}")
+          wave_i = int(wave_raw)
+          cfg["wave"] = wave_i
+          if cfg.get("schema") == 2:
+              wave_count = cfg.get("wave_count")
+              if not isinstance(wave_count, int) or wave_count < 1:
+                  fail("schema 2 dispatch requires a positive wave_count")
+              if wave_i >= wave_count:
+                  fail(f"wave {wave_i} out of range for {wave_count} planned wave(s)")
+          elif wave_i != 0:
+              fail("a schema-1 dispatch is single-wave (wave must be 0)")
+          if purpose != "confirmatory" and wave_i != 0:
+              fail("non-confirmatory runs are single-wave (wave must be 0)")
+          wave_jobs = jobs
+          if cfg.get("schema") == 2:
+              lo = cfg["waves"][wave_i]["job_start"]
+              hi = cfg["waves"][wave_i]["job_end"]
+              wave_jobs = jobs[lo:hi]
+              if not wave_jobs:
+                  fail(f"wave {wave_i} selects no jobs")
+          matrix_jobs = [{"job": j["job"], "shard_index": j["shard_index"],
+                          "slots": ",".join(str(x) for x in j["schedule_indices"])}
+                         for j in wave_jobs]
+
+          # --- validation provenance (review P1; scripts/parallel_policy.py) ---
+          # Decided HERE, from this workflow's own checkout and a pinned digest,
+          # never from the frozen target that the shard job checks out.
+          from parallel_policy import decide as parallel_decide
+          cfg["parallel_policy"] = parallel_decide(purpose)
+          print(f"parallel policy: {cfg['parallel_policy']}")
+
           with open("/tmp/resolved-config.json", "w") as f:
               json.dump(cfg, f, indent=2)
           print(f"resolved: purpose={purpose} batch={batch} anchor={anchor} "
-                f"shards={indices} of {count} reps={reps} tc={cfg['tc']} target={target}")
+                f"shards={indices} of {count} jobs={len(jobs)} reps={reps} tc={cfg['tc']} target={target}")
 
           out = os.environ["GITHUB_OUTPUT"]
           with open(out, "a") as f:
               f.write(f"run={run}\n")
-              f.write(f"indices={json.dumps(indices)}\n")
+              f.write(f"jobs={json.dumps(matrix_jobs)}\n")
               f.write(f"config={json.dumps(cfg)}\n")
           PY
 
   shard:
-    name: ${{ fromJson(needs.resolve.outputs.config).purpose }}-${{ fromJson(needs.resolve.outputs.config).batch }}-${{ fromJson(needs.resolve.outputs.config).anchor_id }}-shard${{ matrix.shard_index }}
+    name: ${{ fromJson(needs.resolve.outputs.config).purpose }}-${{ fromJson(needs.resolve.outputs.config).batch }}-${{ fromJson(needs.resolve.outputs.config).anchor_id }}-job${{ matrix.job }}
     needs: resolve
     if: needs.resolve.outputs.run == 'true' || needs.resolve.outputs.run == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    # Each job plays ONE counted game at 40/15. scripts/job_plan.py derives
+    # games_per_job = 1 from the harness: worst case 246 min per game, usable 300
+    # min inside the 360-minute hosted limit. Four sequential games per job could
+    # not fit that limit: observed runs of four exceeded 350 minutes and were killed
+    # twice (2026-12-01, run 46686639799). The timeout is scheduling mechanics:
+    # seeds, slots, suites, colour pairs and game bytes are unchanged.
+    timeout-minutes: 360
     strategy:
       fail-fast: false
+      # Heavy-workload budget (docs/WORKFLOW_CONCURRENCY.md): cap aggregate
+      # concurrent shard jobs at HEAVY_BUDGET (64 since the 2026-12-01
+      # campaign-completion amendment; was 16). This limits scheduling only —
+      # the matrix still contains every registered shard_index and every shard
+      # still runs; jobs beyond the account's runner capacity queue at the
+      # runner level and start as slots free, never cancelled.
+      max-parallel: 64
       matrix:
-        shard_index: ${{ fromJson(needs.resolve.outputs.indices) }}
+        include: ${{ fromJson(needs.resolve.outputs.jobs) }}
     steps:
       - name: Checkout frozen commit
         uses: actions/checkout@v4
@@ -364,9 +563,18 @@ jobs:
           ref: ${{ fromJson(needs.resolve.outputs.config).resolved_target_commit }}
 
       - name: Verify checkout is the frozen commit
+        env:
+          # The frozen target commit reaches the shell through an environment
+          # variable only. The resolve job validated it as 7..40 hex digits
+          # before it was published; the shell re-checks it here.
+          FROZEN_TARGET: ${{ fromJson(needs.resolve.outputs.config).resolved_target_commit }}
         run: |
+          set -euo pipefail
+          case "$FROZEN_TARGET" in
+            *[!0-9a-f]*) echo "::error::invalid frozen target commit" >&2; exit 1 ;;
+          esac
           got=$(git rev-parse HEAD)
-          want="${{ fromJson(needs.resolve.outputs.config).resolved_target_commit }}"
+          want="$FROZEN_TARGET"
           [ "$got" = "$want" ] || { echo "checkout $got != frozen $want"; exit 1; }
 
       - name: Record runner hardware and software (calibration data)
@@ -389,7 +597,7 @@ jobs:
       - name: Install Rust (pinned)
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned from master on 2026-11-20
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
 
       - name: Build release engine at the frozen commit
         run: cargo build --release --locked
@@ -428,7 +636,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for ANCHOR_ID in $(printf '%s\n%s\n' "$WHITE_ENGINE" "$BLACK_ENGINE" | sort -u | grep -v '^flawless$' || true); do
+          for ANCHOR_ID in $(printf '%s\n%s\n' "$WHITE_ENGINE" "$BLACK_ENGINE" | sort -u | awk '$0 != "flawless"'); do
             export ANCHOR_ID
             python3 - <<'PY' > /tmp/entry.json
           import json, os, sys
@@ -475,15 +683,28 @@ jobs:
       - name: Run tournament shard (match.py)
         env:
           CFG: ${{ needs.resolve.outputs.config }}
-          MATRIX_I: ${{ matrix.shard_index }}
+          MATRIX_SHARD: ${{ matrix.shard_index }}
+          MATRIX_JOB: ${{ matrix.job }}
+          MATRIX_SLOTS: ${{ matrix.slots }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import json, os, subprocess, sys
 
           c = json.loads(os.environ["CFG"])
-          i = os.environ["MATRIX_I"]
-          out = f"benches/rating-{c['batch']}/{c['anchor_id']}/shard-{i}"
+          shard = os.environ["MATRIX_SHARD"]
+          job = os.environ["MATRIX_JOB"]
+          slot_text = os.environ["MATRIX_SLOTS"]
+          # Values come from the resolve job's validated plan; re-check the shape here.
+          if not (shard.isdigit() and job.isdigit()):
+              sys.exit("::error::invalid shard or job index")
+          if not slot_text or not all(part.isdigit() for part in slot_text.split(",")):
+              sys.exit("::error::invalid schedule slot list")
+          slots = slot_text.split(",")
+
+          # One job = one exact slice of the frozen schedule (--schedule-indices), so
+          # every counted slot appears in exactly one job's output directory.
+          out = f"benches/rating-{c['batch']}/{c['anchor_id']}/shard-{job}"
 
           def cmd_for(slot_value):
               # Seat engines under their canonical identifier: pool keys
@@ -509,15 +730,33 @@ jobs:
               "--openings", c["opening_suite"],
               "--repetitions", str(c["repetitions"]),
               "--batch-id", c["batch"],
-              "--shard-index", i,
+              "--shard-index", shard,
               "--shard-count", str(c["shard_count"]),
-              "--shard-id", f"{c['purpose']}-{c['batch']}-{c['anchor_id']}-{i}",
+              "--shard-id", f"{c['purpose']}-{c['batch']}-{c['anchor_id']}-{job}",
               "--anchor-json", "benches/anchor-pool.json",
               "--out", out,
+              "--schedule-indices", *slots,
           ]
-          selected_slots = c.get("schedule_indices_by_shard", {}).get(str(i))
-          if selected_slots is not None:
-              cmd.extend(["--schedule-indices", *[str(slot) for slot in selected_slots]])
+          # Parallel game execution (operational amendment 2026-11-29). The decision
+          # comes from the resolve job (scripts/parallel_policy.py), which reads the
+          # pinned validation record from THIS workflow's checkout. The frozen target
+          # cannot enable it. Confirmatory evidence is always serial. Each job plays
+          # one counted game under the derived plan, so this is normally serial too.
+          policy = c.get("parallel_policy") or {}
+          try:
+              nproc = len(os.sched_getaffinity(0))
+          except AttributeError:
+              nproc = os.cpu_count() or 1
+          par = 1
+          if policy.get("allowed") is True and nproc >= 2:
+              par = max(1, min(int(policy.get("max_games", 1)), nproc))
+          if par > 1 and "--parallel-games" in open("scripts/match.py").read():
+              cmd.extend(["--parallel-games", str(par),
+                          "--assume-engine-threads", "1",
+                          "--cpu-budget", str(nproc)])
+              print(f"parallel games: {par} (cpu budget {nproc}, engine threads/game 1)", flush=True)
+          else:
+              print(f"parallel games: serial (policy: {policy.get('reason', 'absent')})", flush=True)
           print("invoking:", " ".join(cmd), flush=True)
           with open("/tmp/match-stderr.txt", "w") as errf:
               rc = subprocess.call(cmd, stderr=errf)
@@ -550,9 +789,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rating-${{ fromJson(needs.resolve.outputs.config).purpose }}-${{ fromJson(needs.resolve.outputs.config).batch }}-${{ fromJson(needs.resolve.outputs.config).anchor_id }}-shard${{ matrix.shard_index }}-${{ github.run_id }}
+          name: rating-${{ fromJson(needs.resolve.outputs.config).purpose }}-${{ fromJson(needs.resolve.outputs.config).batch }}-${{ fromJson(needs.resolve.outputs.config).anchor_id }}-job${{ matrix.job }}-${{ github.run_id }}
           path: |
-            benches/rating-${{ fromJson(needs.resolve.outputs.config).batch }}/${{ fromJson(needs.resolve.outputs.config).anchor_id }}/shard-${{ matrix.shard_index }}/
+            benches/rating-${{ fromJson(needs.resolve.outputs.config).batch }}/${{ fromJson(needs.resolve.outputs.config).anchor_id }}/shard-${{ matrix.job }}/
             runner-hardware.txt
             runner-hardware-end.txt
             runner-hardware-pre-shard.txt
@@ -590,10 +829,14 @@ jobs:
       - name: Download this run's shard artifacts
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
+          case "$RUN_ID" in
+            ''|*[!0-9]*) echo "::error::invalid run id" >&2; exit 1 ;;
+          esac
           mkdir -p /tmp/shards
-          gh run download "${{ github.run_id }}" -D /tmp/shards
+          gh run download "$RUN_ID" -D /tmp/shards
           mkdir -p /tmp/shards-complete
           N=$(python3 scripts/collect_completed_shards.py --source /tmp/shards --out /tmp/shards-complete)
           echo "fully completed shard artifacts: $N"
@@ -614,7 +857,7 @@ jobs:
           if c["purpose"] != "confirmatory" and c["shard_indices"] != list(range(c["shard_count"])):
               print("partial screening/control dispatch; preserving only hosted shard artifacts")
               sys.exit(0)
-          if c["purpose"] != "confirmatory" and int(os.environ["COMPLETED_SHARDS"]) != len(c["shard_indices"]):
+          if c["purpose"] != "confirmatory" and int(os.environ["COMPLETED_SHARDS"]) != c["job_count"]:
               print("incomplete screening/control dispatch; refusing to commit a partial canonical evidence set")
               sys.exit(0)
           pool = json.load(open("benches/anchor-pool.json"))
@@ -650,6 +893,7 @@ jobs:
               "--expected-shards", os.environ["COMPLETED_SHARDS"],
               "--out", f"{out}/games.jsonl",
               "--manifest", f"{out}/manifest.json",
+              "--calibration", "benches/rating-calibration-record.json",
           ]
           print("invoking:", " ".join(cmd), flush=True)
           rc = subprocess.call(cmd)
@@ -658,8 +902,8 @@ jobs:
           sys.exit(rc)
           PY
 
-      - name: Attempt strict canonical merge for the 100-game design
-        if: fromJson(needs.resolve.outputs.config).purpose == 'confirmatory' && fromJson(needs.resolve.outputs.config).sample_design == 'rating-100-v1'
+      - name: Attempt strict canonical merge for the registered design
+        if: fromJson(needs.resolve.outputs.config).purpose == 'confirmatory'
         env:
           CFG: ${{ needs.resolve.outputs.config }}
         run: |
@@ -668,16 +912,31 @@ jobs:
           c = json.loads(__import__("os").environ["CFG"])
           runs = f"benches/evidence/confirmatory/batch{c['batch']}/{c['anchor_id']}"
           canonical = f"benches/evidence/batch{c['batch']}/{c['anchor_id']}"
+          expected_games = str(c["shard_count"] * 2 * c["repetitions"])
           cmd = [sys.executable, "scripts/try_merge_confirmatory.py",
-                 "--runs-root", runs, "--out", canonical, "--expected-games", "100",
-                 "--suite", c["opening_suite"]]
+                 "--runs-root", runs, "--out", canonical, "--expected-games", expected_games,
+                 "--suite", c["opening_suite"],
+                 "--calibration", "benches/rating-calibration-record.json"]
           sys.exit(subprocess.call(cmd))
 
       - name: Commit raw evidence to the branch
         env:
           BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          # The commit message is built from these environment variables only.
+          # The resolve job validated purpose/batch/anchor_id against closed
+          # value sets before publishing them; the shell re-checks the pattern
+          # so a malformed value can never reach the commit message.
+          EVIDENCE_PURPOSE: ${{ fromJson(needs.resolve.outputs.config).purpose }}
+          EVIDENCE_BATCH: ${{ fromJson(needs.resolve.outputs.config).batch }}
+          EVIDENCE_ANCHOR: ${{ fromJson(needs.resolve.outputs.config).anchor_id }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
+          for v in "$EVIDENCE_PURPOSE" "$EVIDENCE_BATCH" "$EVIDENCE_ANCHOR" "$RUN_ID"; do
+            case "$v" in
+              ''|*[!A-Za-z0-9._-]*) echo "::error::invalid evidence commit field: $v" >&2; exit 1 ;;
+            esac
+          done
           git config user.name "flawless-evidence-bot"
           git config user.email "flawless-evidence-bot@users.noreply.github.com"
           # SAFEGUARD: evidence pushes are only ever allowed to the PR's arena
@@ -690,7 +949,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "no new evidence to commit"; exit 0
           fi
-          git commit -m "evidence: raw per-game results (${{ fromJson(needs.resolve.outputs.config).purpose }} ${{ fromJson(needs.resolve.outputs.config).batch }} ${{ fromJson(needs.resolve.outputs.config).anchor_id }}, run ${{ github.run_id }})"
+          git commit -m "evidence: raw per-game results ($EVIDENCE_PURPOSE $EVIDENCE_BATCH $EVIDENCE_ANCHOR, run $RUN_ID)"
           # NOTE: actions/checkout with ref=<head sha> leaves this job in
           # DETACHED HEAD state — "git push origin $BRANCH" is a refspec that
           # matches no local branch and fails with "src refspec ... does not

@@ -8,7 +8,7 @@
 //! once per `go`. `stop` / `ponderhit` act on the running search through shared, cheap
 //! primitives (`AtomicBool` + `Arc<Mutex<SearchLimits>>`).
 
-use crate::eval::MATE_SCORE;
+use crate::eval::{MATE_BOUND, MATE_SCORE};
 use crate::movegen::generate_legal;
 use crate::position::Position;
 use crate::search::{SearchLimits, SearchProgress, SearchResult, Searcher};
@@ -41,6 +41,22 @@ pub struct UciEngine {
     /// `bestmove 0000` instead of searching a silently truncated position.
     position_invalid: bool,
     tt: Option<TranspositionTable>,
+    /// Evaluator generation for search-state invalidation (review 2026-12-05):
+    /// 0 while this engine has not completed its one-time initialization (the
+    /// KPK table warm-up at the first `isready`), 1 afterwards. TT bounds
+    /// produced under an older generation were evaluated without the KPK
+    /// overlay and must not leak past initialization (review 2026-12-04): they
+    /// are dropped whenever the table changes hands — cleared here when the
+    /// table is engine-owned at the first `isready`, or at worker re-homing via
+    /// the generation the worker was spawned with (so a running or
+    /// finished-but-uncollected worker cannot smuggle cold bounds in).
+    /// Warm-generation state is always preserved.
+    eval_gen: u64,
+    /// Butterfly/continuation/capture histories (see `crate::history`). Persist across `go`
+    /// commands within a game so the ordering heuristics learn across moves; aged (halved) at
+    /// each new search and reset on `ucinewgame`. Handed to the search thread and returned
+    /// with the TT.
+    histories: Option<crate::history::Histories>,
     hash_mb: usize,
     multi_pv: usize,
     worker: Option<WorkerHandle>,
@@ -259,7 +275,7 @@ fn print_bestmove(result: &SearchResult) {
 
 struct WorkerHandle {
     join: thread::JoinHandle<()>,
-    done: Receiver<(SearchResult, TranspositionTable)>,
+    done: Receiver<(SearchResult, TranspositionTable, crate::history::Histories)>,
     stop: Arc<AtomicBool>,
     limits: Arc<Mutex<SearchLimits>>,
     /// True while `go infinite` / `go ponder` / a bare `go` is waiting for an external
@@ -275,6 +291,31 @@ struct WorkerHandle {
     /// Serializes "release the hold" with "publish the result" between the worker thread
     /// and `ponderhit`, so exactly one of them prints the bestmove regardless of order.
     flush: Arc<Mutex<()>>,
+    /// Evaluator generation this search was spawned under (frozen at `go`).
+    /// Its TT bounds are valid only for that generation; if the engine has
+    /// initialized since (first `isready`), the bounds are dropped when the
+    /// table is re-homed (review 2026-12-05).
+    eval_gen: u64,
+}
+
+/// Re-home a search worker's transposition table into the engine.
+///
+/// Bounds stored under an older evaluator generation — a search spawned before
+/// the engine's one-time initialization, evaluated without the KPK overlay —
+/// are dropped: the TT key does not encode evaluator state, so cold scores
+/// would silently poison warm searches (review 2026-12-05). This runs however
+/// the table arrives: collected from a running worker at `stop`, or from a
+/// finished-but-uncollected worker's result channel. Warm-generation state is
+/// preserved as-is.
+fn rehome_worker_tt(
+    mut tt: TranspositionTable,
+    worker_eval_gen: u64,
+    engine_eval_gen: u64,
+) -> TranspositionTable {
+    if worker_eval_gen < engine_eval_gen {
+        tt.clear();
+    }
+    tt
 }
 
 impl UciEngine {
@@ -284,6 +325,7 @@ impl UciEngine {
             pos: Position::startpos(),
             position_invalid: false,
             tt: Some(tt),
+            histories: Some(crate::history::Histories::new()),
             hash_mb,
             multi_pv: 1,
             worker: None,
@@ -291,6 +333,7 @@ impl UciEngine {
             pending_due_on_hit: false,
             last_clocks: None,
             stderr_log: false,
+            eval_gen: 0,
         }
     }
 
@@ -351,6 +394,25 @@ impl UciEngine {
                 let _ = std::io::stdout().flush();
             }
             "isready" => {
+                // One-time engine initialization that must not happen inside a
+                // search deadline: the KPK table build (see `kpk::warm_up`).
+                if self.eval_gen == 0 {
+                    crate::kpk::warm_up();
+                    self.eval_gen = 1;
+                    // A `go` before the first `isready` searched with cold
+                    // evaluation (no KPK overlay) and stored those scores in the
+                    // TT. The TT key does not encode the evaluator state, so
+                    // those bounds are stale once the overlay is live: drop
+                    // them (review 2026-12-04). When the table is away with a
+                    // worker — searching, or finished but not yet collected —
+                    // there is nothing to clear here: that state carries the
+                    // generation it was spawned under and is invalidated when
+                    // it is re-homed (review 2026-12-05). `isready` never
+                    // stops or aborts an active search.
+                    if let Some(tt) = self.tt.as_mut() {
+                        tt.clear();
+                    }
+                }
                 crate::out_line!("readyok");
                 let _ = std::io::stdout().flush();
             }
@@ -359,6 +421,8 @@ impl UciEngine {
                 if let Some(tt) = self.tt.as_mut() {
                     tt.clear();
                 }
+                // Histories are game state: learning must not leak between games.
+                self.histories = Some(crate::history::Histories::new());
                 self.pos = Position::startpos();
                 self.position_invalid = false;
             }
@@ -663,6 +727,7 @@ impl UciEngine {
         let multi_pv = self.multi_pv;
         let start_instant = Instant::now();
         let (tx, rx) = channel();
+        let mut histories = self.histories.take().unwrap_or_default();
 
         let limits_for_thread = shared_limits.clone();
         let hold_for_thread = hold.clone();
@@ -673,8 +738,12 @@ impl UciEngine {
             .spawn(move || {
             let mut tt = tt;
             let searched = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let mut searcher =
-                    Searcher::new(&mut tt, &stop_for_search, limits_for_thread.clone());
+                let mut searcher = Searcher::new(
+                    &mut tt,
+                    &stop_for_search,
+                    limits_for_thread.clone(),
+                    &mut histories,
+                );
                 searcher.search_root(&mut pos, search_moves, multi_pv, &mut |progress: &SearchProgress| {
                     let elapsed = start_instant.elapsed().as_millis() as u64;
                     let nps = nps_of(progress.nodes, elapsed);
@@ -708,7 +777,7 @@ impl UciEngine {
                         print_bestmove(&result);
                         let _ = std::io::stdout().flush();
                     }
-                    let _ = tx.send((result, tt));
+                    let _ = tx.send((result, tt, histories));
                 }
                 Err(_) => {
                     // Search thread panicked; unblock the GUI with a legal fallback.
@@ -771,6 +840,7 @@ impl UciEngine {
             fallback: fallback_move,
             consumed,
             flush,
+            eval_gen: self.eval_gen,
         });
     }
 
@@ -831,9 +901,10 @@ impl UciEngine {
             // If the search already ended while bestmove was held (rare, e.g. hit max_depth
             // territory before the GUI reacted), flush the suppressed result now.
             match worker.done.try_recv() {
-                Ok((result, tt)) => {
+                Ok((result, tt, hist)) => {
                     worker.consumed.store(true, Ordering::Relaxed);
-                    self.tt = Some(tt);
+                    self.tt = Some(rehome_worker_tt(tt, worker.eval_gen, self.eval_gen));
+                    self.histories = Some(hist);
                     if !worker.printed.swap(true, Ordering::AcqRel) {
                         print_bestmove(&result);
                         let _ = std::io::stdout().flush();
@@ -961,8 +1032,9 @@ impl UciEngine {
         let worker = self.worker.take().unwrap();
         let _ = worker.join.join();
         match worker.done.recv() {
-            Ok((result, tt)) => {
-                self.tt = Some(tt);
+            Ok((result, tt, hist)) => {
+                self.tt = Some(rehome_worker_tt(tt, worker.eval_gen, self.eval_gen));
+                self.histories = Some(hist);
                 if !worker.printed.swap(true, Ordering::AcqRel) {
                     print_bestmove(&result);
                 }
@@ -975,6 +1047,9 @@ impl UciEngine {
                     let (tt, mb) = allocate_tt(self.hash_mb);
                     self.hash_mb = mb;
                     self.tt = Some(tt);
+                }
+                if self.histories.is_none() {
+                    self.histories = Some(crate::history::Histories::new());
                 }
                 if !worker.printed.swap(true, Ordering::AcqRel) {
                     match worker.fallback {
@@ -1050,13 +1125,16 @@ fn nps_of(nodes: u64, elapsed_ms: u64) -> u64 {
     nodes.saturating_mul(1000) / elapsed_ms.max(1)
 }
 
-fn format_score(score: i32) -> String {
+/// The UCI score string for a search score: `mate N` inside the mate band, else `cp N`.
+pub fn format_score(score: i32) -> String {
     // Scores at/above MATE_SCORE are forced-mate scores; anything beyond MATE_SCORE
     // (or far below) is clamped — it cannot represent a real position evaluation.
-    if score >= MATE_SCORE - 100 {
+    // The mate band is the shared `eval::MATE_BOUND` (MATE_SCORE - MAX_PLY): every mate the
+    // search can reach is inside it, so a long mate is reported as `mate N`, never as `cp`.
+    if score >= MATE_BOUND {
         let d = ((MATE_SCORE - score + 1) / 2).max(0);
         format!("mate {d}")
-    } else if score <= -(MATE_SCORE - 100) {
+    } else if score <= -MATE_BOUND {
         let d = ((MATE_SCORE + score + 1) / 2).max(0);
         format!("mate -{d}")
     } else {
@@ -1159,6 +1237,31 @@ mod tests {
         let (soft, hard) = clock_limits(WHITE, u64::MAX, u64::MAX, u64::MAX, u64::MAX, Some(1));
         assert!(hard >= soft);
         assert!(soft > 1_000_000_000, "soft budget wrapped to {soft}");
+    }
+
+    #[test]
+    fn go_value_parsers_follow_the_documented_boundary_policy() {
+        // Pins the policy the comments above state, so a change to it is a deliberate, reviewed edit.
+        // A negative time is "already gone": 0 (answer at once), not a dropped token (no limit at all).
+        assert_eq!(parse_time_ms("-1000"), Some(0));
+        assert_eq!(parse_time_ms("0"), Some(0));
+        // A digit-only value past u64 saturates; a non-number is rejected, not guessed.
+        assert_eq!(parse_time_ms("18446744073709551616"), Some(u64::MAX));
+        assert_eq!(parse_time_ms("abc"), None);
+        assert_eq!(parse_time_ms("-"), None);
+        assert_eq!(parse_time_ms(""), None);
+        // Depth: an overflowing digit string saturates to the i32 range; the caller clamps it.
+        assert_eq!(parse_depth("4294967296"), Some(i32::MAX));
+        assert_eq!(parse_depth("-4294967296"), Some(i32::MIN));
+        assert_eq!(parse_depth("x"), None);
+        assert_eq!(parse_depth("-"), None);
+        // Move counts: a negative or non-numeric count is refused, never saturated.
+        assert_eq!(parse_count_saturating("-5"), None);
+        assert_eq!(parse_count_saturating(""), None);
+        assert_eq!(
+            parse_count_saturating("99999999999999999999999"),
+            Some(u64::MAX)
+        );
     }
 
     #[test]
@@ -1317,5 +1420,140 @@ mod tests {
         assert!(s >= 1 && s <= h && h <= 1_000, "soft {s} hard {h}");
         let (s0, h0) = clock_limits(WHITE, 0, 0, 0, 0, Some(40));
         assert_eq!((s0, h0), (0, 0));
+    }
+}
+
+#[cfg(test)]
+mod init_tests {
+    use super::*;
+    use crate::tt::{StoreRequest, BOUND_EXACT, BOUND_NONE};
+
+    fn req() -> StoreRequest {
+        StoreRequest {
+            key: 0x1234_5678_9abc_def0,
+            best_move: None,
+            score: 42,
+            depth: 3,
+            bound: BOUND_EXACT,
+            ply: 0,
+            halfmove: 0,
+            ext_remaining: 3,
+        }
+    }
+
+    fn has_entry(engine: &mut UciEngine) -> bool {
+        let r = req();
+        engine
+            .tt
+            .as_mut()
+            .expect("tt allocated")
+            .probe(r.key, r.ply, r.halfmove, r.ext_remaining)
+            .bound
+            != BOUND_NONE
+    }
+
+    /// A `go` before the first `isready` stores cold-evaluation scores (no KPK
+    /// overlay) in the TT; the TT key does not encode the evaluator state. The
+    /// first `isready` of an engine must drop those entries (review 2026-12-04),
+    /// while later `isready` handshakes leave the TT alone.
+    #[test]
+    fn the_first_isready_drops_pre_init_search_state() {
+        let mut e = UciEngine::new();
+        e.tt.as_mut().expect("tt allocated").store(req());
+        assert!(has_entry(&mut e), "the pre-init search state is stored");
+        e.handle_line("isready");
+        assert!(
+            !has_entry(&mut e),
+            "the first isready invalidates pre-init entries"
+        );
+        e.tt.as_mut().expect("tt allocated").store(req());
+        e.handle_line("isready");
+        assert!(has_entry(&mut e), "a later isready keeps the TT intact");
+    }
+
+    /// Scenario 1 (2026-12-05 lifecycle review): engine-owned cold TT
+    /// invalidation through the generation bookkeeping that also drives the
+    /// worker-side cases below.
+    #[test]
+    fn engine_owned_cold_tt_is_invalidated_at_the_first_isready() {
+        let mut e = UciEngine::new();
+        assert_eq!(e.eval_gen, 0, "a fresh engine is pre-init");
+        e.tt.as_mut().expect("tt allocated").store(req());
+        e.handle_line("isready");
+        assert_eq!(e.eval_gen, 1, "the first isready completes initialization");
+        assert!(
+            !has_entry(&mut e),
+            "engine-owned cold entries are dropped at initialization"
+        );
+    }
+
+    /// Scenario 2 (2026-12-05 lifecycle review): the first `isready` arrives
+    /// while a worker owns the TT. The warm-up must not interrupt the active
+    /// search, and the cold-evaluator bounds the worker returns must be
+    /// invalidated at collection instead of poisoning the warm TT.
+    #[test]
+    fn cold_tt_in_an_active_worker_is_invalidated_at_collection() {
+        let mut e = UciEngine::new();
+        e.tt.as_mut().expect("tt allocated").store(req());
+        e.handle_line("go infinite");
+        assert!(e.tt.is_none(), "the table travels with the worker");
+        let stop = e.worker.as_ref().expect("worker").stop.clone();
+        e.handle_line("isready");
+        assert!(
+            !stop.load(Ordering::Relaxed),
+            "isready must not stop an active search"
+        );
+        assert!(
+            e.worker.is_some(),
+            "isready must not collect or abort an active worker"
+        );
+        e.handle_line("stop");
+        assert!(e.tt.is_some(), "the table is re-homed at stop");
+        assert!(
+            !has_entry(&mut e),
+            "cold-evaluator entries returned by the worker are invalidated"
+        );
+    }
+
+    /// Scenario 3 (2026-12-05 lifecycle review): the worker has finished and
+    /// its TT sits in the result channel uncollected when the first `isready`
+    /// initializes the engine. The table is returned after initialization and
+    /// must be invalidated then.
+    #[test]
+    fn cold_tt_in_a_finished_uncollected_worker_is_invalidated_after_init() {
+        let mut e = UciEngine::new();
+        e.tt.as_mut().expect("tt allocated").store(req());
+        e.handle_line("go movetime 1");
+        let printed = e.worker.as_ref().expect("worker").printed.clone();
+        // A finite search prints bestmove from the worker when it ends, while
+        // the result (and the TT) stays in the channel until the engine
+        // collects it: that is the finished-but-uncollected state.
+        let deadline = Instant::now() + std::time::Duration::from_secs(30);
+        while !printed.load(Ordering::Acquire) {
+            assert!(Instant::now() < deadline, "the movetime search must finish");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        e.handle_line("isready"); // initialization while the TT sits in the channel
+        e.handle_line("stop"); // collects the finished worker's state
+        assert!(
+            !has_entry(&mut e),
+            "cold-evaluator entries from an uncollected worker are invalidated"
+        );
+    }
+
+    /// Scenario 4 (2026-12-05 lifecycle review): repeated `isready` after
+    /// initialization never discards valid warm-state TT entries.
+    #[test]
+    fn repeated_isready_preserves_warm_state() {
+        let mut e = UciEngine::new();
+        e.handle_line("isready");
+        assert_eq!(e.eval_gen, 1, "initialized");
+        e.tt.as_mut().expect("tt allocated").store(req());
+        e.handle_line("isready");
+        e.handle_line("isready");
+        assert!(
+            has_entry(&mut e),
+            "warm-state entries survive repeated isready"
+        );
     }
 }

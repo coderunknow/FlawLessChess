@@ -1,0 +1,672 @@
+# concurrency-policy: heavy-benchmark
+# Scheduling only (docs/WORKFLOW_CONCURRENCY.md): this engine-match family joins
+# the repository-wide heavy benchmark queue so it can never run concurrently
+# with another heavy campaign and exhaust the shared runner pool. queue: max
+# retains pending runs; nothing is cancelled. The quick and extended matrices
+# each cap at 8 concurrent match jobs (aggregate <= 16 even if both profiles
+# ever ran together — and `extended` additionally sequences after `quick`).
+# Scheduling never changes games, seeds, suites, variants or evidence shape.
+
+name: Relative strength benchmark
+
+concurrency:
+  group: flawlesschess-heavy-benchmark-queue
+  queue: max
+  cancel-in-progress: false
+
+on:
+  # Deliberate dispatch for the extended tournament: moving the request marker in a push on the
+  # work branch starts it. The marker is the dispatch record (profile, seed, requester) and it
+  # travels with the evidence, so the run is reproducible from the branch history alone.
+  push:
+    branches: ["arena/**"]
+    paths: ["benches/benchmark-request.json"]
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "quick regression screen or extended paired tournament"
+        required: true
+        type: choice
+        options: [quick, extended]
+        default: quick
+      seed:
+        description: "Opening-order shuffle seed (extended runs use seed, seed+1, seed+2)"
+        required: true
+        type: string
+        default: "20261124"
+      modules:
+        description: "FLAWLESS_MODULES spec for the candidate (empty = default identity; 'all' or a comma-separated subset of the module terms)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+# Relative baseline fixed to the verified pre-PR #6 main tip. Do not silently track main:
+# advancing this SHA changes the comparison and requires a documented benchmark amendment.
+env:
+  BASELINE_SHA: 6ab5b3349264c6c0a740c433ce454f8e1fed698a
+  CARGO_TERM_COLOR: always
+
+jobs:
+  request:
+    name: Resolve the benchmark request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      profile: ${{ steps.resolve.outputs.profile }}
+      seed: ${{ steps.resolve.outputs.seed }}
+      variants: ${{ steps.resolve.outputs.variants }}
+      suites: ${{ steps.resolve.outputs.suites }}
+      # How the baseline is obtained. "pinned" is the frozen pre-PR reference commit;
+      # "same-commit" is the CANDIDATE's own binary at the candidate commit, run in a
+      # second configuration. The paired module comparison needs the latter: it
+      # isolates the module instead of measuring the module plus every other
+      # difference between two commits.
+      baseline_mode: ${{ steps.resolve.outputs.baseline_mode }}
+      extended_candidate_modules: ${{ steps.resolve.outputs.extended_candidate_modules }}
+      extended_baseline_modules: ${{ steps.resolve.outputs.extended_baseline_modules }}
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - name: Check out the exact candidate source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # The screen gate inspects the PARENT of the top commit (`sha~1`). A depth-1
+          # checkout cannot resolve it, and an unreadable diff would skip a real code change.
+          fetch-depth: 0
+          persist-credentials: false
+      - id: gate
+        name: Deliberate-screen gate (does this commit change what the screen measures?)
+        env:
+          TOP_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          # Only a commit that can change the built engine, or a push of the
+          # request marker, can change what this screen measures. Everything
+          # else (docs, committed evidence, the campaign's dispatch record, the
+          # scheduling markers, other workflows, python tooling) would screen
+          # the same binary as the previous run -- and this workflow shares a
+          # repository-wide serialized concurrency group with the confirmatory
+          # rating campaign, so each such run delays evidence by about an hour.
+          # Measured on 2026-12-01: 18 queued screens, none armed by a commit
+          # that could change the engine.
+          #
+          # The classification lives in scripts/screen_gate.py so the gate that
+          # SKIPS a screen and the cleanup that CANCELS a superseded one cannot
+          # drift apart. Non-pull-request events are explicit requests: run.
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            printf 'run=true\n' >> "$GITHUB_OUTPUT"
+            echo "deliberate-screen gate: run=true ($EVENT_NAME is an explicit request)"
+            exit 0
+          fi
+          python3 scripts/screen_gate.py "$TOP_SHA" --github-output "$GITHUB_OUTPUT"
+          echo "deliberate-screen gate decided for $TOP_SHA"
+      - id: modules
+        name: Validate the requested module spec (dispatch only)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_MODULES: ${{ inputs.modules }}
+        run: |
+          set -euo pipefail
+          # Only a manual dispatch carries a module spec. It is part of the measured
+          # candidate identity (Candidate N screening dispatches the candidate with
+          # FLAWLESS_MODULES=king_danger), so an unknown term is rejected here instead
+          # of being silently measured as the default engine. The vocabulary mirrors
+          # MODULE_TERMS in src/ablation.rs (keep the two in sync).
+          [ "$EVENT_NAME" = "workflow_dispatch" ] || exit 0
+          python3 - "$INPUT_MODULES" <<'PY'
+          import sys
+          spec = sys.argv[1].strip()
+          allowed = {"pawn_structure", "fortress", "progress", "htn", "king_safety", "king_danger", "king_attack"}
+          if spec not in ("", "all"):
+              names = [n.strip() for n in spec.split(",") if n.strip()]
+              unknown = [n for n in names if n not in allowed]
+              if unknown or not names:
+                  raise SystemExit(f"unknown module term(s): {unknown!r}")
+          PY
+      - id: resolve
+        name: Resolve profile, seed and ablation variants
+        env:
+          # The dispatch inputs are untrusted text. They are passed as environment values, never
+          # interpolated into the shell source, so an input can never become a command.
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PROFILE: ${{ inputs.profile }}
+          INPUT_SEED: ${{ inputs.seed }}
+          INPUT_MODULES: ${{ inputs.modules }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            case "$INPUT_PROFILE" in
+              quick|screen|extended) ;;
+              *) echo "invalid profile: $INPUT_PROFILE" >&2; exit 2 ;;
+            esac
+            case "$INPUT_SEED" in
+              ''|*[!0-9]*) echo "invalid seed: $INPUT_SEED" >&2; exit 2 ;;
+            esac
+            # The module spec was validated against the module vocabulary by the
+            # `modules` step. The validated vocabulary cannot contain quotes or
+            # backslashes, so the JSON interpolation below is safe. The spec flows
+            # to the quick/screen matrix variant AND to the extended candidate
+            # (Candidate N stage 2 screens the module-ON candidate on the extended
+            # profile), so it is exported twice: inside the variant identity and
+            # as the request-level `modules` output.
+            printf 'profile=%s\n' "$INPUT_PROFILE" >> "$GITHUB_OUTPUT"
+            # Decimal value: a leading zero (e.g. 08) would otherwise be read as octal by Bash arithmetic later.
+            printf 'seed=%s\n' "$((10#$INPUT_SEED))" >> "$GITHUB_OUTPUT"
+            printf 'variants=[{"name":"full","ablate":"","modules":"%s"}]\n' "$INPUT_MODULES" >> "$GITHUB_OUTPUT"
+            printf 'modules=%s\n' "$INPUT_MODULES" >> "$GITHUB_OUTPUT"
+            # A manual dispatch always measures against the PINNED reference commit.
+            # The paired same-commit baseline is a request-marker route (the marker is
+            # the dispatch record), not a manual input.
+            printf 'baseline_mode=pinned\n' >> "$GITHUB_OUTPUT"
+            printf 'extended_candidate_modules=%s\n' "$INPUT_MODULES" >> "$GITHUB_OUTPUT"
+            printf 'extended_baseline_modules=\n' >> "$GITHUB_OUTPUT"
+            # The quick profile is the 20-opening screen. The screen and extended profiles are
+            # the 100-opening tournament and are frozen to the two batch suites, so a manual
+            # dispatch measures the same openings as a dispatched one.
+            if [ "$INPUT_PROFILE" = "quick" ]; then
+              printf 'suites=benches/openings-20.txt\n' >> "$GITHUB_OUTPUT"
+            else
+              printf 'suites=benches/rating-openings-100-batchA.txt,benches/rating-openings-100-batchB.txt\n' \
+                >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = "push" ]; then
+            python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import re
+          import sys
+          sys.path.insert(0, "scripts")
+          from module_spec import effective_module_terms
+          req = json.load(open("benches/benchmark-request.json"))
+          if req.get("schema") != 1:
+              raise SystemExit("benchmark-request schema must be 1")
+          profile = req.get("profile")
+          if profile not in ("quick", "screen", "extended"):
+              raise SystemExit(f"unknown benchmark profile: {profile!r}")
+          raw_seed = req.get("seed")
+          # Integer JSON only: int() would silently truncate 20.5 to 20, and bool is an int subclass.
+          if not isinstance(raw_seed, int) or isinstance(raw_seed, bool) or raw_seed < 0:
+              raise SystemExit(f"seed must be a non-negative integer: {raw_seed!r}")
+          seed = raw_seed
+          variants = req.get("variants") or [{"name": "full", "ablate": ""}]
+          seen_variant_names = set()
+          for variant in variants:
+              if not isinstance(variant, dict) or "name" not in variant:
+                  raise SystemExit("every variant needs a name")
+              variant.setdefault("ablate", "")
+              # Per-engine module masks. `modules` is handed to the CANDIDATE engine
+              # process and `baseline_modules` to the BASELINE engine process, so the
+              # paired A/B screen can run ONE binary in two configurations (a module
+              # on for one side, off for the other).
+              variant.setdefault("modules", "")
+              variant.setdefault("baseline_modules", "")
+              # The variant name becomes a directory name, an artifact name and
+              # part of a shell argument; the ablation spec becomes an
+              # environment variable. Both are untrusted marker values and are
+              # validated here, fail closed, before they can reach a command.
+              name = variant["name"]
+              if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", name):
+                  raise SystemExit(f"invalid variant name: {name!r}")
+              # Two variants with one name share a directory and an artifact name, and
+              # upload-artifact@v4 rejects the second upload, so one variant would lose its raw
+              # evidence. Names must be unique, whatever their module masks.
+              if name in seen_variant_names:
+                  raise SystemExit(f"duplicate variant name: {name!r}")
+              seen_variant_names.add(name)
+              ablate = variant["ablate"]
+              if not isinstance(ablate, str) or not re.fullmatch(r"[a-z0-9, _-]{0,128}", ablate):
+                  raise SystemExit(f"invalid variant ablation spec: {ablate!r}")
+              allowed = {"pawn_structure", "fortress", "progress", "htn", "king_safety", "king_danger", "king_attack"}
+              # BOTH engine masks are validated: an unknown term is silently ignored by the
+              # engine, so an unvalidated baseline mask could run a configuration the manifest
+              # does not describe.
+              for field in ("modules", "baseline_modules"):
+                  mspec = variant[field].strip()
+                  if mspec not in ("", "all"):
+                      names = [n.strip() for n in mspec.split(",") if n.strip()]
+                      unknown = [n for n in names if n not in allowed]
+                      if unknown or not names:
+                          raise SystemExit(f"unknown {field} term(s): {unknown!r}")
+          # How the baseline is obtained. "pinned" (the default) compares against the
+          # frozen pre-PR reference commit. "same-commit" compares the candidate binary
+          # against ITSELF in a second configuration: the only difference between the
+          # two engine processes is the module mask each one is handed. This is the
+          # paired A/B the module screening is registered against.
+          baseline_mode = req.get("baseline_mode", "pinned")
+          if baseline_mode not in ("pinned", "same-commit"):
+              raise SystemExit(f"unknown baseline mode: {baseline_mode!r}")
+          if baseline_mode == "same-commit":
+              if len(variants) != 1:
+                  raise SystemExit(
+                      "the same-commit baseline runs exactly one variant"
+                  )
+              variant = variants[0]
+              if variant.get("ablate", ""):
+                  raise SystemExit(
+                      "the same-commit baseline does not support ablation variants"
+                  )
+              # Compare EFFECTIVE configurations: `all` and its explicit expansion are the same
+              # configuration, and an unknown term is refused (effective_module_terms fails closed).
+              if effective_module_terms(variant.get("modules", "")) == effective_module_terms(
+                  variant.get("baseline_modules", "")
+              ):
+                  raise SystemExit(
+                      "the same-commit baseline needs two different module masks (effective configurations)"
+                  )
+          suites = req.get("opening_suites") or ["benches/openings-20.txt"]
+          if not isinstance(suites, list) or not suites:
+              raise SystemExit("opening_suites must be a non-empty list")
+          for suite in suites:
+              if not isinstance(suite, str) or not re.fullmatch(r"benches/[A-Za-z0-9._/-]{1,120}\.txt", suite):
+                  raise SystemExit(f"invalid opening suite path: {suite!r}")
+          if profile == "extended":
+              # The extended job runs the full candidate and nothing else: it does not consume
+              # the variants, and it does not consume the suites. A request that asks for
+              # something the job would ignore is rejected here rather than measured wrongly.
+              # The ONE exception is the paired same-commit comparison: there the baseline
+              # IS the candidate's own binary, so the single variant's module masks are
+              # exactly what the job measures.
+              if baseline_mode == "pinned" and (
+                  variants[0].get("modules", "") or variants[0].get("baseline_modules", "")
+              ):
+                  raise SystemExit(
+                      "the extended profile runs the full candidate only; it does not support "
+                      "module variants"
+                  )
+              if len(variants) != 1 or variants[0].get("name") != "full" or variants[0].get("ablate", ""):
+                  raise SystemExit(
+                      "the extended profile runs the full candidate only; it does not support "
+                      "ablation variants"
+                  )
+              if baseline_mode == "same-commit" and (
+                  effective_module_terms(variants[0].get("modules", ""))
+                  == effective_module_terms(variants[0].get("baseline_modules", ""))
+              ):
+                  raise SystemExit(
+                      "the extended profile needs two different effective module configurations"
+                  )
+              if suites != ["benches/rating-openings-100-batchA.txt", "benches/rating-openings-100-batchB.txt"]:
+                  raise SystemExit(
+                      "the extended profile is frozen to the two batch opening suites; "
+                      f"got {suites!r}"
+                  )
+          print(f"profile={profile}")
+          print(f"seed={seed}")
+          print("suites=" + ",".join(suites))
+          print("variants=" + json.dumps(variants, separators=(",", ":")))
+          # The request-level module spec: the extended job screens exactly the full
+          # candidate, so it takes the first variant's spec (empty unless the marker
+          # asks for a module variant).
+          print("modules=" + variants[0].get("modules", ""))
+          print(f"baseline_mode={baseline_mode}")
+          if profile == "extended":
+              print(f"extended_candidate_modules={variants[0].get('modules','')}")
+              print(f"extended_baseline_modules={variants[0].get('baseline_modules','')}")
+          PY
+            exit 0
+          fi
+          printf 'profile=quick\n' >> "$GITHUB_OUTPUT"
+          printf 'seed=20261124\n' >> "$GITHUB_OUTPUT"
+          printf 'variants=[{"name":"full","ablate":"","modules":""}]\n' >> "$GITHUB_OUTPUT"
+          printf 'modules=\n' >> "$GITHUB_OUTPUT"
+          printf 'suites=benches/openings-20.txt\n' >> "$GITHUB_OUTPUT"
+          printf 'baseline_mode=pinned\n' >> "$GITHUB_OUTPUT"
+          printf 'extended_candidate_modules=\n' >> "$GITHUB_OUTPUT"
+          printf 'extended_baseline_modules=\n' >> "$GITHUB_OUTPUT"
+
+  quick:
+    name: Quick paired engine match (${{ matrix.variant.name }})
+    needs: request
+    # The quick profile is a cheap regression screen. It runs only when a request marker is pushed
+    # on an arena/** branch, or on manual dispatch. It does NOT run automatically on pull requests:
+    # the pull_request trigger was removed on 2026-12-02 (mandate: rating and benchmark workflows
+    # are deferred from PR-triggered execution), so no pull_request branch exists in this condition.
+    # It is not a strength measurement: a 40-game fixed-movetime match swings by tens of points
+    # between runs of an unchanged engine, so the screen only detects gross regressions.
+    if: ${{ needs.request.outputs.run == 'true' && (github.event_name == 'workflow_dispatch' && inputs.profile == 'quick' || github.event_name == 'push' && (needs.request.outputs.profile == 'quick' || needs.request.outputs.profile == 'screen')) }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        variant: ${{ fromJSON(needs.request.outputs.variants) }}
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      QUICK_SEED: ${{ needs.request.outputs.seed }}
+      # The candidate's ablation mask reaches the runner as an explicit per-engine
+      # option (review 2026-12-05): relative_benchmark.py REFUSES a non-empty
+      # FLAWLESS_ABLATE in its environment so an inherited variable can never
+      # alter either engine unnoticed. The pinned baseline predates the module
+      # and plays unmasked (explicit empty baseline mask).
+      CANDIDATE_ABLATE: ${{ matrix.variant.ablate }}
+      FLAWLESS_MODULES: ${{ matrix.variant.modules }}
+      QUICK_SUITES: ${{ needs.request.outputs.suites }}
+      QUICK_PROFILE: ${{ needs.request.outputs.profile }}
+      # How the baseline is obtained: "pinned" is the frozen pre-PR reference commit,
+      # "same-commit" is the CANDIDATE's own binary (the paired A/B comparison).
+      BASELINE_MODE: ${{ needs.request.outputs.baseline_mode }}
+      # The variant name and the per-engine module masks reach shell arguments and an
+      # artifact name. They are validated in the request job (safe patterns) and passed
+      # to the shell through these environment variables only, never interpolated into
+      # a `run:` body.
+      VARIANT_NAME: ${{ matrix.variant.name }}
+      CANDIDATE_MODULES: ${{ matrix.variant.modules }}
+      BASELINE_MODULES: ${{ matrix.variant.baseline_modules }}
+    steps:
+      - name: Check out exact candidate PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Check out pinned baseline source
+        # The paired same-commit comparison has no second source tree: the baseline is
+        # the candidate's own binary, so the pinned reference is not checked out.
+        if: needs.request.outputs.baseline_mode != 'same-commit'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASELINE_SHA }}
+          path: baseline-src
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned from master on 2026-11-20
+        with:
+          toolchain: 1.100.1
+
+      - name: Set up Python and install the pinned referee
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check chess==1.11.2
+
+      - name: Record compiler and source identities
+        env:
+          BASELINE_MODE: ${{ needs.request.outputs.baseline_mode }}
+        run: |
+          rustc -vV
+          cargo --version
+          printf 'candidate_sha=%s\nbaseline_sha=%s\n' "$CANDIDATE_SHA" "$BASELINE_SHA"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          if [ "$BASELINE_MODE" = "same-commit" ]; then
+            # The paired A/B comparison plays the CANDIDATE's own binary on both sides,
+            # so there is no second source tree whose identity could be checked.
+            printf 'baseline_sha=%s (same-commit: the candidate binary itself)\n' "$CANDIDATE_SHA"
+          else
+            test "$(git -C baseline-src rev-parse HEAD)" = "$BASELINE_SHA"
+          fi
+
+      - name: Build candidate release binary
+        run: cargo build --release --locked
+
+      - name: Build baseline release binary with a separate target directory
+        if: needs.request.outputs.baseline_mode != 'same-commit'
+        run: cargo build --release --locked --manifest-path baseline-src/Cargo.toml
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/baseline-target
+
+      - name: Verify binary hashes and run 20 paired openings (40 real UCI games)
+        env:
+          BASELINE_MODE: ${{ needs.request.outputs.baseline_mode }}
+        run: |
+          set -euo pipefail
+          if [ "$BASELINE_MODE" = "same-commit" ]; then
+            # The baseline IS the candidate binary: one build, two configurations.
+            baseline_bin="$PWD/target/release/flawless"
+            baseline_sha="$CANDIDATE_SHA"
+          else
+            baseline_bin="${RUNNER_TEMP}/baseline-target/release/flawless"
+            baseline_sha="$BASELINE_SHA"
+          fi
+          sha256sum target/release/flawless "$baseline_bin"
+          case "$QUICK_SEED" in *[!0-9]*|'') echo "invalid seed: $QUICK_SEED"; exit 2 ;; esac
+          suite_args=()
+          IFS=',' read -ra suites <<< "$QUICK_SUITES"
+          for suite in "${suites[@]}"; do
+            suite_args+=(--opening-suite "$suite")
+          done
+          python scripts/relative_benchmark.py run \
+            --profile "$QUICK_PROFILE" \
+            --candidate "$PWD/target/release/flawless" \
+            --baseline "$baseline_bin" \
+            "${suite_args[@]}" \
+            --seed "$QUICK_SEED" \
+            --candidate-sha "$CANDIDATE_SHA" \
+            --baseline-sha "$baseline_sha" \
+            --baseline-mode "$BASELINE_MODE" \
+            --candidate-modules "$CANDIDATE_MODULES" \
+            --baseline-modules "$BASELINE_MODULES" \
+            --candidate-ablate "$CANDIDATE_ABLATE" \
+            --baseline-ablate "" \
+            --out "benchmark-output/quick-${GITHUB_RUN_ID}-${VARIANT_NAME}"
+
+      - name: Publish the benchmark summary (job summary and pull request comment)
+        if: always()
+        # Runs on every outcome (if: always()). It does not need continue-on-error: the script
+        # itself never fails because a PR comment could not be posted (it warns). A missing PR
+        # is a notice. An unwritable job summary is a real error and fails the step.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+        run: |
+          python scripts/publish_benchmark_summary.py \
+            --summary "benchmark-output/quick-${GITHUB_RUN_ID}-${VARIANT_NAME}/summary.json" \
+            --title "Relative engine benchmark — quick profile, variant ${VARIANT_NAME} (seed ${QUICK_SEED})"
+
+      - name: Preserve raw games, PGN, suite and summaries
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relative-strength-quick-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.variant.name }}
+          path: benchmark-output/quick-${{ github.run_id }}-${{ matrix.variant.name }}/
+          if-no-files-found: warn
+          retention-days: 90
+
+  extended:
+    name: Extended paired engine match (replicate ${{ matrix.replicate }})
+    # Sequenced after `quick` so two independent benchmark matrices can never
+    # consume the heavy budget at the same time (docs/WORKFLOW_CONCURRENCY.md).
+    # Profiles are mutually exclusive today (quick vs extended), so `quick` is
+    # normally skipped and this starts immediately — the sequencing only binds
+    # if a future request ever runs both. The custom if preserves the original
+    # semantics exactly: extended runs whenever its own condition holds,
+    # regardless of quick's outcome.
+    needs: [request, quick]
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.profile == 'extended' || github.event_name == 'push' && needs.request.outputs.profile == 'extended') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        replicate: [1, 2, 3]
+    env:
+      CANDIDATE_SHA: ${{ github.sha }}
+      SEED_BASE: ${{ needs.request.outputs.seed }}
+      RUN_INDEX: ${{ matrix.replicate }}
+      # Candidate N stage 2: the extended candidate can carry a module spec
+      # (validated by the request resolver). Empty = the default identity.
+      FLAWLESS_MODULES: ${{ needs.request.outputs.modules }}
+      # How the baseline is obtained: "pinned" is the frozen pre-PR reference commit,
+      # "same-commit" is the CANDIDATE's own binary (the paired A/B comparison).
+      BASELINE_MODE: ${{ needs.request.outputs.baseline_mode }}
+      EXTENDED_CANDIDATE_MODULES: ${{ needs.request.outputs.extended_candidate_modules }}
+      EXTENDED_BASELINE_MODULES: ${{ needs.request.outputs.extended_baseline_modules }}
+    steps:
+      - name: Check out exact candidate source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check out pinned baseline source
+        # The paired same-commit comparison has no second source tree: the baseline is
+        # the candidate's own binary, so the pinned reference is not checked out.
+        if: needs.request.outputs.baseline_mode != 'same-commit'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASELINE_SHA }}
+          path: baseline-src
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned from master on 2026-11-20
+        with:
+          toolchain: 1.100.1
+
+      - name: Set up Python and install the pinned referee
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check chess==1.11.2
+
+      - name: Verify exact source identities
+        env:
+          BASELINE_MODE: ${{ needs.request.outputs.baseline_mode }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          if [ "$BASELINE_MODE" = "same-commit" ]; then
+            # The paired A/B comparison plays the CANDIDATE's own binary on both sides,
+            # so there is no second source tree whose identity could be checked.
+            printf 'baseline_sha=%s (same-commit: the candidate binary itself)\n' "$CANDIDATE_SHA"
+          else
+            test "$(git -C baseline-src rev-parse HEAD)" = "$BASELINE_SHA"
+          fi
+          rustc -vV
+          cargo --version
+
+      - name: Build candidate release binary
+        run: cargo build --release --locked
+
+      - name: Build baseline release binary with a separate target directory
+        if: needs.request.outputs.baseline_mode != 'same-commit'
+        run: cargo build --release --locked --manifest-path baseline-src/Cargo.toml
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/baseline-target
+
+      - name: Run 100 paired openings (200 real UCI games) for this independent seed
+        env:
+          # The suites come from the resolved request, so the run measures exactly the openings
+          # that were requested. The resolver rejects an extended request that names any other
+          # suites, because the extended profile is a frozen tournament.
+          EXTENDED_SUITES: ${{ needs.request.outputs.suites }}
+        run: |
+          set -euo pipefail
+          case "$SEED_BASE" in *[!0-9]*|'') echo "invalid seed: $SEED_BASE"; exit 2 ;; esac
+          # 10# forces decimal: a leading zero (e.g. 08) would otherwise parse as octal.
+          seed=$((10#$SEED_BASE + RUN_INDEX - 1))
+          suite_args=()
+          IFS=',' read -ra suites <<< "$EXTENDED_SUITES"
+          for suite in "${suites[@]}"; do
+            suite_args+=(--opening-suite "$suite")
+          done
+          if [ "${#suite_args[@]}" -eq 0 ]; then echo "no opening suites resolved" >&2; exit 2; fi
+          if [ "$BASELINE_MODE" = "same-commit" ]; then
+            # The baseline IS the candidate binary: one build, two configurations.
+            baseline_bin="$PWD/target/release/flawless"
+            baseline_sha="$CANDIDATE_SHA"
+          else
+            baseline_bin="${RUNNER_TEMP}/baseline-target/release/flawless"
+            baseline_sha="$BASELINE_SHA"
+          fi
+          sha256sum target/release/flawless "$baseline_bin"
+          python scripts/relative_benchmark.py run \
+            --profile extended \
+            --candidate "$PWD/target/release/flawless" \
+            --baseline "$baseline_bin" \
+            "${suite_args[@]}" \
+            --seed "$seed" \
+            --candidate-sha "$CANDIDATE_SHA" \
+            --baseline-sha "$baseline_sha" \
+            --baseline-mode "$BASELINE_MODE" \
+            --candidate-modules "$EXTENDED_CANDIDATE_MODULES" \
+            --baseline-modules "$EXTENDED_BASELINE_MODULES" \
+            --out "benchmark-output/extended-${RUN_INDEX}"
+
+      - name: Preserve raw games, PGN, suite and summaries
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relative-strength-extended-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.replicate }}
+          path: benchmark-output/extended-${{ matrix.replicate }}/
+          if-no-files-found: warn
+          retention-days: 90
+
+  extended-aggregate:
+    name: Extended aggregate (opening-clustered inference)
+    if: always() && (github.event_name == 'workflow_dispatch' && inputs.profile == 'extended' || github.event_name == 'push' && needs.request.outputs.profile == 'extended')
+    needs: [request, extended]
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out candidate benchmark tooling
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python and install the pinned referee
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check chess==1.11.2
+
+      # Artifact names carry run_attempt, so a rerun uploads fresh evidence without colliding with
+      # the earlier attempt. This download reads the CURRENT attempt only. If a replicate was not
+      # re-run in this attempt, the aggregator finds it missing and fails closed (no silent partial pool).
+      - name: Download all extended replicate evidence
+        uses: actions/download-artifact@v4
+        with:
+          pattern: relative-strength-extended-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: benchmark-artifacts
+          merge-multiple: false
+
+      - name: Validate provenance and aggregate by opening cluster
+        env:
+          SEED_BASE: ${{ needs.request.outputs.seed }}
+        run: |
+          set -euo pipefail
+          case "$SEED_BASE" in *[!0-9]*|'') echo "invalid seed: $SEED_BASE"; exit 2 ;; esac
+          bootstrap_seed=$((10#$SEED_BASE + 1000))
+          python scripts/relative_benchmark.py aggregate \
+            --runs-root benchmark-artifacts \
+            --out benchmark-aggregate \
+            --bootstrap-seed "$bootstrap_seed"
+
+      - name: Publish the pooled result (job summary and pull request comment)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_BRANCH: ${{ github.ref_name }}
+          # Step-level env does not carry over from the aggregation step, so the seed base has to be
+          # given to this step explicitly for the published title to name the real seed range.
+          SEED_BASE: ${{ needs.request.outputs.seed }}
+        run: |
+          python scripts/publish_benchmark_summary.py \
+            --summary benchmark-aggregate/aggregate-summary.json \
+            --title "Relative engine benchmark — extended profile (3 replicates, seeds ${SEED_BASE}..$((SEED_BASE+2)))"
+
+      - name: Preserve pooled result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relative-strength-extended-aggregate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: benchmark-aggregate/
+          if-no-files-found: warn
+          retention-days: 90

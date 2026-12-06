@@ -1,0 +1,8 @@
+bench: 12 positions at depth 10 — 35313900 nodes in 112.42s (314134 nps)
+bench evidence fingerprint:
+  fingerprint_version: 1
+  binary_sha256: 3e018e4beba380d03497ba733e700d31942e452a0c148b2ad77ea4011fb6ac8a
+  source_sha: d9d025947a853d233ee04c8df18e91d46878df5b
+  bench_signature: cb367fdefc74746e
+  nodes_total: 35313900
+  config: name=bench depth=10 positions=12 threads=1 hash_mb=16 tt_entries=16M

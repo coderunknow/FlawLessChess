@@ -15,6 +15,21 @@
 
 name: anchor-research
 
+# concurrency-policy: light-utility
+# Scheduling only (docs/WORKFLOW_CONCURRENCY.md): single short fetch job; a
+# private retained queue stops duplicate runs stacking. Not in the heavy or
+# medium benchmark queues.
+
+concurrency:
+  group: flawlesschess-light-anchor-research
+  queue: max
+  cancel-in-progress: false
+
+# Least privilege (full-diff audit 2026-11-28): this workflow only fetches public pages and
+# uploads artifacts — it never writes to the repository.
+permissions:
+  contents: read
+
 on:
   workflow_dispatch:
     inputs:

@@ -1,0 +1,10 @@
+{
+  "method": "Stockfish 10 (official sf_10 tag) bench vs CCRL reference machine",
+  "ref_nodes": 3939338,
+  "ref_ms": 2054.0,
+  "runner_runs_ms": [1998, 1984, 1996],
+  "runner_median_ms": 1996.0,
+  "factor_k": 1.0291,
+  "equivalent_tc_minutes_per_40_moves": 14.5764,
+  "source": "benches/anchor-pool.json calibration block (frozen 2026-11-14): SF10 bench vs the CCRL reference machine i7-4770K (3,939,338 nodes in 2054 ms), evidence anchor-verify.yml run 43597866181 job sf10-calibration (artifact sf10-calibration-43597866181). Registered decision (anchor-pool.json calibration.decision): batches play the registered 40/15 wall-clock TC with this ~3% documented deviation from the i7-4770K equivalence; the registered null controls are the experimental validation of score transferability at this TC."
+}

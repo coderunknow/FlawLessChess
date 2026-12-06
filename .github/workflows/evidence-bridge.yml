@@ -13,8 +13,25 @@
 
 name: evidence-bridge
 
+# concurrency-policy: light-utility
+# Scheduling only (docs/WORKFLOW_CONCURRENCY.md): single short job; a private
+# retained queue (queue: max, nothing cancelled) stops burst stacking and
+# serialises its evidence commits. Not in the heavy or medium benchmark queues.
+
+concurrency:
+  group: flawlesschess-light-evidence-bridge
+  queue: max
+  cancel-in-progress: false
+
+# Triggers: push only, on the working branches, filtered to the marker. No
+# pull_request trigger. The workflow holds contents:write and collects rating-run
+# evidence, so it is part of the rating chain that the 2026-12-02 mandate defers
+# from PR-triggered execution. A pull_request run would also execute PR-head code
+# with a write token on same-repo PRs. Fork PRs need no evidence collection.
 on:
-  pull_request:
+  push:
+    branches:
+      - "arena/**"
     paths:
       - "benches/evidence-request.json"
 
@@ -55,10 +72,35 @@ jobs:
           python3 - <<'PY'
           import json, os, subprocess, sys
 
+          def fail(msg):
+              # Fail-closed exits must be diagnosable: Actions run LOGS are
+              # unreachable from the development sandbox, annotations are the
+              # only reliable channel (established 2026-11-27). Escape the
+              # annotation metacharacters so multi-line reasons stay readable.
+              clean = (str(msg) if msg else "unspecified failure")
+              for tok, rep in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A")):
+                  clean = clean.replace(tok, rep)
+              for chunk in (clean[i:i + 3500] for i in range(0, len(clean), 3500)):
+                  print(f"::error::bridge: {chunk}")
+              sys.exit(1)
+
           req = json.load(open("benches/evidence-request.json"))
           if req.get("schema") != 1:
-              sys.exit("evidence-request schema must be 1")
+              fail("evidence-request schema must be 1")
           pool = json.load(open("benches/anchor-pool.json"))
+
+          # Preflight: the same fail-closed validator the committed-marker test
+          # uses (scripts/test_evidence_request.py). Any shape problem is
+          # rejected here with the exact reason annotated, before any GitHub
+          # API call or artifact download runs.
+          r0 = subprocess.run(
+              [sys.executable, "scripts/validate_evidence_request.py",
+               "--request", "benches/evidence-request.json",
+               "--pool", "benches/anchor-pool.json"],
+              capture_output=True, text=True)
+          if r0.returncode != 0:
+              fail(f"evidence-request preflight failed rc={r0.returncode}: "
+                   f"{(r0.stdout or '') + (r0.stderr or '')}")
 
           def sha_of(slot, engine_sha):
               if slot == "flawless":
@@ -66,20 +108,141 @@ jobs:
               for e in pool["engines"]:
                   if e.get("key") == slot:
                       return e["sha256"]
-              sys.exit(f"unknown engine slot {slot}")
+              fail(f"unknown engine slot {slot}")
 
           for ent in req["runs"]:
+              # Adversarial hardening (2026-12-01): a malformed entry used to die
+              # as a silent KeyError traceback (exit 1, no annotation — the rev-15
+              # request shipped without `run_id` and the failure was undiagnosable
+              # from the sandbox). Validate the entry shape fail-closed FIRST, with
+              # the reason surfaced through the annotation channel.
+              required = ("run_id", "purpose", "batch", "anchor_id", "white_engine",
+                          "black_engine", "engine_sha256", "opening_suite_sha256",
+                          "tc_moves", "tc_seconds", "shard_indices")
+              missing_keys = [k for k in required if k not in ent]
+              if missing_keys:
+                  fail(f"evidence-request entry missing required keys: {missing_keys} "
+                       f"(entry keys present: {sorted(ent)})")
+              if not isinstance(ent["shard_indices"], list) or not ent["shard_indices"] \
+                      or not all(isinstance(i, int) for i in ent["shard_indices"]):
+                  fail(f"run {ent['run_id']}: shard_indices must be a non-empty list of ints")
+              if not isinstance(ent["tc_moves"], int) or not isinstance(ent["tc_seconds"], (int, float)):
+                  fail(f"run {ent['run_id']}: tc_moves/tc_seconds must be numeric")
+              if "evidence_out" not in ent and "evidence_purpose" not in ent:
+                  fail(f"run {ent['run_id']}: entry needs evidence_out or evidence_purpose")
               run_id = str(ent["run_id"])
-              # Fail closed: only completed, successful runs have usable shards.
-              r = subprocess.run(
+              # Fail closed on unusable shards: the run must be completed and EVERY
+              # shard job successful. The run-level conclusion is deliberately not
+              # required to be success: the in-run aggregate job fails on the
+              # registered overwrite refusal when the B-suite run shares its label
+              # with an already-committed A-suite evidence directory (the B-suite
+              # evidence lands through THIS bridge instead), and the strict
+              # aggregator below re-verifies identity and completeness fail-closed
+              # on the raw shard artifacts either way.
+              # Job listings are paginated: wedged runs accumulate 100+ retry
+              # entries and a single ?per_page=100 page can hide the shard jobs
+              # entirely (CodeRabbit review 2026-11-27). Fetch every page.
+              jobs = []
+              page = 1
+              while True:
+                  r = subprocess.run(
+                      ["gh", "api",
+                       f"repos/{os.environ.get('GITHUB_REPOSITORY', 'coderunknow/FlawLessChess')}"
+                       f"/actions/runs/{run_id}/jobs?per_page=100&page={page}"],
+                      capture_output=True, text=True)
+                  chunk = (json.loads(r.stdout or "{}") or {}).get("jobs") or []
+                  jobs.extend(chunk)
+                  if len(chunk) < 100:
+                      break
+                  page += 1
+              r2 = subprocess.run(
                   ["gh", "run", "view", run_id, "--json", "conclusion,status"],
                   capture_output=True, text=True)
-              info = json.loads(r.stdout or "{}")
-              if info.get("status") != "completed" or info.get("conclusion") != "success":
-                  sys.exit(f"run {run_id} not completed/successfully: {info}")
+              info = json.loads(r2.stdout or "{}")
+              if info.get("status") != "completed":
+                  fail(f"run {run_id} not completed: {info}")
+              # Identify shard jobs by their exact registered names
+              # ({purpose}-{batch}-{anchor_id}-shard{index}). Substring matching
+              # mislabeled any job whose name merely contained "-shard", and a
+              # count-only check could pass while checking the wrong jobs
+              # (CodeRabbit review 2026-11-27).
+              wanted = {
+                  f"{ent['purpose']}-{ent['batch']}-{ent['anchor_id']}-shard{i}": i
+                  for i in ent["shard_indices"]
+              }
+              by_name = {}
+              for j in jobs:
+                  name = j.get("name") or ""
+                  if name in wanted:
+                      by_name.setdefault(name, []).append(j)
+              missing = [n for n in wanted if n not in by_name]
+              if missing:
+                  fail(f"run {run_id}: shard jobs missing: {missing[:5]}")
+              bad = []
+              for name in wanted:
+                  attempts = sorted(by_name[name], key=lambda j: j.get("started_at") or "")
+                  if attempts[-1].get("conclusion") != "success":
+                      bad.append((name, attempts[-1].get("conclusion")))
+              if bad:
+                  fail(f"run {run_id}: shard jobs not all successful: {bad[:5]}")
               dl = f"/tmp/bridge-{run_id}"
-              subprocess.run(["gh", "run", "download", run_id, "-D", dl], check=True)
-              out = f"benches/evidence/{ent['evidence_purpose']}/{ent['anchor_id']}"
+              rdl = subprocess.run(["gh", "run", "download", run_id, "-D", dl],
+                                   capture_output=True, text=True)
+              if rdl.returncode != 0:
+                  fail(f"run {run_id}: artifact download failed rc={rdl.returncode}: "
+                       f"{(rdl.stderr or rdl.stdout or '')[-800:]}")
+              # Attempt-specific completed-shard collection: a cancelled or aborted
+              # shard leg uploads a partial artifact (meta.json completion_status
+              # != completed). Those must never enter aggregation; only fully
+              # completed shard artifacts are collected, and the expected count
+              # is checked against the collected set (fail closed).
+              dl_complete = f"/tmp/bridge-{run_id}-complete"
+              r3 = subprocess.run(
+                  [sys.executable, "scripts/collect_completed_shards.py",
+                   "--source", dl, "--out", dl_complete],
+                  capture_output=True, text=True)
+              n_complete = (r3.stdout or "").strip().splitlines()[-1] if r3.stdout else "0"
+              if r3.returncode != 0:
+                  fail(f"collect_completed_shards failed for run {run_id}: {r3.stderr[-500:]}")
+              want = len(ent["shard_indices"])
+              if int(n_complete) != want:
+                  # Diagnostic dump: classify every downloaded artifact so the
+                  # mismatch is readable from annotations alone (which artifacts
+                  # exist, and each meta.json completion_status/shard_id/games).
+                  detail = []
+                  for root, _dirs, files in os.walk(dl):
+                      if "meta.json" not in files:
+                          continue
+                      try:
+                          m = json.load(open(os.path.join(root, "meta.json")))
+                      except (OSError, ValueError) as exc:
+                          detail.append(f"{root}: unreadable meta ({exc})")
+                          continue
+                      ngames = None
+                      gj = os.path.join(root, "games.jsonl")
+                      if os.path.isfile(gj):
+                          with open(gj, "rb") as gf:
+                              ngames = sum(1 for _ in gf)
+                      detail.append(
+                          f"{os.path.basename(root)}: shard_id={m.get('shard_id')!r} "
+                          f"status={m.get('completion_status')!r} games={ngames}")
+                  fail(f"run {run_id}: {n_complete} completed shard artifacts, entry expects {want}; "
+                       f"downloaded artifact classification: {'; '.join(detail) or 'none'}")
+              dl = dl_complete
+              # evidence_out (schema-1 optional) pins the exact output directory,
+              # e.g. a confirmatory per-run dir. Without it the legacy screening
+              # layout benches/evidence/{evidence_purpose}/{anchor_id} applies.
+              out = ent.get("evidence_out") or f"benches/evidence/{ent['evidence_purpose']}/{ent['anchor_id']}"
+              # Same rule as scripts/validate_evidence_request.py:evidence_out_is_contained.
+              # Kept in step by scripts/test_evidence_request.py (both must agree).
+              segs = out.split("/") if isinstance(out, str) else []
+              contained = (isinstance(out, str) and bool(out) and "\\" not in out
+                           and not out.startswith("/")
+                           and all(s not in ("", ".", "..") for s in segs)
+                           and segs[0] == "benches" and out.startswith("benches/evidence/")
+                           and len(segs) > 2)
+              if not contained:
+                  fail(f"evidence_out must live under benches/evidence/: {out!r}")
               os.makedirs(out, exist_ok=True)
               cmd = [
                   sys.executable, "scripts/aggregate_shards.py",
@@ -94,12 +257,14 @@ jobs:
                   "--expected-shards", str(len(ent["shard_indices"])),
                   "--out", f"{out}/games.jsonl",
                   "--manifest", f"{out}/manifest.json",
+                  "--calibration", "benches/rating-calibration-record.json",
               ]
               print("invoking:", " ".join(cmd), flush=True)
-              rc = subprocess.call(cmd)
+              rag = subprocess.run(cmd, capture_output=True, text=True)
+              rc = rag.returncode
               if rc != 0:
-                  print(f"::error::aggregate failed for run {run_id} (fail closed)")
-                  sys.exit(rc)
+                  tail = ((rag.stdout or "") + "\n" + (rag.stderr or "")).strip()[-1200:]
+                  fail(f"aggregate_shards rc={rc} for run {run_id}; aggregator output tail: {tail}")
               print(f"collected run {run_id} -> {out}")
           PY
 

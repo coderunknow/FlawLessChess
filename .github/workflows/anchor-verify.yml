@@ -10,8 +10,20 @@
 # Fail-closed: any build failure, UCI-id mismatch, bench-signature mismatch, or SF10
 # node-count mismatch fails the job. Evidence leaves the runner via check-run
 # annotations (the sandbox cannot read artifacts) and artifacts (durable record).
+#
+# concurrency-policy: medium-integration
+# Scheduling only (docs/WORKFLOW_CONCURRENCY.md): anchor builds are medium-cost
+# compile workloads; they serialize with the engine-probe family on a shared
+# queue with retained pending runs, and the build matrix caps at 4 concurrent
+# jobs so this family cannot crowd out benchmark or CI work. Nothing is
+# cancelled; builds, hashes and verification semantics are unchanged.
 
 name: anchor-verify
+
+concurrency:
+  group: flawlesschess-medium-integration-queue
+  queue: max
+  cancel-in-progress: false
 
 on:
   workflow_dispatch:
@@ -28,11 +40,88 @@ permissions:
   contents: read
 
 jobs:
+  gate:
+    name: Deliberate-verify gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read  # the gate reads this workflow's run history to diff the PR update
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # The deliberate-verify gate diffs HEAD~1..HEAD; a depth-1 clone cannot resolve it,
+          # the diff would read as `unknown`, and every docs push would rebuild all anchors.
+          fetch-depth: 0
+      - id: gate
+        name: The PR update must touch code or anchor inputs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          # pull_request paths filters match the WHOLE PR diff, so on a long-lived PR
+          # every docs/marker push re-fires all 13 build/verify jobs unchanged. But the
+          # opposite shortcut — "only the TOP commit counts" — let a code commit hide
+          # behind a docs-only top commit and skip verification entirely (review finding
+          # 2026-12-02: inspect the full PR update). The change set of THIS update is
+          # therefore the diff from the previous anchor-verify head on this branch (the
+          # previous event's head) to the new head; on an initial event the update is the
+          # whole PR = merge base..head. The previous head is the newest run CREATED
+          # BEFORE this run — a later queued docs-only run must never become an earlier
+          # code run's diff base (review 2026-12-05); the selection and the touched-file
+          # classification live in scripts/deliberate_verify_gate.py where they are
+          # unit-tested. Code, Cargo, anchor scripts/pool, or workflow changes run; a
+          # genuinely docs/marker-only update still skips.
+          run=true
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            runs_json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/anchor-verify.yml/runs?per_page=50" 2>/dev/null || true)
+            created_at=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}" --jq .created_at 2>/dev/null || true)
+            prev=""
+            if [ -n "$runs_json" ] && [ -n "$created_at" ]; then
+              printf '%s' "$runs_json" > "$RUNNER_TEMP/anchor-verify-runs.json"
+              prev=$(python3 scripts/deliberate_verify_gate.py select-prev \
+                --runs-file "$RUNNER_TEMP/anchor-verify-runs.json" \
+                --run-id "$RUN_ID" --created-at "$created_at" \
+                --head-branch "$HEAD_BRANCH" --head-sha "$HEAD_SHA")
+            fi
+            range=""
+            if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
+              range="$prev..$HEAD_SHA"
+            else
+              mb=$(git merge-base "$BASE_SHA" "$HEAD_SHA" 2>/dev/null || true)
+              if [ -n "$mb" ]; then
+                range="$mb..$HEAD_SHA"
+              fi
+            fi
+            if [ -z "$range" ]; then
+              run=true
+            else
+              touched=$(git diff --name-only "$range" 2>/dev/null || echo unknown)
+              echo "deliberate-verify gate: update range $range touches: $touched"
+              run=$(printf '%s\n' "$touched" | python3 scripts/deliberate_verify_gate.py requires-verification)
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "deliberate-verify gate: run=$run"
+
   build-anchor:
     name: build-${{ matrix.anchor }}
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      # Medium-integration budget (docs/WORKFLOW_CONCURRENCY.md): anchor builds
+      # are full engine compiles — cap the matrix at 4 concurrent jobs. All
+      # registered anchors still build; only scheduling is bounded.
+      max-parallel: 4
       matrix:
         anchor:
           # Frozen pool anchors (see benches/anchor-pool.json). Raven 0.50-0.90 legs
@@ -65,30 +154,38 @@ jobs:
             free -h | head -2
             gcc --version | head -1
             g++ --version | head -1
-            rustc --version || true
-            cargo --version || true
+            rustc --version
+            cargo --version
           } | tee /tmp/toolchain.txt
 
       - name: Build and verify ${{ matrix.anchor }}
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # The anchor key reaches a shell argument and several paths. It is a
+          # static matrix literal today, but it is passed to the shell through
+          # this environment variable only — never interpolated into a `run:`
+          # body — so a future matrix change cannot become a command.
+          ANCHOR_KEY: ${{ matrix.anchor }}
         run: |
           set +e
-          bash scripts/anchor_build.sh "${{ matrix.anchor }}" /tmp/anchor > /tmp/anchor.json 2> /tmp/anchor.err
+          case "$ANCHOR_KEY" in
+            ''|*[!A-Za-z0-9._-]*) echo "::error::invalid anchor key" >&2; exit 1 ;;
+          esac
+          bash scripts/anchor_build.sh "$ANCHOR_KEY" /tmp/anchor > /tmp/anchor.json 2> /tmp/anchor.err
           RC=$?
           {
-            echo "=== anchor-verify ${{ matrix.anchor }} rc=$RC ($(date -u +%Y-%m-%dT%H:%M:%SZ)) ==="
+            echo "=== anchor-verify $ANCHOR_KEY rc=$RC ($(date -u +%Y-%m-%dT%H:%M:%SZ)) ==="
             echo "--- stdout:"
             cat /tmp/anchor.json
             echo "--- stderr:"
             cat /tmp/anchor.err
             echo "--- src dir:"
-            ls -la /tmp/anchor/${{ matrix.anchor }}.src 2>/dev/null | head -12
+            ls -la "/tmp/anchor/$ANCHOR_KEY.src" 2>/dev/null | head -12
             echo "--- toolchain:"
             cat /tmp/toolchain.txt
             echo "--- build log tail:"
-            tail -3 /tmp/anchor/${{ matrix.anchor }}.build.log 2>/dev/null
+            tail -3 "/tmp/anchor/$ANCHOR_KEY.build.log" 2>/dev/null
           } > /tmp/annotation.txt
           python3 - <<'PY'
           text = open("/tmp/annotation.txt").read()
@@ -100,12 +197,12 @@ jobs:
           if [ "$RC" -ne 0 ]; then echo "::error::anchor_build.sh failed rc=$RC"; exit "$RC"; fi
           # License presence is a hard requirement (fail closed).
           shopt -s nullglob
-          lic=(/tmp/anchor/${{ matrix.anchor }}.src/LICENSE* /tmp/anchor/${{ matrix.anchor }}.src/COPYING* /tmp/anchor/${{ matrix.anchor }}.src/Copying* /tmp/anchor/${{ matrix.anchor }}.src/license*)
+          lic=("/tmp/anchor/$ANCHOR_KEY.src"/LICENSE* "/tmp/anchor/$ANCHOR_KEY.src"/COPYING* "/tmp/anchor/$ANCHOR_KEY.src"/Copying* "/tmp/anchor/$ANCHOR_KEY.src"/license*)
           [ ${#lic[@]} -gt 0 ] || { echo "::error::no LICENSE file in anchor source"; exit 6; }
           shopt -u nullglob
           # Stable path for the built binary (used by the artifact upload).
           python3 -c "import json,sys; print(json.load(open('/tmp/anchor.json'))['binary'])" > /tmp/binpath
-          cp "/tmp/anchor/${{ matrix.anchor }}.src/$(cat /tmp/binpath)" /tmp/anchor-binary
+          cp "/tmp/anchor/$ANCHOR_KEY.src/$(cat /tmp/binpath)" /tmp/anchor-binary
 
       - name: Upload evidence
         uses: actions/upload-artifact@v4
@@ -120,6 +217,8 @@ jobs:
 
   verify-flawless:
     name: verify-flawless
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -151,7 +250,33 @@ jobs:
           echo "$OUT" | tail -4
           SIG=$(echo "$OUT" | grep -oE "signature[ =:]+[0-9a-f]{16}" | grep -oE "[0-9a-f]{16}" | tail -1)
           echo "signature=$SIG"
-          [ "$SIG" = "141943aa23b3fc68" ] || { echo "::error::bench signature mismatch: got $SIG want 141943aa23b3fc68"; exit 7; }
+          # The expected signature tracks the search/evaluation of the checked-out source. Any
+          # change of either changes it and must update this constant in the same commit.
+          # ENGINE-3 (the in-flight campaign's frozen engine, binary 733de4e5...) carried the
+          # pinned-baseline signature 141943aa23b3fc68. The bounded check-extension fix
+          # (7ba0576 + a33065e) intentionally changes the search, so ENGINE-4's identity is
+          # 849a85bf7e8e1eba. ENGINE-5 = cb7242c + benches/diagnostics/queen-trap-fix-v7.patch
+          # (bounded quiet-queen-threat qsearch + flag-misalignment fix + pawn-geometry fix +
+          # SF-grounded needle contract + eval a1-sentinel fix; PREREGISTRATION 2026-11-29
+          # ENGINE-5 amendment): identity f888ca99ca4ddd00.
+          # ENGINE-6 (PREREGISTRATION 2026-11-30, regression-attribution amendment) = ENGINE-5
+          # tree + pawn-structure free-path refinement + fortress corridor clamp + positional
+          # progress ordering + bounded HTN root ordering (all feature-switched/ablatable),
+          # identity f3861daae6a2f867. The check-extension budget stays 3 (budgets 1 and 2
+          # break the registered F-64 proof).
+          # ENGINE-7 (2026-11-30, strength-gate candidate M) = ENGINE-6 tree with the
+          # post-98e5cd9 module terms (pawn_structure, fortress, progress, htn, king_safety)
+          # shipped OPT-IN (FLAWLESS_MODULES=all|list; unset = off — REGRESSION_INVESTIGATION
+          # 2026-11-30 §6 attribution evidence). Per the identity rule, ENGINE-5/ENGINE-6-era
+          # hosted sets stay valid records of their own engine and are diagnostic-only for
+          # ENGINE-7 strength claims.
+          # ENGINE-8 (PREREGISTRATION 2026-12-02 ENGINE-8 amendment) = ENGINE-7 tree + quiescence
+          # queen-flight legal-flight gate + outpost enemy-blocker fix + disjoint move-ordering
+          # bands. Identity cb367fdefc74746e, read from the hosted anchor-verify build of the
+          # ENGINE-8 source (run 46840312359, head a2e9f3f). ENGINE-7 (4ba9e3cc338dcba7) stays
+          # the identity of its own records.
+          WANT_SIG="cb367fdefc74746e"
+          [ "$SIG" = "$WANT_SIG" ] || { echo "::error::bench signature mismatch: got $SIG want $WANT_SIG"; exit 7; }
           SHA=$(sha256sum "./$BIN" | cut -d' ' -f1)
           echo "binary_sha256=$SHA"
           {
@@ -179,6 +304,8 @@ jobs:
 
   sf10-calibration:
     name: sf10-calibration
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -232,6 +359,8 @@ jobs:
               echo "run$i: nodes=$NODES total_time=$MS"
             fi
             [ "$NODES" = "$REF_NODES" ] || { echo "::error::SF10 bench node count mismatch: '$NODES' != $REF_NODES"; echo "$OUT" | tail -6; exit 9; }
+            # A missing timing must fail the calibration, not produce an empty median.
+            case "$MS" in ''|*[!0-9.]*) echo "::error::SF10 bench timing unavailable"; echo "$OUT" | tail -6; exit 9 ;; esac
             TIMES="$TIMES $MS"
           done
           MEDIAN=$(python3 -c "xs=sorted(float(x) for x in '$TIMES'.split()); print(xs[len(xs)//2])")

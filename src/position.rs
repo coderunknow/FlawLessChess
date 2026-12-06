@@ -521,10 +521,7 @@ impl Position {
             return true;
         }
         let orth = attack::rook_attacks(sq, occ);
-        if (rooks | queens) & orth != 0 {
-            return true;
-        }
-        false
+        (rooks | queens) & orth != 0
     }
 
     // ---------------- make / unmake ----------------

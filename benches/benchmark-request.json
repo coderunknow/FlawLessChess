@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "profile": "quick",
+  "seed": 20261206,
+  "revision": 7,
+  "requested_by": "PR #10 mandate (arena/3661c211-flawlesschess), advisory quick benchmark",
+  "purpose": "Advisory, diagnostic sanity read of the default ENGINE-8 identity (cb367fdefc74746e, FLAWLESS_MODULES unset) against the pinned baseline 6ab5b3349264c6c0a740c433ce454f8e1fed698a, on the quick profile (20 paired openings, 40 real UCI games).",
+  "note": "Pre-registered in PREREGISTRATION.md (2026-12-02 advisory quick relative benchmark entry) before this marker was pushed. Seed 20261206 is unused in the repository. Not a release gate, not a strength claim, not a tuning input.",
+  "opening_suites": [
+    "benches/openings-20.txt"
+  ],
+  "variants": [
+    {
+      "name": "full",
+      "ablate": "",
+      "modules": ""
+    }
+  ],
+  "revision_note": "Revision 7 (seed 20261206, quick profile) supersedes revision 6 for the ENGINE-8 identity. Revision 6 measured the earlier PR #6 head (seeds 20261201-03, extended profile) and its record is retained unchanged.",
+  "interpretation": "Quick profile: a fixed-movetime regression screen, 40 games. Not an official rating, not an absolute rating, not a strength claim. Expected INCONCLUSIVE at this sample size; the outcome is recorded as is.",
+  "evidence": "github.com/coderunknow/FlawLessChess/actions/workflows/relative-benchmark.yml"
+}

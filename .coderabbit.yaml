@@ -1,0 +1,21 @@
+# CodeRabbit review scope for this repository.
+#
+# CodeRabbit skips a review when the diff has more than 100 files
+# ("Review skipped: 310 files exceed the limit of 100", PR #10, 2026-12-02).
+# PR #10 changes 382 files, of which 284 are benchmark data (raw evidence,
+# diagnostics, gate records, JSON study outputs) and Markdown records.
+# These paths are excluded from AUTOMATED review only. They stay in the
+# repository, in CI and in every local check. Excluding them lowers the
+# reviewable diff to 98 files, under the limit.
+#
+# Not excluded: src/, tests/, scripts/, .github/workflows/, and root files.
+# Those are the code paths a reviewer must check.
+#
+# Excluded from review, not from history: benches/** and **/*.md.
+# A separate human or tool review of the documentation is still required
+# before a merge decision that depends on its claims.
+language: en-US
+reviews:
+  path_filters:
+    - "!benches/**"
+    - "!**/*.md"

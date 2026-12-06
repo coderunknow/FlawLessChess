@@ -1,0 +1,14 @@
+# Serial-vs-parallel validation study
+
+## serial-clock: 8 games, busy_cores=1.005, wall=3465.2s, nps_med={'flawless': 851500, 'topple': 3006000}, score_flawless=2.5
+## parallel-clock: 8 games, busy_cores=3.578, wall=841.3s, nps_med={'flawless': 459000, 'topple': 1956000.0}, score_flawless=2.0
+## serial-movetime: 12 games, busy_cores=0.967, wall=575.4s, nps_med={'flawless': 892550.0, 'topple': 2706000}, score_flawless=1.5
+## parallel-movetime: 12 games, busy_cores=3.123, wall=119.6s, nps_med={'flawless': 430500, 'topple': 1746000}, score_flawless=1.0
+
+### gates/clock: G1=True (par 3.578 cores) G2=False (ratios {'flawless': 0.539, 'topple': 0.6507})
+G3 pair deltas: [{"i": 0, "pair": "AB", "opening": "Ruy Lopez Morphy", "serial": 1.0, "parallel": 0.0, "delta": -1.0}, {"i": 1, "pair": "BA", "opening": "Ruy Lopez Morphy", "serial": 1.0, "parallel": 0.5, "delta": -0.5}, {"i": 2, "pair": "AB", "opening": "Ruy Lopez Berlin", "serial": 0.0, "parallel": 0.0, "delta": 0.0}, {"i": 3, "pair": "BA", "opening": "Ruy Lopez Berlin", "serial": 0.0, "parallel": 0.0, "delta": 0.0}, {"i": 4, "pair": "AB", "opening": "Italian Game", "serial": 0.0, "parallel": 0.5, "delta": 0.5}, {"i": 5, "pair": "BA", "opening": "Italian Game", "serial": 0.0, "parallel": 0.0, "delta": 0.0}, {"i": 6, "pair": "AB", "opening": "Italian Two Knights", "serial": 0.0, "parallel": 0.0, "delta": 0.0}, {"i": 7, "pair": "BA", "opening": "Italian Two Knights", "serial": 0.5, "parallel": 1.0, "delta": 0.5}]
+
+### gates/movetime: G1=True (par 3.123 cores) G2=False (ratios {'flawless': 0.4823, 'topple': 0.6452})
+G3 pair deltas: [{"i": 0, "pair": "AB", "opening": "Ruy Lopez Morphy", "serial": 0.0, "parallel": 0.0, "delta": 0.0}, {"i": 1, "pair": "BA", "opening": "Ruy Lopez Morphy", "serial": 0.0, "parallel": 0.0, "delta": 0.0}, {"i": 2, "pair": "AB", "opening": "Ruy Lopez Berlin", "serial": 0.5, "parallel": 0.5, "delta": 0.0}, {"i": 3, "pair": "BA", "opening": "Ruy Lopez Berlin", "serial": 0.0, "parallel": 0.0, "delta": 0.0}, {"i": 4, "pair": "AB", "opening": "Italian Game", "serial": 0.0, "parallel": 0.0, "delta": 0.0}, {"i": 5, "pair": "BA", "opening": "Italian Game", "serial": 0.0, "parallel": 0.0, "delta": 0.0}, {"i": 6, "pair": "AB", "opening": "Italian Two Knights", "serial": 0.0, "parallel": 0.0, "delta": 0.0}, {"i": 7, "pair": "BA", "opening": "Italian Two Knights", "serial": 0.0, "parallel": 0.0, "delta": 0.0}, {"i": 8, "pair": "AB", "opening": "Scotch Game", "serial": 0.0, "parallel": 0.0, "delta": 0.0}, {"i": 9, "pair": "BA", "opening": "Scotch Game", "serial": 0.0, "parallel": 0.0, "delta": 0.0}, {"i": 10, "pair": "AB", "opening": "Petroff Defence", "serial": 1.0, "parallel": 0.5, "delta": -0.5}, {"i": 11, "pair": "BA", "opening": "Petroff Defence", "serial": 0.0, "parallel": 0.0, "delta": 0.0}]
+
+**VERDICT: gates G1/G2 FAIL in both modes.** G3 tables are descriptive (small n).

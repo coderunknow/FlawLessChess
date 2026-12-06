@@ -1,0 +1,11 @@
+{
+    "label": "patched-queen-trap-v14",
+    "depths": [
+        8,
+        10,
+        12,
+        14
+    ],
+    "patch": "benches/diagnostics/queen-trap-fix-v7.patch",
+    "description": "ENGINE-5 candidate patch v7 (probe v14 — supersedes v13/run 46282411243 before it started; the v6 tree it would confirm differs from the final landing tree by one eval edge fix). v7 = v6 + eval.rs a1-sentinel fix: the space term gated the king's attack squares on `king_sq != 0`, silently dropping a king on a1 (square index 0) — fixed with a found-flag + regression test `eval::tests::space_counts_the_king_on_a1` (kings-only a1/a8 FEN, net space must be 0; the sentinel gave -1). Needle outcomes unaffected (no needle FEN has a king on a1; worst-case score shift 2cp). v6 content unchanged: bounded quiet-queen-threat qsearch, order_and_score flag-misalignment fix, pawn-geometry fix, SF-grounded two-sided needle contract (benches/diagnostics/needle-adjudication-2026-11-29.md). Local: 71/71 on a fresh cb7242c tree with git apply clean. Probe v13 (46282411243, v6) remains valid diagnostic evidence. Probes diagnostic only."
+}

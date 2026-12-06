@@ -10,7 +10,8 @@
 #     control evidence directory: frozen binary hashes, opening-suite hash,
 #     merged_sha256 vs the committed bytes, game-record integrity, counted
 #     totals >= the plan minimum (fail closed on ANY mismatch)
-#   * >= 3 eligible anchors; exactly 100 counted games per anchor per batch, from 50 opening clusters
+#   * >= 3 eligible anchors; the registered counted games per anchor per batch
+#     (benches/gate-plan.json: currently 240 = 60 opening clusters x 4)
 #   * Batch A, Batch B and the combined estimate all have two-sided 95%
 #     calibrated CI lower bounds STRICTLY > 2,000 (unrounded)
 #   * both null controls pass their registered thresholds
@@ -25,29 +26,22 @@
 
 name: rating-gate
 
+# concurrency-policy: light-utility
+# Scheduling only (docs/WORKFLOW_CONCURRENCY.md): the gate is a single short
+# computation over committed evidence; a private retained queue stops the runs
+# triggered by each rating-run completion from stacking. Not in the heavy or
+# medium benchmark queues — the gate never waits behind campaigns.
+
+concurrency:
+  group: flawlesschess-light-rating-gate
+  queue: max
+  cancel-in-progress: false
+
 on:
   workflow_dispatch:
   workflow_run:
     workflows: ["rating-run"]
     types: [completed]
-  pull_request:
-    paths:
-      - ".github/workflows/rating-gate.yml"
-      - "benches/evidence/**"
-      - "benches/gate-plan.json"
-      - "benches/anchor-pool.json"
-      - "scripts/rating_estimator.py"
-      - "scripts/verify_evidence.py"
-      - "scripts/aggregate_shards.py"
-      - "scripts/reduced_sample.py"
-      - "scripts/make_gate_plan.py"
-      - "scripts/merge_batch_runs.py"
-      - "scripts/try_merge_confirmatory.py"
-      - "scripts/make_batch_dispatch.py"
-      - "scripts/verify_opening_subsets.py"
-      - "benches/rating-openings-100-batchA.txt"
-      - "benches/rating-openings-100-batchB.txt"
-      - "benches/rating-100-power-assessment.json"
 
 permissions:
   contents: read
@@ -75,7 +69,8 @@ jobs:
 
       # Independent recomputation from raw evidence. Exits non-zero unless all
       # three lower CI bounds (A, B, combined) are strictly > 2000, every anchor
-      # is within the saturation limit with exactly 100 counted games per anchor/batch and 50 opening clusters, and
+      # is within the saturation limit with the registered per-anchor counted
+      # games and opening clusters (240/60x4 per benches/gate-plan.json), and
       # both null controls pass.
       - name: rating estimator gate (independent recomputation, fail closed)
         run: |

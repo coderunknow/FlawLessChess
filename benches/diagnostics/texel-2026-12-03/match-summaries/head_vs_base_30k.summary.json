@@ -1,0 +1,18 @@
+{
+  "a": "/tmp/bin/head",
+  "b": "/tmp/bin/base",
+  "nodes": 30000,
+  "games": 100,
+  "wins_a": 43,
+  "draws": 16,
+  "losses_a": 41,
+  "forfeits": 0,
+  "stats": {
+    "pairs": 50,
+    "score": 0.51,
+    "se_score": 0.04283332671589985,
+    "elo": 6.949638427769096,
+    "elo_lo95": -51.76775505611304,
+    "elo_hi95": 66.07054040557128
+  }
+}

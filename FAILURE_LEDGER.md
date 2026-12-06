@@ -1498,3 +1498,181 @@ For future checks, retain raw logs at a tracked repository path or state `UNAVAI
   repository path UNAVAILABLE (evidence dir outside the repository during the run); untracked
   workspace copy retained at `audit-evidence/pr5-integration-c37d75e-final/` (48 files, summary +
   per-step logs). It is not presented as hosted CI or independent-review evidence.
+
+### Rating-gate failure on fbb3880 (46813698728) and e7d2092 (46816734532) — diagnosed 2026-12-02
+
+- Failing step: `Verify committed evidence against the preregistered plan (fail closed)`, which runs
+  `scripts/verify_evidence.py --plan benches/gate-plan.json --pool benches/anchor-pool.json`.
+- Reproduced locally: `verify_evidence: FAIL — batch-A/topple-0.2.1: missing benches/evidence/batchA/topple-0.2.1/games.jsonl`.
+- Committed evidence versus plan: 8 of 10 anchor-batch files are present at 240 counted games. Missing:
+  Batch A `topple-0.2.1` and Batch B `akimbo-0.1.1`. The controls are present.
+- Cause: the campaign is incomplete, not a code defect. Registered run 46813698761 (rating-run, `fbb3880`, shard 5,
+  slots 20–23) and other rating-runs are still pending in the queue. They are NOT cancelled and are NOT in
+  `benches/cancel-stale-runs.json`.
+- Consequence: the gate cannot pass until those shards finish and their evidence is committed. No threshold, seed or
+  sample size was changed.
+
+## 2026-12-02 — Local toolchain loss (mandate phase)
+
+- Symptom: `cargo: command not found`. `/home/user/.toolchain` and `target/` absent; `/tmp/logs` reset.
+- Cause: sandbox rebuilt; the toolchain was not persisted, and `static.rust-lang.org` is unreachable from the sandbox.
+- Attempted: PyPI `rustc-bin` 1.100.1 (no `librustc_driver`, cannot run), `rustc-bin` 1.100.0.post3 (same), npm
+  `rustc` 1.74 (a JS wrapper, not a compiler). None usable. No compile was run in this phase.
+- Consequence: no local compile, test, clippy, or bench evidence in this phase. Hosted CI is the verification path.
+
+## 2026-12-02 — Run-table regeneration against the wrong ref (mandate phase)
+
+- Symptom: CI `Python harness` failed `test_run_table.py` (STATUS.md note said `0c97771`, CI expected `fb52308`).
+- Cause: `scripts/refresh_run_table.py` hard-codes `BRANCH = "arena/247fe7df-flawlesschess"`. The local clone had no
+  `origin/arena/247fe7df-flawlesschess` ref, so `--write` fell back to `HEAD` and rewrote the note. CI resolves the
+  branch from fetched history and was correct.
+- Fix: restored the STATUS.md note from `be1dc55` (a forward commit; history not rewritten). Fetched the missing ref
+  locally before any further `--check`/`--write`. Rule: run the refresh tools only after
+  `git fetch origin +refs/heads/arena/247fe7df-flawlesschess:refs/remotes/origin/arena/247fe7df-flawlesschess`.
+
+## 2026-12-02 — Test-side errors caught by hosted CI (mandate phase)
+
+- Illegal test FEN: the rook on h2 checked the black king on h8, so `from_fen` rejected it. Fixed by moving the rook to g2.
+  Lesson: validate every test FEN with python-chess (`is_valid()`) before pushing; it is installed in the venv.
+- rustfmt: macro arguments over ~60 columns are broken onto separate lines. Four rounds were needed. Lesson: keep new
+  asserts that short, or lay them out vertically when the arguments exceed 60 columns.
+- Blocked job logs: the Actions log blob endpoint returns EOF from this sandbox. Failing test names were recovered from
+  `::error::` annotations written by the CI steps (fmt, and now tests).
+- Integration token: `workflow_dispatch` returns HTTP 403, so manual runs (relative benchmark, rating-gate) cannot be
+  started from here.
+
+## 2026-12-02 — Shard timeout above the hosted limit; replay residual risk; masked failures (PR #10 audit)
+
+- **600-minute shard timeout (review P2).** Hosted jobs are limited to 360 minutes. Four sequential counted games per
+  job could not fit, and observed 4-game sets were killed at 350 minutes (run 46686639799). Fix: `scripts/job_plan.py`
+  derives one counted game per job (worst case 246 min). Verified by `scripts/test_job_plan.py`.
+- **Residual risk: replay inside a job.** `--max-replays-per-game` defaults to 1, so a slot can run two attempts and
+  exceed one job. A killed job leaves `in_progress` metadata, which the collectors never accept. Its slot is then
+  missing and a recovery dispatch fills it, so exact-once evidence is preserved. The cost is wall-clock time. Counted
+  replays are rare in committed evidence (engine errors, illegal moves), so this is recorded, not optimised.
+- **Validation provenance (review P1).** The parallel verdict was read from the frozen target. Fix:
+  `scripts/parallel_policy.py`, evaluated in resolve from a pinned SHA-256, serial by default, confirmatory always
+  serial. Verified by `scripts/test_parallel_policy.py`.
+- **Masked failures removed.** `ci.yml` bench and evidence-staging steps carried `continue-on-error: true`, so a
+  crashing bench or staging failure passed silently. The ubuntu bench and staging now fail closed. The windows bench
+  stays informational by design, with an explicit `::warning::`. `match-parallel-validation.yml` evidence collection
+  used `cp ... || true`, so a failed copy was invisible. Copies are fatal now, and only absent outputs are tolerated
+  with a warning.
+- **Toolchain.** The Rust 1.99.0 toolchain installs from the documented `@toolchain-bin/*` npm tarballs (npm registry
+  reachable), using the installer and the documented chmod. The earlier "no working Rust compiler" note is outdated.
+
+- **Measured replay rate (addendum, 2026-12-02).** In the committed evidence, 22 of 7,335 attempts are replay attempts
+  (`replay_depth > 0`, about 0.3%), and 11 attempts record an engine error. The residual risk above is therefore rare.
+
+## 2026-12-02 addendum — defects found in the PR #10 final audit (append-only)
+
+Each entry records the defect, its detection, and its fix commit. None of them was discovered by hosted CI on the final head.
+
+- **Per-game job partition broke shard collection (found by reading the consumer).** The rating-run partition (`job_plan.py`)
+  puts one counted game in each job. The job's shard id ends in the matrix job number, but `collect_completed_shards.py`
+  took that trailing integer as the shard index. Per-game jobs would have been rejected as out of range or as duplicates.
+  Fixed in `4f9b5ac`: the declared `meta.json` shard_index is authoritative. Several jobs for one index are accepted only
+  with disjoint `selected_schedule_indices`. Negative control on the prior collector: "shard indices out of range: [2]".
+- **Single-read cancellation verification (review thread `l4Du`).** `cancel-stale-runs` read each cancelled run once,
+  right after a 202 response, so an accepted cancellation could fail the job. Fixed in `633057d`: bounded poll (180 s)
+  until `completed` with conclusion `cancelled`. It fails closed otherwise.
+- **Automated cancellation of two pending screen runs (incident, 2026-12-02 12:17Z).** My push `633057d` started
+  `cancel-stale-runs`, which runs on every push (`on: push`). Its screen-cleanup rule cancelled `46849719008`
+  (Relative strength benchmark, head `52f0ae1`) and `46839278949` (Relative strength benchmark, head `162ccd6`).
+  Neither was a campaign rating-run, the advisory run, or in `benches/cancel-stale-runs.json`. The advisory run
+  `46868510958` and the three campaign runs (`46839107259`, `46839278956`, `46849718798`) remained pending. The
+  cause was my failure to check that every push re-arms this workflow before pushing. From now on, every push is
+  followed by a run-state check. Nothing was changed in the workflow to hide this.
+- **Masking found by the workflow audit.** `ci.yml`: the Windows bench was `continue-on-error`, and a failing Windows
+  signature could not fail CI. Fixed in `7aec91a`, fail-closed on both OSes. `engine-probe.yml`: a failing `cargo test`
+  became a `::warning::`, and the job succeeded. Fixed in `349bc6a`. `relative-benchmark.yml`: two publish steps had
+  `continue-on-error`. Removed in `349bc6a`. Also removed: `|| true` in `anchor-verify`, `match-parallel-validation`,
+  `rating-run`, and cherry-pick cleanups. The SF10 calibration timing gained an explicit numeric check.
+- **Superseded policy.** The earlier text describing the Windows bench as "informational by design" (AGENTS_LOG,
+  FAILURE_LEDGER, MERGE_READINESS entries from 2026-12-02) is superseded by `7aec91a`. The earlier entries are kept as
+  history.
+- **Commit message correction.** The message of `633057d` says `cancel-stale-runs` is manual. That is wrong: the
+  workflow has `on: push`. The message is kept unchanged (no history rewrite). This addendum is the correction.
+- **Evidence-table correction.** The readiness record §4 claimed `A/akimbo` had shard 35 outstanding and `A/topple-0.2.1`
+  had shards 5 and 9 outstanding. The tree shows `A/akimbo` complete (240 slots) and `A/topple-0.2.1` short only in
+  shard 5. Corrected in `e2a543f`. The run `46686668405` partial (236 games) is not in PR #10's tree. It exists only on
+  the PR #6 head.
+
+- **Further findings after the first readiness pass (2026-12-02, append-only).**
+  - `cancel-stale-runs`, screen cleanup (`PRRT_kwDOVgPdlM6-mcEj`): `633057d` fixed the marker loop only. The screen-cleanup
+    path still read each cancelled run once, and a failed cancel request was only a warning, so the job succeeded. Fixed in
+    `3ce59e4`: both paths poll to a terminal state, and a failed cancel fails the job.
+  - `scripts/match.py` (`PRRT_kwDOVgPdlM6-mqpc`): `--nodes 0`, `--depth 0`, and negative `--movetime` were accepted. The
+    engine stops before searching, but the games were still counted, and a zero `--nodes` was labelled `movetime`. Fixed in
+    `d573cf7`: positive integers only, and an `is not None` label. The new test fails on the previous file (9/9 checks).
+- **Stale legacy head in the ledger (found at closure, 2026-12-02).** The PR #6 ledger analysed head `52f0ae1`. The PR closed
+  at `69319b0`, which adds the canonical A/topple-0.2.1 batch A evidence (240 games, run 46798906101). The ledger and the
+  readiness §4 were corrected by dated addenda. Nothing was imported into PR #10. The lesson: read the PR head at closure,
+  not an earlier snapshot.
+
+- **Mandate-phase addendum (2026-12-02, append-only; supersedes nothing above).**
+  - **Cancellation of `46849719008` and `46839278949` (cause UNCONFIRMED).** Both are `Relative strength benchmark` runs
+    with `event=pull_request`, heads `52f0ae1` and `162ccd6` (legacy PR heads), created 09:18Z and 08:13Z, and updated
+    (cancelled) at 12:17:14Z and 12:17:13Z. The only workflow run created in that window that could cancel them is
+    `cancel-stale-runs` run `46879525886` (`event=push`, head `633057d`, created 12:17:00Z, conclusion success). That
+    timing is a correlation, not a confirmation: the step logs of that run are unreadable from this sandbox
+    (`gh api .../jobs/<id>/logs` returns blob EOF), so its target list cannot be checked. I did not cancel either run
+    by hand. Treat the attribution to `cancel-stale-runs` as probable and unverified until a log is readable.
+  - **CodeRabbit did not review PR #10.** The manual trigger (`@coderabbitai full review`, comment `7346977941`, 13:30:02Z)
+    returned `Review skipped: 310 files exceed the limit of 100` (comment `7346980710`). No finding exists for any head.
+    The PR therefore has no independent automated review. Codex reports a usage limit and Qodo reports billing blocked.
+  - **Engine-probe default-to-pass (gating item a, fixed in `91d632e`).** The final failure step read
+    `${CARGO_TEST_RC:-0}`, so an unset result passed. The step now fails unless the value is an explicit `0`. A negative
+    control on the old line gave rc=0 for an unset value, which confirms the defect. The new step gives rc=1 for unset and
+    for 3, and rc=0 for 0. The test step records a failing `cargo test` and still commits output.
+  - **Mate oracle (no defect found).** Python-chess (1.11.2) checked the engine's mate claims. Completeness: every
+    position with a mate in one gets `score mate 1` at depth >= 2. Soundness: each `score mate k` and `score mate -k` was
+    checked by exhaustive search. Run at depths 3 and 4 over 134 and 164 positions (mate-rich FENs plus random
+    capture-biased walks): 0 failures. Negative controls on known mates and non-mates passed. The oracle script is in
+    `/tmp/fuzz/` and is not committed.
+  - **Open question answered: `go depth 4` stopping after depth 1 on a forced mate.** This is intended. `search.rs`
+    (iterative deepening, after the completed-iteration check) stops once the root score reaches `MATE_SCORE - 1`, a
+    mate in one, unless the search is `infinite`. Deeper iterations cannot improve on that score.
+  - **UCI limit boundaries (observed, NOT fixed, no defect shown).** `go nodes 0` and `go nodes -5` return
+    `info nodes 0` and a legal move (`b1a3`) without searching. `parse_time_ms` maps a negative value to 0 silently, with
+    no `info string` notice, unlike the other invalid values. Overflowing values saturate. None of these produces an
+    illegal move or a crash. Whether a zero node limit should refuse is a UCI-policy choice, not a chess defect. It is
+    recorded here so a later change has a reproducer.
+
+## 2026-12-02 — Addendum: defects found in review and fixed (`16aa542`)
+
+- `king_danger_probe.py` subtracted a White-POV referee score from a side-to-move engine score. Every Black-to-move
+  position had the error sign reversed. Fixed in `a1ed657`; regression test
+  `test_referee_errors_compare_like_with_like`. Any error figure in the 2026-12-01 report that depends on the referee
+  error is suspect and must not be quoted. The report keeps its original values.
+- `relative_benchmark.py` accepted an empty or missing baseline commit in pinned mode. Fixed in `acb6dc3`.
+- `cancel-stale-runs.yml` screen cleanup treated an unreadable or truncated pending list as success, and it could cancel
+  a manual dispatch with the same name. Fixed in `3bcc494`.
+
+## 2026-12-02 — Open: quiet mating replies in queen-flight quiescence (CodeRabbit Major, `src/search.rs` ~L1224)
+
+- Observed in the code: in queen-flight mode `stand_pat` is disabled, and the quiescence filter keeps only captures,
+  promotions, queen flights and quiet queen-threats. A quiet move that delivers mate is not kept unless it also attacks
+  a queen. Inside quiescence such a reply can be dropped.
+- Checked, default build, `go depth 6`: 8 of 8 candidate positions (side to move with an attacked queen, and a quiet
+  mate in one) return a mating move, each independently confirmed as mate by python-chess. So the defect did not
+  reproduce at the root on these positions. This does not prove quiescence is correct. It is not a test of the
+  quiescence path.
+- Bench signature `cb367fdefc74746e` (33,956,679 nodes) is unchanged at this head. Any change to quiescence move
+  selection changes the tree and therefore the ENGINE-8 identity.
+- Decision (documented deferral): not changed in this milestone. A fix needs either a new engine identity with its own
+  preregistration, or a dated addendum that records the deferral with the evidence above. The mandate requires one of
+  those explicitly. It is an open owner decision and the PR body states it as not resolved.
+
+## 2026-12-03 — Texel-B evaluation weights REJECTED (outcome fit does not transfer to play)
+
+- Candidate: per-term weights fitted on benches/evidence outcomes (variant B: material anchored, bounds [0,3], λ=0 by
+  game-grouped CV). Held-out outcome log-loss fell from 0.6339 to 0.5720 (Δ −0.0618, game-clustered CI [−0.0711, −0.0531]).
+- Play: fixed 30k nodes, 50 paired batch-A openings, vs default build. 26 W / 17 D / 57 L, score 34.5%, Elo −111 [−184, −47].
+  Significant regression. Summary: `benches/diagnostics/texel-2026-12-03/match-summaries/`.
+- Diagnostic (not a new candidate): restoring PST to 1.0 gives −81 [−151, −18]. PST accounts for only part of the loss.
+  The remaining loss, from mobility ×3, rook_file ×3, tempo ×2.1 and the material-relative scale, was not isolated.
+- Decision: rejected. The table stays in code as opt-in only (`FLAWLESS_EVAL_WEIGHTS=texel-b`); the default is identity.
+  Lower outcome log-loss is not evidence of a stronger engine on this corpus. See `docs/TEXEL_2026-12-03.md`.
+- Protocol faults recorded in the same document: even-ply sampling produced White-only positions (v1 fit invalid); the
+  λ grid was mis-scaled; fit labels were wrong for columns 3, 5 and 9 (values correct); four terms are identically zero.

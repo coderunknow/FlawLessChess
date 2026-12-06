@@ -1,0 +1,478 @@
+name: match-parallel-validation
+# concurrency-policy: medium-integration
+#
+# Controlled serial-vs-parallel validation study for scripts/match.py
+# (--parallel-games; operational amendment 2026-11-29). Plays the SAME binary
+# pair on the SAME frozen schedule twice on the SAME runner — arm S (serial,
+# --parallel-games 1) and arm P (parallel, --parallel-games N) — and measures
+# wall-clock, CPU utilization (cgroup cpu.stat), engine NPS (via scripts/uci_tee.py
+# side telemetry) and game results. DIAGNOSTIC ONLY: never evidence for a rating
+# gate; results are COMMITTED under
+# benches/diagnostics/match-parallel-validation/run-<id>/ (artifact downloads
+# are unreachable from the working sandbox — the engine-probe pattern).
+#
+# Modes (benches/diagnostics/match-parallel-validation-request.json):
+#   - study   (default): run the two-section study and commit its outputs.
+#   - salvage: set "artifact_import_run_id" — download ANOTHER run's
+#     match-parallel-validation artifact, re-run the committed analyzer on it
+#     (corrected analysis), and commit. Used to recover run data whose original
+#     workflow predates the commit step.
+#
+# Pre-registered acceptance (docs/MATCH_PARALLEL.md):
+#   G1 utilization: parallel-arm busy cores >= 3.0 (vCPUs actually used);
+#   G2 performance: per-engine median-NPS ratio P/S in [0.85, 1.15], fail-closed
+#      on missing telemetry;
+#   G3 results: per-(opening,pair) score deltas (color-aware) with exact
+#      discordance counts; divergence correlated with color = bias finding.
+# On any gate failure the confirmatory workflow stays/returns at serial
+# execution and the failure is reported before any evidence dispatch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tc:
+        description: "clock time control for the clock section (validation TC)"
+        default: "40/2"
+      clock_games:
+        description: "scheduled games per arm in the clock section (AB/BA paired)"
+        default: "8"
+      movetime_games:
+        description: "scheduled games per arm in the movetime section"
+        default: "16"
+      movetime_ms:
+        description: "movetime per move for the movetime section"
+        default: "300"
+      parallel_games:
+        description: "concurrent games in the parallel arm"
+        default: "4"
+      engine_ref:
+        description: "git ref of the engine source to build (same binary both arms)"
+        default: "cb7242cbb9a88a17e9c1a2b11437a507733e46eb"
+      artifact_import_run_id:
+        description: "salvage mode: run id whose study artifact to import and re-analyze"
+        default: ""
+  # Deliberate dispatch: this branch-only workflow cannot be workflow_dispatch'ed
+  # (GHA requires the file on the default branch), so the registered marker file
+  # is the dispatch trigger — the repo's established engine-probe pattern. The
+  # marker carries the study parameters and doubles as the registered record.
+  push:
+    paths:
+      - "benches/diagnostics/match-parallel-validation-request.json"
+
+permissions:
+  contents: write   # commit study outputs (engine-probe pattern; branch only)
+  actions: read     # salvage mode: download another run's artifact
+
+concurrency:
+  group: flawlesschess-medium-integration-queue
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Resolve study mode
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.r.outputs.mode }}
+      import_run_id: ${{ steps.r.outputs.import_run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The dispatch gate diffs HEAD~1..HEAD; it needs the parent commit.
+          fetch-depth: 0
+          persist-credentials: false
+      - id: r
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          IN_IMPORT: ${{ inputs.artifact_import_run_id }}
+        run: |
+          set -euo pipefail
+          mode=study
+          import_run_id="${IN_IMPORT}"
+          if [ "$EVENT_NAME" = "push" ] && [ -f benches/diagnostics/match-parallel-validation-request.json ]; then
+            import_run_id=$(python3 -c "import json;print(json.load(open('benches/diagnostics/match-parallel-validation-request.json')).get('artifact_import_run_id') or '')")
+          fi
+          # The imported run id is UNTRUSTED text: it arrives either as a
+          # workflow_dispatch input or as a value of the committed marker file.
+          # It is later used as a shell argument, as a directory name and inside
+          # a commit message, so it is validated HERE, fail closed, before it
+          # can reach any of them. A GitHub run id is decimal; nothing else is
+          # accepted. The value is passed on through an environment variable
+          # only — never interpolated into a `run:` body.
+          if [ -n "$import_run_id" ] && ! printf '%s' "$import_run_id" | grep -Eq '^[0-9]{1,20}$'; then
+            echo "::error::invalid artifact_import_run_id: expected 1..20 decimal digits" >&2
+            exit 2
+          fi
+          if [ -n "$import_run_id" ]; then mode=salvage; fi
+          # Deliberate-dispatch gate (same discipline as rating-run/evidence-bridge):
+          # a push-event paths filter matches the WHOLE PR diff, so without this
+          # check every unrelated docs/dispatch push re-runs whatever mode the
+          # marker last described. Only the TOP commit moving the marker is a
+          # dispatch. Fail OPEN on unusable git context (shallow push checkouts):
+          # a deliberate dispatch must always execute; the gate only suppresses
+          # when it can prove the top commit did not move the marker.
+          if [ "$EVENT_NAME" = "push" ]; then
+            touched=$(git diff --name-only HEAD~1 HEAD -- benches/diagnostics/match-parallel-validation-request.json 2>/dev/null || echo unknown)
+            if [ "$touched" != "unknown" ] && ! printf '%s' "$touched" | grep -q .; then
+              mode=none
+              echo "top commit does not move the marker — NOT a dispatch; skipping"
+            fi
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          printf 'import_run_id=%s\n' "$import_run_id" >> "$GITHUB_OUTPUT"
+          echo "resolved: mode=$mode import_run_id=$import_run_id"
+
+  study:
+    name: serial-vs-parallel study
+    needs: resolve
+    if: needs.resolve.outputs.mode == 'study'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout harness (branch head carries scripts/)
+        uses: actions/checkout@v4
+        with:
+          # The "Commit study outputs" step pushes to the branch; the default
+          # checkout must keep the Actions token for that push (revs 1-7 all
+          # died with exit 128 on a credential-less push).
+          persist-credentials: true
+
+      - name: Resolve study parameters (marker file wins over inputs)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          IN_TC: ${{ inputs.tc }}
+          IN_CLOCK_GAMES: ${{ inputs.clock_games }}
+          IN_MOVETIME_GAMES: ${{ inputs.movetime_games }}
+          IN_MOVETIME_MS: ${{ inputs.movetime_ms }}
+          IN_PAR: ${{ inputs.parallel_games }}
+          IN_ENGINE_REF: ${{ inputs.engine_ref }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee -a "$GITHUB_ENV"
+          import json, os
+          marker = "benches/diagnostics/match-parallel-validation-request.json"
+          p = {
+              "TC": os.environ.get("IN_TC") or "40/2",
+              "CLOCK_GAMES": os.environ.get("IN_CLOCK_GAMES") or "8",
+              "MOVETIME_GAMES": os.environ.get("IN_MOVETIME_GAMES") or "16",
+              "MOVETIME_MS": os.environ.get("IN_MOVETIME_MS") or "300",
+              "PAR": os.environ.get("IN_PAR") or "4",
+              "ENGINE_REF": os.environ.get("IN_ENGINE_REF") or "cb7242cbb9a88a17e9c1a2b11437a507733e46eb",
+          }
+          if os.environ.get("EVENT_NAME") == "push" and os.path.exists(marker):
+              m = json.load(open(marker))
+              for k_src, k_dst in (("tc", "TC"), ("clock_games", "CLOCK_GAMES"),
+                                   ("movetime_games", "MOVETIME_GAMES"),
+                                   ("movetime_ms", "MOVETIME_MS"),
+                                   ("parallel_games", "PAR"), ("engine_ref", "ENGINE_REF")):
+                  if k_src in m:
+                      p[k_dst] = str(m[k_src])
+              # stderr: stdout is teed into $GITHUB_ENV, and a `marker: {...}`
+              # line there would poison it (invalid NAME=value -> env parse
+              # failure or a bogus `marker:` value).
+              import sys
+              print("marker:", json.dumps(m), file=sys.stderr)
+          for k, v in p.items():
+              print(f"{k}={v}")
+          PY
+
+      - name: Checkout frozen engine source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.ENGINE_REF }}
+          path: engine-src
+          persist-credentials: false
+
+      - name: Build Flawless (identical binary both arms)
+        run: |
+          set -euo pipefail
+          cd engine-src
+          cargo build --release 2>&1 | tail -3
+          sha256sum target/release/flawless | tee /tmp/engine-binary-sha.txt
+
+      - name: Build and verify topple-0.2.1 anchor
+        run: |
+          set -euo pipefail
+          bash scripts/anchor_build.sh topple-0.2.1 /tmp/anchor > /tmp/anchor.json 2> /tmp/anchor.err || {
+            echo "::error::anchor_build.sh failed"; tail -20 /tmp/anchor.err; exit 1; }
+          # anchor_build.sh builds into $WORKDIR/<key>.src/<binary> (nested, e.g.
+          # topple-0.2.1.src/topple); the old `find /tmp/anchor -maxdepth 1` never saw
+          # it and the study died with "no anchor binary produced" (run 46269740125).
+          # Resolve the path exactly like rating-run.yml does: from the build JSON.
+          BIN="/tmp/anchor/topple-0.2.1.src/$(python3 -c "import json; print(json.load(open('/tmp/anchor.json'))['binary'])")"
+          [ -x "$BIN" ] || { echo "::error::no anchor binary produced at $BIN"; exit 1; }
+          echo "$BIN" > /tmp/anchor-bin.txt
+          sha256sum "$BIN" | tee /tmp/anchor-binary-sha.txt
+          # Verify the built binary against the frozen pool entry (the step's "verify").
+          POOL_SHA=$(python3 -c "import json; pool=json.load(open('benches/anchor-pool.json')); print([e['sha256'] for e in pool['engines'] if e['key']=='topple-0.2.1'][0])")
+          BUILT_SHA=$(cut -d' ' -f1 /tmp/anchor-binary-sha.txt)
+          if [ "$BUILT_SHA" != "$POOL_SHA" ]; then
+            echo "::error::anchor binary sha $BUILT_SHA != frozen pool sha $POOL_SHA"; exit 1
+          fi
+          echo "anchor binary verified against frozen pool: $BUILT_SHA"
+
+      - name: Record runner hardware and schedule identity
+        run: |
+          set -euo pipefail
+          {
+            echo "=== utc: $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
+            uname -a; lscpu | grep -E "Model name|^CPU\(s\)|Thread|MHz" | head -5
+            echo "nproc=$(nproc)"
+            echo "--- schedule (first 8 of batch A) ---"
+            head -8 benches/rating-openings-batchA.txt
+            sha256sum benches/rating-openings-batchA.txt
+          } | tee /tmp/study-hardware.txt
+          head -8 benches/rating-openings-batchA.txt > /tmp/study-openings.txt
+
+      - name: Install Python + python-chess (pinned)
+        run: python3 -m pip install --user chess==1.11.2
+
+      - name: Run study arms (clock + movetime)
+        # Parameters arrive as environment variables (TC, CLOCK_GAMES,
+        # MOVETIME_GAMES, MOVETIME_MS, PAR) resolved by the previous step.
+        run: |
+          set -euo pipefail
+          ENG=./engine-src/target/release/flawless
+          ANC=$(cat /tmp/anchor-bin.txt)
+          nproc_=$(nproc)
+
+          run_arm () {  # $1=arm-name $2=mode(clock|movetime) $3=extra match args...
+            local arm=$1 mode=$2; shift 2
+            mkdir -p "/tmp/study-$arm"
+            if [ "$mode" = clock ]; then
+              local tcopts=(--tc "$TC" --games "$CLOCK_GAMES")
+            else
+              local tcopts=(--movetime "$MOVETIME_MS" --games "$MOVETIME_GAMES")
+            fi
+            c0=$(awk '/usage_usec/ {print $2}' /sys/fs/cgroup/cpu.stat)
+            t0=$(date +%s.%N)
+            # Failure-transparent: capture the arm's rc and logs into the
+            # collected directory (a bare \`set -e\` abort hid the real error —
+            # run 46327386201 died with a bare exit 128 and no committed trace).
+            # /usr/bin/time is optional context only (max-RSS); the G1 CPU
+            # measurement is the cgroup read below, which is portable.
+            set +e
+            if [ -x /usr/bin/time ]; then
+              /usr/bin/time -v -o "/tmp/study-$arm/time-v.txt" -- \
+                python3 scripts/match.py \
+                  --white-cmd "python3 scripts/uci_tee.py --log /tmp/study-$arm/nps-white.log -- $ENG uci" \
+                  --black-cmd "python3 scripts/uci_tee.py --log /tmp/study-$arm/nps-black.log -- $ANC" \
+                  --white-name flawless --black-name topple-0.2.1 \
+                  "${tcopts[@]}" --repetitions 1 \
+                  --openings /tmp/study-openings.txt \
+                  --out "/tmp/study-$arm/out" "$@" \
+                  > "/tmp/study-$arm/match.out" 2> "/tmp/study-$arm/match.err"
+            else
+              echo "note: /usr/bin/time absent; RSS context skipped" > "/tmp/study-$arm/time-v.txt"
+              python3 scripts/match.py \
+                  --white-cmd "python3 scripts/uci_tee.py --log /tmp/study-$arm/nps-white.log -- $ENG uci" \
+                  --black-cmd "python3 scripts/uci_tee.py --log /tmp/study-$arm/nps-black.log -- $ANC" \
+                  --white-name flawless --black-name topple-0.2.1 \
+                  "${tcopts[@]}" --repetitions 1 \
+                  --openings /tmp/study-openings.txt \
+                  --out "/tmp/study-$arm/out" "$@" \
+                  > "/tmp/study-$arm/match.out" 2> "/tmp/study-$arm/match.err"
+            fi
+            rc=$?
+            set -e
+            echo "rc=$rc" > "/tmp/study-$arm/arm-rc.txt"
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::study arm $arm failed rc=$rc (match.err tail as annotations)"
+              tail -25 "/tmp/study-$arm/match.err" | sed 's/^/::error::match.err:/'
+              exit "$rc"
+            fi
+            t1=$(date +%s.%N)
+            c1=$(awk '/usage_usec/ {print $2}' /sys/fs/cgroup/cpu.stat)
+            python3 - "$arm" "$mode" "$c0" "$c1" "$t0" "$t1" <<'PY'
+          import json, sys
+          arm, mode, c0, c1, t0, t1 = sys.argv[1], sys.argv[2], *map(float, sys.argv[3:7])
+          wall = t1 - t0
+          busy = (c1 - c0) / 1e6
+          stats = {"arm": arm, "mode": mode, "wall_seconds": round(wall, 1),
+                   "cpu_seconds": round(busy, 1), "busy_cores_avg": round(busy / wall, 3)}
+          json.dump(stats, open(f"/tmp/study-{arm}/cpu-stats.json", "w"), indent=2)
+          print(f"[{arm}/{mode}] {stats}")
+          PY
+          }
+
+          run_arm serial-clock    clock    --parallel-games 1
+          run_arm parallel-clock  clock    --parallel-games "$PAR" --assume-engine-threads 1 --cpu-budget "$nproc_"
+          run_arm serial-movetime movetime --parallel-games 1
+          run_arm parallel-movetime movetime --parallel-games "$PAR" --assume-engine-threads 1 --cpu-budget "$nproc_"
+
+      - name: Analyze (committed analyzer; pre-registered gates)
+        run: |
+          set -uo pipefail
+          # The committed analyzer expects {root}/{arm}/out/... but run_arm writes
+          # /tmp/study-{arm}. Normalize the layout the analyzer reads (symlink the
+          # arm dirs at /tmp/<arm>) so the analysis CAN succeed and the walk in
+          # load_arm is exactly the producing dirs; absent arms still fail closed
+          # as "not present at /tmp/<arm>/out/summary.json".
+          for a in serial-clock parallel-clock serial-movetime parallel-movetime; do
+            ln -sfn "/tmp/study-$a" "/tmp/$a"
+          done
+          # Surface the analyzer's verdict even (especially) when it fails:
+          # annotations are the API-readable channel.
+          python3 scripts/analyze_match_parallel_study.py /tmp > /tmp/study-summary-run.txt 2>&1
+          rc=$?
+          cat /tmp/study-summary-run.txt
+          tail -15 /tmp/study-summary-run.txt | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | sed 's/^/::error::analysis: /'
+          python3 - <<'PY'
+          import json
+          try:
+              out = json.load(open("/tmp/analysis.json"))
+          except Exception as exc:
+              print(f"::error::analysis.json unreadable: {exc}")
+              raise SystemExit(0)
+          verdict = out.get("verdict_accept_parallel")
+          print(f"::notice title=match-parallel-validation gates::verdict_accept_parallel={verdict}")
+          for mode, g in out.get("gates", {}).items():
+              print(f"::notice title=gates/{mode}::G1={g['G1_utilization']} G2={g['G2_pass']} "
+                    f"ratios={g['G2_nps_ratios']}")
+          PY
+          exit "$rc"
+
+      - name: Collect study outputs
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/study-all && mkdir -p /tmp/study-all
+          for a in serial-clock parallel-clock serial-movetime parallel-movetime; do
+            [ -d "/tmp/study-$a" ] || continue
+            mkdir -p "/tmp/study-all/$a"
+            # A failed copy is fatal (no masking). Only the absence of an output is
+            # tolerated, and it is announced: an earlier failed step already fails the job.
+            cp -r "/tmp/study-$a/." "/tmp/study-all/$a/"
+            for f in "/tmp/study-$a"/nps-*.log; do
+              [ -f "$f" ] && gzip -c "$f" > "/tmp/study-all/$a/$(basename "$f").gz" && rm -f "/tmp/study-all/$a/$(basename "$f")"
+            done
+          done
+          for f in /tmp/analysis.json /tmp/summary.md /tmp/study-hardware.txt /tmp/engine-binary-sha.txt /tmp/anchor-binary-sha.txt; do
+            if [ -f "$f" ]; then
+              cp "$f" /tmp/study-all/
+            else
+              echo "::warning::study output not produced: $f"
+            fi
+          done
+
+      - name: Commit study outputs
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          DEST="benches/diagnostics/match-parallel-validation/run-${GITHUB_RUN_ID}"
+          mkdir -p "$DEST"
+          cp -r /tmp/study-all/. "$DEST/" 2>/dev/null || echo "no study outputs to commit"
+          for f in "$DEST"/analysis.json "$DEST"/summary.md; do
+            [ -f "$f" ] || echo "not present: $f"
+          done
+          if git diff --cached --quiet && [ -z "$(git status --porcelain "$DEST")" ]; then
+            echo "no study output to commit"
+          else
+            git add "$DEST"
+            git commit -m "diagnostics: serial-vs-parallel study outputs (run ${GITHUB_RUN_ID})"
+            COMMIT_SHA=$(git rev-parse HEAD)
+            PUSHED=0
+            for attempt in 1 2 3; do
+              git fetch origin "$GITHUB_REF_NAME"
+              git checkout -B study-commit "origin/$GITHUB_REF_NAME"
+              if git cherry-pick -x "$COMMIT_SHA" >/dev/null 2>&1; then
+                if git push origin "HEAD:$GITHUB_REF_NAME"; then PUSHED=1; break; fi
+                echo "push attempt $attempt raced with another push; retrying"
+              else
+                echo "cherry-pick produced no new commit (identical output already on tip)"
+                if [ -f .git/CHERRY_PICK_HEAD ]; then git cherry-pick --abort; fi
+                PUSHED=1
+                break
+              fi
+            done
+            if [ "$PUSHED" != 1 ]; then echo "::error::study output push failed after retries"; exit 1; fi
+          fi
+
+      - name: Upload study artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: match-parallel-validation
+          path: /tmp/study-all
+          if-no-files-found: error
+
+  salvage:
+    name: import + re-analyze another run's study artifact
+    needs: resolve
+    if: needs.resolve.outputs.mode == 'salvage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The "Commit salvaged study evidence" step pushes to the branch;
+          # keep the Actions token (rev 7 died with exit 128 on the push).
+          persist-credentials: true
+
+      - name: Download study artifact from the given run
+        uses: actions/download-artifact@v4
+        with:
+          name: match-parallel-validation
+          path: /tmp/imported
+          run-id: ${{ needs.resolve.outputs.import_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Normalize layout (artifact may carry study- prefixed arm dirs)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/study-root
+          for a in serial-clock parallel-clock serial-movetime parallel-movetime; do
+            if [ -d "/tmp/imported/$a" ]; then cp -r "/tmp/imported/$a" "/tmp/study-root/$a"
+            elif [ -d "/tmp/imported/study-$a" ]; then cp -r "/tmp/imported/study-$a" "/tmp/study-root/$a"
+            else echo "::error::arm $a missing from imported artifact"; exit 1; fi
+            for gz in "/tmp/study-root/$a"/nps-*.log.gz; do
+              [ -f "$gz" ] && gunzip -c "$gz" > "/tmp/study-root/$a/$(basename "$gz" .gz)"
+            done
+          done
+          ls -R /tmp/study-root | head -30
+
+      - name: Re-analyze with the committed analyzer (corrected gates)
+        run: |
+          set -euo pipefail
+          python3 scripts/analyze_match_parallel_study.py /tmp/study-root | tee /tmp/summary-run.txt
+          verdict=$(python3 -c "import json;print(json.load(open('/tmp/study-root/analysis.json'))['verdict_accept_parallel'])")
+          echo "::notice title=salvaged study gates::verdict_accept_parallel=$verdict"
+
+      - name: Commit salvaged study evidence
+        env:
+          IMPORT_RUN_ID: ${{ needs.resolve.outputs.import_run_id }}
+        run: |
+          set -euo pipefail
+          # Defence in depth: the resolve job already validated this value, but
+          # the salvage job is the one that builds a path and a commit message
+          # out of it, so it re-checks before using it.
+          case "$IMPORT_RUN_ID" in
+            ''|*[!0-9]*) echo "::error::invalid imported run id" >&2; exit 1 ;;
+          esac
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          DEST="benches/diagnostics/match-parallel-validation/run-$IMPORT_RUN_ID"
+          mkdir -p "$DEST"
+          cp -r /tmp/study-root/. "$DEST/"
+          echo "Salvaged from run $IMPORT_RUN_ID artifact; analysis re-run with scripts/analyze_match_parallel_study.py (corrected color-aware scoring, fail-closed G2)." >> "$DEST/SALVAGE_NOTE.md"
+          git add "$DEST"
+          git commit -m "diagnostics: salvage study artifact of run $IMPORT_RUN_ID + corrected analysis" || echo "nothing to commit"
+          COMMIT_SHA=$(git rev-parse HEAD)
+          git fetch origin "$GITHUB_REF_NAME"
+          git checkout -B salvage-commit "origin/$GITHUB_REF_NAME"
+          if git cherry-pick -x "$COMMIT_SHA" >/dev/null 2>&1; then
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          else
+            echo "cherry-pick produced no new commit"
+            if [ -f .git/CHERRY_PICK_HEAD ]; then git cherry-pick --abort; fi
+          fi
+
+      - name: Upload re-analyzed artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: match-parallel-validation-salvaged
+          path: /tmp/study-root
+          if-no-files-found: error

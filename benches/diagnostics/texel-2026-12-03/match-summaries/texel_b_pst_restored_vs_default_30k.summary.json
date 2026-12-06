@@ -1,0 +1,18 @@
+{
+  "a": "/tmp/bin/eval_texelb_pst1_wrap",
+  "b": "/tmp/bin/eval_default",
+  "nodes": 30000,
+  "games": 100,
+  "wins_a": 32,
+  "draws": 13,
+  "losses_a": 55,
+  "forfeits": 0,
+  "stats": {
+    "pairs": 50,
+    "score": 0.385,
+    "se_score": 0.04585358241629724,
+    "elo": -81.36575450676642,
+    "elo_lo95": -151.2407908384855,
+    "elo_hi95": -17.474733451406983
+  }
+}

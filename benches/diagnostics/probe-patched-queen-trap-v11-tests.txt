@@ -1,0 +1,157 @@
+warning: method `quiesce` is never used
+   --> src/search.rs:942:8
+    |
+144 | impl<'a> Searcher<'a> {
+    | --------------------- method in this implementation
+...
+942 |     fn quiesce(&mut self, pos: &mut Position, alpha: i32, beta: i32, ply: i32) -> i32 {
+    |        ^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `flawless` (lib) generated 1 warning
+   Compiling flawless v0.1.0 (/home/runner/work/FlawLessChess/FlawLessChess)
+    Finished `release` profile [optimized] target(s) in 21.81s
+     Running unittests src/lib.rs (target/release/deps/flawless-6d1234986f2ec616)
+
+running 69 tests
+test ablation::tests::disabled_in_matches_the_selected_terms ... ok
+test ablation::tests::duplicate_terms_are_collapsed ... ok
+test ablation::tests::empty_specification_disables_nothing ... ok
+test ablation::tests::known_terms_are_selected_and_unknown_terms_ignored ... ok
+test ablation::tests::mask_bits_are_distinct_and_unknown_terms_map_to_zero ... ok
+test ablation::tests::mask_from_spec_enables_exactly_the_selected_terms ... ok
+test position::ep_legality_tests::fen_with_extra_trailing_field_is_refused ... ok
+test position::ep_legality_tests::castling_letters_are_checked_for_form ... ok
+test position::ep_legality_tests::fullmove_counter_saturates_instead_of_overflowing ... ok
+test position::ep_legality_tests::insufficient_material_matches_the_fide_dead_positions ... ok
+test position::repetition_window_tests::bounded_repetition_scan_matches_full_history_across_irreversible_moves ... ok
+test search::draw_rule_tests::clock_99_without_eligible_quiet_move_is_not_claimable_in_multipv ... ok
+test search::draw_rule_tests::mate_beats_fifty_move_claim ... ok
+test search::draw_rule_tests::multipv_root_claim_does_not_clamp_a_positive_score_to_draw ... ok
+test search::draw_rule_tests::multipv_root_claim_survives_restricted_clock_resetting_move ... ok
+test search::draw_rule_tests::intended_fifty_move_claim_is_honored_after_quiet_check_evasion ... ok
+test search::draw_rule_tests::null_move_search_does_not_claim_game_history_repetition ... ok
+test search::draw_rule_tests::qsearch_honors_intended_claim_and_keeps_mate_precedence ... ok
+test search::draw_rule_tests::searchmoves_result_is_always_inside_the_requested_set ... ok
+test search::draw_rule_tests::searchmoves_with_no_legal_move_searches_nothing ... ok
+test search::draw_rule_tests::tt_score_does_not_cross_clock_before_extended_quiescence_claim ... ok
+test search::draw_rule_tests::root_repetition_is_searched ... ok
+test search::draw_rule_tests::tt_score_from_low_clock_context_does_not_cut_off_near_fifty_move_horizon ... ok
+test position::ep_legality_tests::fast_ep_probe_matches_full_legality ... ok
+test search::queen_trap_tests::endgame_attacked_queen_saves_itself ... ok
+test search::queen_trap_tests::in_check_attacked_queen_stays_legal ... ok
+test search::queen_trap_tests::multiple_queens_scanned ... ok
+test search::queen_trap_tests::needle_trap_moves_are_avoided ... FAILED
+test search::queen_trap_tests::one_attacked_queen_among_safe_ones ... ok
+test search::queen_trap_tests::quiet_quiescence_still_stands_pat ... ok
+test search::queen_trap_tests::rfp_does_not_seal_an_attacked_queen ... ok
+test search::queen_trap_tests::rfp_still_applies_without_an_attacked_queen ... ok
+test search::queen_trap_tests::searchmoves_strictness_holds_with_attacked_queen ... ok
+test search::queen_trap_tests::stand_pat_cannot_hide_a_lost_queen ... ok
+test search::queen_trap_tests::stand_pat_cannot_hide_a_lost_queen_color_mirrored ... ok
+test search::queen_trap_tests::terminal_states_scoring_unchanged ... ok
+test search::see_tests::see_capture_promotion_adds_promotion_material ... ok
+test search::see_tests::see_en_passant_removes_the_bypassed_pawn ... ok
+test search::see_tests::see_free_queen_capture ... ok
+test search::see_tests::see_losing_capture_accounts_for_recapture ... ok
+test search::see_tests::see_xray_recapture_is_discovered ... ok
+test search::queen_trap_tests::attacked_queen_flight_chains_terminate ... ok
+test tt::mate_score_range_tests::mate_scores_round_trip_at_max_ply ... ok
+test tt::mate_score_range_tests::stored_mate_probe_returns_exact_score_at_high_ply ... ok
+test tt::mate_score_range_tests::try_resize_sets_the_entry_count_and_resets_counters ... ok
+test tt::mate_score_range_tests::zeroed_entries_are_zero_and_sized ... ok
+test tt::mate_score_range_tests::zeroed_entries_reject_impossible_sizes ... ok
+test tt::size_tests_f40::effective_table_mib_matches_the_allocation ... ok
+test tt::size_tests_f40::power_of_two_sizes_are_unchanged ... ok
+test tt::size_tests_f40::table_entries_clamp_before_multiplying ... ok
+test tt::tests::depth_preferred_replacement ... ok
+test tt::tests::mate_scores_are_ply_relative ... ok
+test tt::tests::store_and_probe_roundtrip ... ok
+test tt::tests::tt_entries_are_scoped_to_the_exact_halfmove_clock ... ok
+test tt::tests::wrong_key_misses ... ok
+test uci::tests::bounded_line_reader_discards_oversized_line_and_resyncs ... ok
+test uci::tests::bounded_line_reader_splits_lines_and_survives_bad_bytes ... ok
+test uci::tests::clock_floor_f32_exact_values_below_the_old_floor_range ... ok
+test uci::tests::clock_floor_f32_huge_movestogo_does_not_overflow ... ok
+test uci::tests::clock_floor_f32_short_clock_keeps_reserve_over_a_period ... ok
+test uci::tests::clock_limits_engine1_no_flag_death_march ... ok
+test uci::tests::clock_limits_never_plan_past_the_usable_clock_with_large_increment ... ok
+test uci::tests::clock_limits_respect_remaining_time ... ok
+test uci::tests::clock_limits_saturate_instead_of_wrapping ... ok
+test uci::tests::info_nps_is_a_rate_when_no_time_has_passed ... ok
+test uci::tests::movestogo_overflow_saturates_instead_of_falling_back_to_40 ... ok
+test tt::size_tests_f40::allocated_table_never_exceeds_the_requested_size ... ok
+test search::queen_trap_tests::broad_and_lost_trap_cases_smoke ... ok
+test search::draw_rule_tests::fifty_move_claim_value_is_at_least_draw ... ok
+
+failures:
+
+---- search::queen_trap_tests::needle_trap_moves_are_avoided stdout ----
+
+thread 'search::queen_trap_tests::needle_trap_moves_are_avoided' (2465) panicked at src/search.rs:1764:13:
+assertion `left != right` failed: search picked the trap-allowing move d7b7 in 3rr3/pb1Q1pk1/1p5p/2pPq1p1/1n6/2N1P2P/PP3PP1/1B1RR1K1 w - - 1 21
+  left: "d7b7"
+ right: "d7b7"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    search::queen_trap_tests::needle_trap_moves_are_avoided
+
+test result: FAILED. 68 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.14s
+
+error: test failed, to rerun pass `--lib`
+cargo test exit code: 101
+topple-0.1.1-e4-ply40 depth 8: d7b7 score 230 (played=True)
+topple-0.1.1-e4-ply40 depth 10: d7b7 score 218 (played=True)
+topple-0.1.1-e4-ply40 depth 12: d7b7 score 217 (played=True)
+topple-0.1.1-e4-ply40 depth 14: d7b7 score 196 (played=True)
+topple-0.1.1-e4-ply34 depth 8: d5d6 score 142 (played=True)
+topple-0.1.1-e4-ply34 depth 10: d5d6 score 92 (played=True)
+topple-0.1.1-e4-ply34 depth 12: d5d6 score 58 (played=True)
+topple-0.1.1-e4-ply34 depth 14: d5d6 score 62 (played=True)
+topple-0.1.1-e4-ply40 depth 8: b4b1 score -62 (played=False)
+topple-0.1.1-e4-ply40 depth 10: b4b1 score -58 (played=False)
+topple-0.1.1-e4-ply40 depth 12: a2a4 score -41 (played=False)
+topple-0.1.1-e4-ply40 depth 14: c1e1 score -91 (played=True)
+topple-0.2.1-e4-ply81 depth 8: c8f8 score 539 (played=False)
+topple-0.2.1-e4-ply81 depth 10: c5a3 score 623 (played=True)
+topple-0.2.1-e4-ply81 depth 12: c5a3 score 648 (played=True)
+topple-0.2.1-e4-ply81 depth 14: c5a3 score 670 (played=True)
+topple-0.2.1-e4-ply30 depth 8: b3b7 score 25 (played=True)
+topple-0.2.1-e4-ply30 depth 10: b3b7 score 55 (played=True)
+topple-0.2.1-e4-ply30 depth 12: b3b7 score 58 (played=True)
+topple-0.2.1-e4-ply30 depth 14: b3b7 score 85 (played=True)
+akimbo-0.1.1-e4-ply63 depth 8: h8h7 score 1850 (played=False)
+akimbo-0.1.1-e4-ply63 depth 10: h8h7 score 2033 (played=False)
+akimbo-0.1.1-e4-ply63 depth 12: d6d5 score None (played=False)
+akimbo-0.1.1-e4-ply63 depth 14: d6d5 score None (played=False)
+topple-0.1.1-e4b-ply45 depth 8: f7e7 score 582 (played=True)
+topple-0.1.1-e4b-ply45 depth 10: f7e7 score 580 (played=True)
+topple-0.1.1-e4b-ply45 depth 12: f7e7 score 625 (played=True)
+topple-0.1.1-e4b-ply45 depth 14: f7e7 score 737 (played=True)
+topple-0.1.1-e4b-ply76 depth 8: d3e4 score -615 (played=True)
+topple-0.1.1-e4b-ply76 depth 10: e2c3 score -625 (played=False)
+topple-0.1.1-e4b-ply76 depth 12: d3e4 score -681 (played=True)
+topple-0.1.1-e4b-ply76 depth 14: d3e4 score -693 (played=True)
+topple-0.2.1-e4b-ply29 depth 8: d8d4 score 103 (played=True)
+topple-0.2.1-e4b-ply29 depth 10: d8d4 score 94 (played=True)
+topple-0.2.1-e4b-ply29 depth 12: d8d4 score 104 (played=True)
+topple-0.2.1-e4b-ply29 depth 14: d8d4 score 116 (played=True)
+topple-0.2.1-e4b-ply39 depth 8: d7e5 score 146 (played=True)
+topple-0.2.1-e4b-ply39 depth 10: d7c5 score 141 (played=False)
+topple-0.2.1-e4b-ply39 depth 12: d7c5 score 147 (played=False)
+topple-0.2.1-e4b-ply39 depth 14: d7c5 score 145 (played=False)
+topple-0.2.1-e4b-ply49 depth 8: a7a6 score 37 (played=False)
+topple-0.2.1-e4b-ply49 depth 10: a7a6 score 64 (played=False)
+topple-0.2.1-e4b-ply49 depth 12: h5g6 score 70 (played=False)
+topple-0.2.1-e4b-ply49 depth 14: h5g6 score 76 (played=False)
+akimbo-0.1.1-e4b-ply43 depth 8: a6b5 score -85 (played=True)
+akimbo-0.1.1-e4b-ply43 depth 10: a6b5 score -85 (played=True)
+akimbo-0.1.1-e4b-ply43 depth 12: a6b5 score -95 (played=True)
+akimbo-0.1.1-e4b-ply43 depth 14: a6b5 score -90 (played=True)
+akimbo-0.1.1-e4b-ply23 depth 8: e7b4 score -5 (played=True)
+akimbo-0.1.1-e4b-ply23 depth 10: e7b4 score -5 (played=True)
+akimbo-0.1.1-e4b-ply23 depth 12: e7b4 score -13 (played=True)
+akimbo-0.1.1-e4b-ply23 depth 14: e7b4 score -10 (played=True)

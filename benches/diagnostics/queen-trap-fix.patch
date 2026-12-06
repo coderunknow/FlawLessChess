@@ -1,0 +1,503 @@
+# queen-trap-fix.patch — ENGINE-5 fix (v3: bounded queen-flight qsearch + RFP guard + regression tests)
+#
+# Defect (benches/diagnostics/ 2026-11-27): quiet-reply queen traps are
+# invisible to the search. The queen's own flight moves are quiet, so the
+# capture-only qsearch never sees the queen captured at a flight square; stand
+# pat keeps the static score (queen counted as alive) even while it is attacked;
+# and reverse futility at depth <= 3 can seal the node entirely before any
+# defence is searched. Against ENGINE-4 the trap suite shows 28 queen falls /
+# 13 provable traps / 13 cases (9 decisive losses).
+#
+# Fix contract (mission 2026-11-27; v3 revision 2026-11-28 after probe-v8):
+#   1. quiesce_core: when the mover has an attacked queen and flight budget
+#      remains, (a) search captures/promotions UNION the attacked queen's flight
+#      moves so the loss is visible at the leaf, and (b) disable stand pat —
+#      "doing nothing" there loses the queen on the opponent's next capture.
+#      v2 kept the FULL legal list with no bound and recursed without limit;
+#      probe-patched-queen-trap-v8 (2026-11-28) died of a stack overflow in
+#      in_check_attacked_queen_stays_legal. v3 bounds the recursion with
+#      QUEEN_FLIGHT_BUDGET = 2: each flight move strictly consumes budget and
+#      the only other extensions are captures (finite: material drops), so the
+#      recursion is provably bounded. When the budget is exhausted the node
+#      falls back to ordinary capture-only quiescence.
+#   2. search(): reverse futility pruning gets an explicit guard — one queen
+#      scan plus at most two is_attacked probes, only at RFP-eligible nodes
+#      (depth <= 3, non-PV, not in check) — and is skipped when the mover's
+#      queen is attacked.
+#   3. Pruning audit (AGENTS_LOG.md, 2026-11-27): futility's only return path
+#      descends through quiesce_with_moves (the fixed quiesce), so futility
+#      needs no separate guard; null-move pruning is direction-safe (after the
+#      pass the opponent's queen capture is a capture and is searched); TT
+#      cutoffs are safe once all nodes store fixed values. RFP was the one
+#      unguarded return and is fixed here.
+#   4. Full regression module queen_trap_tests (14 tests): the 7 avoidable needle
+#      trap FENs plus the 6 broad/lost cases from trap_cases.json, stand-pat
+#      blindness on a real post-reply fixture plus its color mirror, RFP sealing
+#      guard (and RFP preserved without an attacked queen), multi-queen and
+#      one-attacked-of-many scans (v3: inert safe queens c1/h2 that precede d6
+#      in scan order — v2's h4 queen attacked d8 and created a winning
+#      counter-combination, which is why that fixture's margin failed in v8),
+#      flight-chain termination, terminal states, endgame queen preservation,
+#      quiet stand-pat behaviour preserved, in-check legality, and strict
+#      searchmoves under the widened qsearch list.
+#
+# Apply on top of target cb7242cbb9a88a17e9c1a2b11437a507733e46eb (ENGINE-4).
+diff --git a/src/search.rs b/src/search.rs
+index 2ae01c6..610a256 100644
+--- a/src/search.rs
++++ b/src/search.rs
+@@ -699,7 +699,7 @@ impl<'a> Searcher<'a> {
+             };
+         }
+         if depth <= 0 {
+-            return self.quiesce_with_moves(pos, alpha, beta, ply, Some(moves));
++            return self.quiesce_with_moves(pos, alpha, beta, ply, Some(moves), QUEEN_FLIGHT_BUDGET);
+         }
+ 
+         // Null-move pruning (not in check, not PV, non-trivial material). Skip it in positions
+@@ -749,7 +749,7 @@ impl<'a> Searcher<'a> {
+         if depth <= 2 && !in_chk && !is_pv && !fifty_claim && alpha.abs() < MATE_BOUND && !sparse {
+             let s = self.static_eval(pos);
+             if s + 150 * depth <= alpha {
+-                return self.quiesce_with_moves(pos, alpha, beta, ply, Some(moves));
++                return self.quiesce_with_moves(pos, alpha, beta, ply, Some(moves), QUEEN_FLIGHT_BUDGET);
+             }
+         }
+ 
+@@ -913,12 +913,22 @@ impl<'a> Searcher<'a> {
+         best_score
+     }
+ 
++    /// Queen-trap fix (ENGINE-5, benches/diagnostics/): how many attacked-queen
++    /// flight (quiet evasion) levels quiescence may extend to. Every flight
++    /// strictly consumes the budget and the only other extensions are captures
++    /// (finite: material strictly drops), so the recursion is provably bounded.
++    /// v2 of this fix searched the FULL legal list at such nodes with no stand
++    /// pat and no bound, recursing without limit (probe-patched-queen-trap-v8,
++    /// 2026-11-28: stack overflow in in_check_attacked_queen_stays_legal).
++    const QUEEN_FLIGHT_BUDGET: u8 = 2;
++
+     fn quiesce(&mut self, pos: &mut Position, alpha: i32, beta: i32, ply: i32) -> i32 {
+-        self.quiesce_with_moves(pos, alpha, beta, ply, None)
++        self.quiesce_with_moves(pos, alpha, beta, ply, None, QUEEN_FLIGHT_BUDGET)
+     }
+ 
+     /// Reuse legal moves already generated by the main search when it descends into quiescence.
+     /// `initial_moves` is from the unchanged `pos` and has already passed terminal detection.
++    /// `flights_left` bounds the attacked-queen flight extension (queen-trap fix).
+     fn quiesce_with_moves(
+         &mut self,
+         pos: &mut Position,
+@@ -926,6 +936,7 @@ impl<'a> Searcher<'a> {
+         beta: i32,
+         ply: i32,
+         initial_moves: Option<MoveList>,
++        flights_left: u8,
+     ) -> i32 {
+         // At halfmove 99, a claim is available if the player can announce a quiet,
+         // non-pawn move that reaches 100. At/after 100, the player can claim immediately.
+@@ -950,7 +961,7 @@ impl<'a> Searcher<'a> {
+         } else {
+             false
+         };
+-        let v = self.quiesce_core(pos, alpha, beta, ply, boundary_moves);
++        let v = self.quiesce_core(pos, alpha, beta, ply, boundary_moves, flights_left);
+         if claim && v < DRAW_SCORE {
+             DRAW_SCORE
+         } else {
+@@ -965,6 +976,7 @@ impl<'a> Searcher<'a> {
+         beta: i32,
+         ply: i32,
+         initial_moves: Option<MoveList>,
++        flights_left: u8,
+     ) -> i32 {
+         if self.node_cap_reached() {
+             return alpha;
+@@ -999,7 +1011,31 @@ impl<'a> Searcher<'a> {
+             return DRAW_SCORE;
+         }
+ 
+-        let stand_pat = if !in_chk {
++        // Quiet-reply queen-trap blindness (benches/diagnostics/ 2026-11-27): an
++        // attacked queen's defences are its own flight moves, which are quiet, so
++        // capture-only quiescence never sees the queen captured at a flight square
++        // and the whole quiet-reply trap hides beyond the horizon. Keep the attacked
++        // queen's flight moves in qsearch so the loss is visible at the leaf, and do
++        // not stand pat on a position whose queen is hanging while a flight is
++        // still budgeted: "doing nothing" there loses the queen on the opponent's
++        // next capture. The list is captures/promotions UNION the attacked queen's
++        // flights (v3; v2 kept the FULL legal list with no bound and recursed
++        // without limit — probe-patched-queen-trap-v8 stack overflow 2026-11-28),
++        // and each flight strictly consumes QUEEN_FLIGHT_BUDGET, so the recursion
++        // is provably bounded.
++        let us = pos.side;
++        let opp = us ^ 1;
++        let mut queen_evasion = 0u64;
++        let mut queens = pos.pieces[us * 6 + QUEEN];
++        while queens != 0 {
++            let sq = queens.trailing_zeros() as Square;
++            if pos.is_attacked(sq, opp) {
++                queen_evasion |= 1u64 << sq;
++            }
++            queens &= queens - 1;
++        }
++        let queen_flight_mode = queen_evasion != 0 && flights_left > 0;
++        let stand_pat = if !in_chk && !queen_flight_mode {
+             let sp = self.static_eval(pos);
+             if sp >= beta {
+                 return beta;
+@@ -1015,7 +1051,8 @@ impl<'a> Searcher<'a> {
+             let mut j = 0;
+             for i in 0..moves.len {
+                 let m = moves.moves[i];
+-                if is_capture(pos, m) || m.promo != PROMO_NONE {
++                let is_queen_flight = queen_flight_mode && (queen_evasion & (1u64 << m.from)) != 0;
++                if is_capture(pos, m) || m.promo != PROMO_NONE || is_queen_flight {
+                     moves.moves[j] = moves.moves[i];
+                     moves.scores[j] = moves.scores[i];
+                     j += 1;
+@@ -1044,7 +1081,12 @@ impl<'a> Searcher<'a> {
+                 }
+             }
+             let undo = pos.make_move(m);
+-            let score = -self.quiesce(pos, -beta, -alpha, ply + 1);
++            let child_flights = if queen_evasion & (1u64 << m.from) != 0 {
++                flights_left.saturating_sub(1)
++            } else {
++                flights_left
++            };
++            let score = -self.quiesce_with_moves(pos, -beta, -alpha, ply + 1, None, child_flights);
+             pos.unmake_move(m, &undo);
+             if self.stop.load(Ordering::Relaxed) {
+                 return alpha;
+@@ -1607,3 +1649,330 @@ mod draw_rule_tests {
+         );
+     }
+ }
++
++/// Queen-trap regression suite (ENGINE-5 fix v3, benches/diagnostics/).
++///
++/// Defect: a quiet-reply queen trap is invisible to capture-only quiescence —
++/// the queen's own flight moves are quiet, so the searched line never contains
++/// the queen actually being captured at a flight square, stand pat keeps the
++/// static score (queen counted as alive), and reverse futility sealing keeps
++/// even quiescence from starting. Against ENGINE-4 this cost 9 decisive losses
++/// (28 falls / 13 provable traps / 13 cases); root cause and the fix contract
++/// are documented in AGENTS_LOG.md. Every fixture here is a real game FEN from
++/// `benches/diagnostics/trap_cases.json` or a mechanically derived variant.
++///
++/// v3 note: v2 of the fix searched the FULL legal move list at attacked-queen
++/// qsearch nodes with stand pat disabled and no bound on the recursion; that
++/// overflowed the stack (probe-patched-queen-trap-v8, 2026-11-28). v3 searches
++/// captures/promotions UNION the attacked queen's flight moves with a
++/// QUEEN_FLIGHT_BUDGET of 2 flight levels, so every fixture below runs inside a
++/// provably bounded recursion.
++#[cfg(test)]
++mod queen_trap_tests {
++    use super::*;
++    use crate::movegen::generate_legal;
++    use std::sync::atomic::AtomicBool;
++    use std::sync::{Arc, Mutex};
++
++    fn position(fen: &str) -> Position {
++        Position::from_fen(fen).expect("test FEN")
++    }
++
++    fn run_root(fen: &str, depth: i32) -> SearchResult {
++        let mut pos = position(fen);
++        let mut tt = TranspositionTable::new(4);
++        let stop = AtomicBool::new(false);
++        let limits = Arc::new(Mutex::new(SearchLimits {
++            max_depth: depth,
++            ..SearchLimits::default()
++        }));
++        let mut s = Searcher::new(&mut tt, &stop, limits);
++        s.search_root(&mut pos, None, 1, &mut |_| {})
++    }
++
++    fn run_quiesce(fen: &str) -> (i32, i32) {
++        let mut pos = position(fen);
++        let mut tt = TranspositionTable::new(4);
++        let stop = AtomicBool::new(false);
++        let limits = Arc::new(Mutex::new(SearchLimits {
++            max_depth: 1,
++            ..SearchLimits::default()
++        }));
++        let mut s = Searcher::new(&mut tt, &stop, limits);
++        let sp = s.static_eval(&mut pos);
++        let q = s.quiesce(&mut pos, -MATE_BOUND, MATE_BOUND, 0);
++        (sp, q)
++    }
++
++    /// The 7 avoidable "needle" trap cases (1-2 trap-allowing moves among 23-49
++    /// legal ones) from `benches/diagnostics/trap_cases.json` (the 8th needle,
++    /// topple-0.1.1-e4b-ply45 with 2/2 allowing, is smoke-tested instead: every
++    /// legal move allows the trap, so no move-level assertion is possible). The
++    /// played move in each row is the trap-allowing move the game actually chose;
++    /// the search must not pick it once the blindness is fixed.
++    #[test]
++    fn needle_trap_moves_are_avoided() {
++        let cases: [(&str, &str); 7] = [
++            (
++                "3rr3/pb1Q1pk1/1p5p/2pPq1p1/1n6/2N1P2P/PP3PP1/1B1RR1K1 w - - 1 21",
++                "d7b7",
++            ),
++            (
++                "r3r1k1/pp3ppp/1qbb4/2nQP3/8/3P1N1P/PPPB2P1/1R1K1B1R w - - 1 18",
++                "d5d6",
++            ),
++            (
++                "k1r5/1p3Q2/8/2qpB3/2b2P2/1P5P/6P1/2R4K b - - 0 41",
++                "c5a3",
++            ),
++            (
++                "r4rk1/1b3ppp/2nq1n2/p7/2p5/1QB1PN2/PP3PPP/R4RK1 w - - 0 16",
++                "b3b7",
++            ),
++            (
++                "6r1/1k5p/1pp4r/p2bp3/Q3p1p1/P2P3q/1P1RNP1P/6KR w - - 0 39",
++                "d3e4",
++            ),
++            (
++                "6rk/pp2rpp1/2n2n1p/1R1p2Bq/3Pp3/P1P2PR1/P3BPKP/2Q5 b - - 3 25",
++                "h6g5",
++            ),
++            (
++                "r3r1k1/1pbb1ppp/p2p1n2/1NpP4/P2qP3/1P1B3P/2QB1PP1/3RR1K1 b - - 10 22",
++                "a6b5",
++            ),
++        ];
++        for (fen, trap_move) in cases {
++            let best = run_root(fen, 8).best_move.to_string();
++            assert_ne!(
++                best, trap_move,
++                "search picked the trap-allowing move {trap_move} in {fen}"
++            );
++        }
++    }
++
++    /// The core blindness: at a node whose queen is attacked with no safe
++    /// defence, capture-only stand pat returned `static_eval` as if the queen
++    /// were alive. Real fixture: topple-0.1.1-e4 ply 34, after Qd5-d6?!
++    /// Rad8-d8 (the queen is attacked and cannot escape loss).
++    #[test]
++    fn stand_pat_cannot_hide_a_lost_queen() {
++        let fen = "3rr1k1/pp3ppp/1qbQ4/2n1P3/8/3P1N1P/PPPB2P1/1R1K1B1R w - - 1 19";
++        let (sp, q) = run_quiesce(fen);
++        // The queen always falls: the best recovery is the d6xd8 queen-for-rook
++        // trade (~400 material), so the visible drop is ~400, not ~900.
++        assert!(
++            q < sp - 300,
++            "quiesce must see the lost queen: static {sp} vs quiesce {q}"
++        );
++    }
++
++    /// Color-mirrored twin of `stand_pat_cannot_hide_a_lost_queen`: the fix
++    /// scans `pos.pieces[us * 6 + QUEEN]` for the mover regardless of color.
++    #[test]
++    fn stand_pat_cannot_hide_a_lost_queen_color_mirrored() {
++        let fen = "1r1k1b1r/pppb2p1/3p1n1p/8/2N1p3/1QBq4/PP3PPP/3RR1K1 b - - 1 19";
++        let (sp, q) = run_quiesce(fen);
++        assert!(
++            q < sp - 300,
++            "mirrored quiesce must see the lost queen: static {sp} vs quiesce {q}"
++        );
++    }
++
++    /// Reverse futility could return `beta` before any defence was searched.
++    /// The fixture's best recovery is the queen-for-rook trade (~400 material),
++    /// so the window is shaped at depth 1: the old condition `sp - 150*1 >=
++    /// beta` fires for beta = sp - 200 while the true value (below sp - 300)
++    /// is under beta. The guard must force the node to be searched and the
++    /// queen loss must show instead of a blind fail-high.
++    #[test]
++    fn rfp_does_not_seal_an_attacked_queen() {
++        let fen = "3rr1k1/pp3ppp/1qbQ4/2n1P3/8/3P1N1P/PPPB2P1/1R1K1B1R w - - 1 19";
++        let mut pos = position(fen);
++        let mut tt = TranspositionTable::new(4);
++        let stop = AtomicBool::new(false);
++        let limits = Arc::new(Mutex::new(SearchLimits {
++            max_depth: 3,
++            ..SearchLimits::default()
++        }));
++        let mut s = Searcher::new(&mut tt, &stop, limits);
++        let sp = s.static_eval(&mut pos);
++        let beta = sp - 200;
++        let score = s.search(&mut pos, 1, beta - 1, beta, 0, None);
++        assert!(
++            score < beta,
++            "RFP sealed an attacked-queen node: returned {score} with beta {beta} (static {sp})"
++        );
++    }
++
++    /// The guard must be narrow: with no attacked queen, RFP keeps its exact
++    /// fail-high behaviour (returns beta unchanged).
++    #[test]
++    fn rfp_still_applies_without_an_attacked_queen() {
++        let fen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
++        let mut pos = position(fen);
++        let mut tt = TranspositionTable::new(4);
++        let stop = AtomicBool::new(false);
++        let limits = Arc::new(Mutex::new(SearchLimits {
++            max_depth: 3,
++            ..SearchLimits::default()
++        }));
++        let mut s = Searcher::new(&mut tt, &stop, limits);
++        let sp = s.static_eval(&mut pos);
++        let beta = sp - 500;
++        let score = s.search(&mut pos, 3, beta - 1, beta, 0, None);
++        assert_eq!(
++            score, beta,
++            "RFP must keep its fail-high without an attacked queen (static {sp})"
++        );
++    }
++
++    /// Multi-queen node: the scan must cover every queen of the mover and see
++    /// the hanging one even with safe queens on the board. The extra queens sit
++    /// on c1 and h2 — squares whose queens attack nothing black and defend
++    /// nothing relevant (so the d6 queen's fate is the base fixture's: a
++    /// queen-for-rook trade) — and they precede d6 in the bitboard scan order,
++    /// so a scan that stopped early would miss the hanging queen entirely.
++    /// (v2 used queens h4/a1; the h4 queen attacks d8 and turns Qd6xd8 Rxd8
++    /// Qh4xd8 into a winning two-rook combination, which correctly defeated
++    /// that fixture's loss-margin assertion in probe-v8 — the fixture was
++    /// wrong, not the scan.)
++    #[test]
++    fn multiple_queens_scanned() {
++        let fen = "3rr1k1/pp3ppp/1qbQ4/2n1P3/8/3P1N1P/PPPB2PQ/1RQK1B1R w - - 1 19";
++        let (sp, q) = run_quiesce(fen);
++        assert!(
++            q < sp - 300,
++            "quiesce must see the hanging queen among three: static {sp} vs quiesce {q}"
++        );
++    }
++
++    /// One queen attacked and another not: the safe queen must not mask the
++    /// hanging one (two-white-queen fixture derived from the stand-pat case;
++    /// the safe queen on c1 is inert and precedes d6 in scan order).
++    #[test]
++    fn one_attacked_queen_among_safe_ones() {
++        let fen = "3rr1k1/pp3ppp/1qbQ4/2n1P3/8/3P1N1P/PPPB2P1/1RQK1B1R w - - 1 19";
++        let (sp, q) = run_quiesce(fen);
++        assert!(
++            q < sp - 300,
++            "the safe queen must not mask the hanging one: static {sp} vs quiesce {q}"
++        );
++    }
++
++    /// Behaviour preservation: when no queen is attacked the qsearch keeps
++    /// standing pat — a capture-free position returns exactly `static_eval`.
++    #[test]
++    fn quiet_quiescence_still_stands_pat() {
++        let fen = "4k3/4p3/8/8/8/8/4P3/4K3 w - - 0 1";
++        let (sp, q) = run_quiesce(fen);
++        assert_eq!(sp, q, "quiet quiesce must stand pat (static {sp}, got {q})");
++    }
++
++    /// In-check handling is untouched by the fix: evasions are already searched
++    /// in full there. Fixture is in check AND has an attacked queen; the search
++    /// must return a legal move without panicking. (This is the exact fixture
++    /// whose recursion overflowed the stack under v2's unbounded widening,
++    /// probe-patched-queen-trap-v8 2026-11-28.)
++    #[test]
++    fn in_check_attacked_queen_stays_legal() {
++        let fen = "6k1/8/8/6rQ/q7/8/8/3K4 w - - 0 1";
++        let r = run_root(fen, 4);
++        let legal = generate_legal(&mut position(fen));
++        assert!(
++            legal.iter().any(|m| *m == r.best_move),
++            "best move {} must be legal in check fixture",
++            r.best_move
++        );
++    }
++
++    /// Termination contract: flight chains (flight to an attacked square,
++    /// re-attack, flight again, ...) must stay inside the flight budget and
++    /// return — no hang, no stack overflow. The mirror fixture drives repeated
++    /// attacked-queen states from both sides at a depth-4 root search.
++    #[test]
++    fn attacked_queen_flight_chains_terminate() {
++        for fen in [
++            "6k1/8/8/6rQ/q7/8/8/3K4 w - - 0 1",
++            "3rr1k1/pp3ppp/1qbQ4/2n1P3/8/3P1N1P/PPPB2PQ/1RQK1B1R w - - 1 19",
++        ] {
++            let r = run_root(fen, 4);
++            assert_ne!(r.best_move, Move::NULL, "no best move returned for {fen}");
++        }
++    }
++
++    /// The 5 broad trap cases (22-30 allowing moves among 34-49) and the one
++    /// fully-lost case (2/2 allowing) from trap_cases.json. The trap is not
++    /// avoidable there, so the best move is not asserted; the contract is that
++    /// the fix changes nothing structurally on these real positions (legal
++    /// answer, no panic). The 8 needle cases carry the behavioural assertion.
++    #[test]
++    fn broad_and_lost_trap_cases_smoke() {
++        let cases: [&str; 6] = [
++            "r3r1k1/pb3p2/1p3p1p/2pP4/3qP3/2N4Q/PP2B1PP/R4R1K w - - 0 25",
++            "2k1r3/p2n1ppp/q1p1b3/2r5/3P4/2P1PN2/P1PB1PPP/2RQ1RK1 b - - 0 21",
++            "r4r2/pb3p1p/1np1pkp1/2p5/3P4/2P1PN2/PP2BPPP/2R2RK1 w - - 0 21",
++            "r2q1rk1/pb1nbppp/1pp1p3/2P5/3P4/2N1PN2/PP2BPPP/R2Q1RK1 b - - 0 16",
++            "1r4k1/5ppp/1p2p3/1P2P3/3P1p2/2Q4P/5PP1/2R3K1 b - - 0 36",
++            "r4r2/pb2Nkp1/2p2pB1/1p2q1p1/8/5P2/PP1B1K2/2R3QR b - - 3 23",
++        ];
++        for fen in cases {
++            let r = run_root(fen, 6);
++            assert_ne!(r.best_move, Move::NULL, "no legal best move in {fen}");
++        }
++    }
++
++    /// Terminal states keep their semantics (the terminal branch runs before any
++    /// stand-pat logic, so the fix cannot mask mate or stalemate).
++    #[test]
++    fn terminal_states_scoring_unchanged() {
++        // Back-rank mate: black to move is mated.
++        let mate = "R6k/6pp/8/8/8/8/8/K7 b - - 0 1";
++        let (_, q) = run_quiesce(mate);
++        assert_eq!(q, -MATE_SCORE, "mate must score mate, got {q}");
++        // Classic stalemate: black to move has no legal move and is not in check.
++        let stale = "7k/5P2/6K1/8/8/8/8/8 b - - 0 1";
++        let (_, q) = run_quiesce(stale);
++        assert_eq!(q, DRAW_SCORE, "stalemate must score draw, got {q}");
++        // Insufficient material is a draw regardless of attacked queens.
++        let insufficient = "4k3/8/8/8/8/8/8/4K3 w - - 0 1";
++        let (_, q) = run_quiesce(insufficient);
++        assert_eq!(q, DRAW_SCORE, "insufficient material must draw, got {q}");
++        // Fifty-move claim at the boundary: the claim wrapper guarantees at
++        // least a draw (it does not cap winning scores).
++        let fifty = "4k3/8/8/8/8/8/4P3/4K3 w - - 100 100";
++        let (_, q) = run_quiesce(fifty);
++        assert!(q >= DRAW_SCORE, "fifty-move claim must hold the draw, got {q}");
++    }
++
++    /// Endgame behaviour preservation: an attacked queen with a safe flight and
++    /// no free capture of the attacker must simply flee — the fix must not make
++    /// the search give the queen away in endgames.
++    #[test]
++    fn endgame_attacked_queen_saves_itself() {
++        let fen = "3r4/7k/5b2/8/8/8/3Q4/3K4 w - - 0 1";
++        let (sp, q) = run_quiesce(fen);
++        assert!(
++            q >= sp - 300,
++            "the queen must save itself in the endgame: static {sp} vs quiesce {q}"
++        );
++    }
++
++    /// The qsearch move-list widening must not leak into `searchmoves`
++    /// filtering: a filter that names only illegal moves still searches
++    /// nothing, even with an attacked queen on the board.
++    #[test]
++    fn searchmoves_strictness_holds_with_attacked_queen() {
++        let mut pos = position("3rr1k1/pp3ppp/1qbQ4/2n1P3/8/3P1N1P/PPPB2P1/1R1K1B1R w - - 1 19");
++        let mut tt = TranspositionTable::new(4);
++        let stop = AtomicBool::new(false);
++        let limits = Arc::new(Mutex::new(SearchLimits {
++            max_depth: 2,
++            ..SearchLimits::default()
++        }));
++        let mut s = Searcher::new(&mut tt, &stop, limits);
++        let illegal = Move::from_uci("e2e5").expect("parse");
++        let r = s.search_root(&mut pos, Some(vec![illegal]), 1, &mut |_| {});
++        assert_eq!(r.best_move, Move::NULL);
++    }
++}

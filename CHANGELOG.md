@@ -2,6 +2,210 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — selective symbolic reasoning, regression attribution, ENGINE-6 (2026-11-30)
+
+- **Fixed (uci): the UCI/KPK initialization race** — TT bounds generated under the cold
+  evaluator could leak past the first `isready` from a running or finished-but-uncollected
+  worker, and an in-flight search could switch evaluator semantics when the KPK overlay
+  finished building. The evaluator mode is now frozen per search; worker state carries the
+  evaluator generation and stale bounds are invalidated at re-homing. 5 regression tests.
+- **Fixed (scripts): texel opponent classifier** — missing `re` import (NameError on every
+  engine name) and alias-prefix misclassification (`candidate-stockfish`). Exact aliases,
+  token-matched engine name, versioned build names preserved. 12 tests.
+- **Fixed (scripts): same-commit no-op guard** — ablating a disabled opt-in module is a
+  no-op configuration and is now refused; effective enabled/ablated sets compared exactly.
+  Single-run summaries record both ablate masks. 3 previously unregistered tests now run.
+- **Removed (ablation): the `history_lmr` registry entry** — its behaviour was reverted after
+  protocol 4 (INCONCLUSIVE); the entry was a no-op. Rust/Python vocabularies synchronized,
+  regressions added. Historical protocol records unchanged.
+- **Investigated and reverted (search): qsearch hot-path micro-optimizations** — measured
+  slower or noise-neutral in interleaved paired runs (see docs/INTEGRATION_STATE_2026-12-04.md
+  addendum); no change retained.
+
+- **Changed (toolchain): pinned Rust 1.99.0 → 1.100.1** (controlled upgrade validation,
+  2026-12-05). Same source built by both compilers: identical bench signature
+  `cb367fdefc74746e`, node count 27,295,392, perft(5) 4,865,609, 322/0 tests, identical
+  163-ply UCI self-game; 5×2 interleaved bench timing identical within runner noise
+  (68.13 s vs 68.09 s mean for the fixed 27,295,392-node workload) and equal peak RSS
+  (~35.2 MiB). MSRV 1.80 declaration and its CI job are unchanged. No engine behavior
+  change of any kind.
+- **Fixed (lint): six clippy 0.1.100 lints** (new in the 1.100.1 toolchain) satisfied with
+  behavior-identical rewrites: `history.rs` decay loop, `position.rs` `needless_bool`,
+  four read-only index loops in `search.rs` (see commit message). Proven inert by the
+  unchanged bench signature and node counts on both compilers.
+- **Added (build): bench metadata records the compile toolchain** (`rustc:` line in the
+  evidence fingerprint), so one source SHA built by two compilers is distinguishable in
+  benchmark evidence. Legacy `bench signature` line byte-for-byte unchanged.
+
+- **Added (eval): pawn-structure module** — free-path passer refinement (+8 mg / +14 eg for a
+  passer with no enemy pawn on its own/adjacent files ahead), classic isolated/doubled terms now
+  feature-gated behind the `pawn_structure` ablation switch; passed-rank table stays always on.
+- **Added (eval): bounded fortress recognition** — F1 (one minor per side, no pawns/heavies) and
+  F2 (fully locked pawn chains, no heavies) clamp the tapered score toward 0 within a ±30 cp
+  corridor. Evaluation claim only: search draw rules and the legal move set are untouched.
+- **Added (search): positional progress tracking** — the root worst-placed piece gets a bounded
+  quiet-move ordering bonus (`progress` switch). Ordering-only.
+- **Added (search): bounded HTN strategic planner** — a small task hierarchy (KingSafety /
+  PawnBreak / PieceImprovement / QuietDevelopment) biases ROOT move ordering at depth ≥ 6 only,
+  Zobrist-cached, `htn` switch. No pruning, no eval effect, no move filtering.
+- **Added (endgame): tablebase probe seam** — `FLAWLESS_TABLEBASE_PATH`, fail-closed, root-only,
+  no bundled data; format reader registered follow-up (`docs/ENDGAME_SURVEY_2026-11-30.md`).
+- **Added (tuning): Texel pipeline** (`scripts/texel_tune.py`) — datasets refused without
+  provenance + license headers; train/validation/held-out split by game (no same-game leakage);
+  loss curves logged; `ship-verdict.json` ships only on held-out improvement with validation
+  agreement; SPSA gated behind a prior reliable Texel verdict.
+- **Added (bench): `match.py --nodes` fixed-node time control** — the deterministic-equal-budget
+  complement to fixed-movetime A/B.
+- **Fixed (search, registered attempt + revert): `EXT_BUDGET` 3 → 2 tried and REJECTED** —
+  budgets 1 and 2 both break the registered F-64 proof `root_quiet_mate_threat_with_eleven_replies_is_not_reduced`;
+  the constant stays 3 (full evidence + candidate ledger in `docs/REGRESSION_INVESTIGATION_2026-11-30.md` §6).
+- **Added (docs): regression investigation report** — hosted 479-game aggregate (34.0%), local
+  bisect, same-seed ablation screens, 3-seed registered confirmation, fixed-node complement,
+  module overhead measurement, and the registered follow-up studies.
+- **Changed (identity): ENGINE-6 preregistered** — bench signature `f3861daae6a2f867` (anchor-verify
+  updated in-protocol). ENGINE-5-era hosted evidence stays valid for ENGINE-5 and is
+  diagnostic-only for ENGINE-6 strength claims.
+- **Changed (docs): `FLAWLESS_ABLATE` terms now seven** — `space`, `counter_move`, `outpost`,
+  `pawn_structure`, `fortress`, `progress`, `htn`.
+
+## [Unreleased] — review disposition and evidence provenance (2026-11-25)
+
+- **Fixed (CI): the benchmark workflow no longer interpolates dispatch inputs into shell source.** The
+  dispatch profile and seed are passed through the step environment, validated there, and written to
+  `GITHUB_OUTPUT` with `printf` and a quoted variable, so an input can never be executed as a command.
+- **Fixed (CI): the quick regression screen now runs on every pull request of this repository**
+  instead of PR #6 only. Pull requests from forks stay excluded: the job checks out and runs the
+  pull request's own code while holding a `pull-requests: write` token.
+- **Fixed (CI): the publishing step now receives `SEED_BASE`**, so the published title names the real
+  seed range (`seeds 20261124..20261126`) instead of an empty base.
+- **Fixed (CI): the rustfmt annotation encodes the diff correctly.** `tr '\n' '%0A'` replaced a newline
+  with a bare `%` (the second argument of `tr` is a character *set*), which flattened a multiline diff.
+  The percent sign, carriage return and newline are now encoded as `%25`, `%0D` and `%0A`.
+- **Added (evidence): the effective `FLAWLESS_ABLATE` value is recorded in the manifests** written before
+  the first game starts — in `scripts/match.py` (the batch manifest) and in `scripts/relative_benchmark.py`
+  (the run manifest) — including the unset case. The aggregation step refuses to combine replicates whose
+  masks differ, so a full run and an ablated run can never be pooled into one summary by accident.
+  `docs/ABLATIONS.md` documents the field and the rule.
+- **Fixed (benchmark harness): a game without the candidate is left out of the scorable set** as well, so
+  the confidence interval is computed over exactly the games the point estimate is computed over.
+- **Fixed (benchmark harness): the saved opening order is verified against its digest** before aggregation,
+  and a damaged file is reported as a validation error instead of crashing the aggregator.
+- **Fixed (diagnostics): `scripts/diagnose_weaknesses.py` reads the piece-square tables from the engine
+  source** instead of keeping a copy that had drifted (the copied bishop table had 63 entries and would
+  have raised `IndexError` on the last square). The evaluation sign now follows the side to move, a closed
+  stdout is handled, the engine is reaped after a shutdown timeout, the material loss is measured through
+  the opponent's reply with a reference material that is never stale, the returned UCI string is printed
+  directly, and the losing games are written as PGN.
+- **Fixed (diagnostics): `scripts/tactic_test.py` accepts the free rook capture** in the `win_rook` fixture
+  (an exchange of equal value that the opponent cannot recapture is a win), handles EOF during UCI
+  initialisation, and tolerates a closed stdin during cleanup.
+- **Added (tests): the outpost advancing-pawn cases** — the b7 pawn, its colour mirror and the undefended
+  variant — as regressions. The reported advancing-pawn defect in `src/eval.rs` was reproduced and is a
+  **false positive**: the cited position scores outpost 0 because the piece is not pawn-defended, and the
+  defended variant with the same b7 pawn also scores 0. The algorithm is unchanged.
+- **Added (tests): four new benchmark-harness checks** covering the candidate exclusion, the opening-order
+  digest and the ablation-mask consistency rule (benchmark suite 37/37), a check that a perfect score is a
+  positive relative signal, and a resolver suite (33 checks) that pins both the push-request and the
+  manual-dispatch branches of the benchmark request resolver. The weakness diagnostic gained its own
+  suite (20 checks) covering the replayable PGN, the unfinished-game handling and the replace-on-every-run
+  behaviour of the losing-games file.
+
+- **Measured (relative benchmark, screening only):** the revision-2 extended run on the refined head
+  (hosted run `45529006866`, candidate `5be7d7b`, 600 real UCI games, 100 opening clusters) finished
+  **227 W / 156 D / 217 L**, score **305.0/600 = 50.8%**, relative Elo **-19.7 to +31.4** (95% CI),
+  classification **INCONCLUSIVE**. The point estimate moved from 49.8% to 50.8% between the two
+  revisions and the interval still straddles 50%: **no measurable strength difference against the
+  pinned baseline**. Screening evidence only — not an absolute rating and not a strength claim.
+- **Measured (relative benchmark, screening only):** the revision-3 extended run on the exact final head
+  (hosted run `45546563480`, candidate `13f8162`, 600 real UCI games, 100 opening clusters, independent
+  seed) finished **229 W / 163 D / 208 L**, score **310.5/600 = 51.7%**, relative Elo **-11.0 to +35.4**
+  (95% CI), classification **INCONCLUSIVE**. The three extended runs now read 49.8%, 50.8% and 51.7%,
+  and **every interval straddles 50%**: the point estimates drift while the interval keeps covering the
+  baseline, which is what a small underlying effect looks like. **No measurable strength difference
+  against the pinned baseline.** Screening evidence only — not an absolute rating and not a strength
+  claim. The published title now reads `seeds 20261201..20261203`; the earlier run read `seeds ..2`
+  because the publishing step did not receive the seed base, which the review found and this branch
+  fixed.
+- **Measured (ablation matrix, screening only):** the four variants of the ablation study (hosted run
+  `45529550258`, candidate `d306cbc`, `screen` profile, seed `20261130`, 200 games each) came out at
+  `full` 53.5%, `no-space` 53.8%, `no-counter-move` 47.8%, `no-new-terms` 46.8%, and **every variant is
+  INCONCLUSIVE with completely overlapping intervals**. The study therefore **does not measure the
+  contribution of any of the three terms** at this sample size. The switch itself is verified
+  deterministically; the magnitude of each term's contribution is not measured. A sharper design
+  would need a paired difference over the shared openings and a reproducible time control.
+
+## [Unreleased] — outpost correction, tempo semantics, ablation switch, paired benchmark (2026-11-24)
+
+- **Fixed (eval, EVAL-2): the outpost term.** White outposts are now on ranks 5-6 and Black outposts on
+  ranks 3-4 (files b-g). The previous zone (ranks 5-8 / 1-4) included the opponent's back rank and the
+  rank in front of it, where no enemy pawn can ever stand, so "cannot be attacked by an enemy pawn" was
+  vacuously true and pieces deep in enemy territory scored as outposts. The term now also applies the two
+  remaining classical conditions: the square must be **defended by one of our own pawns**, and no enemy
+  pawn may be able to **step forward** and attack it (the push is blocked only by one of our own pieces).
+  Values are unchanged (knight +30 mg / +15 eg, bishop +15 mg / +8 eg). The bench signature stays at
+  `141943aa23b3fc68`, unchanged from the pinned baseline: none of the twelve bench positions contains a
+  pawn-defended outpost square.
+- **Changed (eval): the tempo bonus is computed explicitly** as `relative = +/- tapered; total = relative +
+  TEMPO`, instead of one expression that relied on the binding of `+` to an `if` expression. The binding was
+  verified against the rustc parser (the tempo was applied to both colours) and is now pinned by a
+  regression test for both colours and for the colour mirror. `EvalBreakdown` additionally exposes `mg`,
+  `eg` and `phase`.
+- **Added (diagnostics): the `FLAWLESS_ABLATE` ablation switch** disables the `space` and `outpost`
+  evaluation terms and the `counter_move` move ordering heuristic for one process. Off by default, read
+  once, applied as a bit mask; the pinned baseline predates it and ignores the variable. See
+  `docs/ABLATIONS.md`.
+- **Added (tests): outpost boundary and symmetry cases** (opponent back rank, the rank in front of it, edge
+  file, own half, pawn-challenged square, two outposts at once) and a tempo regression test.
+- **Changed (CI): the relative strength benchmark** runs the quick paired profile on every pull request
+  and the three-replicate extended tournament on demand; results are published to the job summary and
+  to a pull request comment. The rustfmt gate reports its diff through annotations, because the Actions log
+  host is not reachable from the development sandbox.
+- **Changed (CI): the anchor-verify bench signature** follows the evaluation. The refined outpost term
+  leaves the signature at `141943aa23b3fc68`, unchanged from the pinned baseline, so the expectation is
+  unchanged; the intermediate, looser definition moved it to `ce6a84301216fadd`.
+
+- **Measured (relative benchmark, screening only):** the three-replicate extended profile (600 real UCI
+  games, candidate against the pinned baseline `6ab5b33`, 100 opening clusters, opening-clustered bootstrap)
+  finished **217 W / 164 D / 219 L**, score **49.8%**, relative Elo **-23.2 to +21.5** (95% CI),
+  classification **INCONCLUSIVE**. No strength difference against the pinned baseline is measurable. The
+  The hosted quick runs of the same 20-opening profile, on heads with a **byte-identical release
+  binary** (the last change to `src/` on the branch is the outpost refinement `98e5cd9`), have ranged from
+  **38.8% to 67.5%** — **28.7 points on code that did not change** — and the same unchanged engine
+  has produced both the label `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` and plain `INCONCLUSIVE`.
+  The generated table in `STATUS.md` carries every row and the current counts. The range is a lower bound: the profile runs on every push, so every further push adds
+  another run. Every row was transcribed from the published hosted summary and re-checked against the
+  scoring formula `(wins + draws / 2) / games`; an earlier transcription had the wrong W/D/L in six rows
+  and had missed two runs entirely, and the correction is appended to `AGENTS_LOG.md`. A fixed
+  100 ms movetime makes the reached depth depend on the machine speed and the timing jitter, so the
+  played games are not reproducible across runs even with the same opening seed: the seeded shuffle
+  fixes the opening order, not the games. The 40-game profile therefore carries roughly ±30 Elo of
+  pure sampling noise and its classification label must not be read as a strength signal; the 600-game
+  profile is the meaningful one.
+
+## [Unreleased] — engine improvements (2026-11-24)
+
+- **Changed (search):** removed the predictive-overrun early stop that halted clock-based searches
+  well before the soft budget. At 10 s the engine previously stopped at 116 ms of a 234 ms soft
+  budget (depth 9); it now runs to depth 10 at ~253 ms. Hard budget still caps worst-case
+  overspend; fixed-depth/movetime searches unaffected.
+- **Changed (search, HIST-1 from PR #2 audit):** added counter move heuristic. When a quiet move
+  causes a fail-high cutoff in reply to the opponent's previous move, store it as a counter move
+  ordered just above killers (92,000) and below good captures. Counter table cleared each root
+  search; not used in null-move search or quiescence.
+- **Changed (eval, EVAL-2 from PR #2 audit):** added space evaluation, rewarding control of
+  important squares weighted by centrality. Colour-symmetric via square mirroring; tapered full
+  weight in middlegame / half in endgame. Added `space` field to `EvalBreakdown` and CLI `eval`
+  output.
+- **Docs:** Reconciled STATUS.md, CHANGELOG.md, AGENTS_LOG.md to the actual GitHub state as of
+  `main` = `6ab5b33` (PR #5 merge). PRs #1/#3/#4/#5 merged; PR #1 not open or draft; PR #2 open,
+  draft, conflicting and NOT merged/cherry-picked/touched. Recorded environment constraint
+  (no Rust toolchain obtainable from static.rust-lang.org in this sandbox; toolchain recovered
+  from npm `@toolchain-bin/*` 1.99.0 pins).
+
+## [Unreleased] — documentation reconciliation & next-iteration plan (2026-11-24, superseded)
+
+Kept as historical record; the engine changes above supersede the plan-only entry.
+
 ## [Unreleased] — independent audit remediation (2026-11-20)
 
 - **Fixed (F-52, from external review of `bf026f8`): three engine defects and one probe gap.** `go ponder nodes N` now counts its cap from `ponderhit` (it was spent while pondering, so the search returned at once). `go movestogo` beyond `u64::MAX` saturates instead of falling back to 40 moves. `position fen` now rejects en-passant targets whose pawn came from an occupied square or whose halfmove clock is not 0 (`f6 0 1` with a bishop on `f7` was accepted). `uci_malformed_probe.py` no longer accepts `bestmove (none)` for a fully restricted search. Tests: `protocol_regressions` ponder cap, `uci` movestogo, `correctness` FEN (3).
@@ -232,3 +436,87 @@ Product name: FlawLessChess. UCI engine name: Flawless. Cargo package: `flawless
 
 - Project bootstrap: repository recon, environment record, architecture RFC, ADRs, docs skeleton.
 - No engine code yet. Perft gates pending. Not released.
+
+## [Unreleased] — search-correctness milestone (branch `arena/18c59da3-flawlesschess`)
+
+- Fix: quiet checkmate at quiescence could be replaced by the queen-flight stand-in score
+  (reproducer `6k1/Q7/8/1n6/2R5/8/8/6K1 w`); the quiet-mate gate is now bounded to the queen layers.
+- Fix: the transposition table reused bounds across different remaining check-extension budgets;
+  the contextual key now mixes the halfmove clock and the remaining extension budget (bench
+  signature `cb367fdefc74746e` unchanged; depth-6 corpus nodes −27.6%).
+- Add: `src/kpk.rs`, an exact KPK endgame solver validated against an independent python-chess
+  reference (0 mismatches over all 662,704 legal states, verdicts and distances; enumeration
+  complete), with a rule-safe search overlay (`kpk::search_score`) and `scripts/kpk_verify.py`.
+- Add: benchmark evidence fingerprint (binary SHA-256, full source commit SHA, node count, bench
+  config) alongside the preserved legacy bench signature; ENGINE-9 identity registered.
+- Add: Texel dataset/objective validation tooling (label-source reporting, self-play corpus
+  option, unbounded-fit diagnostic) — validation only; default evaluation weights unchanged.
+
+## [Unreleased] — review fixes (2026-12-03)
+
+### Fixed
+- **KPK win overlay vs promotion value (review Major):** wins now score `500 − (plies − 1)`
+  instead of just below `MATE_BOUND`, so a verified promotion (material won minus any recapture)
+  always outranks delaying it; the search promotes instead of shuffling the winning king
+  (`8/4P3/8/8/7k/8/8/K7 w` depth 1 now plays `e7e8q`). Added regression tests for the
+  value-of-delaying property and the depth-1 bestmove.
+- **Fifty-move edge in the overlay:** a win realized on the very next ply applies at any
+  halfmove counter; wins of two plies or more drop out only when `halfmove + plies > 99`.
+- **`isready` warm-up can no longer abort the engine:** the KPK table build moved out of the
+  first search deadline (deadline-overrun review item) behind a chunked memory rehearsal that
+  degrades to the lazy build under tight address-space limits (protocol regression tests'
+  50 MB budget).
+- `material_is_kpk` counts one king per color, matching the move generator's legality.
+- Pinned relative-benchmark runs refuse a non-empty `FLAWLESS_ABLATE` in the inherited
+  environment in every run mode (not just same-commit), so pinned comparisons cannot silently
+  run ablated engines.
+- `texel_fit.py` `opponent_class` recognizes the 'candidate'/'baseline' engine names the harness
+  logs. Evidence fingerprint config string reports `tt_entries=2097152` exactly. `build.rs`
+  reruns when `tests/` or `examples/` change. `kpk_dump` documents all seven columns;
+  `kpk_verify.py` rejects duplicate rows and verdict tags outside {W, D}.
+
+## 2026-12-04 — Integration hardening (PR #11)
+
+### Added
+- **Search profiling instrumentation** (feature `profile-search`, `src/prof.rs`): per-Searcher
+  counters plus (depth, index) history-correlation buckets; `flawless search-profile` runs the
+  fixed bench set under the counters. The default binary compiles none of it and is provably
+  search-neutral (bench nodes unchanged). Analysis: `docs/SEARCH_PROFILE_2026-12-04.md`.
+- **History-aware LMR refinement** (ablation term `history_lmr`, `src/search.rs`): a bounded
+  ±1 ply adjustment of the log-log reduction by the quiet history score at order time
+  (`HIST_LMR_UNIT` = 512 points per ply). Applied only where a reduction already exists, after
+  the root guard; never for captures, promotions, or sparse positions. With the term ablated the
+  engine reproduces the historical bench exactly (27,295,392 nodes / `cb367fdefc74746e`).
+- **Symmetric per-engine ablation interface** (`--baseline-ablate` alongside `--candidate-ablate`):
+  one binary can be compared with one ablation term on for the candidate and off for the control;
+  manifests record both masks and both EFFECTIVE term sets; fail-closed on unknown terms on both
+  sides (145-check suite incl. real-subprocess e2e). `docs/ABLATIONS.md` updated.
+
+### Fixed
+- **KPK table initialization is genuinely fallible** (review #7): `table()` never builds; the
+  build is one fallible one-scratch `build_table()` behind `OnceLock<Option<Box<[u8]>>>`;
+  evaluations without a table fall back cleanly; `flawless kpk-init-status` documents the states;
+  memory-constrained processes degrade to disabled instead of aborting. Oracle re-verified:
+  662,704 states, 0 verdict/ply mismatches.
+- **Bench semantics restored** after the KPK init change: the searching CLI commands
+  (`bench`, `search-profile`, `features`, `eval`, `bench-eval`) warm the KPK table first, so the
+  historical fixed-depth bench (27,295,392 nodes / `cb367fdefc74746e`) is reproduced exactly.
+- **Ablation isolation truthfulness** (review #5, Phase 3): the runner refuses a runner-level
+  `FLAWLESS_ABLATE` and pins each engine process's mask explicitly; manifests record effective
+  term sets on both sides; aggregation refuses mixed masks; unknown terms fail closed in the
+  harness.
+
+## 2026-12-04 — Protocol 4 outcome (history-aware LMR)
+
+### Removed
+- **History-aware LMR refinement (default behaviour reverted):** the pre-registered same-commit
+  ablation A/B (protocol 4, 3 × 200 paired games) measured 50.17% (301.0/600), relative Elo
+  +1.2 [−18.0, +20.3], score CI [47.42%, 52.92%] — INCONCLUSIVE per the frozen decision rule,
+  so the experimental default-on behaviour is removed from the engine. The commit history keeps
+  the implementation (`9ae847c`) for future study; the profiling analysis and the symmetric
+  `--baseline-ablate` harness remain. The engine default is again the exact historical bench
+  behaviour (27,295,392 nodes / `cb367fdefc74746e`).
+
+## [2026-12-06] — PR #11 CODE-READY drive: adversarial audit + confirmatory-gate extraction
+- `scripts/job_plan.py` gains `confirmatory_jobs_or_refuse`, the confirmatory execution-partition gate extracted verbatim from `.github/workflows/rating-run.yml` (which now calls it), so `scripts/test_job_plan.py` executes the real gate instead of asserting `check(True, ...)` about it: the committed revision-81 dispatch is refused, an exactly-derived partition is planned, wrong `games_per_job` / `job_timeout_minutes` / `job_count` are refused (`ce25e88`).
+- Audit record and the documented KPK fifty-move-guard limitation: `AGENTS_LOG.md` (2026-12-06 entry) and `STATUS.md` (2026-12-06 block). No engine behaviour changed; bench `cb367fdefc74746e` / 27,295,392 and `perft(5)` 4,865,609 exact on the final tree.

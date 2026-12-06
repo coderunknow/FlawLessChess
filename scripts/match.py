@@ -16,7 +16,7 @@ Usage examples:
       --openings benches/rating-openings-batchA.txt --out benches/rating-A/anchor1 \
       --batch-id A --shard-id A-anchor1-00 --anchor-json anchors.json
 
-Time control modes (exactly one of): --tc (UCI clock), --movetime, --depth.
+Time control modes (exactly one of): --tc (UCI clock), --movetime, --depth, --nodes.
 --tc 40/15 = repeating 40-moves-in-15-minutes: movestogo is sent so the engine
 sees the next time-control period; at each period boundary the policy (default
 'add') adds a fresh period to the mover's remaining clock ('reset' sets it
@@ -43,8 +43,8 @@ import subprocess
 import sys
 import threading
 import time
-from collections import Counter
-from dataclasses import dataclass
+from collections import Counter, deque
+from dataclasses import dataclass, field
 
 import chess
 import chess.pgn
@@ -61,17 +61,35 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 class EngineSpec:
     name: str
     cmd: list[str]
+    # Per-engine environment overrides handed to the spawned process. The paired A/B
+    # screen needs the SAME binary to play two different evaluation configurations
+    # (a module switched on for one side and off for the other), so the switch has to
+    # travel with the engine process, not with the whole batch.
+    env: dict[str, str] = field(default_factory=dict)
 
 
 class UciEngine:
-    def __init__(self, spec: EngineSpec, hash_mb: int | None = None, skill: int | None = None):
+    def __init__(
+        self,
+        spec: EngineSpec,
+        hash_mb: int | None = None,
+        skill: int | None = None,
+        threads: int | None = None,
+    ):
         self.spec = spec
+        # A per-engine override is applied on top of the inherited environment, so the
+        # engine keeps every other variable of the runner and only the named ones change.
+        child_env = None
+        if spec.env:
+            child_env = os.environ.copy()
+            child_env.update(spec.env)
         self.proc = subprocess.Popen(
             spec.cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             bufsize=0,
+            env=child_env,
         )
         self.engine_error_events: list[str] = []
         self._buf = b""
@@ -89,6 +107,8 @@ class UciEngine:
         self._wait_for("uciok", timeout=60.0)
         if hash_mb is not None:
             self._send(f"setoption name Hash value {hash_mb}")
+        if threads is not None:
+            self._send(f"setoption name Threads value {threads}")
         if skill is not None:
             self._send(f"setoption name Skill Level value {skill}")
         # Rating protocol: pondering is disabled unless the preregistered protocol
@@ -163,6 +183,7 @@ class UciEngine:
         self,
         movetime_ms: int | None = None,
         depth: int | None = None,
+        nodes: int | None = None,
         clock: tuple[int, int, int, int, int] | None = None,
         timeout: float = 300.0,
     ) -> str:
@@ -183,6 +204,8 @@ class UciEngine:
             args += ["movetime", str(movetime_ms)]
         elif depth is not None:
             args += ["depth", str(depth)]
+        elif nodes is not None:
+            args += ["nodes", str(nodes)]
         self._send(" ".join(args))
         while True:
             line = self._readline(timeout).decode(errors="replace").strip()
@@ -223,6 +246,24 @@ class ClockTC:
             f"({'fresh period added to remaining time' if self.policy == 'add' else 'clock reset to period at boundary'})",
             "ponder": False,
         }
+
+
+def parse_env_overrides(items: list[str]) -> dict[str, str]:
+    """Parse repeated ``KEY=VALUE`` engine-environment overrides.
+
+    A malformed entry is a hard error: a silently dropped override would run the
+    engine in a configuration the manifest does not describe.
+    """
+    out: dict[str, str] = {}
+    for raw in items:
+        if "=" not in raw:
+            raise ValueError(f"environment override must be KEY=VALUE, got {raw!r}")
+        key, _, value = raw.partition("=")
+        key = key.strip()
+        if not key:
+            raise ValueError(f"environment override has an empty key: {raw!r}")
+        out[key] = value
+    return out
 
 
 def parse_tc(spec: str, inc_seconds: float, policy: str) -> ClockTC:
@@ -419,15 +460,33 @@ def load_openings(path: str) -> list[tuple[str, list[str]]]:
             if not raw or raw.startswith("#"):
                 continue
             name, moves = raw.split("|", 1)
-            out.append((name.strip(), parse_opening_moves(moves.strip())))
+            parsed = parse_opening_moves(moves.strip())
+            # Reject at LOAD time a line that continues past a rules-terminal
+            # ply (same rule as apply_opening; see the review 2026-12-05 note
+            # there). Failing before any game runs beats dying mid-campaign.
+            board = chess.Board()
+            apply_opening(board, parsed)
+            out.append((name.strip(), parsed))
     return out
 
 
 def apply_opening(board: chess.Board, moves: list[str]) -> None:
-    for uci in moves:
+    for i, uci in enumerate(moves):
         move = chess.Move.from_uci(uci)
         assert move in board.legal_moves, f"opening move illegal: {uci} in {board.fen()}"
         board.push(move)
+        # A book line may not continue past a rules end (claimable threefold /
+        # 50-move included): the game loop ends a game the moment a claim is
+        # available (is_game_over(claim_draw=True) before every engine move),
+        # and the replay verifier rejects any record that plays past that point
+        # (review 2026-12-05 — book moves used to bypass the terminality
+        # check, so the producer could write records the verifier refuses).
+        # Refusing such lines keeps producer and verifier on one rule; the
+        # relative_benchmark.py loader already enforces exactly this.
+        if board.is_game_over(claim_draw=True) and i + 1 != len(moves):
+            raise ValueError(
+                f"opening continues past a rules-terminal position after ply "
+                f"{i + 1} of {len(moves)} ({uci} in {board.fen()})")
 
 
 def build_schedule(openings: list, repetitions: int) -> list[dict]:
@@ -467,10 +526,20 @@ def adjudicate(board: chess.Board) -> tuple[str, str] | None:
     return None
 
 
-def harvest_engine_errors(mover: UciEngine, plies: int, turns: list[int]) -> None:
-    """Move any buffered panic-fallback markers from the mover into the turns list."""
+def harvest_engine_errors(mover: UciEngine, plies: int, turns: list[int],
+                          engine_name: str | None = None,
+                          engines: dict[str, int] | None = None) -> None:
+    """Move any buffered panic-fallback markers from the mover into the turns list.
+
+    When `engine_name`/`engines` are given, each harvested marker is also
+    attributed to its ENGINE IDENTITY there: a recovered panic is a failure of
+    that engine, and must later be counted under it — never under "unknown"
+    (review 2026-12-02).
+    """
     if mover.engine_error_events:
         turns.append(plies)
+        if engines is not None and engine_name is not None:
+            engines[engine_name] = engines.get(engine_name, 0) + len(mover.engine_error_events)
         mover.engine_error_events = []
 
 
@@ -480,6 +549,7 @@ def play_game(
     opening: tuple[str, list[str]],
     movetime_ms: int | None,
     depth: int | None,
+    nodes: int | None,
     white_name: str,
     black_name: str,
     max_moves: int = 300,
@@ -490,9 +560,12 @@ def play_game(
     board = chess.Board()
     apply_opening(board, omoves)
     engine_error_turns: list[int] = []
+    # Engine IDENTITY -> number of panic-fallback markers harvested from it in
+    # this game (review 2026-12-02: recovered panics must stay attributable).
+    error_engines: dict[str, int] = {}
     clock = GameClock(clock_tc) if clock_tc is not None else None
 
-    def err_result(reason: str, error_side: str) -> dict:
+    def err_result(reason: str, error_side: str, error_engine: str) -> dict:
         loser = error_side
         return {
             "opening": oname,
@@ -505,6 +578,14 @@ def play_game(
             "move_count": len(board.move_stack),
             "engine_error": True,
             "error_side": error_side,
+            # Engine IDENTITY that failed (name-bound to the binary, independent
+            # of the seat). Protocol §3 counts failures per engine/anchor across
+            # AB/BA color reversal; the seat alone splits that count.
+            "error_engine": error_engine,
+            # Identities of any engines whose panic-fallback markers were
+            # harvested earlier in this game (they failed too, even though the
+            # terminal cause was the mover's).
+            "error_engines": dict(error_engines),
             "engine_error_turns": engine_error_turns,
             "clock_ms_at_end": dict(clock.left_ms) if clock else None,
         }
@@ -530,6 +611,8 @@ def play_game(
                 "move_count": len(board.move_stack),
                 "engine_error": False,
                 "error_side": None,
+                "error_engine": None,
+                "error_engines": dict(error_engines),
                 "engine_error_turns": engine_error_turns,
                 "clock_ms_at_end": dict(clock.left_ms),
             }
@@ -540,13 +623,13 @@ def play_game(
                 move_uci = mover.go(clock=clock.go_args(board.turn),
                                     timeout=clock.response_timeout(board.turn))
             else:
-                move_uci = mover.go(movetime_ms=movetime_ms, depth=depth)
+                move_uci = mover.go(movetime_ms=movetime_ms, depth=depth, nodes=nodes)
         except EngineExited:
-            harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns)
-            return err_result("engine_exited", error_side)
+            harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns, mover_name, error_engines)
+            return err_result("engine_exited", error_side, mover_name)
         except TimeoutError:
-            harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns)
-            return err_result("timeout_forfeit", error_side)
+            harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns, mover_name, error_engines)
+            return err_result("timeout_forfeit", error_side, mover_name)
         dt_ms = int((time.time() - t0) * 1000)
         if clock is not None:
             # Charge ACTUAL elapsed wall time to the mover (not a nominal movetime).
@@ -562,21 +645,23 @@ def play_game(
                     "move_count": len(board.move_stack),
                     "engine_error": False,
                     "error_side": None,
+                    "error_engine": None,
+                    "error_engines": dict(error_engines),
                     "engine_error_turns": engine_error_turns,
                     "clock_ms_at_end": dict(clock.left_ms),
                 }
         try:
             move = chess.Move.from_uci(move_uci)
             if move not in board.legal_moves:
-                harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns)
-                return err_result("illegal_move", error_side)
+                harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns, mover_name, error_engines)
+                return err_result("illegal_move", error_side, mover_name)
         except ValueError:
-            harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns)
-            return err_result("unparseable_move", error_side)
+            harvest_engine_errors(mover, len(board.move_stack) + 1, engine_error_turns, mover_name, error_engines)
+            return err_result("unparseable_move", error_side, mover_name)
         board.push(move)
         if clock is not None:
             clock.on_move_made(board.turn)
-        harvest_engine_errors(mover, len(board.move_stack), engine_error_turns)
+        harvest_engine_errors(mover, len(board.move_stack), engine_error_turns, mover_name, error_engines)
         if dt_ms > 30_000:
             sys.stderr.write(f"slow move {move_uci} ({dt_ms / 1000:.1f}s)\n")
 
@@ -598,6 +683,8 @@ def play_game(
                 "move_count": len(board.move_stack),
                 "engine_error": bool(engine_error_turns),
                 "error_side": None,
+                "error_engine": None,
+                "error_engines": dict(error_engines),
                 "engine_error_turns": engine_error_turns,
                 "adjudicated": False,
                 "clock_ms_at_end": dict(clock.left_ms) if clock else None,
@@ -613,6 +700,8 @@ def play_game(
         "move_count": len(board.move_stack),
         "engine_error": bool(engine_error_turns),
         "error_side": None,
+        "error_engine": None,
+        "error_engines": dict(error_engines),
         "engine_error_turns": engine_error_turns,
         "adjudicated": True,
         "clock_ms_at_end": dict(clock.left_ms) if clock else None,
@@ -733,6 +822,9 @@ def main() -> int:
     ap.add_argument("--out", required=True, help="output directory (created)")
     ap.add_argument("--movetime", type=int, default=None, help="ms per move (fixed; screening only)")
     ap.add_argument("--depth", type=int, default=None, help="fixed search depth (overrides movetime)")
+    ap.add_argument("--nodes", type=int, default=None,
+                    help="fixed node budget per move (deterministic-evidence complement to "
+                         "fixed movetime; overrides movetime)")
     ap.add_argument("--tc", default=None,
                     help="clock time control 'moves/minutes' (e.g. '40/15') or 'moves/seconds' "
                          "(e.g. '40/900s'); repeating schedule with movestogo")
@@ -745,6 +837,20 @@ def main() -> int:
                     help="paired repetitions per opening (1 repetition = 2 games, AB/BA); "
                          "e.g. --repetitions 17 with 60 openings = 2,040 games")
     ap.add_argument("--hash", type=int, default=None)
+    ap.add_argument("--threads", type=int, default=None,
+                    help="set each engine's UCI Threads option (e.g. 1 for single-thread benchmarks)")
+    ap.add_argument("--parallel-games", type=int, default=1,
+                    help="play up to N scheduled games concurrently (default 1 = serial, the "
+                         "backward-compatible mode). Each game always gets its OWN engine pair, "
+                         "so per-game engine behaviour is unchanged; only scheduling overlaps.")
+    ap.add_argument("--assume-engine-threads", type=int, default=None,
+                    help="threads each engine process actually uses per move when --threads is "
+                         "not set; REQUIRED with --parallel-games > 1 so the CPU budget is "
+                         "verifiable rather than assumed away")
+    ap.add_argument("--cpu-budget", type=int, default=None,
+                    help="vCPUs this batch may occupy (default: detected CPU count). "
+                         "Oversubscription is refused: parallel_games * threads_per_engine "
+                         "must fit the budget.")
     ap.add_argument("--skill-white", type=int, default=None)
     ap.add_argument("--skill-black", type=int, default=None)
     ap.add_argument("--max-moves", type=int, default=300)
@@ -773,13 +879,49 @@ def main() -> int:
     ap.add_argument("--white-artifact", default="",
                     help="os.pathsep-separated extra files hashed into the WHITE artifact "
                          "(e.g. WASM a wrapper loads dynamically)")
+    ap.add_argument("--white-env", action="append", default=[], metavar="KEY=VALUE",
+                    help="environment override for the WHITE engine process (repeatable); "\
+                         "used by the paired A/B screen to switch a module on for one side only")
+    ap.add_argument("--black-env", action="append", default=[], metavar="KEY=VALUE",
+                    help="environment override for the BLACK engine process (repeatable)")
     ap.add_argument("--black-artifact", default="",
                     help="os.pathsep-separated extra files hashed into the BLACK artifact")
     args = ap.parse_args()
 
-    tc_modes = [m for m in (args.movetime, args.depth, args.tc) if m is not None]
+    if args.threads is not None and args.threads < 1:
+        ap.error("--threads must be >= 1")
+    if args.parallel_games < 1:
+        ap.error("--parallel-games must be >= 1")
+    if args.assume_engine_threads is not None and args.assume_engine_threads < 1:
+        ap.error("--assume-engine-threads must be >= 1")
+    if args.cpu_budget is not None and args.cpu_budget < 1:
+        ap.error("--cpu-budget must be >= 1")
+
+    # Oversubscription guard (parallel modes only; serial keeps its historical
+    # behaviour byte-for-byte). The CPU budget must be VERIFIABLE: either the
+    # engine thread count is set explicitly (--threads) or it is declared
+    # (--assume-engine-threads). Guessing is refused.
+    threads_per_engine = args.threads if args.threads is not None else args.assume_engine_threads
+    cpu_budget = args.cpu_budget if args.cpu_budget is not None else (os.cpu_count() or 1)
+    if args.parallel_games > 1 and threads_per_engine is None:
+        ap.error("--parallel-games > 1 requires --threads or --assume-engine-threads so the "
+                 "CPU budget is verifiable (parallel_games * threads_per_engine <= --cpu-budget)")
+    if args.parallel_games > 1 and threads_per_engine is not None \
+            and args.parallel_games * threads_per_engine > cpu_budget:
+        ap.error(
+            f"oversubscription refused: {args.parallel_games} games x {threads_per_engine} "
+            f"engine threads > CPU budget {cpu_budget} (raise --cpu-budget only with real "
+            f"extra vCPUs, or lower --parallel-games)"
+        )
+
+    tc_modes = [m for m in (args.movetime, args.depth, args.nodes, args.tc) if m is not None]
     if len(tc_modes) != 1:
         ap.error("exactly one time-control mode required: --tc (rating) | --movetime | --depth (screening)")
+    # A zero or negative limit makes the engine stop before searching. Such games would still
+    # be counted as evidence, so every fixed limit must be a positive integer.
+    for flag, value in (("--movetime", args.movetime), ("--depth", args.depth), ("--nodes", args.nodes)):
+        if value is not None and value < 1:
+            ap.error(f"{flag} must be a positive integer (got {value}); unsearched games cannot be evidence")
 
     anchor_pool = None
     if args.anchor_json:
@@ -840,16 +982,29 @@ def main() -> int:
             f"(never overwriting or mixing a batch; if it is an empty crash remnant, remove it explicitly)"
         )
 
-    white = UciEngine(EngineSpec(args.white_name, args.white_cmd.split()), hash_mb=args.hash, skill=args.skill_white)
-    black = UciEngine(EngineSpec(args.black_name, args.black_cmd.split()), hash_mb=args.hash, skill=args.skill_black)
+    white_env = parse_env_overrides(args.white_env)
+    black_env = parse_env_overrides(args.black_env)
+
+    white = UciEngine(
+        EngineSpec(args.white_name, args.white_cmd.split(), env=white_env),
+        hash_mb=args.hash,
+        skill=args.skill_white,
+        threads=args.threads,
+    )
+    black = UciEngine(
+        EngineSpec(args.black_name, args.black_cmd.split(), env=black_env),
+        hash_mb=args.hash,
+        skill=args.skill_black,
+        threads=args.threads,
+    )
 
     pgn_path = os.path.join(args.out, "games.pgn")
     jsonl_path = os.path.join(args.out, "games.jsonl")
     meta_path = os.path.join(args.out, "meta.json")
 
     tc_desc = clock_tc.describe() if clock_tc else {
-        "mode": "depth" if args.depth else "movetime",
-        "depth": args.depth, "movetime_ms": args.movetime,
+        "mode": "depth" if args.depth is not None else ("nodes" if args.nodes is not None else "movetime"),
+        "depth": args.depth, "movetime_ms": args.movetime, "nodes": args.nodes,
         "note": "screening only — never gate evidence",
     }
 
@@ -868,6 +1023,11 @@ def main() -> int:
         "shard_id": args.shard_id,
         "time_control": tc_desc,
         "hash_mb": args.hash,
+        "threads": args.threads,
+        "parallel_games": args.parallel_games,
+        "engine_threads_per_game": threads_per_engine,
+        "cpu_budget": cpu_budget,
+        "cpu_count_detected": os.cpu_count(),
         "skill_white": args.skill_white,
         "skill_black": args.skill_black,
         "openings_file": os.path.abspath(args.openings),
@@ -886,13 +1046,47 @@ def main() -> int:
             "max_replays_per_game": args.max_replays_per_game,
             "move_cap_policy": args.move_cap_policy,
             "note": "engine-error attempts are recorded uncounted and replayed; "
-                    "batch aborts as invalid at max_errors_per_side for any side",
+                    "batch aborts as invalid when ONE ENGINE accumulates "
+                    "max_errors_per_side failures (counted by engine identity across "
+                    "AB/BA color reversal — protocol §3: 2 failures at the same anchor "
+                    "invalidate it)",
         },
         # Probe archaeology: which exact binaries produced this batch, and which commit.
         "white_artifact": probe_artifact(args.white_cmd, args.white_artifact),
         "black_artifact": probe_artifact(args.black_cmd, args.black_artifact),
         "git_commit": git_head(),
         "hardware": hardware_info(),
+        # The engine process inherits this variable, so it decides the evaluation the batch was
+        # produced under. Recording the effective value (including the unset case) means a saved
+        # record identifies its own ablation condition: without it, an ablated run and a full run
+        # from the same commit and seed would produce indistinguishable manifests.
+        "flawless_ablate": os.environ.get("FLAWLESS_ABLATE", ""),
+        # The per-engine environment overrides are part of the identity of the measured
+        # batch: the paired A/B screen runs ONE binary in two configurations, so without
+        # this record the two sides of the comparison are indistinguishable in the file.
+        "engine_env": {"white": white_env, "black": black_env},
+        "flawless_modules": {
+            "white": white_env.get("FLAWLESS_MODULES", os.environ.get("FLAWLESS_MODULES", "")),
+            "black": black_env.get("FLAWLESS_MODULES", os.environ.get("FLAWLESS_MODULES", "")),
+        },
+        # The EFFECTIVE ablation mask of each engine process (the override wins over an
+        # inherited runner value, matching how the process is actually started).
+        "flawless_ablate_effective": {
+            "white": white_env.get("FLAWLESS_ABLATE", os.environ.get("FLAWLESS_ABLATE", "")),
+            "black": black_env.get("FLAWLESS_ABLATE", os.environ.get("FLAWLESS_ABLATE", "")),
+        },
+        # Same attribution for the evaluation-weights override (review 2026-12-02):
+        # the engine process inherits FLAWLESS_EVAL_WEIGHTS, so it decides the
+        # evaluation the batch was produced under. Every shipped identity claims
+        # the identity weights; without this record a weighted run and an identity
+        # run from the same commit and seed are indistinguishable in the file.
+        "flawless_eval_weights": os.environ.get("FLAWLESS_EVAL_WEIGHTS", ""),
+        "flawless_eval_weights_effective": {
+            "white": white_env.get("FLAWLESS_EVAL_WEIGHTS",
+                                   os.environ.get("FLAWLESS_EVAL_WEIGHTS", "")),
+            "black": black_env.get("FLAWLESS_EVAL_WEIGHTS",
+                                   os.environ.get("FLAWLESS_EVAL_WEIGHTS", "")),
+        },
         "anchor_pool": anchor_pool,
         "color_pairs": "AB/BA alternating per (opening, repetition) (exact color reversal)",
         "adjudication": "FIDE termination via python-chess outcome(claim_draw=True) (50-move/3-fold "
@@ -907,32 +1101,56 @@ def main() -> int:
     write_meta()
 
     errors_by_side: Counter = Counter()
+    errors_by_engine: Counter = Counter()
     counts = {"attempts": 0, "counted": 0, "replays": 0, "engine_errors": 0, "unadjudicated": 0}
     completion_status = "completed"
-    pending: list[tuple[dict, int]] = [(s, 0) for s in schedule]  # (schedule entry, replay depth)
+    pending: deque[tuple[dict, int]] = deque((s, 0) for s in schedule)  # (schedule entry, replay depth)
+
+    # Parallel execution (operational amendment 2026-11-29): up to --parallel-games
+    # scheduled games run concurrently. Every shared structure (work queue, counters,
+    # error ledger, output streams, abort state) is guarded by ONE lock, and the two
+    # output files are written whole-record under that lock, so concurrent games can
+    # never tear, interleave, duplicate or drop a record. Games themselves never hold
+    # the lock (each game owns its engine pair). Serial batches run this SAME code
+    # path with one worker: records, accounting, replay and abort semantics are
+    # identical to the historical serial harness.
+    state_lock = threading.Lock()
+    game_no = 0
+    fatal: list[BaseException] = []
 
     with open(jsonl_path, "w") as jf, open(pgn_path, "w") as pgn:
-        game_no = 0
-        while pending:
-            entry, replay_depth = pending.pop(0)
-            game_no += 1
+
+        def run_one_game(entry: dict, replay_depth: int, my_game_no: int) -> None:
+            nonlocal completion_status
             pair = entry["color_pair"]
             if pair == "AB":
                 w_name, b_name = args.white_name, args.black_name
                 w_cmd, b_cmd = args.white_cmd, args.black_cmd
                 w_skill, b_skill = args.skill_white, args.skill_black
+                w_env, b_env = white_env, black_env
             else:
                 w_name, b_name = args.black_name, args.white_name
                 w_cmd, b_cmd = args.black_cmd, args.white_cmd
                 w_skill, b_skill = args.skill_black, args.skill_white
+                w_env, b_env = black_env, white_env
             opening = (entry["opening"], openings[entry["opening_index"]][1])
-            w = UciEngine(EngineSpec(w_name, w_cmd.split()), hash_mb=args.hash, skill=w_skill)
-            b = UciEngine(EngineSpec(b_name, b_cmd.split()), hash_mb=args.hash, skill=b_skill)
+            w = UciEngine(
+                EngineSpec(w_name, w_cmd.split(), env=w_env),
+                hash_mb=args.hash,
+                skill=w_skill,
+                threads=args.threads,
+            )
+            b = UciEngine(
+                EngineSpec(b_name, b_cmd.split(), env=b_env),
+                hash_mb=args.hash,
+                skill=b_skill,
+                threads=args.threads,
+            )
             t0 = time.time()
             try:
                 result = play_game(
                     w, b, opening,
-                    args.movetime, args.depth, w_name, b_name, args.max_moves,
+                    args.movetime, args.depth, args.nodes, w_name, b_name, args.max_moves,
                     clock_tc=clock_tc, move_cap_policy=args.move_cap_policy,
                 )
             finally:
@@ -940,61 +1158,109 @@ def main() -> int:
                 b.quit()
             result["wall_seconds"] = round(time.time() - t0, 3)
             result["color_pair"] = pair
-            result["game_index"] = game_no
+            result["game_index"] = my_game_no
             result["schedule_index"] = entry["schedule_index"]
             result["repetition"] = entry["repetition"]
             result["replay_of_schedule_index"] = entry["schedule_index"] if replay_depth else None
             result["replay_depth"] = replay_depth
 
-            counts["attempts"] += 1
-            if result.get("engine_error"):
-                # Engine errors are NEVER ordinary results: recorded uncounted, replayed
-                # per policy, and any side hitting the per-side limit aborts the batch.
-                result["counted"] = False
-                counts["engine_errors"] += 1
-                culprit = result.get("error_side") or "unknown"
-                errors_by_side[culprit] += 1
-                if replay_depth < args.max_replays_per_game:
-                    counts["replays"] += 1
-                    # Replay IMMEDIATELY (depth-first): a second consecutive failure must
-                    # abort the batch promptly, not after thousands of queued games.
-                    pending.insert(0, (entry, replay_depth + 1))
-                if errors_by_side[culprit] >= args.max_errors_per_side:
-                    completion_status = "aborted_engine_errors"
-            elif result.get("adjudicated") is False:
-                result["counted"] = False
-                counts["unadjudicated"] += 1
-            else:
-                result["counted"] = True
-                counts["counted"] += 1
+            with state_lock:
+                counts["attempts"] += 1
+                if result.get("engine_error"):
+                    # Engine errors are NEVER ordinary results: recorded uncounted, replayed
+                    # per policy, and any single ENGINE hitting the per-side limit aborts
+                    # the batch (protocol §3: 2 failures at the same anchor invalidate it —
+                    # counted per ENGINE IDENTITY across AB/BA color reversal, since the
+                    # seat alternates between the pair; per-seat counting would split one
+                    # engine's failures and silently double the allowed limit).
+                    result["counted"] = False
+                    counts["engine_errors"] += 1
+                    culprit = result.get("error_side") or "unknown"
+                    errors_by_side[culprit] += 1
+                    # Per ENGINE IDENTITY: a game is a failure of every engine
+                    # that failed in it — the terminal culprit (error_engine)
+                    # plus any engine whose panic-fallback markers were
+                    # harvested (error_engines). Recovered panics used to fall
+                    # back to "unknown" and never hit the per-engine limit
+                    # (review 2026-12-02). "unknown" remains only when the
+                    # record carries no identity at all.
+                    failed_engines = set(result.get("error_engines") or {})
+                    culprit_engine = result.get("error_engine")
+                    if culprit_engine:
+                        failed_engines.add(culprit_engine)
+                    for eng in sorted(failed_engines) if failed_engines else ["unknown"]:
+                        errors_by_engine[eng] += 1
+                        if errors_by_engine[eng] >= args.max_errors_per_side:
+                            completion_status = "aborted_engine_errors"
+                    if replay_depth < args.max_replays_per_game:
+                        counts["replays"] += 1
+                        # Replay IMMEDIATELY (depth-first): a second consecutive failure must
+                        # abort the batch promptly, not after thousands of queued games.
+                        pending.appendleft((entry, replay_depth + 1))
+                elif result.get("adjudicated") is False:
+                    result["counted"] = False
+                    counts["unadjudicated"] += 1
+                else:
+                    result["counted"] = True
+                    counts["counted"] += 1
 
-            jf.write(json.dumps(result) + "\n")
-            jf.flush()
+                jf.write(json.dumps(result) + "\n")
+                jf.flush()
 
-            game = chess.pgn.Game()
-            game.headers["Event"] = f"benchmark match {args.batch_id or ''}".strip()
-            game.headers["Site"] = "local"
-            game.headers["Date"] = time.strftime("%Y.%m.%d", time.gmtime())
-            game.headers["Round"] = str(game_no)
-            game.headers["White"] = w_name
-            game.headers["Black"] = b_name
-            game.headers["Opening"] = entry["opening"]
-            game.headers["Result"] = result["result"]
-            node = game
-            for uci in opening[1]:
-                mv = chess.Move.from_uci(uci)
-                node = node.add_variation(mv)
-            for uci in result["moves"][len(opening[1]):]:
-                mv = chess.Move.from_uci(uci)
-                node = node.add_variation(mv)
-            pgn.write(str(game) + "\n\n")
-            pgn.flush()
-            print(
-                f"[game {game_no:4d}] sched#{entry['schedule_index']:4d} rep{entry['repetition']:2d} "
-                f"{entry['opening'][:28]:<28} {w_name} vs {b_name} -> {result['result']} ({result['reason']})"
-            )
-            if completion_status != "completed":
-                break
+                game = chess.pgn.Game()
+                game.headers["Event"] = f"benchmark match {args.batch_id or ''}".strip()
+                game.headers["Site"] = "local"
+                game.headers["Date"] = time.strftime("%Y.%m.%d", time.gmtime())
+                game.headers["Round"] = str(my_game_no)
+                game.headers["White"] = w_name
+                game.headers["Black"] = b_name
+                game.headers["Opening"] = entry["opening"]
+                game.headers["Result"] = result["result"]
+                node = game
+                for uci in opening[1]:
+                    mv = chess.Move.from_uci(uci)
+                    node = node.add_variation(mv)
+                for uci in result["moves"][len(opening[1]):]:
+                    mv = chess.Move.from_uci(uci)
+                    node = node.add_variation(mv)
+                pgn.write(str(game) + "\n\n")
+                pgn.flush()
+                print(
+                    f"[game {my_game_no:4d}] sched#{entry['schedule_index']:4d} rep{entry['repetition']:2d} "
+                    f"{entry['opening'][:28]:<28} {w_name} vs {b_name} -> {result['result']} ({result['reason']})"
+                )
+
+        def worker() -> None:
+            nonlocal game_no
+            while True:
+                with state_lock:
+                    if completion_status != "completed" or not pending:
+                        return
+                    entry, replay_depth = pending.popleft()
+                    game_no += 1
+                    my_game_no = game_no
+                run_one_game(entry, replay_depth, my_game_no)
+
+        def guarded_worker() -> None:
+            nonlocal completion_status
+            try:
+                worker()
+            except BaseException as e:  # noqa: BLE001 — re-raised in main after join
+                with state_lock:
+                    # Stop dispatching new games; in-flight games finish and record.
+                    completion_status = "aborted_harness_error"
+                    fatal.append(e)
+
+        workers = [
+            threading.Thread(target=guarded_worker, name=f"match-worker-{i}", daemon=True)
+            for i in range(args.parallel_games)
+        ]
+        for t in workers:
+            t.start()
+        for t in workers:
+            t.join()
+        if fatal:
+            raise fatal[0]
 
     white.quit()
     black.quit()
@@ -1009,6 +1275,7 @@ def main() -> int:
     meta["n_engine_errors"] = counts["engine_errors"]
     meta["n_unadjudicated"] = counts["unadjudicated"]
     meta["engine_errors_by_side"] = dict(errors_by_side)
+    meta["engine_errors_by_engine"] = dict(errors_by_engine)
     write_meta()
 
     if completion_status != "completed":
