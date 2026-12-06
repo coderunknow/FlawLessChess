@@ -76,7 +76,7 @@
      "score_mate": null,
      "reached_depth": 14,
      "nodes": 530693,
-     "seconds": 1.0,
+     "seconds": 1.1,
      "pv": [
       "d7b7",
       "e8e7",
@@ -160,7 +160,7 @@
      "score_mate": null,
      "reached_depth": 14,
      "nodes": 7464441,
-     "seconds": 15.1,
+     "seconds": 15.2,
      "pv": [
       "d5d6",
       "a8d8",
@@ -477,7 +477,7 @@
      "score_mate": 4,
      "reached_depth": 12,
      "nodes": 69894265,
-     "seconds": 99.8,
+     "seconds": 100.0,
      "pv": [
       "f8d8",
       "a2a8",
@@ -496,7 +496,7 @@
      "score_mate": 4,
      "reached_depth": 14,
      "nodes": 111316813,
-     "seconds": 150.7,
+     "seconds": 151.4,
      "pv": [
       "f8d8",
       "a2a8",
@@ -561,7 +561,7 @@
      "score_mate": null,
      "reached_depth": 12,
      "nodes": 1815653,
-     "seconds": 3.6,
+     "seconds": 3.7,
      "pv": [
       "f7e7",
       "c1e1",
@@ -580,7 +580,7 @@
      "score_mate": null,
      "reached_depth": 14,
      "nodes": 22232171,
-     "seconds": 45.9,
+     "seconds": 46.0,
      "pv": [
       "f7e7",
       "c1e1",
@@ -1084,7 +1084,7 @@
      "score_mate": null,
      "reached_depth": 14,
      "nodes": 1564953,
-     "seconds": 2.5,
+     "seconds": 2.6,
      "pv": [
       "e7b4",
       "f3h4",

@@ -1,14 +1,14 @@
    Compiling flawless v0.1.0 (/home/runner/work/FlawLessChess/FlawLessChess)
-    Finished `release` profile [optimized] target(s) in 27.32s
+    Finished `release` profile [optimized] target(s) in 27.16s
      Running unittests src/lib.rs (target/release/build/flawless/9ef64995788dfa3c/out/flawless-9ef64995788dfa3c)
 
 running 188 tests
+test ablation::tests::duplicate_terms_are_collapsed ... ok
 test ablation::tests::disabled_in_matches_the_selected_terms ... ok
 test ablation::tests::empty_specification_disables_nothing ... ok
-test ablation::tests::duplicate_terms_are_collapsed ... ok
+test ablation::tests::mask_bits_are_distinct_and_unknown_terms_map_to_zero ... ok
 test ablation::tests::known_terms_are_selected_and_unknown_terms_ignored ... ok
 test ablation::tests::king_terms_have_distinct_bits ... ok
-test ablation::tests::mask_bits_are_distinct_and_unknown_terms_map_to_zero ... ok
 test ablation::tests::mask_from_spec_enables_exactly_the_selected_terms ... ok
 test ablation::tests::module_active_requires_enable_and_not_ablate ... ok
 test ablation::tests::module_spec_parses_all_and_lists ... ok
@@ -16,18 +16,18 @@ test ablation::tests::module_terms_default_off ... ok
 test ablation::tests::module_test_guard_restores_unset_state ... ok
 test ablation::tests::nested_guards_restore_each_level ... ok
 test ablation::tests::no_guard_leaves_the_environment_mask_in_force ... ok
-test ablation::tests::override_is_not_visible_to_other_threads ... ok
 test ablation::tests::registry_terms_have_live_consumers ... ok
+test ablation::tests::override_is_not_visible_to_other_threads ... ok
 test endgame::tests::probe_fails_closed_on_missing_directory ... ok
-test eval::tests::fortress_clamp_corridor ... ok
 test endgame::tests::probe_is_unavailable_without_configuration ... ok
+test eval::tests::fortress_clamp_corridor ... ok
 test eval::tests::display_fields_map_to_their_term_indices ... ok
 test eval::tests::fortress_recognizes_locked_chains ... ok
 test eval::tests::fortress_recognizes_one_minor_each ... ok
 test eval::tests::fortress_rejects_a_chain_with_a_legal_pawn_capture ... ok
 test eval::tests::fortress_rejects_non_fortress_material ... ok
-test eval::tests::king_attack_field_is_the_two_sided_difference ... ok
 test eval::tests::king_attack_formula_pin ... ok
+test eval::tests::king_attack_field_is_the_two_sided_difference ... ok
 test eval::tests::king_attack_is_attacker_weighted ... ok
 test eval::tests::king_attack_is_mirror_symmetric ... ok
 test eval::tests::king_attack_is_zero_in_the_start_position ... ok
@@ -37,32 +37,32 @@ test eval::tests::king_danger_defense_relief_at_same_scale ... ok
 test eval::tests::king_danger_heavy_assault_formula_pin ... ok
 test eval::tests::king_danger_is_mirror_symmetric ... ok
 test eval::tests::king_danger_is_silent_when_disabled ... ok
-test eval::tests::king_danger_is_zero_in_the_start_position ... ok
 test eval::tests::outpost_blocked_by_enemy_piece_is_an_outpost ... ok
 test eval::tests::pawn_structure_a_file_edge ... ok
+test eval::tests::king_danger_is_zero_in_the_start_position ... ok
 test eval::tests::pawn_structure_doubled_penalty ... ok
 test eval::tests::pawn_structure_isolated_and_free_path ... ok
 test eval::tests::pawn_structure_pawnless_is_zero ... ok
 test eval::tests::space_counts_the_king_on_a1 ... ok
-test eval::tests::term_vector_sums_to_breakdown_totals ... ok
 test eval::tests::texel_weights_scale_each_term_by_its_own_weight ... ok
-test history::tests::butterfly_updates_stay_in_contract ... ok
+test eval::tests::term_vector_sums_to_breakdown_totals ... ok
 test eval::tests::weight_set_selection_defaults_to_identity ... ok
+test history::tests::butterfly_updates_stay_in_contract ... ok
 test history::tests::capture_indexing_separates_victim_and_destination ... ok
 test history::tests::continuation_indexing_covers_both_contexts ... ok
-test history::tests::gravity_never_overflows_on_extreme_inputs ... ok
 test history::tests::en_passant_and_promotion_capture_keys ... ok
+test history::tests::gravity_never_overflows_on_extreme_inputs ... ok
 test history::tests::gravity_saturates_at_the_cap ... ok
 test history::tests::gravity_zero_delta_is_the_identity ... ok
 test history::tests::prev_and_current_move_keys_read_the_board ... ok
-test htn::tests::htn_selects_king_safety_on_thin_shield ... ok
 test htn::tests::htn_tasks_and_cache ... ok
+test htn::tests::htn_selects_king_safety_on_thin_shield ... ok
 test king_attack::tests::blockers_are_respected ... ok
-test king_attack::tests::danger_compounds_quadratically ... ok
 test king_attack::tests::danger_is_attacker_weighted ... ok
+test king_attack::tests::danger_compounds_quadratically ... ok
 test king_attack::tests::danger_is_colour_symmetric ... ok
-test king_attack::tests::distant_attackers_do_not_count ... ok
 test king_attack::tests::no_attackers_means_no_danger ... ok
+test king_attack::tests::distant_attackers_do_not_count ... ok
 test king_attack::tests::one_queen_pressing_three_squares_is_five_tempos ... ok
 test king_attack::tests::one_rook_pressing_three_squares_is_eighteen_centipawns ... ok
 test king_attack::tests::sphere_is_clipped_at_the_edges ... ok
@@ -76,16 +76,16 @@ test kpk::tests::classic_kpk_win ... ok
 test kpk::tests::defended_pawn_cannot_be_captured ... ok
 test kpk::tests::defender_steps_into_the_recapture ... ok
 test kpk::tests::double_stalemate_promotion_square_needs_the_king ... ok
+test kpk::tests::initialization_is_fallible ... ok
 test kpk::tests::evaluator_uses_the_overlay_and_breakdown_stays_pure ... ok
 test kpk::tests::legality_rules ... ok
 test kpk::tests::poisoned_promotion_but_king_help_wins ... ok
-test kpk::tests::initialization_is_fallible ... ok
 test kpk::tests::poisoned_promotion_is_a_draw ... ok
 test kpk::tests::promotion_can_mate ... ok
 test kpk::tests::promotion_defended_by_the_king_wins_at_one_ply ... ok
-test kpk::tests::promotion_geometry ... ok
 test kpk::tests::repeated_probes_are_consistent ... ok
 test kpk::tests::safe_promotion_wins_at_one_ply ... ok
+test kpk::tests::promotion_geometry ... ok
 test kpk::tests::search_score_overlay ... ok
 test kpk::tests::table_shape ... ok
 test kpk::tests::undefended_pawn_is_captured_to_a_draw ... ok
@@ -97,8 +97,8 @@ test position::ep_legality_tests::fen_with_extra_trailing_field_is_refused ... o
 test position::ep_legality_tests::fullmove_counter_saturates_instead_of_overflowing ... ok
 test position::ep_legality_tests::insufficient_material_matches_the_fide_dead_positions ... ok
 test position::repetition_window_tests::bounded_repetition_scan_matches_full_history_across_irreversible_moves ... ok
-test search::draw_rule_tests::clock_99_without_eligible_quiet_move_is_not_claimable_in_multipv ... ok
 test kpk::tests::probe_is_symmetric ... ok
+test search::draw_rule_tests::clock_99_without_eligible_quiet_move_is_not_claimable_in_multipv ... ok
 test search::draw_rule_tests::intended_fifty_move_claim_is_honored_after_quiet_check_evasion ... ok
 test search::draw_rule_tests::mate_beats_fifty_move_claim ... ok
 test search::draw_rule_tests::multipv_root_claim_does_not_clamp_a_positive_score_to_draw ... ok
@@ -135,9 +135,9 @@ test search::progress_tests::search_is_deterministic_under_identical_inputs ... 
 test search::progress_tests::search_root_ages_histories_between_searches ... ok
 test search::progress_tests::winning_capture_outranks_a_maximal_history_quiet ... ok
 test search::draw_rule_tests::root_score_equals_best_single_move_score ... ok
-test search::queen_trap_tests::attacked_queen_flight_chains_terminate ... ok
-test search::queen_trap_tests::endgame_attacked_queen_saves_itself ... ok
 test search::queen_trap_tests::broad_and_lost_trap_cases_smoke ... ok
+test search::queen_trap_tests::endgame_attacked_queen_saves_itself ... ok
+test search::queen_trap_tests::attacked_queen_flight_chains_terminate ... ok
 test search::queen_trap_tests::multiple_queens_scanned ... ok
 test kpk::tests::successors_match_engine_movegen_on_every_legal_state ... ok
 test search::queen_trap_tests::in_check_attacked_queen_stays_legal ... ok
@@ -171,19 +171,19 @@ test tt::tests::mate_scores_are_ply_relative ... ok
 test tt::tests::store_and_probe_roundtrip ... ok
 test tt::tests::tt_entries_are_scoped_to_the_exact_halfmove_clock ... ok
 test tt::tests::wrong_key_misses ... ok
-info depth 1 seldepth 1 multipv 1 score cp 66 nodes 49 nps 49000 time 0 pv e2e4
-info depth 2 seldepth 4 multipv 1 score cp 12 nodes 206 nps 41200 time 5 pv e2e4 e7e5
-info nodes 206
+info depth 1 seldepth 1 multipv 1 score cp 66 nodes 49 nps 24500 time 2 pv e2e4
+info depth 2 seldepth 4 multipv 1 score cp 12 nodes 206 nps 103000 time 2 pv e2e4 e7e5
+info nodes 384
 bestmove e2e4 ponder e7e5
-readyok
-test search::draw_rule_tests::fifty_move_claim_value_is_at_least_draw ... ok
 readyok
 test uci::init_tests::cold_tt_in_a_finished_uncollected_worker_is_invalidated_after_init ... ok
 readyok
-test uci::init_tests::engine_owned_cold_tt_is_invalidated_at_the_first_isready ... ok
+test search::draw_rule_tests::fifty_move_claim_value_is_at_least_draw ... ok
 info nodes 1
 bestmove b1a3
 test uci::init_tests::cold_tt_in_an_active_worker_is_invalidated_at_collection ... ok
+readyok
+test uci::init_tests::engine_owned_cold_tt_is_invalidated_at_the_first_isready ... ok
 readyok
 readyok
 readyok
@@ -206,7 +206,7 @@ test uci::init_tests::the_first_isready_drops_pre_init_search_state ... ok
 test search::queen_trap_tests::needle_trap_moves_match_objective_ground_truth ... ok
 test search::queen_trap_tests::needle_score_landscape_diagnostic ... ok
 
-test result: ok. 188 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 37.39s
+test result: ok. 188 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 36.38s
 
      Running unittests src/main.rs (target/release/build/flawless/80b5b84a52fd58cd/out/flawless-80b5b84a52fd58cd)
 
@@ -228,10 +228,10 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 running 3 tests
 test divide_depth_zero_is_refused_with_usage ... ok
-test divide_depth_two_totals_perft_two ... ok
 test divide_depth_one_totals_the_root_move_count ... ok
+test divide_depth_two_totals_perft_two ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
 
      Running tests/clock_smoke.rs (target/release/build/flawless/905a11d736e5e83c/out/clock_smoke-905a11d736e5e83c)
 
@@ -250,14 +250,14 @@ test castling_through_check_illegal ... ok
 test castling_rights_with_rooks_generate_exactly_the_castles ... ok
 test checkmate_and_stalemate_detection ... ok
 test clock_limits_never_panics_at_zero_time ... ok
-test fen_accepts_promoted_piece_counts_that_are_reachable ... ok
-test fen_accepts_genuine_en_passant_targets ... ok
-test ep_capture_legality_pin ... ok
 test fen_accepts_a_legal_double_check_from_knight_and_queen ... ok
-test fen_rejects_en_passant_target_with_nonzero_halfmove_clock ... ok
+test ep_capture_legality_pin ... ok
+test fen_accepts_promoted_piece_counts_that_are_reachable ... ok
 test fen_rejects_en_passant_target_whose_pawn_came_from_an_occupied_square ... ok
-test fen_rejects_material_that_no_game_can_reach ... ok
+test fen_accepts_genuine_en_passant_targets ... ok
+test fen_rejects_en_passant_target_with_nonzero_halfmove_clock ... ok
 test fen_rejects_more_than_two_checkers ... ok
+test fen_rejects_material_that_no_game_can_reach ... ok
 test fen_rejects_two_checkers_on_one_line_through_the_king ... ok
 test fen_roundtrip_canonical ... ok
 test fifty_move_rule ... ok
@@ -267,8 +267,8 @@ test insufficient_material_table ... ok
 test make_unmake_full_game_fens ... ok
 test make_unmake_roundtrip_random ... ok
 test fifty_move_draw_still_applies_without_mate ... ok
-test move_list_capacity_covers_maximum_mobility_of_accepted_positions ... ok
 test mate_beats_fifty_move_rule ... ok
+test move_list_capacity_covers_maximum_mobility_of_accepted_positions ... ok
 test outposts_follow_the_classical_definition_and_are_colour_symmetric ... ok
 test mate_beats_repetition_rule ... ok
 test perft_cpw_position_4_reference ... ok
@@ -291,27 +291,27 @@ test magic_vs_walk_exhaustive ... ok
 test node_cap_is_spent_exactly ... ok
 test search_scores_are_colour_symmetric_on_recorded_pairs ... ok
 
-test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.96s
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s
 
      Running tests/mate_distance.rs (target/release/build/flawless/52c141c97e776448/out/mate_distance-52c141c97e776448)
 
 running 8 tests
-test a_long_mate_is_reported_as_a_mate_and_not_as_centipawns ... ok
 test an_ordinary_score_is_still_reported_as_centipawns ... ok
-test the_mate_band_covers_the_whole_reachable_range ... ok
+test a_long_mate_is_reported_as_a_mate_and_not_as_centipawns ... ok
 test long_mate_distance_survives_a_transposition ... ok
+test the_mate_band_covers_the_whole_reachable_range ... ok
 test mate_distance_is_normalised_for_every_reachable_distance ... ok
 test mate_distance_is_stable_when_the_table_is_reused ... ok
 test uci_reports_a_mate_in_one_as_a_mate ... ok
 test uci_reports_a_mate_in_two_with_the_correct_distance ... ok
 
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
 
      Running tests/movetime_smoke.rs (target/release/build/flawless/7a7044c558f1d478/out/movetime_smoke-7a7044c558f1d478)
 
 running 12 tests
-test bare_go_ponder_keeps_searching_until_stop ... ok
 test explicit_stop_ends_a_long_movetime_promptly ... ok
+test bare_go_ponder_keeps_searching_until_stop ... ok
 test infinite_then_stop_returns_one_legal_bestmove ... ok
 test movetime_bestmove_reports_a_completed_iteration ... ok
 test movetime_uses_its_budget_within_tolerance ... ok
@@ -323,7 +323,7 @@ test repeated_movetime_searches_in_one_process ... ok
 test terminal_positions_return_null_move_promptly ... ok
 test very_short_movetime_still_returns_a_legal_move ... ok
 
-test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.35s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.40s
 
      Running tests/protocol_regressions.rs (target/release/build/flawless/e712ac403d8be693/out/protocol_regressions-e712ac403d8be693)
 
@@ -335,9 +335,9 @@ test go_bad_value_is_reported_and_the_next_keyword_survives ... ok
 test go_infinite_continues_after_proving_mate_in_one ... ok
 test go_nodes_limit_is_spent_exactly_and_reported ... ok
 test go_ponder_continues_after_proving_mate_in_one ... ok
+test hash_limit_is_advertised_and_enforced ... ok
 test hash_allocation_refusal_does_not_abort_the_engine ... ok
 test illegal_only_searchmoves_returns_null_without_searching ... ok
-test hash_limit_is_advertised_and_enforced ... ok
 test hash_rounding_is_reported_on_stdout ... ok
 test kpk_init_falls_back_cleanly_under_constrained_memory ... ok
 test kpk_init_status_ready_by_default ... ok
@@ -351,16 +351,16 @@ test mate_score_is_compared_as_a_whole_token ... ok
 test malformed_setoption_is_reported_on_stdout ... ok
 test mixed_searchmoves_restricts_to_the_legal_named_move ... ok
 test low_reply_quiet_mate_threats_are_not_reduced ... ok
-test negative_time_values_answer_at_once ... ok
 test non_utf8_input_line_does_not_end_the_session ... ok
+test negative_time_values_answer_at_once ... ok
 test null_move_pruning_does_not_hide_thirteen_piece_mate_in_two ... ok
 test negative_go_depth_and_nodes_answer_at_once ... ok
 test null_move_pruning_does_not_hide_sparse_mate_in_two ... ok
 test oversized_position_line_does_not_leave_the_old_position_in_use ... ok
 test oversized_input_line_is_dropped_and_session_continues ... ok
 test ponder_node_cap_is_enforced_after_ponderhit ... ok
-test out_of_range_go_depth_and_nodes_saturate_instead_of_being_ignored ... ok
 test position_without_startpos_or_fen_is_refused_visibly ... ok
+test out_of_range_go_depth_and_nodes_saturate_instead_of_being_ignored ... ok
 test proven_mate_in_one_stops_deeper_single_pv_iterations ... ok
 test refused_positions_do_not_block_when_stderr_is_not_drained ... ok
 test ponder_node_cap_counts_from_ponderhit_when_pondering_passed_it ... ok
@@ -377,14 +377,14 @@ test spawn_fallback_respects_searchmoves ... ok
 test startpos_with_tokens_before_moves_is_refused_visibly ... ok
 test sparse_forcing_quiet_move_is_not_reduced ... ok
 test stderr_write_failure_does_not_stop_the_session_on_an_oversized_line ... ok
-test ucinewgame_clears_a_rejected_position ... ok
 test threads_other_than_one_is_reported_on_stdout ... ok
+test ucinewgame_clears_a_rejected_position ... ok
 test unknown_option_is_reported_on_stdout ... ok
 test unsupported_go_mate_is_reported_on_stdout ... ok
 test sparse_quiet_mate_in_three_is_found_at_depth_six ... ok
 test late_quiet_checking_move_is_not_reduced_past_a_forced_mate ... ok
 
-test result: ok. 55 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.74s
+test result: ok. 55 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.91s
 
      Running tests/uci_smoke.rs (target/release/build/flawless/67bf5362618f1356/out/uci_smoke-67bf5362618f1356)
 
@@ -401,7 +401,7 @@ test no_arguments_starts_uci_mode_and_completes_lifecycle ... ok
 test seeded_fuzz_command_sequences ... ok
 test ponderhit_or_stop_racing_search_end_emits_exactly_one_bestmove ... ok
 
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.51s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.58s
 
    Doc-tests flawless
 

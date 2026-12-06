@@ -1,5 +1,5 @@
    Compiling flawless v0.1.0 (/home/runner/work/FlawLessChess/FlawLessChess)
-    Finished `release` profile [optimized] target(s) in 6.16s
-9d75a99635b974d1902ccf7eb25cc250e80fad1469dbae11be5e6735582ca6ac  target/release/flawless
+    Finished `release` profile [optimized] target(s) in 6.29s
+d87fb43e5c951aa392d3fcbd52e12cac5dc0c524f09aa12b3df7f8db6f77b40e  target/release/flawless
   nodes_total: 27295392
   config: name=bench depth=10 positions=12 threads=1 hash_mb=16 tt_entries=2097152
