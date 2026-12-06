@@ -339,6 +339,19 @@ MERGE-READY only when the battery above is re-confirmed on the exact integration
 strength or absolute-rating claim is made; the documented rating-gate FAIL is policy, not a
 merge blocker.
 
+## 2026-12-05 final state (path B mandate)
+
+Head `aa2f0e8` (= `29870c8`…`75ed7ba` → `0034346` restore → `2dc0ef2` review
+fixes → `d8adb56` F10 schema 2 → `5b44d60` outpost KEEP record → `14ca679`
+ENGINE-8 verification record → `aa2f0e8` battery record). All owner decisions
+executed (decision log below). Acceptance battery green on the code tree
+(`5b44d60`, docs-only after): fmt · clippy · cargo 329/0 · Python 42/42 ·
+KPK 662,704/0/0 · perft(5) 4,865,609 · bench cb367fdefc74746e/27,295,392 ·
+hosted CI 47599084832 (aa2f0e8) · anchor-verify 47593619082 (5b44d60, exact
+merge tree, ENGINE-8 protocol, all jobs RAN). CodeRabbit: review 6204022404
+fully resolved with tests; final-head full review status recorded in the
+decision log.
+
 ## Append-only decision/evidence log
 
 `docs/DECISION_LOG_2026-12-05.md` is the append-only decision/evidence log for
