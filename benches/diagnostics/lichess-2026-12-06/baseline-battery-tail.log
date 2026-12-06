@@ -1,0 +1,15 @@
+PASS scripts/test_refresh_run_table.py :: 22 passed, 0 failed
+PASS scripts/test_adjudicate_traps.py :: 16 passed, 0 failed
+PASS scripts/test_workflow_concurrency.py :: 213 checks passed, 0 failed
+PASS scripts/test_evidence_bytes.py :: 185 passed, 0 failed
+PASS scripts/test_screen_gate.py :: 38 checks passed, 0 failed
+PASS scripts/test_audit_terminations.py :: 13 checks passed, 0 failed
+PASS scripts/test_ci_encoding.py :: 19 checks passed, 0 failed
+PASS scripts/test_king_danger_probe.py :: 46 checks passed, 0 failed
+PASS scripts/test_recovery_dispatch.py :: 7 checks passed, 0 failed
+PASS scripts/test_probe_deadlines.py :: 16 checks passed, 0 failed
+PASS scripts/test_workflow_injection.py :: workflow injection checks: 256 passed, 0 failed
+PASS scripts/test_job_plan.py :: 75 checks passed, 0 failed
+PASS scripts/test_parallel_policy.py :: 24 checks passed, 0 failed
+PASS scripts/test_ci_binary_staging.py :: 21 checks passed, 0 failed
+tail-suites: PASS=14 FAIL=0

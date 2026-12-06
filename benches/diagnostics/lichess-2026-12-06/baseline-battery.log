@@ -1,0 +1,66 @@
+== cargo test --release --locked
+running 188 tests
+test result: ok. 188 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 54.65s
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+running 45 tests
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.57s
+running 8 tests
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+running 12 tests
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.82s
+running 55 tests
+test result: ok. 55 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.37s
+running 11 tests
+test cli_unknown_command_is_an_error_on_stderr ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.19s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo-test rc=0
+== cargo fmt --check
+fmt rc=0
+== cargo clippy
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.03s
+clippy rc=0
+== python suites (CI loop)
+PASS scripts/test_match.py :: 151 checks passed, 0 failed
+PASS scripts/test_texel_fit.py :: OK
+PASS scripts/test_match_parallel.py :: 63 checks passed, 0 failed
+PASS scripts/test_relative_benchmark.py :: 192 checks passed, 0 failed
+PASS scripts/test_rating_estimator.py :: 128 checks passed, 0 failed
+PASS scripts/test_reduced_sample.py :: reduced_sample: 7/7 PASS
+PASS scripts/test_make_batch_dispatch.py :: make_batch_dispatch recovery tests: 8/8 PASS
+PASS scripts/test_make_gate_plan.py :: OK
+PASS scripts/test_power_analysis.py :: OK
+PASS scripts/test_merge_batch_runs.py :: merge_batch_runs self-test: ALL CASES PASS
+PASS scripts/test_merge_identity.py :: all merge-identity audit checks passed
+PASS scripts/test_calibration_contract.py :: all calibration-contract checks passed
+PASS scripts/test_collect_completed_shards.py :: all collect_completed_shards checks passed
+PASS scripts/test_windows_artifact.py :: OK
+PASS scripts/test_aggregate_60.py :: aggregate 60-shard synthetic: rc=0 games=120 PASS
+PASS scripts/test_analyze_game_losses.py :: OK
+PASS scripts/test_benchmark_request_resolver.py :: 77 checks passed, 0 failed
+PASS scripts/test_publish_benchmark_summary.py :: 22 checks passed, 0 failed
+PASS scripts/test_null_control.py :: 18 checks passed, 0 failed
+PASS scripts/test_diagnose_weaknesses.py :: 57 checks passed, 0 failed
+PASS scripts/test_evidence_request.py :: OK
+PASS scripts/test_eval_symmetry_probe.py :: OK
+PASS scripts/test_mate_proof_classify.py :: OK
+PASS scripts/test_probe_io.py :: OK
+PASS scripts/test_recover_download.py :: OVERALL: PASS
+PASS scripts/test_replay_verify.py :: all replay_verify checks passed
+PASS scripts/test_verify_seating.py :: all verify_seating checks passed
+FAIL scripts/test_run_table.py
+ok   the other-comparison run is reported in its own sentence
+ok   a POSITIVE classification counts as classified
+ok   a missing classification does not count
+
+126 checks passed, 1 failed
+python-suites: PASS=27 FAIL=1
+== BATTERY DONE

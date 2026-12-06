@@ -1,0 +1,47 @@
+parsed 2 games
+scanned hjuZPsZx: 130 plies, legal=True, mate=True, result_ok=True
+scanned SQYGYC2X: 71 plies, legal=True, mate=True, result_ok=True
+
+== hjuZPsZx FlawLessEngine vs devchessplayer-bot (0-1)
+  ply 79 w Qe1     clk=37.0 spent=2.0s before=-350 after=463  * mistake drop=113
+  ply 97 w Ke2     clk=27.0 spent=3.0s before=-889 after=1206  ** BLUNDER drop=317
+  ply 105 w Re3     clk=25.0 spent=2.0s before=-1418 after=1508  * mistake drop=90
+  ply 107 w Kh2     clk=22.0 spent=5.0s before=-1611 after=1795  ** BLUNDER drop=184
+  ply 108 b Qc1     clk=76.0 spent=3.0s before=1795 after=-1656  * mistake drop=139
+  ply 117 w Re5     clk=19.0 spent=2.0s before=-2377 after=M7  ** MATE-SCORE SHIFT ['walked_into_mate', -2377, 7]
+  ply 118 b a2      clk=69.0 spent=3.0s before=M7 after=M-6  ** MATE-SCORE SHIFT ['mate_shift', 7, -6]
+  ply 119 w Rxd5    clk=15.0 spent=6.0s before=M-6 after=M6  ** MATE-SCORE SHIFT ['mate_shift', -6, 6]
+  ply 120 b Qxd5    clk=68.0 spent=3.0s before=M6 after=M-5  ** MATE-SCORE SHIFT ['mate_shift', 6, -5]
+  ply 121 w c4      clk=15.0 spent=2.0s before=M-5 after=M5  ** MATE-SCORE SHIFT ['mate_shift', -5, 5]
+  ply 122 b Qg5+    clk=66.0 spent=4.0s before=M5 after=M-4  ** MATE-SCORE SHIFT ['mate_shift', 5, -4]
+  ply 123 w Kf2     clk=15.0 spent=2.0s before=M-4 after=M4  ** MATE-SCORE SHIFT ['mate_shift', -4, 4]
+  ply 124 b a1=Q    clk=68.0 spent=0.0s before=M4 after=M-3  ** MATE-SCORE SHIFT ['mate_shift', 4, -3]
+  ply 125 w g4      clk=15.0 spent=2.0s before=M-3 after=M3  ** MATE-SCORE SHIFT ['mate_shift', -3, 3]
+  ply 126 b Qd2+    clk=70.0 spent=0.0s before=M3 after=M-2  ** MATE-SCORE SHIFT ['mate_shift', 3, -2]
+  ply 127 w Kg3     clk=15.0 spent=2.0s before=M-2 after=M2  ** MATE-SCORE SHIFT ['mate_shift', -2, 2]
+  ply 128 b Qg1+    clk=72.0 spent=0.0s before=M2 after=M-1  ** MATE-SCORE SHIFT ['mate_shift', 2, -1]
+  ply 129 w Kh3     clk=14.0 spent=3.0s before=M-1 after=M1  ** MATE-SCORE SHIFT ['mate_shift', -1, 1]
+
+== SQYGYC2X DeMen100ns-bot vs FlawLessEngine (1-0)
+  ply 58 b Rh4     clk=71.0 spent=4.0s before=-679 after=827  * mistake drop=148
+  ply 60 b Rf8     clk=69.0 spent=4.0s before=M-6 after=M6  ** MATE-SCORE SHIFT ['mate_shift', -6, 6]
+  ply 61 w Rg7+    clk=73.0 spent=0.0s before=M6 after=M-5  ** MATE-SCORE SHIFT ['mate_shift', 6, -5]
+  ply 62 b Kh8     clk=65.0 spent=6.0s before=M-5 after=M5  ** MATE-SCORE SHIFT ['mate_shift', -5, 5]
+  ply 63 w Ree7    clk=75.0 spent=0.0s before=M5 after=M-4  ** MATE-SCORE SHIFT ['mate_shift', 5, -4]
+  ply 64 b Qxg2+   clk=62.0 spent=5.0s before=M-4 after=M4  ** MATE-SCORE SHIFT ['mate_shift', -4, 4]
+  ply 65 w Qxg2    clk=77.0 spent=0.0s before=M4 after=M-3  ** MATE-SCORE SHIFT ['mate_shift', 4, -3]
+  ply 66 b Rd8     clk=60.0 spent=4.0s before=M-3 after=M3  ** MATE-SCORE SHIFT ['mate_shift', -3, 3]
+  ply 67 w Rxg5+   clk=78.0 spent=1.0s before=M3 after=M-2  ** MATE-SCORE SHIFT ['mate_shift', 3, -2]
+  ply 68 b Rhxd4   clk=58.0 spent=4.0s before=M-2 after=M2  ** MATE-SCORE SHIFT ['mate_shift', -2, 2]
+  ply 69 w Rxh7+   clk=80.0 spent=0.0s before=M2 after=M-1  ** MATE-SCORE SHIFT ['mate_shift', 2, -1]
+  ply 70 b Kxh7    clk=55.0 spent=5.0s before=M-1 after=M1  ** MATE-SCORE SHIFT ['mate_shift', -1, 1]
+
+== deep dive (engine's own collapse moves)
+  hjuZPsZx ply 79 Qe1 played=g3e1 d14=g3e1/-463 d15=g3e1/-594
+  SQYGYC2X ply 42 Rf8 played=a8f8 d14=a8f8/-37 d15=a8f8/-52
+  SQYGYC2X ply 52 g5 played=g7g5 d14=g7g5/-82 d15=g7g5/-123
+  SQYGYC2X ply 58 Rh4 played=e4h4 d14=d5f7/-791 d15=d5f7/-882
+  SQYGYC2X ply 60 Rf8 played=f5f8 d14=f5f8/M-6 d15=f5f8/M-6
+  SQYGYC2X ply 64 Qxg2+ played=d5g2 d14=d5g2/M-4 d15=d5g2/M-4
+
+wrote benches/diagnostics/lichess-2026-12-06/analysis.json

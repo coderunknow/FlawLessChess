@@ -1,0 +1,148 @@
+
+================ hjuZPsZx (engine plays White) ================
+-- eval trajectory (engine POV, before each ply; every 2 plies + all flag rows):
+  ply   1 w d4       eval=23 spent=2.0s clk=180.0
+  ply   5 w Bf4      eval=16 spent=14.0s clk=162.0
+  ply   9 w Bd3      eval=38 spent=8.0s clk=151.0
+  ply  13 w Ne2      eval=26 spent=6.0s clk=143.0
+  ply  17 w Qxd3     eval=29 spent=7.0s clk=129.0
+  ply  21 w O-O-O    eval=54 spent=6.0s clk=122.0
+  ply  25 w Rxd5     eval=41 spent=14.0s clk=104.0
+  ply  29 w Bxc7     eval=8 spent=6.0s clk=88.0
+  ply  33 w Nd6      eval=-10 spent=4.0s clk=84.0
+  ply  37 w Rd4      eval=-8 spent=6.0s clk=77.0
+  ply  41 w f3       eval=-5 spent=3.0s clk=75.0
+  ply  45 w e5       eval=-7 spent=3.0s clk=72.0
+  ply  49 w Qe3      eval=-12 spent=7.0s clk=64.0
+  ply  53 w Re4      eval=-10 spent=3.0s clk=59.0
+  ply  57 w Rd2      eval=-6 spent=3.0s clk=51.0
+  ply  61 w Re4      eval=0 spent=3.0s clk=49.0
+  ply  65 w Re5      eval=0 spent=4.0s clk=46.0
+  ply  69 w Rd3      eval=-79 spent=2.0s clk=45.0
+  ply  73 w Rd4      eval=-281 spent=9.0s clk=37.0
+  ply  75 w Re4      eval=-334 spent=2.0s clk=37.0
+  ply  77 w Kb1      eval=-363 spent=2.0s clk=37.0
+  ply  79 w Qe1      eval=-350 spent=2.0s clk=37.0
+  ply  81 w Qxd1     eval=-484 spent=3.0s clk=36.0
+  ply  83 w h4       eval=-555 spent=2.0s clk=36.0
+  ply  85 w Kc1      eval=-576 spent=3.0s clk=35.0
+  ply  87 w Rd4      eval=-594 spent=2.0s clk=35.0
+  ply  89 w d7       eval=-602 spent=3.0s clk=34.0
+  ply  91 w Kd2      eval=-603 spent=3.0s clk=33.0
+  ply  93 w Ke3      eval=-649 spent=5.0s clk=30.0
+  ply  95 w h5       eval=-766 spent=4.0s clk=28.0
+  ply  97 w Ke2      eval=-889 spent=3.0s clk=27.0
+  ply  99 w Kf2      eval=-1252 spent=3.0s clk=26.0
+  ply 101 w Kg3      eval=-1295 spent=3.0s clk=25.0
+  ply 103 w Re4      eval=-1345 spent=2.0s clk=25.0
+  ply 105 w Re3      eval=-1418 spent=2.0s clk=25.0
+  ply 107 w Kh2      eval=-1611 spent=5.0s clk=22.0
+  ply 109 w Re8      eval=-1656 spent=3.0s clk=21.0
+  ply 111 w Kg3      eval=-1683 spent=2.0s clk=21.0
+  ply 113 w Kf2      eval=-1666 spent=4.0s clk=19.0
+  ply 115 w Kg3      eval=-2257 spent=2.0s clk=19.0
+  ply 117 w Re5      eval=-2377 spent=2.0s clk=19.0
+  ply 119 w Rxd5     eval=-20600 spent=6.0s clk=15.0
+  ply 121 w c4       eval=-20500 spent=2.0s clk=15.0
+  ply 123 w Kf2      eval=-20400 spent=2.0s clk=15.0
+  ply 125 w g4       eval=-20300 spent=2.0s clk=15.0
+  ply 127 w Kg3      eval=-20200 spent=2.0s clk=15.0
+  ply 129 w Kh3      eval=-20100 spent=3.0s clk=14.0
+-- behavioral identity (engine's own moves): scan-depth bestmove matches played: 50/65
+  ply   5 played Bf4(c1f4) engine prefers g1f3 (score 16/None)
+  ply  15 played a3(a2a3) engine prefers d3b5 (score 44/None)
+  ply  23 played Nxd5(c3d5) engine prefers e3e4 (score 55/None)
+  ply  27 played Ng3(e2g3) engine prefers h1f1 (score 13/None)
+  ply  35 played Qe2(b5e2) engine prefers b5c4 (score 14/None)
+  ply  49 played Qe3(e2e3) engine prefers c2c3 (score -12/None)
+  ply  59 played Re3(e4e3) engine prefers d2d1 (score 0/None)
+  ply  63 played Rd1(d2d1) engine prefers e4e2 (score 0/None)
+  ply  69 played Rd3(d1d3) engine prefers d1d4 (score -79/None)
+  ply  83 played h4(h2h4) engine prefers b1c1 (score -555/None)
+  ply  95 played h5(h4h5) engine prefers e3d2 (score -766/None)
+  ply  97 played Ke2(e3e2) engine prefers e3f2 (score -889/None)
+  ply 101 played Kg3(f2g3) engine prefers d4e4 (score -1295/None)
+  ply 107 played Kh2(g3h2) engine prefers g3g4 (score -1611/None)
+  ply 111 played Kg3(h2g3) engine prefers e8a8 (score -1683/None)
+-- clock: engine moves=65 total_spent=296s avg=4.6s max=14s | opp avg=3.7s
+-- engine's 6 most expensive moves:
+  ply   5 Bf4      spent=14.0s clk=162.0 eval_before=16
+  ply  25 Rxd5     spent=14.0s clk=104.0 eval_before=41
+  ply  27 Ng3      spent=14.0s clk=92.0 eval_before=13
+  ply  15 a3       spent=11.0s clk=134.0 eval_before=44
+  ply  55 Qf4      spent=9.0s clk=52.0 eval_before=-16
+  ply  73 Rd4      spent=9.0s clk=37.0 eval_before=-281
+-- critical underthink (drop>=80 or mate-shift while spent<=2.5s):
+  ply  79 Qe1      spent=2.0s drop=113
+  ply 105 Re3      spent=2.0s drop=90
+  ply 117 Re5      spent=2.0s drop=['walked_into_mate', -2377, 7]
+  ply 121 c4       spent=2.0s drop=['mate_shift', -5, 5]
+  ply 123 Kf2      spent=2.0s drop=['mate_shift', -4, 4]
+  ply 125 g4       spent=2.0s drop=['mate_shift', -3, 3]
+  ply 127 Kg3      spent=2.0s drop=['mate_shift', -2, 2]
+-- engine POV first <= -200: ply 73 Rd4 (-281)
+-- engine POV first <= -400: ply 81 Qxd1 (-484)
+
+================ SQYGYC2X (engine plays Black) ================
+-- eval trajectory (engine POV, before each ply; every 2 plies + all flag rows):
+  ply   1 w Nf3      eval=-23 spent=2.0s clk=180.0
+  ply   5 w c4       eval=-13 spent=0.0s clk=175.0
+  ply   9 w Nc3      eval=-17 spent=10.0s clk=150.0
+  ply  13 w O-O      eval=-31 spent=6.0s clk=143.0
+  ply  17 w bxc3     eval=-19 spent=10.0s clk=125.0
+  ply  21 w a4       eval=-31 spent=22.0s clk=100.0
+  ply  25 w cxd5     eval=-49 spent=6.0s clk=81.0
+  ply  29 w Ne5      eval=-34 spent=11.0s clk=74.0
+  ply  33 w c4       eval=-27 spent=0.0s clk=78.0
+  ply  37 w Bxf5     eval=-47 spent=4.0s clk=78.0
+  ply  41 w Bd4      eval=-41 spent=7.0s clk=75.0
+  ply  45 w Ra1      eval=-30 spent=7.0s clk=68.0
+  ply  49 w Qh4      eval=-53 spent=1.0s clk=71.0
+  ply  53 w Qg3      eval=-81 spent=6.0s clk=65.0
+  ply  57 w Qh3      eval=-114 spent=0.0s clk=69.0
+  ply  58 b Rh4      eval=-679 spent=4.0s clk=71.0
+  ply  60 b Rf8      eval=-20600 spent=4.0s clk=69.0
+  ply  61 w Rg7+     eval=-20600 spent=0.0s clk=73.0
+  ply  62 b Kh8      eval=-20500 spent=6.0s clk=65.0
+  ply  64 b Qxg2+    eval=-20400 spent=5.0s clk=62.0
+  ply  65 w Qxg2     eval=-20400 spent=0.0s clk=77.0
+  ply  66 b Rd8      eval=-20300 spent=4.0s clk=60.0
+  ply  68 b Rhxd4    eval=-20200 spent=4.0s clk=58.0
+  ply  69 w Rxh7+    eval=-20200 spent=0.0s clk=80.0
+  ply  70 b Kxh7     eval=-20100 spent=5.0s clk=55.0
+-- behavioral identity (engine's own moves): scan-depth bestmove matches played: 27/35
+  ply   4 played Nf6(g8f6) engine prefers b8c6 (score -1/None)
+  ply  14 played Qe7(d8e7) engine prefers d5c4 (score -33/None)
+  ply  24 played b6(b7b6) engine prefers f8e8 (score -12/None)
+  ply  28 played Re8(f8e8) engine prefers c8d7 (score -8/None)
+  ply  44 played Nxa4(c5a4) engine prefers g7g6 (score -23/None)
+  ply  48 played Qd7(d6d7) engine prefers g7g6 (score -55/None)
+  ply  58 played Rh4(e4h4) engine prefers d5f7 (score -679/None)
+  ply  66 played Rd8(f8d8) engine prefers f8c8 (score None/-3)
+-- clock: engine moves=35 total_spent=195s avg=5.6s max=18s | opp avg=4.8s
+-- engine's 6 most expensive moves:
+  ply  12 O-O      spent=18.0s clk=147.0 eval_before=-27
+  ply  40 Re7      spent=8.0s clk=92.0 eval_before=-30
+  ply   6 e6       spent=7.0s clk=171.0 eval_before=6
+  ply  14 Qe7      spent=7.0s clk=142.0 eval_before=-33
+  ply  34 Qd6      spent=7.0s clk=107.0 eval_before=-44
+  ply  38 Bxf5     spent=7.0s clk=98.0 eval_before=-13
+-- critical underthink (drop>=80 or mate-shift while spent<=2.5s):
+  ply  67 Rxg5+    spent=1.0s drop=['mate_shift', 3, -2]
+-- engine POV first <= -200: ply 58 Rh4 (-679)
+-- engine POV first <= -400: ply 58 Rh4 (-679)
+
+================ deep dives ================
+hjuZPsZx ply 79 Qe1 played=g3e1
+   depth 14: best=g3e1 cp=-463 mate=None pv=g3e1 d2d6 b1c1 f5g5 f3f4 g5g2 e4e2 g2f3
+   depth 15: best=g3e1 cp=-594 mate=None pv=g3e1 d2d6 b1a1 d6d1 e1d1 b3d1 h2h4 g8g7
+SQYGYC2X ply 42 Rf8 played=a8f8
+   depth 14: best=a8f8 cp=-37 mate=None pv=a8f8 d4c5 f8f5 c5d6 c7d6 e3e4 f5e5 f2f3
+   depth 15: best=a8f8 cp=-52 mate=None pv=a8f8 d4c5 f8f5 c5d6 c7d6 e3e4 f5e5 f2f3
+SQYGYC2X ply 52 g5 played=g7g5
+   depth 14: best=g7g5 cp=-82 mate=None pv=g7g5 h4g3 e7e4 c1c7 d7d5 c7g7 g8f8 g3b8
+   depth 15: best=g7g5 cp=-123 mate=None pv=g7g5 h4g3 e7e4 c1c7 d7d5 c7g7 g8f8 g3b8
+SQYGYC2X ply 58 Rh4 played=e4h4
+   depth 14: best=d5f7 cp=-791 mate=None pv=d5f7 c7c8 e4e8 c8e8 f7e8 h3f5 e8d8 f5e6
+   depth 15: best=d5f7 cp=-882 mate=None pv=d5f7 c7c8 e4e8 c8e8 f7e8 h3f5 e8e7 f5d5
+SQYGYC2X ply 60 Rf8 played=f5f8
