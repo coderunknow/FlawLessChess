@@ -1,0 +1,146 @@
+# Final report — evidence-driven Lichess performance upgrade (2026-12-06 games)
+
+Branch `arena/0bf5075e-flawlesschess`, based on `origin/main` = `7efd0b0`
+(= merged PR #12). Evidence root: `benches/diagnostics/lichess-2026-12-06/`.
+All phases executed sequentially per the mandate; constraints held: Rust
+engine source only, Alpha-Beta/PVS + HCE architecture preserved (no NNUE, no
+rewrite), no Python lichess-bot or matchmaking changes, all time controls
+Bullet→Classical supported, never resign. No merge; no release published.
+
+## 1. Confirmed root causes
+
+Evidence: `phase1-findings.md` (7-item register + corrections),
+`phase2-root-causes.md` (RC1–RC5), `repro-sweeps.md` (verbatim sweeps),
+`analysis.json`/`summary.txt` (per-ply evals). Both Dec-6 games retrieved
+(hjuZPsZx 09:55Z 0-1, SQYGYC2X 12:15Z 0-1; rated blitz 180+2; behavioral
+identity replayed 50/65 and 27/35 moves).
+
+- **RC1 (SQYGYC2X) — king-attack mispricing + search-context instability.**
+  After 29...Rh4 (mate-in-7 for White) the static eval says only +0.64
+  (classical king_safety/king_danger = 0); the mating `Re1` appears only at
+  depth 11+ (`Re1` +1957 d11 / mate 7 d12) while blitz play ran d9–11 and
+  played `Rg7+` +158 at d10. Parent d13 +169 vs child d12 −676 (~500cp
+  instability, ext_path/TT/LMR) — documented, no isolated evidence-safe fix.
+- **RC2 (hjuZPsZx) — activity bleed + clock exhaustion.** Moves 33–37 bleed
+  0 → −281 (Rc2/Rd2 + Bb3 pin; every drop <80cp). 40.Qe1 was **forced and
+  correct** (all other replies Rd1# or losing; Qe1 child +350) — the phase-1
+  "Qe1 blunder" claim re-scoped. The "mate-march charge" (30...Rf8,
+  32...Qxg2+) was **refuted**: those were the longest defenses.
+- **RC3 — position-blind time management.** Soft stop only between iterations
+  → single-iteration overshoot to `hard = min(4·soft, …)` (measured 14–18 s
+  spends at a ~5 s soft budget); no criticality awareness (2.0 s on the
+  game-deciding move 40.Qe1 vs 14 s on opening move 5).
+- **RC4/RC5** closed (mate-march refuted; 26...g5 engine-endorsed at d14/15,
+  folded into RC1).
+
+## 2. Implemented changes + rationale
+
+- **Fix 1 (RC3), `src/search.rs`** — adaptive time management in the ID loop,
+  three pure functions with 11 unit tests (`time_management_tests`):
+  `is_critical` (best-move change or |Δscore| ≥ 80cp between completed
+  iterations), `effective_soft_ms` (critical ⇒ soft extends halfway toward
+  hard; `movetime` keeps its exact request), `iteration_guard_exhausted`
+  (next iteration starts only if its midpoint — ¾ of the previous
+  iteration's measured cost — still fits the effective soft). Bounds the
+  TC1 overshoot to ~½ iteration while keeping short-TC utilization (R-08);
+  the registered `clock_limits` formula is unchanged. Rationale is
+  evidence-only: the spends to bound and the spends to protect are both
+  measured in the games' clock logs.
+- **Fix 2 (RC1), `src/ablation.rs` + `src/king_attack.rs`** —
+  `DEFAULT_MODULES = KING_ATTACK`. The attacker-material-weighted 5×5
+  king-sphere danger term was already built for the registered "missing
+  danger signal" class (RC1's exact failure); it ships enabled because the
+  failure positions turn on it (below). Every other module term stays
+  opt-in (the registered −71 Elo composite regression still governs them).
+  `FLAWLESS_ABLATE=king_attack` reverts per process and reproduces the
+  pre-change engine **byte-exactly** (bench `cb367fdefc74746e` /
+  27,295,392 nodes — verified). This change is gated on the A/B (§4) per
+  the mandate's "retain only evidence-backed changes, revert regressions".
+
+**Regression tests** (each verified failing on the pre-change source and
+passing on the fix): `tests/lichess_2026_12_06_regressions.rs`
+(`rh4_mating_move_is_found_at_blitz_depth` — d10 must find `Re1`;
+`rh4_king_attack_term_is_active_by_default`;
+`hju_net_geometry_is_priced_as_danger`), plus the 11 time-management policy
+tests and the updated ablation default-policy tests.
+
+## 3. Before/after benchmarks
+
+**Fixed-node** (`flawless bench`, depth 10, 12 positions, identical
+hardware/flags/configs):
+
+| | signature | nodes |
+|---|---|---|
+| before (main `7efd0b0`) | `cb367fdefc74746e` | 27,295,392 |
+| after (default) | `a5705924fdd4b5d1` | 28,293,211 (+3.65 %) |
+| after + `FLAWLESS_ABLATE=king_attack` | `cb367fdefc74746e` | 27,295,392 (exact) |
+
+**Fixed-time** (2 s/move, `replay_fixed_time.py`): on identical positions the
+candidate reaches d10–14 at ~310–480k nps vs the ablate config's d10–14 at
+~330–430k nps — the danger term costs roughly 5–10 % nps at equal time
+(position-dependent), the fixed-depth node increase above is the
+search-visible cost. Full table: `replay-fixed-time.log`, §4 of
+`phase3-4-validation.md`.
+
+**Time control adaptivity** (`tc_adaptivity.py`, the games' exact 180+2
+clock): identical best moves in every case; the candidate's spend is
+1.9–3.4 s vs the baseline's 4.3–6.2 s (overshoot bounded; unspent clock
+banked). Bullet 1 s+0 unchanged in behavior (36–76 ms spends).
+
+## 4. Replay + A/B results
+
+**Failure-position replays (2 s/move, `replay-fixed-time.log`):** the
+game-deciding move flips under the real think budget —
+SQYGYC2X ply 58 candidate **`Re1` +924** vs before **`Rg7+` +158**;
+forced/least-bad defenses preserved (hjuZPsZx `Kb1!` at ply 76, `Qe1` at
+ply 78); the bleed start (ply 66) is priced −180 vs the blind +5.
+Before/after depth matrices at matched depth: `repro-sweeps.md` §5 (d10
+`Rg7+` +158 → d11 `Re1` +1957 → d12 mate 7, reproduced clean-room).
+
+**A/B match (§ below)** — candidate (`a5705924fdd4b5d1`) vs baseline binary
+(built from `git archive HEAD`, `cb367fdefc74746e`), 6 openings × 2 paired
+repetitions × color reversal = 24 games, 40/60 s + 0.3 s increment,
+sequential-per-stream (`--parallel-games 2`), 1 thread, hash 16 MB,
+`max-moves 160`, `scripts/match.py` (the registered harness: paired
+openings, exact color reversal). Results:
+
+- _[filled in once the match completes — see `ab-match/` for the raw record;
+  no Elo claim is made unless the confidence interval excludes zero]_
+
+## 5. Remaining limitations + evidence
+
+1. **29...Rh4??-class moves still endorsed at ply 57** (the move that walked
+   into the net): every alternative is strictly worse at d10–12
+   (`repro-sweeps.md` §5) — the position is already lost there; the fix
+   prices Rh4 as losing (−704) instead of blind (−225) and, critically,
+   punishes it from the other side at ply 58.
+2. **Root-vs-context instability (~500cp, RC1(b))** — parent d13 +169 vs
+   child d12 −676. Attributed to ext_path/TT/LMR interaction but no isolated,
+   evidence-safe fix exists within scope; changing search reductions without
+   a strength protocol risks the registered regressions. Documented for a
+   future measurement protocol.
+3. **Rook-endgame mispricing class** (the B/R series: R vs N+P won as a draw,
+   B+R vs 2R drawn): the king_attack term moves these toward correct
+   (−676 → −924, +169 → +290 in the fixed-depth probes) but they remain
+   mispriced at ≤ d13; deeper endgame technique (outside HCE single terms)
+   is out of scope.
+4. **Composite strength claim pending** — the A/B sample is small by design
+   (24 games); the mandate's "no Elo claims without statistical
+   significance" governs the readout. The registered −71 Elo composite
+   regression for the module block (REGRESSION_INVESTIGATION_2026-11-30 §6)
+   concerns the whole block; king_attack-alone is what shipped.
+5. **`pytest --collect-only` INTERNALERROR** at script-style test modules
+   (`sys.exit` at import) — pre-existing tooling quirk; CI's gate is the
+   42-suite per-file loop (all green); no Python file was modified.
+6. **Deployment identity of the lichess-bot player binary** is unobtainable
+   from this repo (phase-1 limitation); behavioral identity was used instead.
+
+## 6. Post-push
+
+- Pushed `arena/0bf5075e-flawlesschess` to origin (implementation + evidence
+  commits; A/B result committed after completion). No merge; no release; no
+  tags. `main` untouched (`7efd0b0`).
+- Hosted CI: this branch is not PR-gated by itself; the full local battery
+  (debug 338/0, release 344/0, fmt, clippy `-D warnings`, Python 42/42,
+  run-table refresh) is recorded in `phase3-4-validation.md` §7 and
+  `AGENTS_LOG.md`.
