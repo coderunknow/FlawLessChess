@@ -1749,3 +1749,37 @@ comparison isolates the history-aware LMR refinement (`history_lmr`) and nothing
   **disabled/reverted by default** (the correctness work and the profiling instrumentation remain;
   the finding is documented either way). No threshold, seed, control or criterion above is
   revisited after results exist.
+
+## 2026-12-05 — Multi-wave confirmatory dispatch (schema 2): an execution-scheduling amendment, preregistered before any wave runs
+
+* **Scope.** This amendment changes ONLY how a confirmatory dispatch's already-frozen schedule is
+  executed on hosted runners. It changes no slot, no seed, no suite, no opening, no pair order,
+  no time control, no threshold, no acceptance criterion and no evidence shape. Historical
+  dispatch markers (schema 1, including the revision-81 marker) are immutable evidence and are
+  never rewritten; the confirmatory gate already refuses the partition-less revision-81 shape and
+  keeps refusing it.
+* **Problem (F10, CodeRabbit review 6204022404 lineage).** One workflow run may hold at most 256
+  matrix jobs (`scripts/job_plan.py` `MATRIX_JOB_LIMIT`), so the registered `rating-360-v1` design
+  (60 shards x 6 slots = 360 single-game jobs) could not be planned at all: the generator refused
+  it at the cap. Splitting it by hand would have created unregistered execution shapes.
+* **Mechanism (fixed now, before any wave runs).** The job plan is ONE deterministic list
+  (shards ascending, slots ascending; `job_plan.plan_all_jobs`). A schema-2 dispatch records the
+  derived **wave table**: consecutive slices of that list, each of at most 256 jobs
+  (`job_plan.plan_waves`; more than `MAX_WAVES = 64` waves is refused). The rating-run gate
+  (`job_plan.confirmatory_jobs_or_refuse`) recomputes the table and refuses any mismatch. One
+  workflow run executes ONE wave (`wave` input) and is a **complete execution unit**; waves may
+  run in any order and any subset may be retried — re-running a wave re-executes exactly the same
+  schedule slots, and the existing exact-once evidence rules apply unchanged (a duplicate slot is
+  refused at merge; genuinely missing slots are recovered by a recovery dispatch, which is itself
+  planned in waves from the missing slots alone).
+* **Aggregation invariant (unchanged, now test-pinned).** Waves partition JOB EXECUTION only.
+  Every schedule slot stays in exactly one job of exactly one wave; the merged canonical set is
+  the same complete 0..n-1 schedule the single-wave shape produced, and every existing identity,
+  digest and verification (`merge_batch_runs`, `verify_reconstructed_merge`,
+  `derive_canonical_environment`, `rating_estimator`) applies byte for byte.
+* **Acceptance criteria (fixed now).** A schema-2 dispatch is accepted by the gate only when its
+  wave table equals the derived partition exactly; a tampered table, a wrong `wave_count`, a wave
+  table on schema 1, or a missing table on schema 2 all fail closed with no dispatch executed.
+  `rating-360-v1` plans 360 jobs in 2 waves (256 + 104). These are pinned by
+  `scripts/test_job_plan.py` (multi-wave section) and `scripts/make_batch_dispatch.py` tests;
+  the pinned tests fail on the pre-amendment sources.

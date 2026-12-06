@@ -311,6 +311,125 @@ check(set(rating[True] if True in rating else rating["on"]) == {"workflow_dispat
 text = (ROOT / ".github" / "workflows" / "rating-run.yml").read_text(encoding="utf-8")
 check("timeout-minutes: 600" not in text, "no 600-minute job timeout remains")
 check("HEAVY_BUDGET (16)" not in text, "header no longer documents the superseded 16-job budget")
+# Multi-wave wiring (F10, 2026-12-05): the workflow takes a wave input, accepts
+# schema 2, and builds the matrix from ONE wave's jobs (each wave run is a
+# complete execution unit).
+check("wave" in (rating.get("on", rating.get(True, {})) or {})
+      .get("workflow_dispatch", {}).get("inputs", {}),
+      "rating-run declares the wave input")
+check("cfg.get(\"schema\") not in (1, 2)" in text,
+      "rating-run accepts schema 1 and schema 2 dispatches")
+check("wave_jobs = jobs[lo:hi]" in text,
+      "the shard matrix is sliced to the requested wave's jobs")
+check('fail("a schema-1 dispatch is single-wave (wave must be 0)")' in text,
+      "a schema-1 dispatch refuses a nonzero wave (fail closed)")
+
+# ---------------------------------------------------------------------------
+# 6. Multi-wave partition (F10, 2026-12-05).
+# ---------------------------------------------------------------------------
+# Deterministic waves over the rating-360-v1 shape: 60 shards x 6 slots =
+# 360 single-game jobs -> 2 waves (256 + 104), each within the matrix cap.
+slots360 = {s: [s * 6 + o for o in range(6)] for s in range(60)}
+waves = job_plan.plan_waves(slots360, 1)
+check([len(w["jobs"]) for w in waves] == [256, 104],
+      "360 single-game jobs partition into 256 + 104 job waves")
+check(all(len(w["jobs"]) <= job_plan.MATRIX_JOB_LIMIT for w in waves),
+      "every wave fits the hosted matrix cap")
+flat = [j for w in waves for j in w["jobs"]]
+check([j["job"] for j in flat] == list(range(360)),
+      "wave job ids are the one deterministic global sequence")
+check(sorted(s for j in flat for s in j["schedule_indices"]) == list(range(360)),
+      "every schedule slot stays in exactly one wave's jobs (aggregation contract)")
+check(job_plan.plan_waves(slots360, 1) == waves, "wave planning is deterministic")
+check(all(w["jobs"] == job_plan.plan_all_jobs(slots360, 1)[w["job_start"]:w["job_end"]]
+          for w in waves),
+      "waves are exact consecutive slices of the single deterministic job list")
+# Fail closed on an absurd wave count.
+huge = {s: [s] for s in range(job_plan.MAX_WAVES * job_plan.MATRIX_JOB_LIMIT + 1)}
+try:
+    job_plan.plan_waves(huge, 1)
+    check(False, "a plan beyond the multi-wave limit must be refused")
+except ValueError as exc:
+    check("multi-wave limit" in str(exc), "the multi-wave limit refuses fail closed")
+
+# The confirmatory gate validates the wave table exactly.
+cfg360 = {"schema": 2, "shard_count": 60,
+          "shard_indices": list(range(60)),
+          "schedule_indices_by_shard": {str(k): v for k, v in slots360.items()},
+          "games_per_job": job_plan.games_per_job(),
+          "job_timeout_minutes": job_plan.JOB_TIMEOUT_MINUTES,
+          "job_count": 360, "wave_count": 2,
+          "waves": [{"wave": w["wave"], "job_start": w["job_start"],
+                     "job_end": w["job_end"], "job_count": len(w["jobs"])}
+                    for w in waves]}
+check(len(job_plan.confirmatory_jobs_or_refuse(cfg360, schedule_len=360)) == 360,
+      "the gate accepts a dispatch carrying the exact derived wave table")
+for why, mutate in (
+        ("a tampered wave table",
+         dict(cfg360, waves=[{"wave": 0, "job_start": 0, "job_end": 360,
+                              "job_count": 360}])),
+        ("a wrong wave_count", dict(cfg360, wave_count=3)),
+        ("a wave table on schema 1", dict(cfg360, schema=1)),
+        ("a schema-2 dispatch missing the wave table",
+         {k: v for k, v in cfg360.items() if k not in ("waves", "wave_count")}
+         | {"wave_count": 2}),
+):
+    try:
+        job_plan.confirmatory_jobs_or_refuse(mutate, schedule_len=360)
+        check(False, f"{why} must be refused by the confirmatory gate")
+    except ValueError:
+        check(True, f"{why} is refused by the confirmatory gate")
+# Schema-1 dispatches keep their single-wave meaning (no wave table).
+good1 = {"shard_count": 1, "shard_indices": [0], "schema": 1,
+         "games_per_job": job_plan.games_per_job(),
+         "job_timeout_minutes": job_plan.JOB_TIMEOUT_MINUTES,
+         "job_count": 2}
+check(len(job_plan.confirmatory_jobs_or_refuse(good1, schedule_len=2)) == 2,
+      "a schema-1 dispatch without a wave table stays valid (single wave)")
+
+# The generator now executes the FULL rating-360-v1 wave (F10's exact case):
+# pre-fix this died at plan_jobs ("360 jobs exceed the workflow matrix limit").
+with tempfile.TemporaryDirectory() as tmp:
+    design360 = DESIGNS["rating-360-v1"]
+    suite_path360, suite_sha360 = design360["suites"]["A"]
+    engine_sha = "e" * 64
+    power_path = os.path.join(tmp, "power360.json")
+    with open(power_path, "w", encoding="utf-8") as fh:
+        json.dump({
+            "design": "rating-360-v1", "sample_design": "rating-360-v1",
+            "status": "PASS", "eligible_for_confirmatory_dispatch": True,
+            "engine_sha256": engine_sha,
+            "opening_suites": {"batch_a_sha256": suite_sha360,
+                               "batch_b_sha256": design360["suites"]["B"][1]},
+            "approval": {"reviewer": "fixture", "reviewed_at": "2026-12-05T00:00:00Z",
+                         "evidence_ref": "fixture", "decision_rule": "fixture"},
+        }, fh, indent=2, sort_keys=True)
+    out360 = os.path.join(tmp, "dispatch360.json")
+    done360 = subprocess.run(
+        [sys.executable, str(HERE / "make_batch_dispatch.py"),
+         "--hash", engine_sha, "--design", "rating-360-v1",
+         "--target-commit", dispatch["target_commit"], "--batch", "A",
+         "--seed", "20261114", "--anchor", "topple-0.2.1",
+         "--power-assessment", power_path,
+         "--evidence-root", os.path.join(tmp, "evidence"),
+         "--revision", "1", "--out", out360],
+        cwd=ROOT, capture_output=True, text=True)
+    check(done360.returncode == 0,
+          f"the full rating-360-v1 wave executes as a schema-2 multi-wave "
+          f"dispatch (rc={done360.returncode}, stderr={done360.stderr.strip()[:300]})")
+    if done360.returncode == 0:
+        generated = json.loads(Path(out360).read_text(encoding="utf-8"))
+        check(generated.get("schema") == 2, "the generator emits schema 2")
+        check(generated.get("job_count") == 360,
+              "the full 360-game wave is planned (pre-fix: refused at 256)")
+        check(generated.get("wave_count") == 2 and
+              [w["job_count"] for w in generated["waves"]] == [256, 104],
+              "the derived wave table is 256 + 104 jobs in 2 waves")
+        try:
+            job_plan.confirmatory_jobs_or_refuse(generated, schedule_len=360)
+            check(True, "the generated dispatch passes the confirmatory wave gate")
+        except ValueError as exc:
+            check(False, f"generated dispatch must pass the confirmatory gate: {exc}")
 
 print(f"\n{PASS} checks passed, {FAIL} failed")
 raise SystemExit(1 if FAIL else 0)

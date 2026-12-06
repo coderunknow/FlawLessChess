@@ -95,6 +95,22 @@ def plan_jobs(slots_by_shard: dict[int, list[int]], per_job: int) -> list[dict]:
 
     Deterministic: shards ascending, slots ascending, job sequence = position.
     Every slot appears in exactly one job; duplicates are rejected.
+    Single-wave: refuses a plan that exceeds the hosted workflow-matrix cap.
+    """
+    jobs = plan_all_jobs(slots_by_shard, per_job)
+    if len(jobs) > MATRIX_JOB_LIMIT:
+        raise ValueError(f"{len(jobs)} jobs exceed the workflow matrix limit {MATRIX_JOB_LIMIT}; "
+                         "split the campaign across dispatches")
+    return jobs
+
+
+def plan_all_jobs(slots_by_shard: dict[int, list[int]], per_job: int) -> list[dict]:
+    """The deterministic job list without the single-wave matrix cap.
+
+    Every slot appears in exactly one job, duplicates are rejected, and the
+    ordering is fixed: shards ascending, slots ascending, job sequence =
+    position. Multi-wave planning slices THIS list, so one schedule yields one
+    job list no matter how it is executed (review 2026-12-05, F10).
     """
     if per_job < 1:
         raise ValueError("games per job must be >= 1")
@@ -111,10 +127,44 @@ def plan_jobs(slots_by_shard: dict[int, list[int]], per_job: int) -> list[dict]:
         for start in range(0, len(slots), per_job):
             chunk = slots[start:start + per_job]
             jobs.append({"job": len(jobs), "shard_index": shard, "schedule_indices": chunk})
-    if len(jobs) > MATRIX_JOB_LIMIT:
-        raise ValueError(f"{len(jobs)} jobs exceed the workflow matrix limit {MATRIX_JOB_LIMIT}; "
-                         "split the campaign across dispatches")
     return jobs
+
+
+# A multi-wave campaign refuses to plan more than this many waves (fail closed
+# on an absurd schedule long before it reaches hosted runners).
+MAX_WAVES = 64
+
+
+def plan_waves(slots_by_shard: dict[int, list[int]], per_job: int) -> list[dict]:
+    """Deterministic multi-wave partition of the execution plan (F10, 2026-12-05).
+
+    The plan itself is unchanged — `plan_all_jobs` over the frozen schedule —
+    and the waves are consecutive slices of that ONE deterministic job list,
+    each holding at most MATRIX_JOB_LIMIT jobs (the hosted matrix cap). Every
+    job lands in exactly one wave and every schedule slot stays in exactly one
+    job, so any wave ORDER executes the same schedule and the merged evidence
+    is the same complete set (waves partition job execution only, never the
+    schedule). The wave table is derived from the schedule alone and is
+    therefore reproducible byte for byte; a wave count above MAX_WAVES is
+    refused.
+    """
+    jobs = plan_all_jobs(slots_by_shard, per_job)
+    if not jobs:
+        raise ValueError("no jobs to plan")
+    waves = []
+    for start in range(0, len(jobs), MATRIX_JOB_LIMIT):
+        chunk = jobs[start:start + MATRIX_JOB_LIMIT]
+        waves.append({
+            "wave": len(waves),
+            "job_start": start,
+            "job_end": start + len(chunk),
+            "jobs": chunk,
+        })
+    if len(waves) > MAX_WAVES:
+        raise ValueError(
+            f"{len(waves)} waves exceed the multi-wave limit {MAX_WAVES}; "
+            "refusing the campaign plan")
+    return waves
 
 
 def slice_for_shard(schedule_len: int, shard_count: int, shard_index: int) -> list[int]:
@@ -138,18 +188,7 @@ def count_openings(path: str) -> int:
 
 def plan_for_dispatch(cfg: dict, *, schedule_len: int, per_job: int) -> list[dict]:
     """Jobs for a dispatch: the explicit recovery map when present, else the full slices."""
-    shards = cfg.get("shard_indices") or []
-    count = cfg.get("shard_count")
-    explicit = cfg.get("schedule_indices_by_shard")
-    if explicit is not None:
-        slots = {int(k): list(v) for k, v in explicit.items()}
-        if set(slots) != set(shards):
-            raise ValueError("schedule_indices_by_shard keys must equal shard_indices")
-    else:
-        if not isinstance(count, int) or count <= 0:
-            raise ValueError("shard_count is required to derive shard slices")
-        slots = {int(s): slice_for_shard(schedule_len, count, int(s)) for s in shards}
-    return plan_jobs(slots, per_job)
+    return plan_jobs(_slots_for_dispatch(cfg, schedule_len=schedule_len), per_job)
 
 
 def confirmatory_jobs_or_refuse(cfg: dict, *, schedule_len: int) -> list[dict]:
@@ -160,7 +199,11 @@ def confirmatory_jobs_or_refuse(cfg: dict, *, schedule_len: int) -> list[dict]:
     predates the partition fields (the revision-81 marker): those must be
     regenerated, never silently run. The rating-run workflow and
     scripts/test_job_plan.py both call this exact function, so the gate cannot
-    drift from the tests that claim to exercise it."""
+    drift from the tests that claim to exercise it.
+
+    Multi-wave (schema 2, F10 2026-12-05): a dispatch may partition the plan
+    into waves, and then must carry the EXACT derived wave table — same job
+    list, same boundaries. Schema 1 keeps its single-wave meaning unchanged."""
     if JOB_TIMEOUT_MINUTES > HOSTED_JOB_LIMIT_MINUTES:
         raise ValueError("shard job timeout exceeds the hosted 360-minute limit")
     per_job = games_per_job()
@@ -171,9 +214,45 @@ def confirmatory_jobs_or_refuse(cfg: dict, *, schedule_len: int) -> list[dict]:
     if cfg.get("job_timeout_minutes") != JOB_TIMEOUT_MINUTES:
         raise ValueError("job_timeout_minutes differs from the derived shard timeout")
     try:
-        jobs = plan_for_dispatch(cfg, schedule_len=schedule_len, per_job=per_job)
+        slots = _slots_for_dispatch(cfg, schedule_len=schedule_len)
+    except ValueError as exc:
+        raise ValueError(f"execution plan refused: {exc}") from exc
+    multi_wave = cfg.get("schema") == 2 or "waves" in cfg or "wave_count" in cfg
+    try:
+        if multi_wave:
+            if cfg.get("schema") != 2:
+                raise ValueError("a wave table requires schema 2")
+            waves = plan_waves(slots, per_job)
+            jobs = [j for w in waves for j in w["jobs"]]
+            table = [{"wave": w["wave"], "job_start": w["job_start"],
+                      "job_end": w["job_end"], "job_count": len(w["jobs"])}
+                     for w in waves]
+            if cfg.get("wave_count") != len(waves):
+                raise ValueError(
+                    f"wave_count {cfg.get('wave_count')!r} != derived {len(waves)}")
+            if cfg.get("waves") != table:
+                raise ValueError(
+                    "dispatch wave table differs from the derived multi-wave "
+                    "partition; regenerate the dispatch")
+        else:
+            jobs = plan_jobs(slots, per_job)
     except ValueError as exc:
         raise ValueError(f"execution plan refused: {exc}") from exc
     if cfg.get("job_count") != len(jobs):
         raise ValueError(f"job_count {cfg.get('job_count')!r} != planned {len(jobs)}")
     return jobs
+
+
+def _slots_for_dispatch(cfg: dict, *, schedule_len: int) -> dict[int, list[int]]:
+    """The dispatch's slot map in the shape plan_waves consumes."""
+    shards = cfg.get("shard_indices") or []
+    count = cfg.get("shard_count")
+    explicit = cfg.get("schedule_indices_by_shard")
+    if explicit is not None:
+        slots = {int(k): list(v) for k, v in explicit.items()}
+        if set(slots) != set(shards):
+            raise ValueError("schedule_indices_by_shard keys must equal shard_indices")
+        return slots
+    if not isinstance(count, int) or count <= 0:
+        raise ValueError("shard_count is required to derive shard slices")
+    return {int(s): slice_for_shard(schedule_len, count, int(s)) for s in shards}

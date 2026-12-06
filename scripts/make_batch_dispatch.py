@@ -346,7 +346,15 @@ def main() -> int:
         }
 
     dispatch = {
-        "schema": 1,
+        # Schema 2 (F10, 2026-12-05): the execution plan is the SAME
+        # deterministic single-game job list as before, now explicitly
+        # partitioned into waves of at most the hosted matrix cap so a design
+        # larger than one matrix (e.g. rating-360-v1: 360 jobs) executes as
+        # bounded waves. The wave table is derived from the schedule alone and
+        # the rating-run gate recomputes and must match it exactly. Historical
+        # schema-1 markers are never rewritten; the gate already refuses the
+        # partition-less revision-81 shape.
+        "schema": 2,
         "revision": args.revision,
         "purpose": "confirmatory",
         "sample_design": args.design,
@@ -384,12 +392,18 @@ def main() -> int:
         "job_timeout_minutes": job_plan.JOB_TIMEOUT_MINUTES,
     }
     try:
-        jobs = job_plan.plan_jobs(
+        waves = job_plan.plan_waves(
             {index: missing_by_shard[index] for index in indices},
             dispatch["games_per_job"])
     except ValueError as exc:
         die(f"execution plan refused: {exc}")
-    dispatch["job_count"] = len(jobs)
+    dispatch["job_count"] = sum(len(w["jobs"]) for w in waves)
+    dispatch["wave_count"] = len(waves)
+    dispatch["waves"] = [
+        {"wave": w["wave"], "job_start": w["job_start"],
+         "job_end": w["job_end"], "job_count": len(w["jobs"])}
+        for w in waves
+    ]
     with open(args.out, "w", encoding="utf-8") as handle:
         json.dump(dispatch, handle, indent=2)
         handle.write("\n")

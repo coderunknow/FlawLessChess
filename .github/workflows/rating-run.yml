@@ -9,7 +9,12 @@
 #
 # One workflow run fans out `shard_indices` deterministic shards (matrix), each
 # job playing its contiguous slice of the frozen schedule (opening-major,
-# repetition-minor, AB then BA). Any hash/count/identity mismatch fails the
+# repetition-minor, AB then BA). Multi-wave dispatches (schema 2, F10
+# 2026-12-05): one run executes ONE wave's jobs (bounded by the hosted matrix
+# cap) and is a complete execution unit; the campaign completes by running
+# every wave in any order — the plan is deterministic, waves are disjoint
+# slices of it, and aggregation verifies the full schedule exactly as before.
+# Any hash/count/identity mismatch fails the
 # shard; a failed shard is re-run into a FRESH output dir (never mixing).
 #
 # engine_sha256: the frozen engine binary SHA-256 for confirmatory purposes.
@@ -80,6 +85,10 @@ on:
         description: "pilot|control|screening|confirmatory"
         required: true
         default: "pilot"
+      wave:
+        description: "Wave index to execute (schema-2 multi-wave dispatches; each wave is a complete execution unit)"
+        required: false
+        default: "0"
 
 permissions:
   contents: read
@@ -117,6 +126,7 @@ jobs:
           IN_SEED: ${{ github.event.inputs.seed }}
           IN_TC: ${{ github.event.inputs.tc }}
           IN_PURPOSE: ${{ github.event.inputs.purpose }}
+          IN_WAVE: ${{ github.event.inputs.wave }}
         run: |
           python3 - <<'PY'
           import hashlib, json, os, re, subprocess, sys
@@ -199,8 +209,11 @@ jobs:
           cfg.setdefault("run_evidence", True)
 
           # --- strict schema ---
-          if cfg.get("schema") != 1:
-              fail("schema must be 1")
+          # Schema 1 = the original single-wave dispatch shape (unchanged
+          # meaning). Schema 2 (F10, 2026-12-05) adds the derived wave table so
+          # a design larger than one hosted matrix executes as bounded waves.
+          if cfg.get("schema") not in (1, 2):
+              fail("schema must be 1 or 2")
           purpose = cfg.get("purpose", "")
           # 'screening-3' = conditional third screening (PREREGISTRATION.md#screen-3);
           # evidence lands at benches/evidence/screening-3/<anchor>/ via the generic path.
@@ -468,9 +481,38 @@ jobs:
           except ValueError as exc:
               fail(f"execution plan refused: {exc}")
           cfg["job_count"] = len(jobs)
+          # Multi-wave execution (schema 2, F10 2026-12-05): one workflow run
+          # executes ONE wave and is a COMPLETE execution unit — its wave's jobs
+          # fully played and recorded is a success, and the campaign completes
+          # by running every wave (any order; the plan is deterministic and the
+          # waves are disjoint slices of it). Aggregation then verifies the
+          # full schedule exactly as for a single-wave campaign: waves
+          # partition job execution only, never slots, seeds or evidence shape.
+          wave_raw = os.environ.get("IN_WAVE") or "0"
+          if not re.fullmatch(r"\d+", wave_raw):
+              fail(f"bad wave {wave_raw!r}")
+          wave_i = int(wave_raw)
+          cfg["wave"] = wave_i
+          if cfg.get("schema") == 2:
+              wave_count = cfg.get("wave_count")
+              if not isinstance(wave_count, int) or wave_count < 1:
+                  fail("schema 2 dispatch requires a positive wave_count")
+              if wave_i >= wave_count:
+                  fail(f"wave {wave_i} out of range for {wave_count} planned wave(s)")
+          elif wave_i != 0:
+              fail("a schema-1 dispatch is single-wave (wave must be 0)")
+          if purpose != "confirmatory" and wave_i != 0:
+              fail("non-confirmatory runs are single-wave (wave must be 0)")
+          wave_jobs = jobs
+          if cfg.get("schema") == 2:
+              lo = cfg["waves"][wave_i]["job_start"]
+              hi = cfg["waves"][wave_i]["job_end"]
+              wave_jobs = jobs[lo:hi]
+              if not wave_jobs:
+                  fail(f"wave {wave_i} selects no jobs")
           matrix_jobs = [{"job": j["job"], "shard_index": j["shard_index"],
                           "slots": ",".join(str(x) for x in j["schedule_indices"])}
-                         for j in jobs]
+                         for j in wave_jobs]
 
           # --- validation provenance (review P1; scripts/parallel_policy.py) ---
           # Decided HERE, from this workflow's own checkout and a pinned digest,
