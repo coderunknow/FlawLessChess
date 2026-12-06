@@ -341,16 +341,17 @@ merge blocker.
 
 ## 2026-12-05 final state (path B mandate)
 
-Head `aa2f0e8` (= `29870c8`…`75ed7ba` → `0034346` restore → `2dc0ef2` review
+Head `10b10ce` (= `29870c8`…`75ed7ba` → `0034346` restore → `2dc0ef2` review
 fixes → `d8adb56` F10 schema 2 → `5b44d60` outpost KEEP record → `14ca679`
-ENGINE-8 verification record → `aa2f0e8` battery record). All owner decisions
-executed (decision log below). Acceptance battery green on the code tree
-(`5b44d60`, docs-only after): fmt · clippy · cargo 329/0 · Python 42/42 ·
-KPK 662,704/0/0 · perft(5) 4,865,609 · bench cb367fdefc74746e/27,295,392 ·
-hosted CI 47599084832 (aa2f0e8) · anchor-verify 47593619082 (5b44d60, exact
-merge tree, ENGINE-8 protocol, all jobs RAN). CodeRabbit: review 6204022404
-fully resolved with tests; final-head full review status recorded in the
-decision log.
+ENGINE-8 verification record → `aa2f0e8` battery record → `d476d51`/`10b10ce`
+docs). All owner decisions executed (decision log below). Acceptance battery
+re-run on the exact head `10b10ce`: fmt · clippy · cargo 329/0 (incl. UCI
+lifecycle + failure-handling) · Python 42/42 · KPK 662,704/0/0 · perft(5)
+4,865,609 · bench cb367fdefc74746e/27,295,392. Code surfaces byte-identical to
+the deep-verified `5b44d60` (anchor-verify 47593619082, all jobs RAN). Review
+threads 39/39 resolved (each individually, with fail-on-old evidence). CodeRabbit
+final-head review blocked by the OSS manual-review restriction (recorded; not
+fabricated). PR diff vs `main`: 608 commits / 496 files.
 
 ## Append-only decision/evidence log
 

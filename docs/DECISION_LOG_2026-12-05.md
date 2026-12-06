@@ -185,3 +185,48 @@ unobtainable until the repository owner approves CodeRabbit review runs for
 this OSS repository (CodeRabbit dashboard → coderunknow/FlawLessChess → PR #11).
 That single external approval is the exact unresolved condition; everything
 else in the acceptance criteria is verified green and recorded above.
+
+## 2026-12-06 final verification addendum (pre-merge)
+
+* **Thread disposition (individual, no mass-resolving):** the one remaining
+  unresolved review thread — Major `4811749419` on
+  `scripts/derive_canonical_environment.py` — was verified and resolved with
+  posted evidence (reply `4815058850`): producer-shaped regression fixture,
+  `--write` add-only semantics, producer-only-fact retention, idempotency, and
+  conflict rejection (`schedule.expected_games = 999` → rc=1, manifest
+  byte-unchanged; run-lineage disagreements rejected) in
+  `scripts/test_merge_identity.py` (50 run / 0 failed), plus a live fail-on-old
+  control: the pre-fix file (`git show 2dc0ef2^:scripts/derive_canonical_environment.py`)
+  fails exactly 4 checks ("a producer-shaped manifest derives without conflict
+  (pre-fix: whole-object comparison reported CONFLICT)", schedule_indices adds,
+  hardware_provenance adds, idempotency); the fixed file returns 50/0 with a
+  clean tree. All 39 review threads are now resolved; each earlier finding was
+  resolved individually against its own fix+test evidence (see 2026-12-05
+  entries). No finding acknowledged without a fix; no approval claimed from
+  COMMENTED reviews.
+* **Acceptance battery on the exact final head `10b10ce`:** fmt ✓ · clippy
+  `-D warnings` ✓ · cargo test `--release --locked` 329/0 (protocol_regressions
+  55/0 including UCI lifecycle + failure-handling) · Python 42/42 · KPK
+  662,704 / 0 missing / 0 spurious / 0 mismatches · perft(5) 4,865,609 · bench
+  `cb367fdefc74746e` / 27,295,392.
+* **Docs-only delta proof:** `5b44d60..10b10ce` changes exactly
+  `docs/DECISION_LOG_2026-12-05.md` + `docs/INTEGRATION_STATE_2026-12-04.md`;
+  all code surfaces byte-identical to `5b44d60` (`git diff` empty). The deep
+  anchor-verify run `47593619082` (all jobs RAN; verify-flawless 8/8 WANT_SIG
+  `cb367fdefc74746e` fail-closed on merge tree `f1a8bda3`; sf10 8/8; ten anchor
+  builds 7/7) therefore covers the identical code tree. Per-job conclusions
+  inspected on `10b10ce`/`d476d51`/`aa2f0e8`: CI 4/4 success each;
+  anchor-verify deep jobs `skipped` by the deliberate-verify gate's docs-only
+  rule — NOT counted as passing. `gh workflow run anchor-verify.yml` (the
+  designed non-PR trigger that forces the deep jobs) fails with HTTP 403
+  "Resource not accessible by integration"; no artificial code change was made
+  to force the gate.
+* **Diff reconciliation:** the PR diff vs `main` is 608 commits / 496 files
+  (338 `benches/` evidence artifacts, 80 `scripts/`, 29 `docs/`, 15 `src/`,
+  11 workflows, 3 `tests/`, toolchain + plan) — the PR description was updated
+  to match; historical sections preserved.
+* **Settled decisions honored (not reopened):** path B; ENGINE-8 fresh
+  verification (anchor-verify `47593619082`); outpost KEEP (`74adfd2`
+  evidence); self-review waiver (11 pre-closure + triage commits only);
+  branch protection out of scope. Rating-gate FAIL = documented policy, kept
+  separate from merge blockers.
