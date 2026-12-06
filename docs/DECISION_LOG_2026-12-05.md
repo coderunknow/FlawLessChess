@@ -91,3 +91,41 @@ made from them.
   changes complete (F10 `d8adb56`, outpost record, ENGINE-8 verification
   commits); the actual review and its findings on the final HEAD are verified
   and recorded below.
+
+## D2 — ENGINE-8 fresh verification (completed 2026-12-05, exact preregistered protocol)
+
+Protocol = the ENGINE-8 amendment's own verification vehicle (PREREGISTRATION.md
+"ENGINE-8 amendment 2026-12-02", identity `cb367fdefc74746e` as reported by a
+hosted `anchor-verify` build, RATING_PROTOCOL §2/§5 semantics: fail-closed bench
+signature, binary SHA-256, toolchain record, full anchor rebuilds, SF10
+hardware calibration). No improvised benchmark, no altered criteria.
+
+Hosted run `47593619082` (`anchor-verify`, head `5b44d6073fa12ea008c59acd8f5475de61e7396f`,
+2026-12-06T01:33Z): **completed/success with every job RUN (0 skipped)** —
+Deliberate-verify gate 5/5, verify-flawless 8/8, sf10-calibration 8/8, and all
+ten anchor rebuilds 7/7 (weiss 1.2, leorik 2.5, akimbo 0.1.1/0.5.0,
+topple 0.1.1/0.2.1, wyldchess 1.1/1.2, wowl 1.3.7, stockfish 5/8).
+
+Evidence (verify-flawless check-run annotation, 2026-12-06T01:34:21Z):
+`commit=f1a8bda3d787b955e9a6d290f074105fe8a144bf` — the PR synthetic merge
+commit "Merge 5b44d607 into 6ab5b334" (parents: `main` HEAD + PR head), i.e.
+verification ran on the EXACT tree the merge would create —
+`binary_sha256=ee3906b479f95ced506fbfbb100386ea604f03d251acaa4033b25a3db31feaf3`,
+`bench_signature=cb367fdefc74746e` (matches the pinned WANT_SIG and the
+ENGINE-8 amendment identity; fail-closed check passed), rustc 1.100.1
+(20ddd0171), ubuntu-24.04 hosted. sf10-calibration: 3 runs 1465/1427/1394 s,
+median 1427 s, factor_k=1.4394 vs the CCRL i7-4770K reference (3,939,338 nodes
+/ 2054 ms), CCRL-40/15-equivalent 10.4211 min on that runner.
+
+Defining-change presence at the verified head (code reading): quiescence
+queen-flight gate (`src/search.rs`), outpost enemy-blocker fix (`src/eval.rs`
+`pos.occ_all` test, regression `outpost_blocked_by_enemy_piece_is_an_outpost`),
+disjoint move-ordering bands (`BAND_TT/WINNING_CAPTURE/QUIET_PROMOTION/...` in
+`src/search.rs`). Pinned anchor identity `cb367fdefc74746e` in
+`.github/workflows/anchor-verify.yml` unchanged and matching.
+
+Note (identity precision): the ENGINE-8-era node record (35,101,104 at source
+`a2e9f3f`) is preserved as the historical ENGINE-8 entry; later ENGINE-9/10
+change node counts while the signature remains `cb367fdefc74746e`, which is why
+the fingerprint (commit, node count, signature) disambiguates identities
+(PREREGISTRATION.md ENGINE-9 section). No strength claim is made here.
