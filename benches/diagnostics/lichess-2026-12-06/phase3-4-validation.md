@@ -183,8 +183,10 @@ No Elo claim is made: every interval includes zero.
   `sys.exit` at import — pre-existing (CI does not run pytest; its gate is the
   42-suite loop). Not introduced by this change (no Python file modified).
 
-## 8. Retain/revert decision (mandate: retain evidence-backed changes; the
-## Phase-4 gate requires no *significant* critical-metric regression)
+## 8. Retain/revert decision
+
+Mandate: retain evidence-backed changes; the Phase-4 gate requires no
+*significant* critical-metric regression.
 
 - The regression tests pass and the target failures are fixed decisively
   (replay ply 58 `Re1` +924 vs `Rg7+` +158 at the real think budget; the
