@@ -1,22 +1,24 @@
 {
   "schema": 1,
   "profile": "quick",
-  "seed": 20261206,
-  "revision": 7,
-  "requested_by": "PR #10 mandate (arena/3661c211-flawlesschess), advisory quick benchmark",
-  "purpose": "Advisory, diagnostic sanity read of the default ENGINE-8 identity (cb367fdefc74746e, FLAWLESS_MODULES unset) against the pinned baseline 6ab5b3349264c6c0a740c433ce454f8e1fed698a, on the quick profile (20 paired openings, 40 real UCI games).",
-  "note": "Pre-registered in PREREGISTRATION.md (2026-12-02 advisory quick relative benchmark entry) before this marker was pushed. Seed 20261206 is unused in the repository. Not a release gate, not a strength claim, not a tuning input.",
+  "seed": 20261207,
+  "revision": 8,
+  "requested_by": "PR #13 quick-wins mandate: registered king_attack term-isolation screen (owner-review decision input)",
+  "purpose": "Term-isolation screen for king_attack, same binary, same-commit both-axes rule: candidate runs FLAWLESS_ABLATE=king_attack (term OFF), baseline runs the shipped default (term ON). Quick profile: 20 paired openings, 40 UCI games, fixed movetime 300 ms/move, balanced colors. W/D/L is candidate-vs-baseline, so the term-ON score = 100 - S.",
+  "note": "Stopping and expansion criteria pre-registered in benches/diagnostics/lichess-2026-12-06/phase3-4-validation.md section 9 BEFORE dispatch. The shipped default term policy stays unchanged pending this evidence and owner review. Not a release gate; no Elo claim without the registered significance criterion; node counts and tactical fixtures are not strength evidence.",
   "opening_suites": [
     "benches/openings-20.txt"
   ],
   "variants": [
     {
       "name": "full",
-      "ablate": "",
-      "modules": ""
+      "ablate": "king_attack",
+      "modules": "",
+      "baseline_modules": ""
     }
   ],
-  "revision_note": "Revision 7 (seed 20261206, quick profile) supersedes revision 6 for the ENGINE-8 identity. Revision 6 measured the earlier PR #6 head (seeds 20261201-03, extended profile) and its record is retained unchanged.",
-  "interpretation": "Quick profile: a fixed-movetime regression screen, 40 games. Not an official rating, not an absolute rating, not a strength claim. Expected INCONCLUSIVE at this sample size; the outcome is recorded as is.",
+  "baseline_mode": "same-commit",
+  "revision_note": "Revision 8 (seed 20261207, quick profile) supersedes revision 7 for the term-isolation screen. Revision 7 measured the ENGINE-8 identity against a pinned baseline and its record is retained unchanged.",
+  "interpretation": "Quick profile screen at fixed movetime 300 ms/move (40 games): 40-game fixed-movetime score swings of tens of points are documented, so only the registered criterion counts. Wilson 95% CI of the term-ON score (= 100 - S percent) excluding 50% = significant; containing 50% = inconclusive; more than 2 of 40 games contaminated = void with one re-dispatch. Significant -> one screen-profile confirmation (100 paired games) -> the registered 60-opening x 17-paired-rep rating campaign only on a confirmed signal AND owner approval. Inconclusive -> one screen expansion, then stop. No Elo claim without significance at the expanded n; no default-policy change without owner approval.",
   "evidence": "github.com/coderunknow/FlawLessChess/actions/workflows/relative-benchmark.yml"
 }
