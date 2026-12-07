@@ -126,6 +126,24 @@ fn iteration_guard_exhausted(
     budget_ms.saturating_add(last_iter_ms.saturating_mul(3).saturating_div(4)) >= eff_soft_ms
 }
 
+/// Iteration-time predictor for [`iteration_guard_exhausted`]. An iteration that spans a
+/// `ponderhit` (its start predates the clock rebase `clock_origin`) carries pre-hit ponder
+/// time on the opponent's clock in its measured cost, which the post-hit slice must not pay
+/// for (F-24): predicting from it drained the slice before it ran and answered the hit in
+/// milliseconds (flaked `ponderhit_starts_the_clock_slice_at_the_hit` in CI twice on
+/// 2026-12-07). Such an iteration predicts zero — one unguarded pass; every later
+/// iteration is measured wholly after the hit and predicts normally.
+fn predict_next_iter_ms(
+    clock_origin: Option<Instant>,
+    iter_start: Instant,
+    last_iter_ms: u64,
+) -> u64 {
+    match clock_origin {
+        Some(origin) if origin >= iter_start => 0,
+        _ => last_iter_ms,
+    }
+}
+
 #[derive(Clone)]
 pub struct SearchLimits {
     pub max_depth: i32,
@@ -824,7 +842,7 @@ impl<'a> Searcher<'a> {
                     effective_soft_ms(l.soft_ms, l.hard_ms, critical, l.fixed_time, l.bank_ms);
                 if iteration_guard_exhausted(
                     self.budget_ms(&l),
-                    last_iter_ms,
+                    predict_next_iter_ms(l.clock_origin, iter_start, last_iter_ms),
                     eff_soft,
                     l.fixed_time,
                 ) {
@@ -3599,6 +3617,21 @@ mod time_management_tests {
         assert_eq!(effective_soft_ms(500, 500, true, true, 500), 500);
         assert!(!iteration_guard_exhausted(499, 100_000, 500, true));
         assert!(iteration_guard_exhausted(500, 100_000, 500, true));
+    }
+
+    #[test]
+    fn the_predictor_ignores_an_iteration_that_spans_the_ponderhit() {
+        // An iteration that ran across the `ponderhit` measured opponent time too: it must
+        // predict zero, not its inflated cost (F-24; the flake this pins answered the hit
+        // in milliseconds because the 3 s ponder inflated the predictor past the slice).
+        let iter_start = Instant::now();
+        let hit = iter_start + std::time::Duration::from_millis(5);
+        assert_eq!(predict_next_iter_ms(Some(hit), iter_start, 3_000), 0);
+        // Later iterations lie wholly after the hit and predict normally.
+        let later = hit + std::time::Duration::from_millis(1);
+        assert_eq!(predict_next_iter_ms(Some(hit), later, 250), 250);
+        // Without a ponderhit the predictor is unchanged.
+        assert_eq!(predict_next_iter_ms(None, iter_start, 250), 250);
     }
 
     #[test]

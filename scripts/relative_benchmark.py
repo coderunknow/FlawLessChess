@@ -630,6 +630,13 @@ def run_benchmark(args: argparse.Namespace) -> int:
         baseline_ablate,
     )
     baseline_sha = identity["baseline_commit"]
+    # What the RECORD says ran must match what the binary actually enables. A pinned
+    # baseline may predate the module switch entirely: for it a blank mask enabled
+    # nothing (its terms were opt-in), so the effective set recorded for it is empty.
+    # The same-commit baseline IS the candidate binary, so its blank mask is the
+    # shipped default set resolved above. (CodeRabbit review 2026-12-07.)
+    if identity["baseline_mode"] != "same-commit" and not (baseline_modules or "").strip():
+        baseline_terms = frozenset()
     for label, sha in (("candidate", candidate_sha), ("baseline", baseline_sha)):
         if sha and (len(sha) != 40 or any(c not in "0123456789abcdefABCDEF" for c in sha)):
             raise SystemExit(f"{label} commit must be a full 40-character SHA: {sha!r}")

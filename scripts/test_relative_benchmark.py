@@ -989,6 +989,67 @@ def test_a_same_commit_run_pairs_one_binary_in_two_configurations() -> None:
         check(recorded[-1] == "uci", "the recorded command ends with the uci argument")
 
 
+def test_a_pinned_baseline_records_the_modules_it_actually_enabled() -> None:
+    """CodeRabbit review 2026-12-07: the record must not claim more than ran.
+
+    A pinned baseline binary may predate the module switch entirely: for it a
+    blank mask enabled nothing (its terms were opt-in). The shipped default
+    resolution ("") -> {king_attack} describes the CURRENT build and applies to
+    the same-commit baseline only. Recording {king_attack} for the pinned binary
+    states a configuration that did not run and contradicts the raw mask.
+    """
+    if shutil.which("rustc") is None:
+        print("SKIP: the pinned end-to-end run needs the Rust toolchain on PATH")
+        return
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        candidate = write_stub_engine(tmp / "candidate.py")
+        baseline = write_stub_engine(tmp / "baseline.py")
+        openings = mate_in_one_openings(2, 4243)
+        suite = tmp / "openings.txt"
+        suite.write_text(
+            "".join(f"{name}|{' '.join(moves)}\n" for name, moves in openings), encoding="utf-8"
+        )
+        saved_counts = dict(rb.PROFILE_OPENING_COUNTS)
+        saved_env = {key: os.environ.get(key) for key in ("STUB_ENV_LOG", "FLAWLESS_ABLATE")}
+        os.environ.pop("STUB_ENV_LOG", None)
+        os.environ["FLAWLESS_ABLATE"] = ""
+        rb.PROFILE_OPENING_COUNTS["quick"] = len(openings)
+        out = tmp / "run"
+        try:
+            code = rb.run_benchmark(Namespace(
+                profile="quick",
+                candidate=str(candidate),
+                baseline=str(baseline),
+                opening_suite=[str(suite)],
+                seed=99,
+                out=str(out),
+                candidate_sha="a" * 40,
+                baseline_sha=rb.PINNED_BASELINE_SHA,
+                baseline_mode="pinned",
+                candidate_modules="",
+                baseline_modules="",
+                candidate_ablate="",
+                baseline_ablate="",
+            ))
+        finally:
+            rb.PROFILE_OPENING_COUNTS.clear()
+            rb.PROFILE_OPENING_COUNTS.update(saved_counts)
+            for key, value in saved_env.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+        summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+        check(code == 0, f"the pinned run completes ({summary.get('validation_errors')})")
+        check(summary["candidate_effective_modules"] == ["king_attack"],
+              "the candidate (current build, blank mask) records the shipped default set")
+        check(summary["baseline_effective_modules"] == [],
+              "the pinned baseline records an EMPTY effective set for a blank mask")
+        check(summary["baseline_modules"] == "",
+              "the raw baseline mask stays empty and now agrees with the effective set")
+
+
 def test_replicates_with_different_baseline_modes_cannot_be_combined() -> None:
     """A pinned replicate and a same-commit replicate measure different things."""
     with tempfile.TemporaryDirectory() as td:
@@ -1672,6 +1733,7 @@ def main() -> int:
     test_an_engine_path_with_whitespace_is_refused()
     test_a_truncated_match_manifest_is_a_validation_error_not_a_crash()
     test_a_same_commit_run_pairs_one_binary_in_two_configurations()
+    test_a_pinned_baseline_records_the_modules_it_actually_enabled()
     test_same_commit_refuses_an_ablated_candidate()
     test_module_masks_are_compared_by_effective_configuration()
     test_same_commit_refuses_identical_active_configurations()

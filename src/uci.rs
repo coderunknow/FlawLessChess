@@ -677,8 +677,10 @@ impl UciEngine {
         } else {
             (u64::MAX, u64::MAX)
         };
-        // Our-clock moves draw on the think-time bank when the position turns critical;
-        // movetime/depth/nodes/infinite searches and `go ponder` (opponent's clock) do not.
+        // Our-clock moves draw on the think-time bank when the position turns critical:
+        // any search budgeted by the clock pair, including depth/nodes/infinite-limited
+        // ones. Movetime (the request IS the budget), `go ponder` (opponent's clock) and
+        // searches without a clock pair do not.
         let bank_ms = if clock_pair.is_some() && movetime.is_none() && !ponder {
             self.time_bank_ms
         } else {
@@ -869,8 +871,10 @@ impl UciEngine {
 
         // The move is now ours to account: the bank accrual measures from here until its
         // result is produced (`accrue_time_bank`). Only our-clock moves accrue.
+        // `start_instant` is captured before the worker is spawned: the accrual must
+        // measure the move's full think time, not the tail after the spawn.
         self.bank_move = if clock_pair.is_some() && movetime.is_none() && !ponder {
-            Some((std::time::Instant::now(), soft_ms))
+            Some((start_instant, soft_ms))
         } else {
             None
         };
@@ -1161,10 +1165,11 @@ pub const TIME_BANK_CAP_MS: u64 = 300_000;
 /// `[0, TIME_BANK_CAP_MS]`. Pure and unit-tested; the engine calls it exactly once per
 /// completed own-clock move ([`UciEngine::accrue_time_bank`]).
 ///
-/// This is the RC3 budget invariant: over any stretch of moves the engine may overspend its
-/// planned soft budgets only by what earlier moves saved — critical positions can think
-/// longer (the 2026-12-06 game-deciding move got 2.0 s while opening moves burned 14 s),
-/// but a game where every position looks critical can never run its clock down.
+/// Banked savings fund soft-budget extensions for critical positions (the 2026-12-06
+/// game-deciding move got 2.0 s while opening moves burned 14 s); the per-decision draw
+/// is additionally bounded by half the soft→hard headroom (`search::effective_soft_ms`).
+/// A move that overspends an empty bank is not recorded or repaid — the bank bounds the
+/// extension policy, not cumulative spending over a game.
 pub fn update_time_bank(bank_ms: u64, soft_ms: u64, spent_ms: u64) -> u64 {
     bank_ms
         .saturating_add(soft_ms)
@@ -1367,7 +1372,10 @@ mod tests {
         assert!(bank > 600, "the stray ponderhit consumed the accrual");
         e.handle_line("ucinewgame");
         e.handle_line("position startpos moves e2e4 e7e5 g1f3 b8c6 f1c4");
-        e.handle_line("go depth 3 wtime 20000 btime 20000 winc 1000 binc 1000");
+        // Depth 30 cannot finish inside the assertion window (milliseconds), so the
+        // pending accrual is still in flight when the hits arrive: a completed worker's
+        // collection empties `bank_move` legitimately and would race the assertion.
+        e.handle_line("go depth 30 wtime 20000 btime 20000 winc 1000 binc 1000");
         e.handle_line("ponderhit");
         e.handle_line("ponderhit");
         assert!(e.bank_move.is_some(), "a repeated hit clobbered it");

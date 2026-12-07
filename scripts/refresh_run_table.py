@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -37,14 +38,26 @@ STATUS = REPO_ROOT / "STATUS.md"
 BRANCH = "arena/247fe7df-flawlesschess"
 
 
+def _pr_merge_checkout(github_ref: str) -> bool:
+    """True only for a synthetic PR merge checkout.
+
+    `actions/checkout` of `refs/pull/N/merge` builds a merge commit whose second
+    parent is the tested branch tip. Any other merge commit (a local merge of
+    another branch INTO the one being tested) has an unrelated second parent, so
+    resolving `HEAD^2` there would read the wrong history entirely.
+    """
+    return github_ref.startswith("refs/pull/") and github_ref.endswith("/merge")
+
+
 def _resolve_branch_ref() -> str:
     """Resolve the branch to a rev that `git log`/`rev-list` accept here.
 
     The table is about the branch's own commits — the branch being checked out
-    and tested — so resolve the checkout's own history FIRST. On a CI
-    pull_request checkout (refs/pull/N/merge) the second parent is the branch
-    tip; on a detached push/event checkout HEAD is the tested commit. The
-    hardcoded BRANCH spellings are only a last resort for exotic checkouts.
+    and tested — so resolve the checkout's own history FIRST. Only on a CI
+    pull_request checkout (refs/pull/N/merge — see `_pr_merge_checkout`) is the
+    second parent the branch tip; everywhere else, including ordinary merge
+    commits, HEAD is the tested commit. The hardcoded BRANCH spellings are only
+    a last resort for exotic checkouts.
 
     Regression (PR #13 CI, 2026-12-07): the spellings used to be tried first,
     and since CI clones carry every arena/* ref (fetch-depth: 0), any run on
@@ -65,7 +78,12 @@ def _resolve_branch_ref() -> str:
         )
         return proc.returncode == 0
 
-    if ok("HEAD^2"):  # pull_request merge commit: second parent = branch tip
+    # Only a SYNTHETIC PR merge checkout (actions/checkout of refs/pull/N/merge)
+    # has the branch tip as its second parent. Any ordinary merge commit checked
+    # out as HEAD — e.g. a local `git merge main` into the branch — has an
+    # unrelated second parent and must resolve HEAD itself (CodeRabbit review
+    # 2026-12-07).
+    if _pr_merge_checkout(os.environ.get("GITHUB_REF", "")) and ok("HEAD^2"):
         return "HEAD^2"
     if ok("HEAD"):  # detached checkout of the branch tip / local branch checkout
         return "HEAD"

@@ -204,6 +204,25 @@ def test_the_resolved_branch_is_the_checkouts_own_history() -> None:
     )
 
 
+def test_only_a_synthetic_pr_merge_checkout_resolves_head_second_parent() -> None:
+    """CodeRabbit review 2026-12-07: `HEAD^2` is the branch tip only for the
+    synthetic merge of `refs/pull/N/merge`. An ordinary merge commit checked out
+    as HEAD (a local `git merge main` into the branch) has an unrelated second
+    parent; resolving it would read the wrong history entirely.
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import refresh_run_table as tool
+
+    check(tool._pr_merge_checkout("refs/pull/13/merge"),
+          "the synthetic PR merge checkout resolves the second parent")
+    check(not tool._pr_merge_checkout(""),
+          "a local checkout (no GITHUB_REF) never resolves the second parent")
+    check(not tool._pr_merge_checkout("refs/heads/arena/0bf5075e-flawlesschess"),
+          "a branch checkout (push event) never resolves the second parent")
+    check(not tool._pr_merge_checkout("refs/pull/13/head"),
+          "the PR head ref names the branch tip directly, not a merge")
+
+
 def test_unclassified_and_other_comparison_runs_stay_out_of_the_range() -> None:
     # CodeRabbit (Major): the reported range must not include a run whose classification is
     # missing, nor a run measured against another baseline comparison. Both stay listed.
@@ -246,6 +265,7 @@ def main() -> int:
     test_a_drifted_row_is_detected()
     test_claims_name_the_candidate_when_it_has_no_runs()
     test_the_resolved_branch_is_the_checkouts_own_history()
+    test_only_a_synthetic_pr_merge_checkout_resolves_head_second_parent()
     test_unclassified_and_other_comparison_runs_stay_out_of_the_range()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0
