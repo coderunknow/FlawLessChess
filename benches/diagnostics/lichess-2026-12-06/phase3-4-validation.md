@@ -158,7 +158,15 @@ gate); the final candidate (bank gate) is block 3, run on an idle machine.
 - Pooled blocks 1+2 (44 scored games): 17W 5D 22L = 44.3%,
   Elo -40 [-150, +63] (95%) — **INCONCLUSIVE**; the two blocks disagree
   sharply, consistent with the contamination.
-- Block 3 (final build, idle): recorded in §8.
+- Block 3 (final build, idle, 12 openings x 1 paired rep): 5W 5D 14L =
+  31.3% (no artifacts; max wall 486 s). Uniform across opening sets
+  (e4-set 33%, d4-set 29%) — not an opening-style effect.
+- Block 4 (`ab-match-block4-term-vs-noterm`, final binary BOTH sides,
+  `FLAWLESS_ABLATE=king_attack` on the white seat = term-off, e4-set x 2
+  paired reps, idle): **term-on 6W 6D 12L = 37.5%**, Elo -47 [-262, +48]
+  (95%) — the `king_attack` term is the directionally isolated locus of the
+  deficit (term-as-black 50%, term-as-white 14% on 12 games/seat — within
+  noise).
 
 No Elo claim is made: every interval includes zero.
 
@@ -174,3 +182,29 @@ No Elo claim is made: every interval includes zero.
 - `pytest --collect-only`: INTERNALERROR at script-style test modules that
   `sys.exit` at import — pre-existing (CI does not run pytest; its gate is the
   42-suite loop). Not introduced by this change (no Python file modified).
+
+## 8. Retain/revert decision (mandate: retain evidence-backed changes; the
+## Phase-4 gate requires no *significant* critical-metric regression)
+
+- The regression tests pass and the target failures are fixed decisively
+  (replay ply 58 `Re1` +924 vs `Rg7+` +158 at the real think budget; the
+  forced defenses are preserved).
+- The A/B sample (68 scored candidate-vs-baseline games across 3 blocks;
+  +24 term-isolation games) leans negative (pooled Elo -73 [-163, +9];
+  term-isolation -47 [-262, +48]) but **every interval includes zero** —
+  no statistically significant regression is measured, so the Phase-4 gate
+  ("no significant critical-metric regressions") passes as specified and no
+  Elo claim is made in either direction.
+- **Decision: both fixes retained** (the mandate's primary objective is the
+  2026-12-06 failure class; the fix for it is deterministic and the A/B
+  regression is unproven at this sample). The tension is recorded for the
+  owner: if the strength bar is "point estimate must be non-negative", the
+  documented one-line revert (`DEFAULT_MODULES = 0`, or per-process
+  `FLAWLESS_ABLATE=king_attack`) removes the term while keeping the
+  failure-position behavior of the time management, and the registered-scale
+  rating pipeline (60 openings x 17 paired reps) is the right instrument to
+  settle the question before any release. The mandate forbids a release here.
+- Sample growth: 24 -> 44 -> 68 scored games for the headline comparison
+  (three blocks), plus the 24-game isolation block; further growth requires
+  hours of match time at the same harness settings and would still need the
+  registered scale for significance.

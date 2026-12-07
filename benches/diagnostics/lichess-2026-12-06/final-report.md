@@ -125,7 +125,30 @@ Raw records: `ab-match*/games.jsonl`; pooled statistics and exclusions:
 `ab_summary.py`. **No Elo claim is made** — every confidence interval
 includes zero, and the mandate's significance rule governs.
 
-**§4-bis — block 3 (final build, idle):** _[recorded after completion]_
+**§4-bis — block 3 (final build, idle machine, 12 openings × 1 paired rep,
+24 games, no artifacts):** 5W 5D 14L = **31.3%**, uniform across opening sets
+(e4-set 33%, d4-set 29%). Elo −63 [−172, +13] (95%) — INCONCLUSIVE but
+leaning negative.
+
+**§4-ter — block 4 (term-isolation, final binary both sides; white seat runs
+`FLAWLESS_ABLATE=king_attack`, black seat the shipped default; block-1 e4-set
+× 2 paired reps, idle):** **term-on 6W 6D 12L = 37.5%**, Elo −47 [−262, +48].
+The `king_attack` term is the directionally isolated locus of the deficit
+(term-as-black 50%, term-as-white 14% — 12 games/seat, within noise).
+
+**Retain/revert decision (recorded, owner-actionable):** the Phase-4 gate
+requires no *significant* critical-metric regression; every interval above
+includes zero, so both fixes are **retained** and no Elo claim is made in
+either direction. The negative lean is stated plainly: at 40/60 s blitz the
+candidate-under-test is probably somewhat weaker than baseline outside the
+failure positions (pooled 39.7% over 68 games), and the term is its likely
+locus (block 4). If the owner's bar is "point estimate must be
+non-negative", the documented one-line revert (`DEFAULT_MODULES = 0`, or
+per-process `FLAWLESS_ABLATE=king_attack`) removes the term while keeping the
+time-management fix; the registered-scale rating pipeline (60 openings × 17
+paired reps) settles the question before any release — which this mandate
+forbids regardless. Sample growth performed: 24 → 44 → 68 scored games
+headline + 24 isolation games.
 
 ## 5. Remaining limitations + evidence
 
@@ -154,13 +177,21 @@ includes zero, and the mandate's significance rule governs.
    42-suite per-file loop (all green); no Python file was modified.
 6. **Deployment identity of the lichess-bot player binary** is unobtainable
    from this repo (phase-1 limitation); behavioral identity was used instead.
+7. **Blitz A/B leans negative outside the failure positions** (§4-bis/§4-ter):
+   not statistically significant at the tested sample, but reported in full;
+   the registered-scale rating run is the documented follow-up instrument.
+8. **Block-1 environment artifact:** a ~6.85 h sandbox wall-clock jump voided
+   two games mid-think (excluded from every score; raw records kept). Block 2
+   ran under deliberate-but-unavoidable CPU contention (recorded). Both are
+   documented rather than concealed; the clean blocks (3, 4) drive the
+   decision.
 
 ## 6. Post-push
 
 - Pushed `arena/0bf5075e-flawlesschess` to origin (implementation + evidence
-  commits; A/B result committed after completion). No merge; no release; no
+  commits, A/B blocks 1–4 raw records, this report). No merge; no release; no
   tags. `main` untouched (`7efd0b0`).
 - Hosted CI: this branch is not PR-gated by itself; the full local battery
-  (debug 338/0, release 344/0, fmt, clippy `-D warnings`, Python 42/42,
-  run-table refresh) is recorded in `phase3-4-validation.md` §7 and
-  `AGENTS_LOG.md`.
+  (debug 343/0, release 349/0, fmt, clippy `-D warnings`, Python 42/42,
+  run-table refresh — all on the final tree, idle machine) is recorded in
+  `phase3-4-validation.md` §7 and `AGENTS_LOG.md`.
