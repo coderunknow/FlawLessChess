@@ -291,3 +291,47 @@ as marker revision 9 (seed 20261208, same arms). The registered 60-opening ×
 approval. **The shipped default term policy remains unchanged; any default
 change is an owner decision, recommended after (and only after) the
 confirmation run.**
+
+### §9.2 Screen-profile confirmation result (registered criterion applied)
+
+Run: relative-benchmark marker revision 9, seed 20261208, screen profile (100
+paired openings = 200 UCI games, fixed movetime 300 ms/move, balanced colors),
+dispatch `7a9b8b4cc87e`, classification `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY`,
+valid `True`, same binary both arms (sha256 `483c0dfc31fe`), candidate ablation
+mask `king_attack`, baseline default, 100 opening clusters, elapsed 2750.2 s,
+0 contaminated games.
+
+| arm | W/D/L | score |
+|---|---|---|
+| candidate (FLAWLESS_ABLATE=king_attack, term OFF) | 97/52/51 | 61.5% |
+| baseline (shipped default, term ON) | 51/52/97 | 38.5% |
+
+Registered criterion: term-ON score = 77/200 = 38.5%; Wilson 95% CI =
+**[32.0%, 45.4%]** — excludes 50% ⇒ **CONFIRMED** (the quick screen's significant
+result repeats at the registered expanded n, same direction). The harness's
+opening-clustered model gives the term-OFF candidate +38.4 to +125.0 relative
+Elo — reported as the harness's screening output, NOT as an Elo claim: the
+rating-grade estimate is the registered 60-opening × 17-paired-rep campaign,
+which runs only on owner approval.
+
+**Recommendation for the owner (decision required, not taken):** the evidence
+(quick screen 31.25% [19.1, 46.7] + confirmation 38.5% [32.0, 45.4], pooled
+direction consistent with the earlier 68-game A/B at 39.7%) says the
+`king_attack` eval term as currently tuned hurts strength at the tested time
+controls. Options: (a) default the term OFF (`DEFAULT_MODULES = 0` /
+`FLAWLESS_ABLATE=king_attack`, one line, byte-identical to ENGINE-8
+`cb367fdefc74746e`); (b) re-tune the term and re-register a new A/B; (c) keep
+the default unchanged and run the registered rating campaign first. Per the
+mandate the shipped default is NOT changed here; the 60×17 campaign is NOT
+dispatched without owner approval.
+
+### §9.3 Known flake (recorded for the evidence ledger)
+
+`tests/movetime_smoke.rs::ponderhit_starts_the_clock_slice_at_the_hit` flaked
+twice on 2026-12-07 in CI (runs on `807174e` and `7a9b8b4`, both times on an
+unchanged binary that passes elsewhere): the post-hit answer raced the
+growth-prediction stop under the test's 150 ms floor. The floor is calibrated
+to 50 ms (the pre-F-24 bug signature is "a few ms"; the discrimination is
+preserved) in this change; if it still fails at 50 ms the mechanism is a
+pending result at the hit, which would be an engine-side ponder-phase question
+and is documented here as the next thing to check.
