@@ -1,13 +1,14 @@
 {
   "schema": 1,
-  "profile": "quick",
-  "seed": 20261207,
-  "revision": 8,
-  "requested_by": "PR #13 quick-wins mandate: registered king_attack term-isolation screen (owner-review decision input)",
-  "purpose": "Term-isolation screen for king_attack, same binary, same-commit both-axes rule: candidate runs FLAWLESS_ABLATE=king_attack (term OFF), baseline runs the shipped default (term ON). Quick profile: 20 paired openings, 40 UCI games, fixed movetime 300 ms/move, balanced colors. W/D/L is candidate-vs-baseline, so the term-ON score = 100 - S.",
-  "note": "Stopping and expansion criteria pre-registered in benches/diagnostics/lichess-2026-12-06/phase3-4-validation.md section 9 BEFORE dispatch. The shipped default term policy stays unchanged pending this evidence and owner review. Not a release gate; no Elo claim without the registered significance criterion; node counts and tactical fixtures are not strength evidence.",
+  "profile": "screen",
+  "seed": 20261208,
+  "revision": 9,
+  "requested_by": "PR #13 quick-wins mandate: king_attack screen-profile confirmation (registered follow-up to revision 8's significant quick screen)",
+  "purpose": "Confirmation run for the king_attack term-isolation screen: revision 8 (quick profile, seed 20261207) measured the term-ON score at 31.25% (Wilson 95% CI [19.1%, 46.7%], excludes 50% = significant at the registered criterion, directionally negative for the term). Same arms: candidate FLAWLESS_ABLATE=king_attack (term OFF) vs baseline shipped default (term ON), same-commit both-axes rule, one binary. Screen profile: 100 paired openings = 200 UCI games, fixed movetime 300 ms/move, balanced colors. W/D/L is candidate-vs-baseline; term-ON score = 100 - S.",
+  "note": "Registered in benches/diagnostics/lichess-2026-12-06/phase3-4-validation.md section 9 before revision 8 ran: significant quick screen -> exactly ONE screen-profile confirmation (this run). The registered 60-opening x 17-paired-rep rating campaign happens ONLY on a confirmed signal AND owner approval. The shipped default term policy stays unchanged pending owner review. Not a release gate; no Elo claim without significance at the expanded n.",
   "opening_suites": [
-    "benches/openings-20.txt"
+    "benches/rating-openings-100-batchA.txt",
+    "benches/rating-openings-100-batchB.txt"
   ],
   "variants": [
     {
@@ -18,7 +19,7 @@
     }
   ],
   "baseline_mode": "same-commit",
-  "revision_note": "Revision 8 (seed 20261207, quick profile) supersedes revision 7 for the term-isolation screen. Revision 7 measured the ENGINE-8 identity against a pinned baseline and its record is retained unchanged.",
-  "interpretation": "Quick profile screen at fixed movetime 300 ms/move (40 games): 40-game fixed-movetime score swings of tens of points are documented, so only the registered criterion counts. Wilson 95% CI of the term-ON score (= 100 - S percent) excluding 50% = significant; containing 50% = inconclusive; more than 2 of 40 games contaminated = void with one re-dispatch. Significant -> one screen-profile confirmation (100 paired games) -> the registered 60-opening x 17-paired-rep rating campaign only on a confirmed signal AND owner approval. Inconclusive -> one screen expansion, then stop. No Elo claim without significance at the expanded n; no default-policy change without owner approval.",
+  "revision_note": "Revision 9 (seed 20261208, screen profile) is the registered confirmation of revision 8's significant quick screen; same arms and rule. Revision 8's record (quick profile, seed 20261207) is retained unchanged.",
+  "interpretation": "Screen profile confirmation (200 games at fixed movetime 300 ms/move): the same registered criterion applies \u2014 Wilson 95% CI of the term-ON score (= 100 - S percent) excluding 50% = significant (and, with revision 8's significant quick screen, a CONFIRMED signal for the owner-review recommendation); containing 50% = inconclusive (revision 8 stands as screening evidence only, and the expansion STOPS here). Contamination > 2% of games voids the run (one re-dispatch). No Elo claim without significance at the registered expanded n; no default-policy change without owner approval.",
   "evidence": "github.com/coderunknow/FlawLessChess/actions/workflows/relative-benchmark.yml"
 }

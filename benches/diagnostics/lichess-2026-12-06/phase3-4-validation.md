@@ -260,3 +260,34 @@ prereq): `scripts/module_spec.py::effective_module_terms` now mirrors
 same-commit guard compares `effective_configuration` on both axes, and the
 pinned-baseline guard tests the raw spec. Regression tests updated to the
 shipped default (the previous pins encoded "king_attack is off by default").
+
+### §9.1 Quick-screen result (registered criterion applied)
+
+Run: relative-benchmark marker revision 8, seed 20261207, quick profile (20 paired
+openings = 40 UCI games, fixed movetime 300 ms/move, balanced colors), dispatch
+`72d48ecd2da0`, classification `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY`, valid
+`True`, same binary both arms (sha256 `2e80256c7848`), candidate ablation mask
+`king_attack`, baseline default, 20 opening clusters, elapsed 577.1 s.
+
+| arm | W/D/L | score |
+|---|---|---|
+| candidate (FLAWLESS_ABLATE=king_attack, term OFF) | 25/5/10 | 68.8% |
+| baseline (shipped default, term ON) | 10/5/25 | 31.25% |
+
+Registered criterion: Wilson 95% CI of the term-ON score (= (100 − S)%).
+Term-ON score = 12.5/40 = 31.25%; Wilson 95% CI = **[19.1%, 46.7%]** — **excludes
+50% ⇒ SIGNIFICANT** at the registered quick-screen criterion, directionally
+NEGATIVE for the term (the term-OFF candidate won the screen). The quick-profile
+caveat stands: on an identical earlier binary this profile has ranged 38.8%–67.5%
+across runs, so this is screening evidence, not a strength or Elo claim.
+
+Context: consistent in direction with the 2026-12-06 term-isolation A/B blocks
+(term-ON pooled 39.7% over 68 games, statistically inconclusive there).
+
+Decision rule (preregistered above, applied verbatim): significant ⇒ ONE
+screen-profile (100 paired openings = 200 games) confirmation run — dispatched
+as marker revision 9 (seed 20261208, same arms). The registered 60-opening ×
+17-paired-rep rating campaign happens ONLY on a confirmed signal AND owner
+approval. **The shipped default term policy remains unchanged; any default
+change is an owner decision, recommended after (and only after) the
+confirmation run.**
