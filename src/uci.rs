@@ -75,8 +75,7 @@ pub struct UciEngine {
     /// and can never overspend the planned budget).
     time_bank_ms: u64,
     /// Start instant + planned soft budget of our-clock move in flight, for the bank accrual
-    /// when its result arrives (charged to the search's end stamp, never to collection).
-    /// Only set for clock moves we pay for (not `movetime`,
+    /// when its result is collected. Only set for clock moves we pay for (not `movetime`,
     /// not `ponder`); a `ponderhit` move is set at the hit (F-24: pondering was theirs).
     bank_move: Option<(std::time::Instant, u64)>,
     stderr_log: bool,
@@ -286,15 +285,7 @@ fn print_bestmove(result: &SearchResult) {
 
 struct WorkerHandle {
     join: thread::JoinHandle<()>,
-    // The fourth payload element is when the search result was produced: the bank
-    // accrual measures the move's think time up to that instant, never up to
-    // collection (see `UciEngine::accrue_time_bank`).
-    done: Receiver<(
-        SearchResult,
-        TranspositionTable,
-        crate::history::Histories,
-        std::time::Instant,
-    )>,
+    done: Receiver<(SearchResult, TranspositionTable, crate::history::Histories)>,
     stop: Arc<AtomicBool>,
     limits: Arc<Mutex<SearchLimits>>,
     /// True while `go infinite` / `go ponder` / a bare `go` is waiting for an external
@@ -444,10 +435,6 @@ impl UciEngine {
                 }
                 // Histories are game state: learning must not leak between games.
                 self.histories = Some(crate::history::Histories::new());
-                // The think-time bank is game state too (2026-12-07 lifecycle audit):
-                // savings must not leak across games in a persistent UCI process.
-                self.time_bank_ms = 0;
-                self.bank_move = None;
                 self.pos = Position::startpos();
                 self.position_invalid = false;
             }
@@ -799,9 +786,6 @@ impl UciEngine {
             // search ends, even if the GUI sends no further commands (UCI protocol).
             match searched {
                 Ok(result) => {
-                    // The search is over: stamp it so the bank accrual can charge only
-                    // the move's own think time, never the wait for collection.
-                    let ended = std::time::Instant::now();
                     // One critical section covers the hold-check/print AND the channel
                     // publish, so a concurrent ponderhit can never see "not printed yet"
                     // and "no message yet" at the same time: exactly one side prints.
@@ -814,7 +798,7 @@ impl UciEngine {
                         print_bestmove(&result);
                         let _ = std::io::stdout().flush();
                     }
-                    let _ = tx.send((result, tt, histories, ended));
+                    let _ = tx.send((result, tt, histories));
                 }
                 Err(_) => {
                     // Search thread panicked; unblock the GUI with a legal fallback.
@@ -868,7 +852,7 @@ impl UciEngine {
         };
 
         // The move is now ours to account: the bank accrual measures from here until its
-        // result is produced (`accrue_time_bank`). Only our-clock moves accrue.
+        // result is collected (`accrue_time_bank`). Only our-clock moves accrue.
         self.bank_move = if clock_pair.is_some() && movetime.is_none() && !ponder {
             Some((std::time::Instant::now(), soft_ms))
         } else {
@@ -901,18 +885,12 @@ impl UciEngine {
                 let _ = std::io::stdout().flush();
             }
         }
-        // Result end stamp for the bank accrual: Some when this hit finished the move.
-        let mut move_end: Option<std::time::Instant> = None;
+        let mut move_finished = false;
         if let Some(worker) = self.worker.as_ref() {
             // Set after this block (borrow rules): the post-hit move accrues to the bank.
             let mut hit_bank_move: Option<(std::time::Instant, u64)> = None;
-            // Only a real ponder hit may replace the pending accrual of a move: a stray
-            // `ponderhit` (nothing is pondering, or a repeated hit) must not discard it
-            // (2026-12-07 accrual audit).
-            let mut was_ponder = false;
             if let Ok(mut lim) = worker.limits.lock() {
                 if lim.ponder {
-                    was_ponder = true;
                     match self.last_clocks {
                         // Clock-based ponder: the budget becomes a clock slice now, so the
                         // growth-prediction stop applies again.
@@ -949,9 +927,7 @@ impl UciEngine {
                     lim.ponder = false;
                 }
             }
-            if was_ponder {
-                self.bank_move = hit_bank_move;
-            }
+            self.bank_move = hit_bank_move;
             // Synchronize with the worker's end-of-search flush: whichever side gets the
             // mutex first decides, so the bestmove is printed exactly once regardless of
             // ordering. `hold` is cleared inside the critical section.
@@ -960,7 +936,7 @@ impl UciEngine {
             // If the search already ended while bestmove was held (rare, e.g. hit max_depth
             // territory before the GUI reacted), flush the suppressed result now.
             match worker.done.try_recv() {
-                Ok((result, tt, hist, ended)) => {
+                Ok((result, tt, hist)) => {
                     worker.consumed.store(true, Ordering::Relaxed);
                     self.tt = Some(rehome_worker_tt(tt, worker.eval_gen, self.eval_gen));
                     self.histories = Some(hist);
@@ -968,7 +944,7 @@ impl UciEngine {
                         print_bestmove(&result);
                         let _ = std::io::stdout().flush();
                     }
-                    move_end = Some(ended);
+                    move_finished = true;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -980,12 +956,12 @@ impl UciEngine {
                         }
                         let _ = std::io::stdout().flush();
                     }
-                    move_end = Some(std::time::Instant::now());
+                    move_finished = true;
                 }
             }
         }
-        if let Some(ended) = move_end {
-            self.accrue_time_bank(ended);
+        if move_finished {
+            self.accrue_time_bank();
         }
     }
 
@@ -1077,15 +1053,9 @@ impl UciEngine {
     /// Fold the finished move's think-time saving into the bank (RC3). A move that came in
     /// under its soft budget banks the difference; one that overspent draws it back down
     /// (never below zero). See [`update_time_bank`].
-    ///
-    /// `ended` is when the move's search result was produced — NOT when the engine got
-    /// around to collecting it (2026-12-07 accrual-window audit): collection happens at
-    /// the next `position`/`go`/`stop`/`isready`, which in real play is after the
-    /// opponent has thought. Charging that gap against the bank drained it to zero every
-    /// move and silently disabled the criticality extension outside replay scripts.
-    fn accrue_time_bank(&mut self, ended: std::time::Instant) {
+    fn accrue_time_bank(&mut self) {
         if let Some((t0, soft)) = self.bank_move.take() {
-            let spent = ended.saturating_duration_since(t0).as_millis() as u64;
+            let spent = t0.elapsed().as_millis() as u64;
             self.time_bank_ms = update_time_bank(self.time_bank_ms, soft, spent);
         }
     }
@@ -1111,12 +1081,8 @@ impl UciEngine {
             .store(true, Ordering::Relaxed);
         let worker = self.worker.take().unwrap();
         let _ = worker.join.join();
-        // When the move's search result was produced: the bank accrual charges up to
-        // here, not up to collection (the panic path has no stamp and uses now).
-        let mut accrue_at = std::time::Instant::now();
         match worker.done.recv() {
-            Ok((result, tt, hist, ended)) => {
-                accrue_at = ended;
+            Ok((result, tt, hist)) => {
                 self.tt = Some(rehome_worker_tt(tt, worker.eval_gen, self.eval_gen));
                 self.histories = Some(hist);
                 if !worker.printed.swap(true, Ordering::AcqRel) {
@@ -1144,7 +1110,7 @@ impl UciEngine {
             }
         }
         // The move ended in every arm above: fold its time saving into the bank (RC3).
-        self.accrue_time_bank(accrue_at);
+        self.accrue_time_bank();
         let _ = std::io::stdout().flush();
     }
 }
@@ -1349,22 +1315,25 @@ mod tests {
 
     /// `search_stop_and_rerun` (F-24) replaced a pure stop with `ponderhit` to
     /// reuse the search. An UNCONVERTED ponderhit (nothing pondering) must not
-    /// touch `bank_move`. Before 2026-12-07 it wrote the hit's pair unconditionally;
-    /// for a fixed-movetime search that pair is `None` (F-24 clocks only), so the
-    /// move in flight's pending accrual was silently discarded.
+    /// touch `bank_move`: before 2026-12-07 it wrote the hit's pair
+    /// unconditionally, and for a stray hit that pair is `None` (it is only
+    /// prepared for a real ponder hit), so the move in flight's pending accrual
+    /// was silently discarded.
     #[test]
     fn a_stray_ponderhit_does_not_discard_the_move_in_flights_accrual() {
         let mut e = UciEngine::new();
         e.handle_line("ucinewgame");
         e.handle_line("position startpos moves e2e4 e7e5 g1f3 b8c6 f1c4");
-        e.handle_line("go movetime 500");
+        // wtime 20 s: soft = (20000 - 1250)/40 + inc/2 = 968 ms. Only our-clock
+        // moves arm the accrual (cmd_go), which is what the stray hit must not eat.
+        e.handle_line("go depth 3 wtime 20000 btime 20000 winc 1000 binc 1000");
         e.handle_line("ponderhit");
         e.handle_line("position startpos moves e2e4 e7e5 g1f3 b8c6 f1c4 g8f6");
         let bank = e.time_bank_ms;
-        assert!(bank > 300, "the stray ponderhit consumed the accrual");
+        assert!(bank > 600, "the stray ponderhit consumed the accrual");
         e.handle_line("ucinewgame");
         e.handle_line("position startpos moves e2e4 e7e5 g1f3 b8c6 f1c4");
-        e.handle_line("go movetime 500");
+        e.handle_line("go depth 3 wtime 20000 btime 20000 winc 1000 binc 1000");
         e.handle_line("ponderhit");
         e.handle_line("ponderhit");
         assert!(e.bank_move.is_some(), "a repeated hit clobbered it");
