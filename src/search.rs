@@ -3647,6 +3647,10 @@ mod time_management_tests {
         // Pre-fix behaviour ran that iteration to completion (14-18 s spends measured
         // at 180+2).
         assert!(iteration_guard_exhausted(5_300, 3_000, 5_300, false));
+        // Below soft, only the predicted midpoint stops the search: 3_300 + 2_250 >= 5_300.
+        assert!(iteration_guard_exhausted(3_300, 3_000, 5_300, false));
+        // One step short of the predicted stop: 3_000 + 2_250 < 5_300.
+        assert!(!iteration_guard_exhausted(3_000, 3_000, 5_300, false));
     }
 
     #[test]

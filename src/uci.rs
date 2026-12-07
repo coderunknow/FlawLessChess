@@ -927,10 +927,15 @@ impl UciEngine {
                             lim.hard_ms = hard;
                             // The slice counts from the hit (F-24): time spent pondering on the
                             // opponent's clock is not ours to spend.
-                            lim.clock_origin = Some(std::time::Instant::now());
+                            // One instant for BOTH stamps: the search clock and the
+                            // bank accrual must share the hit as their origin, or a
+                            // scheduling gap between two `now()` calls is credited as
+                            // unused time (CodeRabbit review 2026-12-07).
+                            let hit_origin = std::time::Instant::now();
+                            lim.clock_origin = Some(hit_origin);
                             lim.infinite = false;
                             lim.bank_ms = self.time_bank_ms;
-                            hit_bank_move = Some((std::time::Instant::now(), soft));
+                            hit_bank_move = Some((hit_origin, soft));
                         }
                         // Fixed movetime ponder: keep the movetime deadline (counted from the
                         // start of the search) and stop there.
