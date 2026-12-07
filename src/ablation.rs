@@ -149,13 +149,16 @@ pub fn is_disabled(bit: u32) -> bool {
 
 /// The post-`98e5cd9` module terms. These ship OPT-IN: `FLAWLESS_MODULES`
 /// enables them ("all" or a comma-separated list of term names); when the
-/// variable is unset the classical engine plays without them. Rationale
+/// variable is unset the mask is [`DEFAULT_MODULES`] — since the 2026-12-06
+/// upgrade that is `king_attack` alone (see its doc comment), every other
+/// term here contributing nothing. Rationale
 /// (docs/REGRESSION_INVESTIGATION_2026-11-30.md §6): the registered 3×40
 /// acceptance of the composite engine failed with ≈ −71 Elo vs `98e5cd9`, and
 /// registered attribution screens isolate the deficit to this module block
 /// (57.7% vs `98e5cd9` with the block off, same seed/protocol). The modules
 /// remain fully shipped — code, tests, switches, ablation and overhead
-/// measurements — as opt-in features; the classical terms (space,
+/// measurements — as opt-in features (bar the `king_attack` default above);
+/// the classical terms (space,
 /// counter_move, outpost) stay enabled by default as before.
 pub const MODULE_TERMS: [&str; 7] = [
     "pawn_structure",

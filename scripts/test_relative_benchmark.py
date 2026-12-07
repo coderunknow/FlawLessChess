@@ -795,7 +795,7 @@ def test_the_same_commit_baseline_identity_is_validated() -> None:
         sha = "a" * 40
 
         def identity(mode: str, candidate_sha, baseline_sha, cand: Path, base: Path,
-                     candidate_modules: str = "king_attack", baseline_modules: str = "") -> dict:
+                     candidate_modules: str = "htn", baseline_modules: str = "") -> dict:
             return rb.resolve_baseline_identity(
                 mode, candidate_sha, baseline_sha, cand, base, candidate_modules, baseline_modules
             )
@@ -922,6 +922,9 @@ def test_a_same_commit_run_pairs_one_binary_in_two_configurations() -> None:
         # both sides. (An ablated same-commit comparison is legitimate on the ablation axis;
         # what is refused is a runner-level FLAWLESS_ABLATE — the explicit --candidate-ablate
         # option is the only interface. See test_same_commit_refuses_an_ablated_candidate.)
+        # `htn` vs the shipped default is a real module-axis difference since
+        # DEFAULT_MODULES enabled king_attack (2026-12-07 sync): `king_attack` vs ""
+        # would now be the SAME effective configuration and is refused.
         os.environ["FLAWLESS_ABLATE"] = ""
         # Two openings keep the end-to-end run short: the harness itself is exercised,
         # not the sample size (the sample size is checked by the opening-count tests).
@@ -938,7 +941,7 @@ def test_a_same_commit_run_pairs_one_binary_in_two_configurations() -> None:
                 candidate_sha="a" * 40,
                 baseline_sha="a" * 40,
                 baseline_mode="same-commit",
-                candidate_modules="king_attack",
+                candidate_modules="htn",
                 baseline_modules="",
                 candidate_ablate="",
                 baseline_ablate="",
@@ -959,7 +962,7 @@ def test_a_same_commit_run_pairs_one_binary_in_two_configurations() -> None:
               "the manifest records the candidate commit as the baseline commit")
         check(manifest["baseline_reference"] == "a" * 40,
               "the manifest records the candidate commit as the baseline reference")
-        check(manifest["candidate_modules"] == "king_attack",
+        check(manifest["candidate_modules"] == "htn",
               "the manifest records the candidate module mask")
         check(manifest["baseline_modules"] == "", "the manifest records the baseline module mask")
         check(manifest["flawless_ablate"] == "",
@@ -969,10 +972,10 @@ def test_a_same_commit_run_pairs_one_binary_in_two_configurations() -> None:
         check(manifest["candidate_binary"]["sha256"] == manifest["baseline_binary"]["sha256"],
               "the manifest records one binary on both sides")
         check(summary["baseline_mode"] == "same-commit", "the summary records the baseline mode")
-        check(summary["candidate_modules"] == "king_attack" and summary["baseline_modules"] == "",
+        check(summary["candidate_modules"] == "htn" and summary["baseline_modules"] == "",
               "the summary records both module masks")
         seen = {line.strip() for line in log.read_text(encoding="utf-8").splitlines() if line.strip()}
-        check(seen == {"modules=king_attack|ablate=", "modules=|ablate="},
+        check(seen == {"modules=htn|ablate=", "modules=|ablate="},
               f"the two engine processes got the two configurations ({sorted(seen)})")
         # The match manager records the command it was given. The stub is a script,
         # so the recorded command has to name the interpreter FIRST: that is the
@@ -1088,7 +1091,10 @@ def test_module_masks_are_compared_by_effective_configuration() -> None:
 
     explicit = "pawn_structure,fortress,progress,htn,king_safety,king_danger,king_attack"
     check(eff("all") == eff(explicit), "`all` equals its explicit expansion")
-    check(eff("") == eff("   ") == frozenset(), "empty and blank specs are the OFF configuration")
+    check(
+        eff("") == eff("   ") == frozenset({"king_attack"}),
+        "empty and blank specs select the shipped default (DEFAULT_MODULES)",
+    )
     check(eff(" htn , htn ,") == frozenset({"htn"}), "stray separators and duplicates collapse")
     refused = False
     try:
@@ -1320,7 +1326,9 @@ def test_pinned_baseline_refuses_an_ablation_mask() -> None:
 def test_same_commit_refuses_identical_active_configurations() -> None:
     """Modules and ablation are ONE configuration: a term both enabled and
     ablated contributes nothing, so `modules={X}, ablate={X}` is the same
-    evaluation as `modules={}, ablate={}` and must be refused (review 2026-12-04).
+    evaluation as the all-off configuration and must be refused against a side
+    that computes to that same configuration (review 2026-12-04; re-pinned
+    2026-12-07 with the DEFAULT_MODULES sync).
     """
     with tempfile.TemporaryDirectory() as td:
         stub = write_stub_engine(Path(td) / "stub_engine.py")
@@ -1328,7 +1336,7 @@ def test_same_commit_refuses_identical_active_configurations() -> None:
         try:
             rb.resolve_baseline_identity(
                 "same-commit", "a" * 40, "a" * 40,
-                stub, stub, "king_attack", "", "king_attack", "",
+                stub, stub, "king_attack", "", "king_attack", "king_attack",
             )
         except SystemExit as exc:
             refused = "measure nothing" in str(exc)
@@ -1342,75 +1350,93 @@ def test_same_commit_refuses_identical_active_configurations() -> None:
         check(ident["baseline_mode"] == "same-commit", "an ablation-axis A/B is accepted")
         ident = rb.resolve_baseline_identity(
             "same-commit", "a" * 40, "a" * 40,
-            stub, stub, "king_attack", "", "", "",
+            stub, stub, "htn", "", "", "",
         )
         check(ident["baseline_mode"] == "same-commit", "a module-axis A/B is accepted")
 
 
-def test_same_commit_refuses_ablation_of_a_disabled_module() -> None:
-    """`king_attack` is an opt-in module that is OFF by default: ablating it while it
-    is not enabled runs exactly the unablated evaluation, so candidate
-    `ablate=king_attack` vs baseline default is a behaviourally identical pair the
-    same-commit guard must reject (2026-12-05). The comparison basis is the
-    effective enabled-module set (enabled minus ablated) and the effective
-    non-module ablation set (ablations outside the FULL module vocabulary).
+def test_same_commit_effective_configurations_follow_the_shipped_default() -> None:
+    """Ablating the DEFAULT-enabled `king_attack` IS an effective difference.
+
+    Rewritten 2026-12-07 with the DEFAULT_MODULES sync: `king_attack` ships
+    ENABLED (src/ablation.rs::DEFAULT_MODULES, 2026-12-06 upgrade), so candidate
+    `ablate=king_attack` vs baseline default is THE registered term-isolation
+    pair and must be accepted. An ablation of a module the side never enabled
+    remains a no-op. The comparison basis is the effective enabled-module set
+    (enabled minus ablated) and the effective non-module ablation set
+    (ablations outside the FULL module vocabulary).
     """
     from module_spec import effective_configuration as eff  # noqa: WPS433 (test-local import)
 
-    # The basis itself: a disabled-module ablation belongs to neither set.
+    # The basis: ablating the default-on module yields the all-off configuration.
     check(
         eff("", "king_attack") == (frozenset(), frozenset()),
-        "ablating a disabled opt-in module is the empty (default) configuration",
+        "ablating the default-on module is the all-off configuration",
     )
     check(
-        eff("", "king_attack,space") == eff("", "space"),
-        "a disabled-module ablation does not change an otherwise identical configuration",
+        eff("", "king_attack,space") == (frozenset(), frozenset({"space"})),
+        "ablating the default-on module next to a real ablation is a difference",
+    )
+    check(
+        eff("", "space") == (frozenset({"king_attack"}), frozenset({"space"})),
+        "the shipped default remains enabled next to a non-module ablation",
     )
     check(
         eff("king_attack", "") == (frozenset({"king_attack"}), frozenset()),
-        "an enabled module is an effective difference",
-    )
-    check(
-        eff("", "space") == (frozenset(), frozenset({"space"})),
-        "a default-on feature ablation is an effective difference",
+        "the shipped default, spelled explicitly, is the same configuration",
     )
     check(
         eff("all", "king_attack") == eff("pawn_structure,fortress,progress,htn,king_safety,king_danger", ""),
         "an enabled-then-ablated module equals simply not enabling it",
     )
+    check(
+        eff("", "htn") == eff("", ""),
+        "ablating an opt-in module that is not enabled is a no-op",
+    )
     with tempfile.TemporaryDirectory() as td:
         stub = write_stub_engine(Path(td) / "stub_engine.py")
+        # The registered term-isolation pair is ACCEPTED: one binary, the
+        # candidate ablated of the default-on term, the baseline at default.
+        ident = rb.resolve_baseline_identity(
+            "same-commit", "a" * 40, "a" * 40,
+            stub, stub, "", "", "king_attack", "",
+        )
+        check(
+            ident["baseline_mode"] == "same-commit",
+            "candidate ablate=king_attack vs baseline default is the accepted term-isolation pair",
+        )
+        ident = rb.resolve_baseline_identity(
+            "same-commit", "a" * 40, "a" * 40,
+            stub, stub, "", "", "king_attack,space", "space",
+        )
+        check(
+            ident["baseline_mode"] == "same-commit",
+            "ablating the default-on module next to a real ablation still differs",
+        )
+        # No-op pairs stay refused: spelling the default explicitly is not a
+        # difference, and an enabled-then-ablated module on both sides is not
+        # either.
         refused = False
         try:
             rb.resolve_baseline_identity(
                 "same-commit", "a" * 40, "a" * 40,
-                stub, stub, "", "", "king_attack", "",
+                stub, stub, "king_attack", "", "", "",
             )
         except SystemExit as exc:
             refused = "measure nothing" in str(exc)
-        check(refused, "candidate ablate=king_attack vs baseline default is refused as a no-op pair")
+        check(refused, "the shipped default spelled explicitly is refused as a no-op pair")
 
         refused = False
         try:
             rb.resolve_baseline_identity(
                 "same-commit", "a" * 40, "a" * 40,
-                stub, stub, "", "", "king_attack,space", "space",
+                stub, stub, "htn", "htn", "", "king_attack",
             )
         except SystemExit as exc:
             refused = "measure nothing" in str(exc)
         check(
             refused,
-            "a disabled-module ablation is a no-op difference even next to a real ablation",
-        )
-
-        # Genuinely different configurations stay accepted.
-        ident = rb.resolve_baseline_identity(
-            "same-commit", "a" * 40, "a" * 40,
-            stub, stub, "king_attack", "", "", "",
-        )
-        check(
-            ident["baseline_mode"] == "same-commit",
-            "an enabled module versus its default-off state is a real difference",
+            "two sides computing to the all-off configuration are refused as a no-op pair",
         )
         ident = rb.resolve_baseline_identity(
             "same-commit", "a" * 40, "a" * 40,
@@ -1649,7 +1675,7 @@ def main() -> int:
     test_same_commit_refuses_an_ablated_candidate()
     test_module_masks_are_compared_by_effective_configuration()
     test_same_commit_refuses_identical_active_configurations()
-    test_same_commit_refuses_ablation_of_a_disabled_module()
+    test_same_commit_effective_configurations_follow_the_shipped_default()
     test_registry_vocabularies_are_synchronized()
     test_pinned_baseline_refuses_an_ablation_mask()
     test_baseline_ablate_runs_one_binary_on_the_ablation_axis()

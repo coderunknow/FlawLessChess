@@ -239,10 +239,13 @@ def test_the_screen_profile_carries_the_per_engine_module_masks() -> None:
 def test_the_same_commit_baseline_is_resolved_and_validated() -> None:
     """The paired same-commit comparison runs ONE binary in two configurations.
 
-    The resolver has to accept it only when the request actually describes a
-    paired comparison: one variant, no ablation, and two DIFFERENT module
-    masks. Anything else would be measured as something the request did not
-    ask for.
+    The resolver accepts a request only when it actually describes a paired
+    comparison: one variant whose two EFFECTIVE configurations differ — on the
+    module-mask axis, on the candidate-ablation axis, or on both (2026-12-07
+    sync with DEFAULT_MODULES: ablating the default-on `king_attack` is a real
+    difference and is the registered term-isolation screen). Anything that
+    computes to the same effective configuration would measure nothing and is
+    refused.
     """
     rc, out, err = resolve(
         {
@@ -253,16 +256,36 @@ def test_the_same_commit_baseline_is_resolved_and_validated() -> None:
             "variants": [
                 {
                     "name": "full",
-                    "ablate": "",
-                    "modules": "king_attack",
+                    "ablate": "king_attack",
+                    "modules": "",
                     "baseline_modules": "",
                 }
             ],
             "opening_suites": ["benches/openings-20.txt"],
         }
     )
-    check(rc == 0, f"a same-commit screen request resolves ({err})")
+    check(rc == 0, f"the king_attack term-isolation request resolves ({err})")
     check("baseline_mode=same-commit" in out, "the same-commit baseline mode is exported")
+    check('"ablate":"king_attack"' in out, "the candidate ablation reaches the variant output")
+
+    rc, out, err = resolve(
+        {
+            "schema": 1,
+            "profile": "screen",
+            "seed": 20261202,
+            "baseline_mode": "same-commit",
+            "variants": [
+                {
+                    "name": "full",
+                    "ablate": "",
+                    "modules": "pawn_structure",
+                    "baseline_modules": "",
+                }
+            ],
+            "opening_suites": ["benches/openings-20.txt"],
+        }
+    )
+    check(rc == 0, f"a same-commit screen request with differing module masks resolves ({err})")
 
     rc, _out, err = resolve(
         {
@@ -277,7 +300,7 @@ def test_the_same_commit_baseline_is_resolved_and_validated() -> None:
         }
     )
     check(rc != 0, "a same-commit request with identical module masks is rejected")
-    check("two different module masks" in err, "the rejection names the module masks")
+    check("two different effective configurations" in err, "the rejection names the effective configurations")
 
     rc, _out, err = resolve(
         {
@@ -286,13 +309,27 @@ def test_the_same_commit_baseline_is_resolved_and_validated() -> None:
             "seed": 1,
             "baseline_mode": "same-commit",
             "variants": [
-                {"name": "full", "ablate": "space", "modules": "king_attack", "baseline_modules": ""}
+                {"name": "full", "ablate": "", "modules": "king_attack", "baseline_modules": ""}
             ],
             "opening_suites": ["benches/openings-20.txt"],
         }
     )
-    check(rc != 0, "a same-commit request with an ablation variant is rejected")
-    check("ablation variants" in err, "the rejection names the ablation variants")
+    check(rc != 0, "spelling the shipped default explicitly is refused as a no-op pair")
+    check("two different effective configurations" in err, "the no-op pair is named as such")
+
+    rc, _out, err = resolve(
+        {
+            "schema": 1,
+            "profile": "screen",
+            "seed": 1,
+            "baseline_mode": "same-commit",
+            "variants": [
+                {"name": "full", "ablate": "king_attack", "modules": "htn", "baseline_modules": ""}
+            ],
+            "opening_suites": ["benches/openings-20.txt"],
+        }
+    )
+    check(rc == 0, "a candidate ablation combined with a differing module mask still resolves")
 
     rc, _out, err = resolve(
         {
@@ -336,7 +373,7 @@ def test_the_extended_profile_carries_the_same_commit_module_masks() -> None:
                 {
                     "name": "full",
                     "ablate": "",
-                    "modules": "king_attack",
+                    "modules": "htn",
                     "baseline_modules": "",
                 }
             ],
@@ -345,7 +382,7 @@ def test_the_extended_profile_carries_the_same_commit_module_masks() -> None:
     )
     check(rc == 0, f"a same-commit extended request resolves ({err})")
     check("baseline_mode=same-commit" in out, "the same-commit baseline mode is exported")
-    check("extended_candidate_modules=king_attack" in out,
+    check("extended_candidate_modules=htn" in out,
           "the candidate module mask of the extended run is exported")
     check("extended_baseline_modules=" in out,
           "the baseline module mask of the extended run is exported")

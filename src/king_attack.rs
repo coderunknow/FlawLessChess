@@ -105,8 +105,10 @@ pub const SPHERE_RADIUS: i32 = 2;
 /// pressed square compounds quadratically from there. The constant is derived
 /// from two in-tree constants (`PIECE_VALUE_MG[QUEEN]` and `TEMPO`) and is
 /// never tuned against a position fixture (PREREGISTRATION: no
-/// fixture-fitting); the term ships disabled, and any change to the scale
-/// requires its own registered screen.
+/// fixture-fitting). The term ships **enabled by default** since the
+/// 2026-12-06 evidence-driven upgrade (`src/ablation.rs::DEFAULT_MODULES`);
+/// it is switched off per process with `FLAWLESS_ABLATE=king_attack`. Any
+/// change to the scale requires its own registered screen.
 pub const DANGER_DIVISOR: i32 = {
     // The declared anchor: 3 pressed squares by a queen, priced at 5 tempos.
     let pressure = 3 * PIECE_VALUE_MG[QUEEN];

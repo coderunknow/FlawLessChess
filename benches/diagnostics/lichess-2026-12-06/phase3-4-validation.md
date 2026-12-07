@@ -210,3 +210,53 @@ Mandate: retain evidence-backed changes; the Phase-4 gate requires no
   (three blocks), plus the 24-game isolation block; further growth requires
   hours of match time at the same harness settings and would still need the
   registered scale for significance.
+
+## 9. king_attack term-isolation screening (preregistered 2026-12-07, BEFORE dispatch)
+
+Question: holding everything else fixed (one built binary, one runner profile),
+does the default-on `king_attack` term improve playing strength against its own
+absence?
+
+Instrument: the registered relative-benchmark same-commit A/B
+(`.github/workflows/relative-benchmark.yml`, dispatch marker
+`benches/benchmark-request.json` revision 8): ONE built binary of PR #13's head
+in two seats — the candidate seat runs `FLAWLESS_ABLATE=king_attack` (term
+OFF), the baseline seat runs the shipped default (term ON). The published
+W/D/L is candidate-vs-baseline, so a score S% means the term-OFF side scored
+S% and the term-ON side scored (100-S)%. Balanced colours, paired openings
+(quick profile: 20 paired openings, 40 real UCI games, fixed movetime 300
+ms/move), identical settings per side, dedicated hosted runner with nothing
+else scheduled (repository-wide serialized heavy-benchmark queue).
+
+Precommitted decision rules (stated before the run):
+
+- Classification of the term-ON score at n=40, Wilson 95% interval:
+  * SIGNIFICANT: the interval excludes 50%.
+  * INCONCLUSIVE: the interval contains 50%.
+  * CONTAMINATION: games excluded per the standing exclusions (wall-jump
+    artefacts, `move_cap_unadjudicated`) are counted separately; if more than
+    2 of 40 games are contaminated the run is void and re-dispatched once.
+- Stopping/expansion:
+  * After the quick run: a SIGNIFICANT result in either direction triggers ONE
+    expansion to the `screen` profile (100-opening paired tournament) to
+    confirm the direction. The registered 60-opening x 17-paired-rep rating
+    campaign is dispatched only on a confirmed significant signal and is
+    subject to owner approval (compute cost).
+  * INCONCLUSIVE -> ONE expansion to the `screen` profile; if still
+    inconclusive, STOP and report inconclusive with both sample sizes. No
+    rating-campaign dispatch.
+  * The quick profile's registered caveat stands: a 40-game fixed-movetime
+    screen swings by tens of points between runs of an unchanged engine; it
+    detects gross effects only.
+- No Elo claim from this screening in either direction without a significant
+  result at the expanded sample. Node counts and tactical fixtures never count
+  as strength evidence (the replay fixes remain correctness evidence only).
+- The default term policy is NOT changed by this screening without owner
+  approval; the evidence and a recommendation are reported either way.
+
+Harness sync landed before this dispatch (same commits as the screening
+prereq): `scripts/module_spec.py::effective_module_terms` now mirrors
+`DEFAULT_MODULES` (empty spec selects `king_attack`, not "nothing"), the
+same-commit guard compares `effective_configuration` on both axes, and the
+pinned-baseline guard tests the raw spec. Regression tests updated to the
+shipped default (the previous pins encoded "king_attack is off by default").

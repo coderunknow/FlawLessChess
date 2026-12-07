@@ -11,6 +11,12 @@ MODULE_VOCABULARY = (
     "pawn_structure", "fortress", "progress", "htn", "king_safety", "king_danger", "king_attack",
 )
 
+# The modules enabled when `FLAWLESS_MODULES` is unset/blank (src/ablation.rs
+# DEFAULT_MODULES). Keep in sync with the engine: since the 2026-12-06 evidence-driven
+# upgrade the shipped default enables `king_attack`; every other module term stays
+# opt-in. An empty spec selects THIS set — it no longer means "no modules".
+DEFAULT_MODULE_TERMS = frozenset({"king_attack"})
+
 # The ablation vocabulary (src/ablation.rs TERMS). Keep in sync with the engine. The ENGINE
 # ignores unknown names in FLAWLESS_ABLATE (a typo can never silently disable a different
 # term); the HARNESS fails closed instead, so a typo can never silently run the full engine
@@ -50,11 +56,13 @@ def effective_module_terms(spec: str | None) -> frozenset[str]:
     configurations different, and an unknown name, which the engine silently ignores, can
     make two different manifests look the same. This mirrors the engine's parser (trim;
     ``all`` expands to the whole vocabulary; empty tokens are ignored) and fails closed on
-    any unknown term, so the comparison is made on the effective set.
+    any unknown term, so the comparison is made on the effective set. An unset/blank spec
+    selects the engine's shipped default, `DEFAULT_MODULES` (mirrored by
+    ``DEFAULT_MODULE_TERMS``) — not the empty set.
     """
     text = (spec or "").strip()
     if text == "":
-        return frozenset()
+        return DEFAULT_MODULE_TERMS
     if text == "all":
         return frozenset(MODULE_VOCABULARY)
     terms: set[str] = set()
@@ -79,9 +87,10 @@ def effective_configuration(
     * **non-module ablations** — the ablated terms OUTSIDE the full
       ``MODULE_VOCABULARY``: the default-on behaviour a side switches off.
       An ablation of a module term whose module is not enabled changes nothing
-      (that module is off either way), so it belongs to neither set — ablating
-      ``king_attack`` while it is disabled is the same evaluation as ablating
-      nothing.
+      (that module is off either way), so it belongs to neither set. Since
+      ``DEFAULT_MODULES`` enables ``king_attack``, ablating it IS an effective
+      difference from the shipped default (2026-12-07 harness sync); ablating
+      an opt-in module that the side did not enable remains a no-op.
 
     Two configurations run the same evaluation exactly when BOTH sets agree; the
     same-commit A/B guard refuses such a pair. Comparison is on these effective

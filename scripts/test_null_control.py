@@ -120,8 +120,11 @@ def test_the_control_pins_off_off_whatever_the_runner_inherits() -> None:
         check(seen == {"modules=|ablate="},
               f"both engine processes run the OFF/OFF configuration ({sorted(seen)})")
         summary = json.loads((tmp / "control" / "summary.json").read_text(encoding="utf-8"))
-        check(summary["candidate_effective_modules"] == [] and summary["baseline_effective_modules"] == [],
-              "the summary records the effective (empty) module configuration of both sides")
+        check(
+            summary["candidate_effective_modules"] == ["king_attack"]
+            and summary["baseline_effective_modules"] == ["king_attack"],
+            "the summary records the effective (shipped default) module configuration of both sides",
+        )
         check(summary["candidate_flawless_ablate"] == "" and summary["baseline_flawless_ablate"] == "",
               "the summary records the empty ablation mask of both sides")
 

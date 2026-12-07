@@ -486,7 +486,11 @@ def resolve_baseline_identity(
             )
         # The frozen reference predates the module switch and ignores FLAWLESS_MODULES, so a
         # non-empty baseline mask would be recorded as if it had been applied. Refuse it.
-        if effective_module_terms(baseline_modules):
+        # The check is on the RAW spec: an empty/blank spec selects the engine's
+        # DEFAULT_MODULES (king_attack since 2026-12-06) and is not a mask — the pinned
+        # baseline predates that switch entirely and plays unmasked either way
+        # (2026-12-07 harness sync).
+        if (baseline_modules or "").strip():
             raise SystemExit(
                 "the pinned baseline predates the module switch and cannot take a module mask "
                 f"(got {baseline_modules!r})"
@@ -522,8 +526,9 @@ def resolve_baseline_identity(
     # 2026-12-05): enabled module terms = enabled minus ablated (a term both
     # enabled and ablated contributes nothing); non-module ablations = ablations
     # OUTSIDE the full module vocabulary. An ablation of an opt-in module that is
-    # not enabled is a no-op — `king_attack` is off by default, so ablating it
-    # while it is not enabled runs exactly the unablated evaluation. If both
+    # not enabled is a no-op; ablating a DEFAULT-enabled module (king_attack,
+    # since the 2026-12-06 upgrade) is a real difference from the shipped
+    # default (2026-12-07 harness sync). If both
     # sides agree on both effective sets, they run the same evaluation and the
     # comparison must be refused (review 2026-12-04 class).
     cand_enabled, cand_nonmodule = effective_configuration(candidate_modules, candidate_ablate)
