@@ -178,6 +178,32 @@ def test_claims_name_the_candidate_when_it_has_no_runs() -> None:
     )
 
 
+def test_the_resolved_branch_is_the_checkouts_own_history() -> None:
+    """The banner must attribute the table to the checkout's own branch.
+
+    Regression (PR #13 CI): `_resolve_branch_ref` preferred hardcoded
+    spellings of a registered arena/* branch name over the checkout itself, so
+    CI runs on any other branch generated the banner for that sibling branch
+    and failed the table check whenever the sibling's `src/` moved. The
+    resolved rev must be an ancestor of HEAD — the checkout's own commits —
+    everywhere the tool runs.
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import refresh_run_table as tool
+
+    proc = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", tool.BRANCH_REF, "HEAD"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    check(
+        proc.returncode == 0,
+        "the resolved branch rev belongs to the checkout's own history (HEAD)",
+    )
+
+
 def test_unclassified_and_other_comparison_runs_stay_out_of_the_range() -> None:
     # CodeRabbit (Major): the reported range must not include a run whose classification is
     # missing, nor a run measured against another baseline comparison. Both stay listed.
@@ -219,6 +245,7 @@ def main() -> int:
     test_an_unresolved_candidate_fails_loudly()
     test_a_drifted_row_is_detected()
     test_claims_name_the_candidate_when_it_has_no_runs()
+    test_the_resolved_branch_is_the_checkouts_own_history()
     test_unclassified_and_other_comparison_runs_stay_out_of_the_range()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0

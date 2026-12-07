@@ -40,10 +40,19 @@ BRANCH = "arena/247fe7df-flawlesschess"
 def _resolve_branch_ref() -> str:
     """Resolve the branch to a rev that `git log`/`rev-list` accept here.
 
-    CI checkouts are detached (pull_request: refs/pull/N/merge) and may carry
-    only remote-tracking refs or just the merge commit, so fall back through
-    the usual spellings before failing. The table must be reproducible on CI,
-    not only on a developer clone with the branch checked out.
+    The table is about the branch's own commits — the branch being checked out
+    and tested — so resolve the checkout's own history FIRST. On a CI
+    pull_request checkout (refs/pull/N/merge) the second parent is the branch
+    tip; on a detached push/event checkout HEAD is the tested commit. The
+    hardcoded BRANCH spellings are only a last resort for exotic checkouts.
+
+    Regression (PR #13 CI, 2026-12-07): the spellings used to be tried first,
+    and since CI clones carry every arena/* ref (fetch-depth: 0), any run on
+    any branch resolved to the hardcoded sibling branch instead of the
+    checkout. The banner then attributed the table to that sibling's last
+    `src/` change and `--check` failed whenever the sibling moved — the
+    sibling's tip was `fb52308` at the time (`arena/247fe7df-flawlesschess`),
+    unrelated to the tested branch.
     """
 
     def ok(rev: str) -> bool:
@@ -56,18 +65,14 @@ def _resolve_branch_ref() -> str:
         )
         return proc.returncode == 0
 
+    if ok("HEAD^2"):  # pull_request merge commit: second parent = branch tip
+        return "HEAD^2"
+    if ok("HEAD"):  # detached checkout of the branch tip / local branch checkout
+        return "HEAD"
     for cand in (BRANCH, f"origin/{BRANCH}", f"refs/remotes/origin/{BRANCH}",
                  f"refs/pr/{BRANCH}", BRANCH):
         if ok(cand):
             return cand
-    if ok("HEAD^2"):  # pull_request merge commit: second parent = branch tip
-        return "HEAD^2"
-    # A detached checkout of the branch tip (no local branch, no remote-tracking
-    # ref, not a merge commit) still has the history: use it rather than failing
-    # on a ref name that merely happens not to exist in this clone. The table is
-    # about the branch's own commits, and HEAD is one of them here.
-    if ok("HEAD"):
-        return "HEAD"
     return BRANCH  # let git() fail with its usual diagnostic
 
 
