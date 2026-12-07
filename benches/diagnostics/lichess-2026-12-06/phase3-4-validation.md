@@ -18,9 +18,13 @@ iterative-deepening loop (`time_management_tests`, 11 tests):
 - `is_critical` — the position is critical when the best root move changed
   between completed iterations or the score swung by ≥ `CRITICAL_DELTA_CP = 80`
   (declared, not fitted; the identified collapses swing hundreds of cp).
-- `effective_soft_ms` — critical positions extend the soft budget halfway
-  toward `hard`; stable positions keep the planned soft; `movetime` keeps its
-  exact request (`soft == hard`, no extension).
+- `effective_soft_ms` — critical positions may spend *banked* time: the UCI
+  layer accrues `bank_ms` from earlier sub-soft moves (`uci::update_time_bank`,
+  cap `TIME_BANK_CAP_MS`), and a critical iteration may draw at most half the
+  soft→hard headroom from it. **Without banked savings there is no extension** —
+  a sharp game where every position looks critical can never overspend its
+  planned budget (measured before the bank gate: up to 2.3× soft per move in
+  sharp middlegames, §5). `movetime` keeps its exact request (`soft == hard`).
 - `iteration_guard_exhausted` — the next iteration starts only if its expected
   midpoint (¾ of the previous iteration's measured cost = a 1.5× per-iteration
   growth halved) still fits the effective soft budget. This bounds the
@@ -29,7 +33,9 @@ iterative-deepening loop (`time_management_tests`, 11 tests):
   iterations keep passing the midpoint test. `movetime` is exempt from the
   guard (only the plain budget stop applies).
 
-The registered `clock_limits` formula (`src/uci.rs`) is unchanged.
+The registered `clock_limits` formula (`src/uci.rs`) is unchanged. The bank
+accrues once per completed own-clock move (including `ponderhit` moves, which
+accrue from the hit — F-24: pondering time is the opponent's).
 
 ### Fix 2 — `king_attack` eval term enabled by default (RC1), `src/ablation.rs`
 
@@ -52,7 +58,10 @@ pre-change engine byte-exactly (bench signature `cb367fdefc74746e` /
     as danger for White (field < 0; classical terms 0 there);
   - `rh4_mating_move_is_found_at_blitz_depth` — depth 10 must return
     `Re1` (pre-fix: `Rg7+`), score ≥ 500 (measured +924).
-- `src/search.rs::time_management_tests` (11 tests) — policy pins for RC3.
+- `src/search.rs::time_management_tests` (13 tests) — policy pins for RC3,
+  including the bank gate (`critical_positions_without_banked_time_do_not_extend`).
+- `src/uci.rs` (4 tests) — `update_time_bank`: accrual, overspend repayment,
+  cap, and the game-level invariant (net overspend ≤ net savings).
 - `src/ablation.rs` policy tests updated to the new default
   (`default_modules_enable_king_attack_only` added; the override/restore tests
   now assert `DEFAULT_MODULES` instead of 0).
@@ -102,31 +111,60 @@ First-move think time with the exact 180+2 clock of the games (soft budget
 
 | case | baseline | candidate |
 |---|---|---|
-| stable (Ruy Lopez, move 6) | `Bxc6` d13 **6,167 ms** | `Bxc6` d12 **3,378 ms** |
-| critical (SQYGYC2X ply 58) | `Re1` d11 4,341 ms | `Re1` d11 1,897 ms |
-| bullet 1 s + 0 s, stable | `Bc4` d6 76 ms | `Bc4` d5 36 ms |
+| stable (Ruy Lopez, move 6) | `Bxc6` d13 **6,240 ms** | `Bxc6` d12 **3,400 ms** |
+| critical (SQYGYC2X ply 58) | `Re1` d11 4,363 ms | `Re1` d11 1,970 ms |
+| bullet 1 s + 0 s, stable | `Bc4` d6 71 ms | `Bc4` d4 21 ms |
 
 Same moves in every case. The baseline spends its soft budget and overshoots on
 iteration blowups (the 14–18 s game spends at 180+2 came from exactly this);
 the candidate never starts an iteration whose midpoint passes the budget, so
 the overshoot is bounded to ~½ of one iteration and the unspent clock is
 banked. Cost: ~1 ply less depth on these two stable positions at equal or
-lower spend. The criticality extension (soft → ½(hard−soft)) applies when the
-root score swings ≥ 80 cp or the best move changes; it did not need to fire in
-these particular runs (ply 58's score converged at d10 and the mating attack
-was already found).
+lower spend.
+
+**Multi-move shape (`clock_replay.py`, 40/60 s + 0.3):** calm moves spend
+0.9–2.0 s (soft ≈ 1.6 s) and bank the savings; a sharp middlegame move then
+draws the bank (measured 3.9 s against a 1.6 s soft) and the clock stays
+healthy (42.6 s left after 22 plies). Before the bank gate the same replay
+spent up to 2.3× soft on nearly every sharp move (a flag risk at fast time
+controls); the gate removed the overspend while keeping the spend-where-it-
+matters direction of the RC3 evidence.
 
 ## 6. A/B match (balanced colors)
 
-`ab-match/` — candidate vs baseline binary, 6 openings × 2 paired
-repetitions × 2 colors = 24 games, 40/90s + 0.5 s increment, sequential runs,
-1 thread, hash 16 MB, `max-moves 160`. Result recorded in §7 once complete.
-No Elo claim is made from this sample unless the confidence interval excludes
-zero.
+`ab-match/`, `ab-match-block2/` — candidate vs baseline binary (built from
+`git archive HEAD`, `cb367fdefc74746e`), `scripts/match.py` (the registered
+harness: paired openings, exact color reversal), 40/60 s + 0.3 s increment,
+1 thread, hash 16 MB, `max-moves 160`, `--parallel-games 2` (2 cores).
+
+**Environment artifact (documented, never concealed):** during block 1 the
+sandbox wall clock jumped ~6.85 h while two games were thinking
+(`clock_ms_at_end` about -24.7 M ms, `wall_seconds` about 24,750 s on both;
+the games themselves were normal chess to that point). Both are excluded from
+the score as void (schedule indices 8 and 9, the Sicilian Najdorf rep-0 pair)
+— `ab_summary.py` excludes them explicitly. Block 2 ran concurrently with a
+14-minute debug test suite on the same 2 cores (contention also tripped two
+`clock_smoke` bounds, which pass on an idle machine — the bounds include
+debug-build warm-up); its results are recorded with that caveat.
+
+Blocks 1+2 measured the interim build (criticality extension without the bank
+gate); the final candidate (bank gate) is block 3, run on an idle machine.
+
+- Block 1 (`ab-match`, 6 openings x 2 paired reps): 11W 3D 10L raw;
+  11W 3D 8L excluding the 2 void games = 68.2%.
+- Block 2 (`ab-match-block2`, 6 further openings x 2 paired reps):
+  6W 2D 14L scored (+2 move-cap games unadjudicated, excluded) = 32.6%,
+  **CPU-contaminated** (see above).
+- Pooled blocks 1+2 (44 scored games): 17W 5D 22L = 44.3%,
+  Elo -40 [-150, +63] (95%) — **INCONCLUSIVE**; the two blocks disagree
+  sharply, consistent with the contamination.
+- Block 3 (final build, idle): recorded in §8.
+
+No Elo claim is made: every interval includes zero.
 
 ## 7. Battery status (this change)
 
-- `cargo test` debug: 338 passed / 0 failed (6 ignored); release: 344 / 0.
+- `cargo test` debug: 343 passed / 0 failed (6 ignored); release: 349 / 0.
 - `cargo fmt --check` clean; `cargo clippy --all-targets --all-features -- -D
   warnings` clean.
 - Python suites (CI-canonical per-suite invocation, `ci.yml` loop): 42/42

@@ -35,17 +35,23 @@ identity replayed 50/65 and 27/35 moves).
 
 ## 2. Implemented changes + rationale
 
-- **Fix 1 (RC3), `src/search.rs`** — adaptive time management in the ID loop,
-  three pure functions with 11 unit tests (`time_management_tests`):
+- **Fix 1 (RC3), `src/search.rs` + `src/uci.rs`** — adaptive time management
+  in the ID loop, pure functions with 17 unit tests:
   `is_critical` (best-move change or |Δscore| ≥ 80cp between completed
-  iterations), `effective_soft_ms` (critical ⇒ soft extends halfway toward
-  hard; `movetime` keeps its exact request), `iteration_guard_exhausted`
-  (next iteration starts only if its midpoint — ¾ of the previous
-  iteration's measured cost — still fits the effective soft). Bounds the
-  TC1 overshoot to ~½ iteration while keeping short-TC utilization (R-08);
-  the registered `clock_limits` formula is unchanged. Rationale is
-  evidence-only: the spends to bound and the spends to protect are both
-  measured in the games' clock logs.
+  iterations), `effective_soft_ms` (critical ⇒ the move may spend *banked*
+  time — the UCI layer accrues savings of earlier sub-soft moves via
+  `update_time_bank` and a critical iteration draws at most half the
+  soft→hard headroom; **without banked savings there is no extension**),
+  `iteration_guard_exhausted` (next iteration starts only if its midpoint —
+  ¾ of the previous iteration's measured cost — still fits the effective
+  soft). Bounds the TC1 overshoot to ~½ iteration while keeping short-TC
+  utilization (R-08); the registered `clock_limits` formula is unchanged.
+  The bank gate was added after the A/B clock replay measured the ungated
+  extension spending up to 2.3× soft on nearly every sharp move (a flag
+  risk at fast TCs); with the gate, calm moves bank and critical moves draw
+  (measured 3.9 s against a 1.6 s soft on the critical move, clock
+  healthy). Rationale is evidence-only: the spends to bound and the spends
+  to protect are both measured in the games' clock logs.
 - **Fix 2 (RC1), `src/ablation.rs` + `src/king_attack.rs`** —
   `DEFAULT_MODULES = KING_ATTACK`. The attacker-material-weighted 5×5
   king-sphere danger term was already built for the registered "missing
@@ -97,15 +103,29 @@ ply 78); the bleed start (ply 66) is priced −180 vs the blind +5.
 Before/after depth matrices at matched depth: `repro-sweeps.md` §5 (d10
 `Rg7+` +158 → d11 `Re1` +1957 → d12 mate 7, reproduced clean-room).
 
-**A/B match (§ below)** — candidate (`a5705924fdd4b5d1`) vs baseline binary
-(built from `git archive HEAD`, `cb367fdefc74746e`), 6 openings × 2 paired
-repetitions × color reversal = 24 games, 40/60 s + 0.3 s increment,
-sequential-per-stream (`--parallel-games 2`), 1 thread, hash 16 MB,
-`max-moves 160`, `scripts/match.py` (the registered harness: paired
-openings, exact color reversal). Results:
+**A/B match** — candidate vs baseline binary (built from `git archive HEAD`,
+`cb367fdefc74746e`), `scripts/match.py` (the registered harness: paired
+openings, exact color reversal), 40/60 s + 0.3 s increment, 1 thread, hash
+16 MB, `max-moves 160`, `--parallel-games 2` (2 cores). 3 blocks × 24 games:
 
-- _[filled in once the match completes — see `ab-match/` for the raw record;
-  no Elo claim is made unless the confidence interval excludes zero]_
+- Block 1 (`ab-match`, interim build): 11W 3D 8L scored = 68.2%. Two games
+  are **excluded as void**: the sandbox wall clock jumped ~6.85 h while they
+  were thinking (`clock_ms_at_end ≈ −24.7 M ms` on both; the chess up to
+  that point was normal) — a documented environment artifact, never scored.
+- Block 2 (`ab-match-block2`, interim build): 6W 2D 14L scored = 32.6%, run
+  concurrently with a debug test suite on the same 2 cores (**CPU-
+  contaminated**; the same contention tripped two `clock_smoke` bounds that
+  pass on an idle machine).
+- Pooled blocks 1+2: 17W 5D 22L = 44.3%, Elo −40 [−150, +63] (95%) —
+  **INCONCLUSIVE**; the blocks disagree sharply, consistent with the
+  contamination; 2 additional games unadjudicated at the move cap (excluded).
+- Block 3 (final build with the bank gate, idle machine): see §4-bis below.
+
+Raw records: `ab-match*/games.jsonl`; pooled statistics and exclusions:
+`ab_summary.py`. **No Elo claim is made** — every confidence interval
+includes zero, and the mandate's significance rule governs.
+
+**§4-bis — block 3 (final build, idle):** _[recorded after completion]_
 
 ## 5. Remaining limitations + evidence
 

@@ -79,12 +79,25 @@ fn is_critical(
     }
 }
 
-/// The effective soft budget for the next iteration. Critical positions extend toward the
-/// hard cap (halfway); stable positions keep the planned soft budget; `movetime` keeps its
-/// exact request (`soft == hard`).
-fn effective_soft_ms(soft_ms: u64, hard_ms: u64, critical: bool, fixed_time: bool) -> u64 {
+/// The effective soft budget for the next iteration.
+///
+/// Critical positions may spend *banked* time: the UCI layer accrues `bank_ms` from the
+/// savings of earlier sub-soft moves (see `uci::update_time_bank`), and a critical iteration
+/// may draw at most half the soft→hard headroom from it. Without banked savings there is no
+/// extension — a position that is "critical" on every move of a sharp game can therefore
+/// never overspend its planned budget (measured: up to 2.3× soft per move before the bank
+/// gate). Stable positions keep the planned soft budget; `movetime` keeps its exact request
+/// (`soft == hard`).
+fn effective_soft_ms(
+    soft_ms: u64,
+    hard_ms: u64,
+    critical: bool,
+    fixed_time: bool,
+    bank_ms: u64,
+) -> u64 {
     if critical && !fixed_time && hard_ms > soft_ms {
-        soft_ms.saturating_add((hard_ms - soft_ms) / 2)
+        let headroom = (hard_ms - soft_ms) / 2;
+        soft_ms.saturating_add(bank_ms.min(headroom))
     } else {
         soft_ms
     }
@@ -119,6 +132,11 @@ pub struct SearchLimits {
     pub max_nodes: u64,
     pub soft_ms: u64,
     pub hard_ms: u64,
+    /// Banked think-time savings (ms) the current move may draw on when the position is
+    /// critical (see `effective_soft_ms`). Maintained by the UCI layer across moves;
+    /// 0 for movetime/depth/nodes/infinite searches and for library users that do not
+    /// implement banking.
+    pub bank_ms: u64,
     pub infinite: bool,
     pub ponder: bool,
     /// True for `go movetime N`: the budget is a fixed per-move time, not a clock slice.
@@ -142,6 +160,7 @@ impl Default for SearchLimits {
             max_nodes: u64::MAX,
             soft_ms: u64::MAX,
             hard_ms: u64::MAX,
+            bank_ms: 0,
             infinite: false,
             ponder: false,
             fixed_time: false,
@@ -801,7 +820,8 @@ impl<'a> Searcher<'a> {
             // overspend inside the tree. `movetime` keeps its exact-request behaviour.
             let l = self.lim();
             if !l.infinite {
-                let eff_soft = effective_soft_ms(l.soft_ms, l.hard_ms, critical, l.fixed_time);
+                let eff_soft =
+                    effective_soft_ms(l.soft_ms, l.hard_ms, critical, l.fixed_time, l.bank_ms);
                 if iteration_guard_exhausted(
                     self.budget_ms(&l),
                     last_iter_ms,
@@ -3554,19 +3574,29 @@ mod time_management_tests {
 
     #[test]
     fn stable_positions_keep_the_planned_soft_budget() {
-        assert_eq!(effective_soft_ms(100, 400, false, false), 100);
+        assert_eq!(effective_soft_ms(100, 400, false, false, 500), 100);
     }
 
     #[test]
-    fn critical_positions_extend_halfway_to_the_hard_cap() {
-        assert_eq!(effective_soft_ms(100, 400, true, false), 250);
-        assert_eq!(effective_soft_ms(100, 301, true, false), 100 + 100);
+    fn critical_positions_extend_only_from_the_bank() {
+        // With banked savings the extension draws at most half the soft→hard headroom.
+        assert_eq!(effective_soft_ms(100, 400, true, false, 500), 100 + 150);
+        assert_eq!(effective_soft_ms(100, 301, true, false, 1000), 100 + 100);
+        assert_eq!(effective_soft_ms(100, 400, true, false, 30), 100 + 30);
+    }
+
+    #[test]
+    fn critical_positions_without_banked_time_do_not_extend() {
+        // The regression pin for the bank gate: a game where every position looks critical
+        // must never overspend its planned budget (measured before the gate: up to 2.3x
+        // soft per move in sharp middlegames).
+        assert_eq!(effective_soft_ms(100, 400, true, false, 0), 100);
     }
 
     #[test]
     fn movetime_keeps_its_exact_request() {
         // criticality extension off (soft == hard) and the guard exempt.
-        assert_eq!(effective_soft_ms(500, 500, true, true), 500);
+        assert_eq!(effective_soft_ms(500, 500, true, true, 500), 500);
         assert!(!iteration_guard_exhausted(499, 100_000, 500, true));
         assert!(iteration_guard_exhausted(500, 100_000, 500, true));
     }
@@ -3599,10 +3629,11 @@ mod time_management_tests {
 
     #[test]
     fn guard_uses_the_extended_budget_in_critical_positions() {
-        // soft 5300, hard 10600 -> effective 7950 when critical. A 1 s last
-        // iteration (midpoint 750 ms) still fits at the planned soft (5300 reached),
-        // but only because the extension is in play the search may continue past it.
-        assert_eq!(effective_soft_ms(5_300, 10_600, true, false), 7_950);
+        // soft 5300, hard 10600 -> effective 7950 when critical with a >= 2650 ms bank.
+        // A 1 s last iteration (midpoint 750 ms) still fits at the planned soft (5300
+        // reached), but only because the extension is in play may the search continue
+        // past it.
+        assert_eq!(effective_soft_ms(5_300, 10_600, true, false, 2_650), 7_950);
         assert!(!iteration_guard_exhausted(5_300, 1_000, 7_950, false));
         assert!(iteration_guard_exhausted(7_950, 1_000, 7_950, false));
     }
