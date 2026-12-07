@@ -151,9 +151,10 @@ pub struct SearchLimits {
     pub soft_ms: u64,
     pub hard_ms: u64,
     /// Banked think-time savings (ms) the current move may draw on when the position is
-    /// critical (see `effective_soft_ms`). Maintained by the UCI layer across moves;
-    /// 0 for movetime/depth/nodes/infinite searches and for library users that do not
-    /// implement banking.
+    /// critical (see `effective_soft_ms`). Maintained by the UCI layer across moves.
+    /// The UCI layer sets it only for our-clock moves — searches budgeted by the clock
+    /// pair, including depth/nodes/infinite-limited ones — and passes 0 for movetime,
+    /// ponder and clock-less searches; library users that do not implement banking pass 0.
     pub bank_ms: u64,
     pub infinite: bool,
     pub ponder: bool,

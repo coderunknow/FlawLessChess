@@ -1379,6 +1379,8 @@ mod tests {
         e.handle_line("ponderhit");
         e.handle_line("ponderhit");
         assert!(e.bank_move.is_some(), "a repeated hit clobbered it");
+        // Teardown: the depth-30 search is still running; stop it before the test ends.
+        e.handle_line("stop");
     }
 
     /// The accrual happens exactly once per move: collecting the same result twice
