@@ -1040,13 +1040,14 @@ def test_a_pinned_baseline_records_the_modules_it_actually_enabled() -> None:
                     os.environ.pop(key, None)
                 else:
                     os.environ[key] = value
+        manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
         summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
         check(code == 0, f"the pinned run completes ({summary.get('validation_errors')})")
-        check(summary["candidate_effective_modules"] == ["king_attack"],
+        check(manifest["candidate_effective_modules"] == ["king_attack"],
               "the candidate (current build, blank mask) records the shipped default set")
-        check(summary["baseline_effective_modules"] == [],
+        check(manifest["baseline_effective_modules"] == [],
               "the pinned baseline records an EMPTY effective set for a blank mask")
-        check(summary["baseline_modules"] == "",
+        check(manifest["baseline_modules"] == "",
               "the raw baseline mask stays empty and now agrees with the effective set")
 
 
