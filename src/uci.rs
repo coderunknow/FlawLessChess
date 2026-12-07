@@ -1176,10 +1176,20 @@ pub const TIME_BANK_CAP_MS: u64 = 300_000;
 /// A move that overspends an empty bank is not recorded or repaid — the bank bounds the
 /// extension policy, not cumulative spending over a game.
 pub fn update_time_bank(bank_ms: u64, soft_ms: u64, spent_ms: u64) -> u64 {
-    bank_ms
-        .saturating_add(soft_ms)
-        .saturating_sub(spent_ms)
-        .min(TIME_BANK_CAP_MS)
+    // The saving (or overspend) is applied to the bank, not computed as
+    // `bank + soft - spent` in one pass: a saturating intermediate sum destroyed
+    // the credit when `bank` and `spent` were both extreme
+    // (`update_time_bank(u64::MAX, 1_000, u64::MAX)` documents 1000 and used to
+    // return 0). Ordinary magnitudes are unchanged (CodeRabbit review 2026-12-07).
+    if soft_ms >= spent_ms {
+        bank_ms
+            .saturating_add(soft_ms - spent_ms)
+            .min(TIME_BANK_CAP_MS)
+    } else {
+        bank_ms
+            .saturating_sub(spent_ms - soft_ms)
+            .min(TIME_BANK_CAP_MS)
+    }
 }
 
 pub fn clock_limits(
@@ -1283,6 +1293,19 @@ mod tests {
     }
 
     /// The bank is capped: a long game cannot bank unbounded credit.
+    #[test]
+    fn the_bank_math_survives_extreme_arguments_without_losing_credit() {
+        // The documented formula is `bank + soft - spent` clamped to [0, CAP]:
+        // computing the saving first keeps the credit when the intermediate sum
+        // would saturate (CodeRabbit review 2026-12-07).
+        assert_eq!(update_time_bank(u64::MAX, 1_000, u64::MAX), 1_000);
+        assert_eq!(update_time_bank(u64::MAX, 500, u64::MAX), 500);
+        // Ordinary savings, debit and floor behavior are unchanged.
+        assert_eq!(update_time_bank(100, 50, 20), 130);
+        assert_eq!(update_time_bank(100, 20, 50), 70);
+        assert_eq!(update_time_bank(100, 20, 500), 0);
+    }
+
     #[test]
     fn time_bank_is_capped() {
         assert_eq!(
