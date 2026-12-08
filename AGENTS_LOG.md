@@ -2746,3 +2746,20 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
 - Confirmed king_safety gating is value-identical across ALL output paths (search score via bench
   signature + eval breakdown output, empirically baseline == optimized on the thin-shield FEN when
   the module is off). The +2.83% nps is purely removal of dead eval_color work.
+
+## 2026-12-08 18:30 UTC — PR #15 final state (complete, merge-ready)
+- Final head `7bcc9af`. Final comprehensive verification:
+  - `cargo test --release --locked`: 363 passed, 0 failed (all suites ok).
+  - `cargo fmt --all -- --check`: clean. `cargo clippy --all-targets --all-features -D warnings`: clean.
+  - `refresh_run_table.py --check`: ok (STATUS.md table matches).
+  - Hosted CI run 48127033463: SUCCESS (ubuntu, windows, msrv, windows x64 artifact); Deliberate-verify
+    anchor gate 48127033734: SUCCESS (bench signature a5705924fdd4b5d1 preserved = value-identity).
+  - PR #15 `mergeable: MERGEABLE`.
+- CodeRabbit: re-triggered (comment 7526398255) -> still `qodo:billing-blocked` (external blocker;
+  Qodo trial ended). Copilot also quota-blocked. Neither produces review content. Documented in
+  MERGE_READINESS.md / FAILURE_LEDGER.md as the only open item; resumes when billing is restored.
+- Deliverables summary: 1 real value-identical optimization (king_safety gating, +2.83% nps pinned
+  7-run, verified value-identical across search scores AND eval breakdown); sphere_mask const-table
+  cleanup; 5 new/strengthened tests; ~60k+ movegen differential fuzz positions; no verifiable bugs.
+- Remaining: hard time gate 05:00 UTC 2026-12-09. Work is complete; maintaining final state and
+  periodically retrying CodeRabbit until the gate.
