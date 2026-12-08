@@ -849,11 +849,16 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         add_term(&mut out, T_BISHOP_PAIR, 22, 44);
     }
 
-    // king safety (midgame only, castled-side kings)
+    // king safety (midgame only, castled-side kings). The shield score is computed only when
+    // the `king_safety` module is active: its value reaches the total (and the breakdown) solely
+    // through `add_term` below, and the `ColorEval::king_safety` field it is stored in is never
+    // read anywhere. When the module is off (the default) the slider-attack lookups below are
+    // pure waste on the hot evaluation path, so the whole computation is gated on the module.
+    // The result is byte-identical to the always-on computation whenever the module is on.
     let kf = file_of(king_sq) as i32;
     let kr = rank_of(king_sq) as i32;
     let home_rank = if is_white { kr <= 2 } else { kr >= 5 };
-    if home_rank {
+    if home_rank && crate::ablation::module_active(crate::ablation::KING_SAFETY) {
         let mut kscore = 0i32;
         let shield_rank = if is_white { kr + 1 } else { kr - 1 };
         if (0..8).contains(&shield_rank) {
@@ -909,9 +914,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         }
         kscore -= units * units / 14 + units * 2;
         out.king_safety = kscore;
-        if crate::ablation::module_active(crate::ablation::KING_SAFETY) {
-            add_term(&mut out, T_KING_SAFETY, kscore, kscore / 4);
-        }
+        add_term(&mut out, T_KING_SAFETY, kscore, kscore / 4);
     }
 
     // king danger (module `king_danger`; ROADMAP follow-up to the documented
@@ -1302,6 +1305,58 @@ mod tests {
             assert_eq!(b.king_danger, t[T_KING_DANGER].0, "king_danger {fen}");
             assert_eq!(b.king_attack, t[T_KING_ATTACK].0, "king_attack {fen}");
         }
+    }
+
+    /// Regression for the king-safety hot-path gating: the shield score (slider-attack
+    /// lookups) is computed only when the `king_safety` module is active, because its value
+    /// reaches the total solely through `add_term` and the `ColorEval::king_safety` field is
+    /// never read. When the module is off (the default) the term must be exactly zero and the
+    /// total must equal the sum of the active terms; when it is on the term must be present
+    /// and the total must reflect it. This pins that the gate neither drops the term when it is
+    /// enabled nor adds it (or its cost) when it is disabled.
+    #[test]
+    fn king_safety_term_is_gated_on_its_module() {
+        // A white king on g1 with a black queen pressing the king's zone: the shield score is
+        // negative (measured -11 cp with the module on), so the term is clearly non-zero.
+        let fen = "6k1/8/8/8/8/8/6q1/6K1 w - - 0 1";
+        let pos = Position::from_fen(fen).expect("fen");
+
+        // Default (module off): the term is absent and the field is zero.
+        let off_b = breakdown_with(&pos, &WEIGHTS_DEFAULT);
+        let off_t = term_vector(&pos);
+        assert_eq!(
+            off_t[T_KING_SAFETY],
+            (0, 0),
+            "king_safety must be off by default"
+        );
+        assert_eq!(
+            off_b.king_safety, 0,
+            "breakdown king_safety must be 0 when off"
+        );
+
+        // Module on: the term is present, matches the breakdown field, and changes the total.
+        let _guard =
+            crate::ablation::ModuleTestGuard::enable(crate::ablation::term_bit("king_safety"));
+        let on_b = breakdown_with(&pos, &WEIGHTS_DEFAULT);
+        let on_t = term_vector(&pos);
+        assert_eq!(
+            on_b.king_safety, on_t[T_KING_SAFETY].0,
+            "king_safety mg term must match the breakdown field when on"
+        );
+        assert_ne!(
+            on_t[T_KING_SAFETY],
+            (0, 0),
+            "the king_safety term must be non-zero for this thin-shield position"
+        );
+        assert_ne!(
+            on_b.total, off_b.total,
+            "enabling king_safety must change the total (term is wired, not dead)"
+        );
+        // The identity still holds with the module on: the total is the tapered sum of terms.
+        let mg: i32 = on_t.iter().map(|t| t.0).sum();
+        let eg: i32 = on_t.iter().map(|t| t.1).sum();
+        assert_eq!(on_b.mg, mg, "mg identity with king_safety on");
+        assert_eq!(on_b.eg, eg, "eg identity with king_safety on");
     }
 
     /// Under the Texel weights each term's raw contribution is scaled by exactly its own weight
