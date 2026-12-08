@@ -201,6 +201,86 @@ def test_last_src_change_is_merge_shape_stable() -> None:
                   f"boundary_for_tree() agrees under merge parent order ({name})")
 
 
+def test_merge_importing_existing_src_is_not_a_src_change() -> None:
+    """A merge that imports a branch's existing `src/` content is not itself a `src/` change.
+
+    Live symptom (2026-12-08): merging PR #13 into `main` made the merge commit
+    `294cec7` the newest commit in `git log --full-history HEAD -- src/` (its
+    `src/` tree differs from `main`'s first parent), even though the tree is
+    byte-identical to the merged branch tip's — the content was last changed by
+    `6e3a9b0`. The generated banner then named `294cec7` as "the last `src/`
+    change", disagreed with the committed STATUS table, and
+    `test_run_table.py` failed on `main` (run 47992198415) although every
+    commit on the merged branch was green. A commit counts as a `src/` change
+    only if its `src/` tree differs from EVERY parent's; a merge that is
+    TREESAME to any parent in `src/` introduced no engine content and must not
+    become the boundary, exactly like the path-limited simplification trap the
+    neighbouring test pins.
+    """
+
+    def git(*args: str, env: dict | None = None) -> str:
+        merged = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull,
+                  "GIT_CONFIG_SYSTEM": os.devnull,
+                  "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+                  "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+        if env:
+            merged.update(env)
+        out = subprocess.run(["git", *args], cwd=td, capture_output=True,
+                             text=True, check=True, env=merged)
+        return out.stdout.strip()
+
+    mod = load_tool()
+    with tempfile.TemporaryDirectory() as tmp:
+        td = tmp
+        git("init", "-q", "-b", "main")
+        (Path(td) / "src").mkdir()
+        (Path(td) / "src" / "lib.rs").write_text("v1\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "root",
+            env={"GIT_AUTHOR_DATE": "2026-12-08T10:00:00Z",
+                 "GIT_COMMITTER_DATE": "2026-12-08T10:00:00Z"})
+        root = git("rev-parse", "HEAD")
+        # side: the branch that really changes src/ to v2.
+        git("checkout", "-q", "-b", "side", root)
+        (Path(td) / "src" / "lib.rs").write_text("v2\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "side fix",
+            env={"GIT_AUTHOR_DATE": "2026-12-08T11:00:00Z",
+                 "GIT_COMMITTER_DATE": "2026-12-08T11:00:00Z"})
+        side = git("rev-parse", "HEAD")
+        # main: a docs-only commit (no src/ change), then the merge of side.
+        git("checkout", "-q", "main")
+        (Path(td) / "README.md").write_text("docs\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "docs",
+            env={"GIT_AUTHOR_DATE": "2026-12-08T11:30:00Z",
+                 "GIT_COMMITTER_DATE": "2026-12-08T11:30:00Z"})
+        git("merge", "-q", "--no-ff", "-m", "Merge branch 'side'", side)
+        tip = git("rev-parse", "HEAD")
+        # The merge is TREESAME to the side parent in src/ but not to main's:
+        # it is exactly the PR #13 merge shape.
+        check(git("rev-parse", f"{tip}^{{tree}}:src")
+              == git("rev-parse", f"{side}^{{tree}}:src"),
+              "the merge carries the side branch's src/ tree (PR #13 shape)")
+        check(git("rev-parse", f"{tip}^{{tree}}:src")
+              != git("rev-parse", f"{tip}^1^{{tree}}:src"),
+              "the merge differs from its first parent in src/ (so git lists it)")
+        mod.REPO_ROOT = Path(td)
+        mod.BRANCH_REF = tip
+        got = mod.last_src_change()
+        check(got == side,
+              f"last_src_change() skips the tree-importing merge: "
+              f"got {got and got[:8]} want {side[:8]}")
+        got_b = mod.boundary_for_tree(git("rev-parse", f"{side}^{{tree}}:src"))
+        check(got_b == side,
+              f"boundary_for_tree() skips the tree-importing merge: "
+              f"got {got_b and got_b[:8]} want {side[:8]}")
+        got_r = mod.boundary_for_tree(git("rev-parse", f"{root}^{{tree}}:src"))
+        check(got_r == root,
+              f"boundary_for_tree() still finds the original introducer: "
+              f"got {got_r and got_r[:8]} want {root[:8]}")
+
+
 def main() -> int:
     test_two_pages_flatten()
     test_empty_response()
@@ -208,6 +288,7 @@ def main() -> int:
     test_deterministic_fixture_generation()
     test_fetch_writes_only_the_selected_fixture()
     test_last_src_change_is_merge_shape_stable()
+    test_merge_importing_existing_src_is_not_a_src_change()
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
 
