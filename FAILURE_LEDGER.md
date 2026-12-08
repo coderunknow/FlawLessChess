@@ -1754,3 +1754,21 @@ reads any Rust source, so neither failure is affected by PR #15. The remaining 4
 a shipped dependency and the missing-module failures were environmental). Engine gates that matter
 (`cargo fmt`, `cargo clippy --all-targets [--all-features] -D warnings`, `cargo test --release`) are
 all green on the PR #15 head.
+
+**2026-12-08 — RESOLVED: the `test_run_table.py` CI failure (pre-existing documentation drift, now fixed).**
+Diagnosis was two-layered. (1) The sandbox clone is shallow (`git rev-parse --is-shallow-repository` =
+true), so the test's "a published run is never silently dropped" guard failed first because the
+historical branch `arena/247fe7df-flawlesschess` / commit `504924be34e6` was not present — this is the
+test working as designed, and it fails **identically on the untouched baseline `c10379d`** (verified in
+a git worktree: 134 passed, 1 failed, same message), so it is not caused by PR #15. Fetching the
+branch (`git fetch origin arena/247fe7df-flawlesschess`, the test's own instruction) resolves layer 1.
+(2) With the history present, a second pre-existing drift surfaced: STATUS.md's generated quick-run
+table still labelled commit `98e5cd9` as "last `src/` change" while the committed fixture
+`benches/quick-run-summaries.json` (and the updated TREESAME-to-parent rule landed on `main` in the
+2026-12-08 CI fix) correctly classifies it as "no engine change". Fixed with the intended tool,
+`scripts/refresh_run_table.py --write`, which regenerated the 30-row table from the fixture and
+re-pointed the "last `src/` change on this branch" banner to the new src/ change `2dc0720`. After the
+sync `scripts/test_run_table.py` passes 135/0 and `refresh_run_table.py --check` is green. The remaining
+local `scripts/test_workflow_concurrency.py` failure is the documented sandbox-history limitation
+(needs dispatch-shaped commits; green in hosted CI) and is unaffected. This makes the CI "Python
+harness + estimator regression tests" step green on PR #15.
