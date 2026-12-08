@@ -877,6 +877,27 @@ fn fresh_search(fen: &str, max_depth: i32, max_nodes: u64) -> (i32, u64, Move) {
     (r.score_cp, s.nodes(), r.best_move)
 }
 
+/// Runs one fresh search and returns the full principal variation (cloned out of the result).
+fn fresh_search_pv(fen: &str, max_depth: i32, max_nodes: u64) -> (i32, u64, Vec<Move>) {
+    use flawless::search::{SearchLimits, Searcher};
+    use flawless::tt::TranspositionTable;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{Arc, Mutex};
+    attack::init_attacks();
+    let mut pos = Position::from_fen(fen).expect("fen");
+    let mut tt = TranspositionTable::new(16);
+    let stop = AtomicBool::new(false);
+    let limits = SearchLimits {
+        max_depth,
+        max_nodes,
+        ..SearchLimits::default()
+    };
+    let mut hist = flawless::history::Histories::new();
+    let mut s = Searcher::new(&mut tt, &stop, Arc::new(Mutex::new(limits)), &mut hist);
+    let r = s.search_root(&mut pos, None, 1, &mut |_| {});
+    (r.score_cp, s.nodes(), r.pv)
+}
+
 /// Regression (S-14): a position and its colour mirror must search to the same score. Before the
 /// colour-relative move ordering, these 11 recorded pairs differed (6 of 120 positions at depth 4
 /// with seed 2026; 5 of 60 at depth 5 with seed 2027). Each mirror was checked with python-chess.
@@ -901,6 +922,67 @@ fn search_scores_are_colour_symmetric_on_recorded_pairs() {
         pairs += 1;
     }
     assert_eq!(pairs, 11, "fixture must hold the 11 recorded pairs");
+}
+
+/// Regression: every move in the searched principal variation is legal in its parent position.
+///
+/// The depth-10 anchor test (`tests/depth10_bestmove_anchor.rs`) pins the bestmove and node count,
+/// and existing PV tests only check the PV's first move equals the bestmove. This test walks the
+/// full PV, generating the legal moves at each step and asserting the PV move is among them, then
+/// applying it. It catches make/unmake or PV-reconstruction bugs where the root bestmove is legal
+/// but a deeper PV move is not (e.g. a stale board state after an unmake, or a PV built from a
+/// transposition entry whose board context is wrong). The invariant is hard (legality), not
+/// order-dependent, so it is non-flaky. Positions span tactical, endgame, and mate cases.
+#[test]
+fn searched_principal_variation_is_fully_legal() {
+    let cases: &[(&str, i32)] = &[
+        // startpos: a tactical-rich middlegame.
+        (
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            10,
+        ),
+        // Kiwipete: complex, castling + many pieces.
+        (
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            10,
+        ),
+        // a tactical middlegame (bench position 7) that exercises a longer, complex PV.
+        (
+            "2rr3k/pp3pp1/1nnqbN1p/3pN3/2pP4/2P3Q1/PPB4P/R4RK1 w - - 0 1",
+            8,
+        ),
+        // endgame king + queen, short tactical PV.
+        ("6k1/8/6K1/8/8/8/8/1Q6 w - - 0 1", 8),
+        // position 3 of the bench set (KP endgame with pawns/pieces).
+        ("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 8),
+    ];
+    let mut total_pv_moves = 0usize;
+    for (fen, depth) in cases {
+        let (_, _, pv) = fresh_search_pv(fen, *depth, u64::MAX);
+        assert!(
+            !pv.is_empty(),
+            "{fen}: search returned an empty PV at depth {depth}"
+        );
+        // Walk the PV forward: at each step the PV move must be among the legal moves of the
+        // current (already-advanced) board, then apply it to advance to the next step.
+        let mut pos = Position::from_fen(fen).expect("fen");
+        for (i, mv) in pv.iter().enumerate() {
+            let legal = movegen::generate_legal(&mut pos);
+            let is_legal = (0..legal.len).any(|j| legal.moves[j] == *mv);
+            assert!(
+                is_legal,
+                "{fen}: PV move {i} ({}) is not legal in its parent position (legal count {})",
+                mv.to_uci(),
+                legal.len
+            );
+            let _ = pos.make_move(*mv);
+        }
+        total_pv_moves += pv.len();
+    }
+    assert!(
+        total_pv_moves > 20,
+        "PV legality check should have walked more than 20 moves total, got {total_pv_moves}"
+    );
 }
 
 /// Regression (S-08): the node cap is spent exactly. The cap used to be checked every 1024
