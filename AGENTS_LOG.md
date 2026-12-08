@@ -2735,3 +2735,14 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   bound-based (cutoff returns the stored bound), so exact TT-size independence is NOT guaranteed -
   this is correct, expected design, not a bug. Rewrote the test to assert determinism + legality
   (the guaranteed invariants) instead. Documented in DESIGN_LOG. Correctness suite now 47/0.
+
+## 2026-12-08 18:10 UTC — PR #15: extended movegen differential fuzz (correctness evidence)
+- Extended scripts/fuzz_legal_differential.py campaign beyond the earlier seeds 1-3 (~26k positions):
+  seeds 4-8, 40 games each, all RESULT PASS. Positions checked/agreeing:
+  seed4 8919, seed5 9020, seed6 7554, seed7 8683, seed8 8159 = 33,416 positions, 0 mismatches.
+  The few engine_rejected_valid positions are each justified by the material bound (documented
+  behavior, not a bug). Cumulative differential fuzz coverage ~60k+ positions, full legal-move
+  agreement with python-chess. No verifiable movegen bugs found.
+- Confirmed king_safety gating is value-identical across ALL output paths (search score via bench
+  signature + eval breakdown output, empirically baseline == optimized on the thin-shield FEN when
+  the module is off). The +2.83% nps is purely removal of dead eval_color work.

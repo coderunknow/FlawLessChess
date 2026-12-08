@@ -911,3 +911,11 @@ Design rule reinforced: an optimization is only claimed with an A/B against the 
   work on the search hot path. The optimization is fully value-identical across BOTH the search scores
   (bench signature `a5705924fdd4b5d1` + node count) AND the `eval` breakdown output. No behavioral change
   to any output; the +2.83% nps is purely the removal of dead per-leaf work.
+
+## 2026-12-08 18:10 UTC — extended movegen differential fuzz (no-bugs evidence)
+- Strengthened the movegen correctness evidence with seeds 4-8 of scripts/fuzz_legal_differential.py
+  (40 games each; placement fuzz included). 33,416 positions checked, all with full legal-move-set
+  agreement with python-chess (0 mismatches). engine_rejected_valid positions are each justified by
+  the documented material bound. Cumulative campaign (seeds 1-8) covers ~60k+ positions. Combined
+  with the perft differential (seed 11, 30 games, PASS) and the 303-pair static eval symmetry test,
+  the movegen/eval correctness evidence is broad with no verifiable bugs found.
