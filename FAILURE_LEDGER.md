@@ -1795,3 +1795,13 @@ harness + estimator regression tests" step green on PR #15.
   ended). Copilot pull-request-reviewer also reports "insufficient remaining quota". Neither produces
   review content. Not fixable from the repo side; resume when billing/quota is restored. Manual
   self-review found no actionable findings (audit clean, no verifiable bugs).
+
+## 2026-12-08 19:20 UTC — CodeRabbit blocker RESOLVED (review passed, no findings)
+- The `qodo:billing-blocked` / CodeRabbit trial-ended block resolved: after repeated `@coderabbitai full
+  review` retries, the CodeRabbit check transitioned from `skipping` to **`pass`** (4m22s, 2026-12-08
+  19:18 UTC). The review was completed via usage-based billing.
+- CodeRabbit's review produced **no actionable comments** ("No actionable comments were generated in the
+  recent review") and rated the change **Merge Risk: Minimal** (up to `3d1ff84`). No inline review
+  comments. Nothing to fix. The last open item on PR #15 is now closed.
+- Note: intermediate retries were rate-limited ("Review rate limited... included review limit reached");
+  the review succeeded once the included-review window refreshed. MERGE_READINESS.md updated to [x].

@@ -42,9 +42,11 @@ Current PR head: see `git log --oneline -1` / `gh pr view 1 --json headRefOid`.
       the table with `scripts/refresh_run_table.py --write` against the full clone; all 42 Python-harness suites
       then pass. The `98e5cd9` engine-change-boundary label is history-depth dependent — the table now matches
       the full-history computation CI performs.
-- [ ] CodeRabbit review — **BLOCKED by billing** (Qodo trial ended, `qodo:billing-blocked`); no review content
-      produced. Replaced by manual self-review (no actionable findings). Resume with `@coderabbitai full review`
-      on PR #15 once billing is restored. This is the only open item on this PR.
+- [x] CodeRabbit review — **COMPLETED and PASSED** (check `pass`, 4m22s, 2026-12-08 19:18 UTC). CodeRabbit
+      returned **no actionable comments** ("No actionable comments were generated in the recent review")
+      and rated the change **Merge Risk: Minimal** (up to `3d1ff84`). No inline findings; nothing to fix.
+      The earlier `qodo:billing-blocked` block (Qodo trial ended) resolved itself; the review completed via
+      usage-based billing. Requirement satisfied.
 
 ## Correctness & reliability
 
