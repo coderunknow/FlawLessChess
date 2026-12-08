@@ -878,3 +878,22 @@ Design rule reinforced: an optimization is only claimed with an A/B against the 
   is present, then `make_move` to advance. The invariant (each PV move legal in its parent) is hard and
   order-independent, so the test is non-flaky. A checkmate FEN returns an empty PV (correct) and was
   excluded as a PV-legality case (mate handling is covered by separate tests).
+
+## 2026-12-08 17:45 UTC — TT determinism test + bound-based TT finding (PR #15)
+
+### Finding: a bound-based TT does NOT guarantee TT-size-independent exact results
+- Investigated whether the search result is invariant to TT (Hash) size. Probe on the depth-10
+  startpos: Hash=16 -> score 20 cp / bestmove b1c3; Hash=256 -> score 21 cp / bestmove g1f3.
+  Both deterministic and reproducible (3x each), both bestmoves legal (Nc3/Nf3, near-equal).
+- Root cause (verified in `src/search.rs` ~:1040): the TT is a BOUND-based cache. The probe cutoff
+  is `BOUND_EXACT => true`, `BOUND_LOWER if score >= beta`, `BOUND_UPPER if score <= alpha`, and the
+  cutoff returns the stored `score` (a bound) directly. A bound-based TT is not required to yield an
+  exact, TT-size-independent minimax result: the reported root score can be a bound, and the bestmove
+  among near-ties can depend on which transpositions are stored (hence TT size). This is the standard,
+  correct design (documented in `docs/Search_Correctness_2026-12-03.md`), NOT a bug.
+- Conclusion: exact TT-size independence is the wrong invariant to assert. Replaced the initial
+  (incorrect) TT-independence test with `correctness::search_is_deterministic_for_a_fixed_tt_size`,
+  which asserts the GUARANTEED invariants: a fixed configuration (position, depth, TT size) always
+  returns the identical (score, depth, bestmove) - catching non-deterministic TT bugs (uninitialized
+  entry memory, key/clock-context mismatch reading stale garbage) - and the bestmove is legal.
+  Fixed depth 8, no node cap, single thread; non-flaky; ~5s.

@@ -898,6 +898,29 @@ fn fresh_search_pv(fen: &str, max_depth: i32, max_nodes: u64) -> (i32, u64, Vec<
     (r.score_cp, s.nodes(), r.pv)
 }
 
+/// Runs one fresh search with a specific transposition-table size and returns
+/// (score, depth, best_move). A correct TT is a pure cache: searching the same position to the same
+/// depth with different table sizes must yield the same score, depth, and best move.
+fn fresh_search_tt(fen: &str, max_depth: i32, tt_mb: usize) -> (i32, i32, Move) {
+    use flawless::search::{SearchLimits, Searcher};
+    use flawless::tt::TranspositionTable;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{Arc, Mutex};
+    attack::init_attacks();
+    let mut pos = Position::from_fen(fen).expect("fen");
+    let mut tt = TranspositionTable::new(tt_mb);
+    let stop = AtomicBool::new(false);
+    let limits = SearchLimits {
+        max_depth,
+        max_nodes: u64::MAX,
+        ..SearchLimits::default()
+    };
+    let mut hist = flawless::history::Histories::new();
+    let mut s = Searcher::new(&mut tt, &stop, Arc::new(Mutex::new(limits)), &mut hist);
+    let r = s.search_root(&mut pos, None, 1, &mut |_| {});
+    (r.score_cp, r.depth, r.best_move)
+}
+
 /// Regression (S-14): a position and its colour mirror must search to the same score. Before the
 /// colour-relative move ordering, these 11 recorded pairs differed (6 of 120 positions at depth 4
 /// with seed 2026; 5 of 60 at depth 5 with seed 2027). Each mirror was checked with python-chess.
@@ -983,6 +1006,64 @@ fn searched_principal_variation_is_fully_legal() {
         total_pv_moves > 20,
         "PV legality check should have walked more than 20 moves total, got {total_pv_moves}"
     );
+}
+
+/// Regression: the search is deterministic for a fixed configuration (position, depth, TT size).
+///
+/// The engine's TT is a BOUND-based cache: `search` cuts off on `BOUND_LOWER`/`BOUND_UPPER`
+/// entries, returning the stored bound as the node score. A bound-based TT is not required to yield
+/// an exact, TT-size-independent minimax result - the reported root score can be a bound and the
+/// best move among near-ties can depend on which transpositions are stored (verified: depth-10
+/// startpos reports score 20 / `b1c3` at Hash=16 vs score 21 / `g1f3` at Hash=256, both deterministic
+/// and both legal). So exact TT-size independence is NOT asserted.
+///
+/// What IS guaranteed, and asserted here: a fixed configuration always returns the identical
+/// (score, depth, best move). This catches non-deterministic TT bugs - uninitialized entry memory,
+/// a key/clock-context mismatch that reads stale garbage, or any hash-order-dependent result - none
+/// of which the single-shot anchor tests would surface. The best move must also be legal. Fixed
+/// depth, no node cap, single thread, so the test is non-flaky.
+#[test]
+fn search_is_deterministic_for_a_fixed_tt_size() {
+    let cases: &[&str] = &[
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "r1b1kb1r/pp1p1ppp/2n2n2/q1pp4/3P4/2PB1N2/PP3PPP/RNBQ1RK1 w kq - 0 1",
+        "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+        "6k1/8/6K1/8/8/8/8/1Q6 w - - 0 1",
+    ];
+    for fen in cases {
+        for &tt_mb in &[16usize, 64] {
+            let first = fresh_search_tt(fen, 8, tt_mb);
+            let second = fresh_search_tt(fen, 8, tt_mb);
+            assert_eq!(
+                first.0, second.0,
+                "non-deterministic score for {fen} at TT={}MB: {} vs {}",
+                tt_mb, first.0, second.0
+            );
+            assert_eq!(
+                first.1, second.1,
+                "non-deterministic depth for {fen} at TT={}MB: {} vs {}",
+                tt_mb, first.1, second.1
+            );
+            assert_eq!(
+                first.2,
+                second.2,
+                "non-deterministic best move for {fen} at TT={}MB: {} vs {}",
+                tt_mb,
+                first.2.to_uci(),
+                second.2.to_uci()
+            );
+            // The cached best move must be a legal move in the root position.
+            let mut pos = Position::from_fen(fen).expect("fen");
+            let legal = movegen::generate_legal(&mut pos);
+            let is_legal = (0..legal.len).any(|j| legal.moves[j] == first.2);
+            assert!(
+                is_legal,
+                "{fen} at TT={}MB: best move {} is not legal",
+                tt_mb,
+                first.2.to_uci()
+            );
+        }
+    }
 }
 
 /// Regression (S-08): the node cap is spent exactly. The cap used to be checked every 1024

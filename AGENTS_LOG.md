@@ -2725,3 +2725,13 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
 - Confirmed all PR #15 checks PASS on head `8f20dd8` (run 48109268781: ubuntu/windows/msrv/anchor-verify);
   CodeRabbit still billing-blocked (external). Suite now 362/0.
 - Docs (CHANGELOG/MERGE_READINESS) updated for the PV-legality test, count 362/0, head `8f20dd8`.
+
+## 2026-12-08 17:45 UTC — PR #15: TT determinism test (bound-based TT finding)
+- Added `correctness::search_is_deterministic_for_a_fixed_tt_size`: for several positions and two
+  TT sizes, run the fixed-depth search twice and assert identical (score, depth, bestmove), plus
+  bestmove legality. Catches non-deterministic TT bugs.
+- Investigated a near-miss: an initial TT-size-independence test FAILED (depth-10 startpos score 20
+  at Hash=16 vs 21 at Hash=256, bestmove b1c3 vs g1f3). Confirmed via `src/search.rs` that the TT is
+  bound-based (cutoff returns the stored bound), so exact TT-size independence is NOT guaranteed -
+  this is correct, expected design, not a bug. Rewrote the test to assert determinism + legality
+  (the guaranteed invariants) instead. Documented in DESIGN_LOG. Correctness suite now 47/0.
