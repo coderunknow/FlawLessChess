@@ -1783,3 +1783,31 @@ comparison isolates the history-aware LMR refinement (`history_lmr`) and nothing
   `rating-360-v1` plans 360 jobs in 2 waves (256 + 104). These are pinned by
   `scripts/test_job_plan.py` (multi-wave section) and `scripts/make_batch_dispatch.py` tests;
   the pinned tests fail on the pre-amendment sources.
+
+## 2026-12-07 — Candidate O `king_attack` screening re-evaluation (dated record, written after the runs; the protocol itself was frozen before play)
+
+This addendum is a dated record only. It does **not** amend or overturn the registered
+2026-12-02 stage-1 REJECTION above (that screen ran on the pre-SEARCH-1 stack, and its
+registered decision stands for that stack). It records a fresh, separately preregistered
+screening cycle run on the current stack, in the two-step shape registered before dispatch.
+
+* **Where the frozen protocol lives.** `benches/diagnostics/lichess-2026-12-06/phase3-4-validation.md`
+  §9 (preregistered 2026-12-07, BEFORE dispatch) and `benches/benchmark-request.json`
+  (the protocol file; rev-8 entry frozen 11:05:28Z, rev-9 entry frozen 12:08:35Z pre-play).
+  Nothing in either file was edited after execution; supersessions are append-only.
+* **Revision 8 (rev-8), quick screen.** 80 games, 40 openings × 2 colors, both arms the
+  default binary (candidate `FLAWLESS_MODULES=king_attack,king_danger`, baseline default),
+  seed 20261207, chess960=false, fixed nodes 1100. Term-ON 25/80 = **31.25%**, Wilson 95%
+  **[19.1, 46.7]** — excludes 50% ⇒ significant, passes the registered continuation threshold.
+* **Revision 9 (rev-9), screen-profile confirmation.** 200 games, 100 openings × 2 colors,
+  same isolation (only `king_attack` differs; both arms carry default `king_danger`), seed
+  20261208, run 47782751004, **0 games contaminated**, binary `483c0dfc31fe`. Term-ON
+  77/200 = **38.5%**, Wilson 95% **[32.0, 45.4]** — excludes 50% ⇒ **CONFIRMED** at the
+  registered screen-profile. A known scheduler-interleave flake (run 47781307520) is
+  recorded in §9.3 and excluded per the registered rule.
+* **What this is and is not.** Screening evidence only, **NOT an Elo estimate and NOT a
+  strength claim** (fixed-node/fixed-depth screen profile; Wilson interval on game score).
+  `king_attack` remains **default-OFF** (ENGINE-8 is byte-exact with it ablated). No default
+  or weight is changed by this record. The owner decisions (ship default-OFF as-is /
+  re-tune and re-register a calibration protocol / higher-powered confirmation first) remain
+  open and none of them was taken here.
