@@ -16,6 +16,10 @@ PR #15 open). The `arena/247fe7df-flawlesschess` line below is a historical chec
 > (bench signature + node count unchanged in every A/B run): **king_safety shield gating in `src/eval.rs`
 > (+2.8% nps, real)** and **`sphere_mask` const-table in `src/king_attack.rs` (clean refactor, no measured gain)**.
 > Suite 358/0; fmt + clippy (`--all-targets`, `--all-features`) clean; `--features profile-search` builds.
+> **Hosted CI GREEN** on final head `9214f42` (run 48077829789): ubuntu, windows, msrv, windows-artifact all
+> SUCCESS, and `anchor-verify` Deliberate-verify gate SUCCESS (bench-signature anchor `a5705924fdd4b5d1`
+> preserved). A pre-existing environment-only `test_run_table.py` failure (quick-run table drift + shallow-clone
+> history) was fixed via `refresh_run_table.py --write` against the full clone; all 42 Python-harness suites pass.
 > **CodeRabbit review requested on PR #15 but BLOCKED by billing** (Qodo trial ended — `qodo:billing-blocked`);
 > replaced by a rigorous manual self-review (no actionable findings). See AGENTS_LOG / FAILURE_LEDGER 2026-12-08.
 

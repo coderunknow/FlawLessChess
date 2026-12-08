@@ -21,6 +21,14 @@ Current PR head: see `git log --oneline -1` / `gh pr view 1 --json headRefOid`.
       `king_attack::sphere_mask_table_matches_the_reference_loop_for_every_square` (exhaustive 64-square check).
 - [x] `cargo fmt --check`, `cargo clippy --all-targets --all-features -D warnings`, `cargo test --release`
       (358/0), `--features profile-search` build — all green on the PR head.
+- [x] Hosted CI green on the final head SHA `9214f42` (run 48077829789): ubuntu-latest, windows-latest,
+      msrv (rust 1.80) and windows x64 release artifact all **SUCCESS**; `anchor-verify` Deliberate-verify
+      gate **SUCCESS** (bench signature `a5705924fdd4b5d1` anchor preserved — value-identity verified by CI).
+      A pre-existing, environment-only `test_run_table.py` failure (the generated quick-run table drifted from
+      the fixture; it also needs full history, which CI's `fetch-depth: 0` provides) was fixed by regenerating
+      the table with `scripts/refresh_run_table.py --write` against the full clone; all 42 Python-harness suites
+      then pass. The `98e5cd9` engine-change-boundary label is history-depth dependent — the table now matches
+      the full-history computation CI performs.
 - [ ] CodeRabbit review — **BLOCKED by billing** (Qodo trial ended, `qodo:billing-blocked`); no review content
       produced. Replaced by manual self-review (no actionable findings). Resume with `@coderabbitai full review`
       on PR #15 once billing is restored. This is the only open item on this PR.
