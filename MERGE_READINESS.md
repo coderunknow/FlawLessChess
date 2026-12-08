@@ -11,19 +11,29 @@ Current PR head: see `git log --oneline -1` / `gh pr view 1 --json headRefOid`.
 - [x] Value-identity proven — depth-10 bench signature `a5705924fdd4b5d1` and nodes_total 28,293,211
       **unchanged** in every A/B run (frozen baseline `ce210ec4…` vs optimized `495a9054…`); release
       binary is byte-identical to the benched optimized binary, so the CI signature anchor is intact.
-- [x] Measurable improvement with reliable evidence — interleaved A/B, 3 runs each, 1 thread, depth 10,
-      identical node count/signature per run: baseline 294,439 nps avg → optimized 302,731 nps avg (**+2.81%**;
-      per-run +1.78/+4.05/+2.63%). Root cause documented: `ColorEval::king_safety` is written but never read;
-      the value reaches the total solely through `add_term` → `terms[T_KING_SAFETY]`, so the shield lookups
-      were dead work with the module OFF (the default).
+- [x] Measurable improvement with reliable evidence — **clean CPU-pinned interleaved A/B, 7 runs each**,
+      `taskset`-pinned to one core, 1 thread, depth 10, identical node count/signature every run:
+      baseline mean 288,218 nps / median 286,170 → optimized mean 296,367 nps / median 296,743
+      (**mean +2.83%, median +3.69%, all 7 runs positive**: +4.16/+0.88/+4.05/+3.95/+2.28/+2.38/+2.19%).
+      An earlier 3-run A/B (+2.81%) was superseded: its run 1 was contaminated by concurrent `cargo test`
+      stealing CPU and is discarded. Root cause documented: `ColorEval::king_safety` is written but never
+      read; the value reaches the total solely through `add_term` → `terms[T_KING_SAFETY]`, so the shield
+      + magic-bitboard attack-unit lookups were dead work with the module OFF (the default). Evidence:
+      `benches/evidence/king-safety-gating-ab-2026-12-08.md`.
 - [x] Regression tests added — `eval::king_safety_term_is_gated_on_its_module` (term exactly zero + total =
-      active-term sum when OFF; present/wired when ON) and
-      `king_attack::sphere_mask_table_matches_the_reference_loop_for_every_square` (exhaustive 64-square check).
+      active-term sum when OFF; present/wired when ON),
+      `eval::king_safety_is_zero_for_an_uncastled_king_even_when_module_on` (home-rank edge case),
+      `king_attack::sphere_mask_table_matches_the_reference_loop_for_every_square` (exhaustive 64-square check),
+      and `tests/depth10_bestmove_anchor.rs` — a **depth-10 bestmove + node-count anchor** for a fast subset
+      of the fixed bench positions (startpos `b1c3`/578,884 nodes, `K6k` `a1b1`/40, Q-mate `b1b8`/67),
+      replicating `cmd_bench`'s exact setup, so any search/eval regression that changes a depth-10 bestmove
+      fails the ordinary `cargo test` suite (the full-signature anchor otherwise runs only in `anchor-verify`).
 - [x] `cargo fmt --check`, `cargo clippy --all-targets --all-features -D warnings`, `cargo test --release`
-      (358/0), `--features profile-search` build — all green on the PR head.
-- [x] Hosted CI green on the final head SHA `9214f42` (run 48077829789): ubuntu-latest, windows-latest,
+      (361/0), `--features profile-search` build — all green on the PR head.
+- [x] Hosted CI green on the final head SHA `61a5eda` (run 48101758482): ubuntu-latest, windows-latest,
       msrv (rust 1.80) and windows x64 release artifact all **SUCCESS**; `anchor-verify` Deliberate-verify
       gate **SUCCESS** (bench signature `a5705924fdd4b5d1` anchor preserved — value-identity verified by CI).
+      The depth-10 anchor test runs inside the ordinary `cargo test` step on both OSes.
       A pre-existing, environment-only `test_run_table.py` failure (the generated quick-run table drifted from
       the fixture; it also needs full history, which CI's `fetch-depth: 0` provides) was fixed by regenerating
       the table with `scripts/refresh_run_table.py --write` against the full clone; all 42 Python-harness suites

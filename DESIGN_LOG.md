@@ -841,3 +841,30 @@ Two value-identical optimizations to the evaluation leaf, both proven by an unch
 - **`sphere_mask` precomputation (`src/king_attack.rs`).** `danger()` runs at every evaluation leaf for both colours and called `sphere_mask`, which rebuilt the Chebyshev-radius mask with a 5×5 loop each time. The mask depends only on the king square, so all 64 masks are now a compile-time `const [u64; 64]` table; `sphere_mask` is a single table load. Byte-identical, exhaustively pinned by a new test against an independent per-square loop for all 64 squares. Measured no net gain on this build (recorded so it is not re-tried expecting a win) but kept as a clean, obviously-correct refactor of a hot helper.
 
 Design rule reinforced: an optimization is only claimed with an A/B against the frozen verified baseline showing an unchanged value signature (bench signature + node count) plus a node/nps delta; a helper that "looks hot" is not assumed to be the bottleneck without measurement (the `sphere_mask` change measured zero).
+
+## 2026-12-08 16:22 UTC — depth-10 bestmove anchor test + caching-lever negative finding (PR #15)
+
+### Depth-10 bestmove anchor test (`tests/depth10_bestmove_anchor.rs`)
+- Design goal: the full bench-signature anchor (`a5705924fdd4b5d1`) is verified only by the
+  separate `anchor-verify` workflow; a search/eval regression that changes a depth-10 bestmove
+  would otherwise not fail the ordinary `cargo test` suite. This test pins the depth-10 bestmove
+  AND node count for a fast subset of the fixed bench positions inside `cargo test`, so the
+  regression is caught in the main suite.
+- Setup replicates `cmd_bench` exactly (init_attacks, kpk warm_up, 16 MB TT, fixed SearchLimits
+  at depth 10, threads=1) so node counts match the historical bench record.
+- Anchors (verified, value-identical on baseline `c10379d` and optimized): startpos -> `b1c3`
+  (578,884 nodes); `8/8/8/8/8/8/8/K6k` -> `a1b1` (40 nodes, reaches full depth 10);
+  `6k1/8/6K1/8/8/8/8/1Q6` -> `b1b8` (67 nodes, depth-1 immediate mate). Two tests, ~1.7s.
+- Value-identity premise: the king_safety gating + sphere_mask changes are value-identical, so
+  depth-10 bestmoves and node counts are unchanged from the frozen baseline.
+
+### Negative finding — per-enemy-attacker attack-set caching (NOT pursued)
+- Candidate lever: cache the magic-bitboard attack sets of each enemy attacker once per
+  `eval_color` pass so `king_danger` (3x3 zone, `src/eval.rs` ~:931) and `king_attack::danger`
+  (5x5 sphere, `src/king_attack.rs` ~:190) do not recompute identical slider sets.
+- Decision: NOT pursued. `DEFAULT_MODULES = KING_ATTACK` only (`src/ablation.rs`); `king_danger`
+  is OFF by default, so in the default bench path `king_danger` is never computed and the shared
+  cache would be dead. The lever only helps a non-default ablation config where BOTH modules are
+  enabled, giving zero measurable default-bench gain for the added complexity/risk. Recorded to
+  avoid re-investigating. No default-path value-identical optimization remains (hot-path sweep
+  found no other dead work).

@@ -1772,3 +1772,26 @@ sync `scripts/test_run_table.py` passes 135/0 and `refresh_run_table.py --check`
 local `scripts/test_workflow_concurrency.py` failure is the documented sandbox-history limitation
 (needs dispatch-shaped commits; green in hosted CI) and is unaffected. This makes the CI "Python
 harness + estimator regression tests" step green on PR #15.
+
+## 2026-12-08 16:22 UTC — PR #15 CI recurrences (both resolved)
+
+### FAIL: CI run 48095061861 - `test_run_table.py` (STATUS.md drift) - RESOLVED
+- Symptom: ubuntu + windows `Python harness + estimator regression tests` step failed on head
+  `e01a3df`; Rust steps (build/test/fmt/clippy/msrv/windows-artifact) all passed.
+- Root cause: the generated "last src/ change on this branch" banner in STATUS.md pointed at
+  `2dc0720`, but the test commit `e01a3df` (src/eval.rs test module) is the new last src/ change.
+  `test_run_table.py` compares the banner against the committed fixture and fails on drift.
+- This is a recurrence of the 2026-12-08 class: the banner must be regenerated after EVERY `src/`
+  edit (including tests), via `refresh_run_table.py --write` on a FULL clone (shallow clone gives
+  wrong labels - see earlier entry). Fixed, committed `3262edf`, CI green.
+
+### FAIL: CI run 48101078586 - `Format (rustfmt)` - RESOLVED
+- Symptom: ubuntu `Format (rustfmt)` step failed on the new `tests/depth10_bestmove_anchor.rs`.
+- Root cause: hand-written test file not formatted to rustfmt style.
+- Fix: `cargo fmt --all`, committed `61a5eda`, CI green (run 48101758482 success).
+
+### BLOCKER (external): CodeRabbit / Copilot reviews unavailable
+- `@coderabbitai full review` re-triggered (comment 7523169217) -> `qodo:billing-blocked` (Qodo trial
+  ended). Copilot pull-request-reviewer also reports "insufficient remaining quota". Neither produces
+  review content. Not fixable from the repo side; resume when billing/quota is restored. Manual
+  self-review found no actionable findings (audit clean, no verifiable bugs).

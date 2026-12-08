@@ -8,13 +8,19 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
   The `king_safety` shield computation (per-leaf slider-attack lookups) is now gated on
   `ablation::module_active(KING_SAFETY)`: its value reached the score/breakdown only through
   `add_term` and the `ColorEval::king_safety` field is never read, so it was dead work whenever
-  the module was OFF (the default). Byte-identical when ON; **+2.8% nps** on the default build
-  (interleaved A/B, 3 runs each, bench signature `a5705924fdd4b5d1` and nodes_total 28,293,211
-  unchanged in every run). `king_attack::sphere_mask` is now a compile-time `const [u64; 64]`
-  table (single load) instead of a per-call 5×5 loop — byte-identical, no measured gain, kept as
-  a clean refactor of a hot helper. New regression tests: `eval::king_safety_term_is_gated_on_its_module`
-  and `king_attack::sphere_mask_table_matches_the_reference_loop_for_every_square`. No behavioral
-  change to search or evaluation output; suite 358/0.
+  the module was OFF (the default). Byte-identical when ON; **+2.83% nps** (mean) on the default build,
+  proven by a **clean CPU-pinned interleaved A/B, 7 runs each** (`taskset`-pinned, 1 thread, depth 10):
+  baseline mean 288,218 nps -> optimized mean 296,367 nps (**median +3.69%, all 7 runs positive**),
+  bench signature `a5705924fdd4b5d1` and nodes_total 28,293,211 unchanged in every run. An earlier
+  3-run A/B (+2.81%) was superseded; its run 1 was contaminated by concurrent CPU load and discarded.
+  Evidence: `benches/evidence/king-safety-gating-ab-2026-12-08.md`. `king_attack::sphere_mask` is now
+  a compile-time `const [u64; 64]` table (single load) instead of a per-call 5x5 loop — byte-identical, no measured gain, kept as
+  a clean refactor of a hot helper. New regression tests: `eval::king_safety_term_is_gated_on_its_module`,
+  `eval::king_safety_is_zero_for_an_uncastled_king_even_when_module_on`,
+  `king_attack::sphere_mask_table_matches_the_reference_loop_for_every_square`, and
+  `tests/depth10_bestmove_anchor.rs` (depth-10 bestmove + node-count anchor over a fast bench subset,
+  replicating `cmd_bench`'s setup). No behavioral
+  change to search or evaluation output; suite 361/0.
 - **Fixed (uci): the time-management drift trio** — G6: movetime searches overran the user's
   movetime when the first iteration exceeded it (floor now 50 ms); G7: the post-iteration
   soft/hard decision used fresh `Instant::now()` values while the budget was anchored at the
