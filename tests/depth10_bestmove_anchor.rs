@@ -56,8 +56,12 @@ fn search_depth(fen: &str) -> (String, u64, i32) {
         rebase_nodes_on_hit: false,
     }));
     let mut tt = TranspositionTable::new(16);
-    let result = Searcher::new(&mut tt, &stop, limits, &mut Histories::new())
-        .search_root(&mut pos, None, 1, &mut |_| {});
+    let result = Searcher::new(&mut tt, &stop, limits, &mut Histories::new()).search_root(
+        &mut pos,
+        None,
+        1,
+        &mut |_| {},
+    );
     (result.best_move.to_uci(), result.nodes, result.depth)
 }
 
@@ -87,5 +91,8 @@ fn depth10_bestmoves_match_the_verified_anchor() {
 fn king_only_position_reaches_full_depth() {
     let fen = "8/8/8/8/8/8/8/K6k w - - 0 1";
     let (_bm, _nodes, depth) = search_depth(fen);
-    assert_eq!(depth, DEPTH, "king-only position must search to depth {DEPTH}");
+    assert_eq!(
+        depth, DEPTH,
+        "king-only position must search to depth {DEPTH}"
+    );
 }
