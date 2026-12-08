@@ -32,7 +32,7 @@ Current PR head: see `git log --oneline -1` / `gh pr view 1 --json headRefOid`.
       asserting each PV move is legal in its parent position (a hard, non-flaky invariant catching
       make/unmake or PV-reconstruction bugs where the root bestmove is legal but a deeper PV move is not).
 - [x] `cargo fmt --check`, `cargo clippy --all-targets --all-features -D warnings`, `cargo test --release`
-      (362/0), `--features profile-search` build — all green on the PR head.
+      (363/0), `--features profile-search` build — all green on the PR head.
 - [x] Hosted CI green on the final head SHA `8f20dd8` (run 48109268781): ubuntu-latest, windows-latest,
       msrv (rust 1.80) and windows x64 release artifact all **SUCCESS**; `anchor-verify` Deliberate-verify
       gate **SUCCESS** (bench signature `a5705924fdd4b5d1` anchor preserved — value-identity verified by CI).

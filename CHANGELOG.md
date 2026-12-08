@@ -22,7 +22,7 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
   replicating `cmd_bench`'s setup), and `correctness::searched_principal_variation_is_fully_legal`
   (walks the full searched PV, asserting each PV move is legal in its parent position; a hard,
   non-flaky invariant that catches make/unmake or PV-reconstruction bugs). No behavioral
-  change to search or evaluation output; suite 362/0.
+  change to search or evaluation output; suite 363/0.
 - **Fixed (uci): the time-management drift trio** — G6: movetime searches overran the user's
   movetime when the first iteration exceeded it (floor now 50 ms); G7: the post-iteration
   soft/hard decision used fresh `Instant::now()` values while the budget was anchored at the
