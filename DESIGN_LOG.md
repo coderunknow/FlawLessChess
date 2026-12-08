@@ -897,3 +897,17 @@ Design rule reinforced: an optimization is only claimed with an A/B against the 
   returns the identical (score, depth, bestmove) - catching non-deterministic TT bugs (uninitialized
   entry memory, key/clock-context mismatch reading stale garbage) - and the bestmove is legal.
   Fixed depth 8, no node cap, single thread; non-flaky; ~5s.
+
+## 2026-12-08 17:50 UTC — king_safety gating value-identity verified across ALL output paths
+- Investigated a subtle concern: `src/main.rs:540` reads `b.king_safety` (the `eval` breakdown), so the
+  `out.king_safety` field is not "never read". Re-examined the `2dc0720` diff: pre-gating, the field was
+  set (`out.king_safety = kscore`) inside `if home_rank` while `add_term` was already inside the module
+  check — so when the module was OFF the field could have held a non-zero value while the term was absent.
+- Verified empirically (thin-shield FEN `6k1/8/8/8/8/8/6q1/6K1 w - - 0 1`, module off = default):
+  BASELINE (pre-gating) `king_safety=0 total=-1113` == OPTIMIZED `king_safety=0 total=-1113`. With the
+  module ON, OPTIMIZED shows `king_safety=-11 total=-915` (term added, total changes).
+- Conclusion: the `breakdown` path computes king_safety independently (already module-gated), so it was
+  already 0 when off before the change. The gating changed ONLY the dead `eval_color` shield/attack-unit
+  work on the search hot path. The optimization is fully value-identical across BOTH the search scores
+  (bench signature `a5705924fdd4b5d1` + node count) AND the `eval` breakdown output. No behavioral change
+  to any output; the +2.83% nps is purely the removal of dead per-leaf work.
