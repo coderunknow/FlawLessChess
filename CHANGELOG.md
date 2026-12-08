@@ -19,8 +19,10 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
   `eval::king_safety_is_zero_for_an_uncastled_king_even_when_module_on`,
   `king_attack::sphere_mask_table_matches_the_reference_loop_for_every_square`, and
   `tests/depth10_bestmove_anchor.rs` (depth-10 bestmove + node-count anchor over a fast bench subset,
-  replicating `cmd_bench`'s setup). No behavioral
-  change to search or evaluation output; suite 361/0.
+  replicating `cmd_bench`'s setup), and `correctness::searched_principal_variation_is_fully_legal`
+  (walks the full searched PV, asserting each PV move is legal in its parent position; a hard,
+  non-flaky invariant that catches make/unmake or PV-reconstruction bugs). No behavioral
+  change to search or evaluation output; suite 362/0.
 - **Fixed (uci): the time-management drift trio** — G6: movetime searches overran the user's
   movetime when the first iteration exceeded it (floor now 50 ms); G7: the post-iteration
   soft/hard decision used fresh `Instant::now()` values while the budget was anchored at the

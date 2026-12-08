@@ -868,3 +868,13 @@ Design rule reinforced: an optimization is only claimed with an A/B against the 
   enabled, giving zero measurable default-bench gain for the added complexity/risk. Recorded to
   avoid re-investigating. No default-path value-identical optimization remains (hot-path sweep
   found no other dead work).
+
+## 2026-12-12-08 17:20 UTC — PV-legality invariant test (correctness coverage)
+- Gap identified: `SearchResult.pv` is exposed, and existing PV tests only verified the PV's first move
+  equals the bestmove. A make/unmake or PV-reconstruction bug could produce a legal root bestmove with an
+  illegal deeper PV move and pass every existing test.
+- Added `tests/correctness.rs::searched_principal_variation_is_fully_legal`: for tactical/endgame/
+  castling positions, walk the full PV forward; at each step generate legal moves and assert the PV move
+  is present, then `make_move` to advance. The invariant (each PV move legal in its parent) is hard and
+  order-independent, so the test is non-flaky. A checkmate FEN returns an empty PV (correct) and was
+  excluded as a PV-legality case (mate handling is covered by separate tests).

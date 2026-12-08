@@ -27,13 +27,16 @@ Current PR head: see `git log --oneline -1` / `gh pr view 1 --json headRefOid`.
       and `tests/depth10_bestmove_anchor.rs` — a **depth-10 bestmove + node-count anchor** for a fast subset
       of the fixed bench positions (startpos `b1c3`/578,884 nodes, `K6k` `a1b1`/40, Q-mate `b1b8`/67),
       replicating `cmd_bench`'s exact setup, so any search/eval regression that changes a depth-10 bestmove
-      fails the ordinary `cargo test` suite (the full-signature anchor otherwise runs only in `anchor-verify`).
+      fails the ordinary `cargo test` suite (the full-signature anchor otherwise runs only in `anchor-verify`);
+      and `correctness::searched_principal_variation_is_fully_legal` — walks the full searched PV,
+      asserting each PV move is legal in its parent position (a hard, non-flaky invariant catching
+      make/unmake or PV-reconstruction bugs where the root bestmove is legal but a deeper PV move is not).
 - [x] `cargo fmt --check`, `cargo clippy --all-targets --all-features -D warnings`, `cargo test --release`
-      (361/0), `--features profile-search` build — all green on the PR head.
-- [x] Hosted CI green on the final head SHA `61a5eda` (run 48101758482): ubuntu-latest, windows-latest,
+      (362/0), `--features profile-search` build — all green on the PR head.
+- [x] Hosted CI green on the final head SHA `8f20dd8` (run 48109268781): ubuntu-latest, windows-latest,
       msrv (rust 1.80) and windows x64 release artifact all **SUCCESS**; `anchor-verify` Deliberate-verify
       gate **SUCCESS** (bench signature `a5705924fdd4b5d1` anchor preserved — value-identity verified by CI).
-      The depth-10 anchor test runs inside the ordinary `cargo test` step on both OSes.
+      The depth-10 anchor test and the PV-legality test run inside the ordinary `cargo test` step on both OSes.
       A pre-existing, environment-only `test_run_table.py` failure (the generated quick-run table drifted from
       the fixture; it also needs full history, which CI's `fetch-depth: 0` provides) was fixed by regenerating
       the table with `scripts/refresh_run_table.py --write` against the full clone; all 42 Python-harness suites

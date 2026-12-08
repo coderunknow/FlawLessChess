@@ -2714,3 +2714,14 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
 - Confirmed king_safety gating mechanism: the shield + magic-bitboard attack-unit lookups ran
   unconditionally on the home-rank king even though the module is OFF by default - pure dead work;
   gating it is the real +2.83%.
+
+## 2026-12-08 17:20 UTC — PR #15: PV-legality integration test (correctness coverage)
+- Added `correctness::searched_principal_variation_is_fully_legal`: walks the full searched PV from a
+  fresh search, generating legal moves at each step and asserting the PV move is among them before
+  applying it. Existing PV tests only checked the first move equals the bestmove; this catches
+  make/unmake or PV-reconstruction bugs where the root bestmove is legal but a deeper PV move is not.
+  Hard legality invariant, non-flaky. One checkmate FEN was rejected as a case (it legitimately has an
+  empty PV, verified with python-chess) and replaced with a non-terminal tactical position.
+- Confirmed all PR #15 checks PASS on head `8f20dd8` (run 48109268781: ubuntu/windows/msrv/anchor-verify);
+  CodeRabbit still billing-blocked (external). Suite now 362/0.
+- Docs (CHANGELOG/MERGE_READINESS) updated for the PV-legality test, count 362/0, head `8f20dd8`.
