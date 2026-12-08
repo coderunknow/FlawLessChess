@@ -899,9 +899,9 @@ fn fresh_search_pv(fen: &str, max_depth: i32, max_nodes: u64) -> (i32, u64, Vec<
 }
 
 /// Runs one fresh search with a specific transposition-table size and returns
-/// (score, depth, best_move). A correct TT is a pure cache: searching the same position to the same
+/// (score, depth, best_move, pv). A correct TT is a pure cache: searching the same position to the same
 /// depth with different table sizes must yield the same score, depth, and best move.
-fn fresh_search_tt(fen: &str, max_depth: i32, tt_mb: usize) -> (i32, i32, Move) {
+fn fresh_search_tt(fen: &str, max_depth: i32, tt_mb: usize) -> (i32, i32, Move, Vec<Move>) {
     use flawless::search::{SearchLimits, Searcher};
     use flawless::tt::TranspositionTable;
     use std::sync::atomic::AtomicBool;
@@ -918,7 +918,7 @@ fn fresh_search_tt(fen: &str, max_depth: i32, tt_mb: usize) -> (i32, i32, Move) 
     let mut hist = flawless::history::Histories::new();
     let mut s = Searcher::new(&mut tt, &stop, Arc::new(Mutex::new(limits)), &mut hist);
     let r = s.search_root(&mut pos, None, 1, &mut |_| {});
-    (r.score_cp, r.depth, r.best_move)
+    (r.score_cp, r.depth, r.best_move, r.pv)
 }
 
 /// Regression (S-14): a position and its colour mirror must search to the same score. Before the
@@ -1051,6 +1051,17 @@ fn search_is_deterministic_for_a_fixed_tt_size() {
                 tt_mb,
                 first.2.to_uci(),
                 second.2.to_uci()
+            );
+            // Stricter: the full principal variation must be identical too, not just the root
+            // best move - this catches non-deterministic PV reconstruction (e.g. a TT entry whose
+            // stored move sequence is corrupted or read in a hash-order-dependent way).
+            assert_eq!(
+                first.3,
+                second.3,
+                "non-deterministic PV for {fen} at TT={}MB: {:?} vs {:?}",
+                tt_mb,
+                first.3.iter().map(|m| m.to_uci()).collect::<Vec<_>>(),
+                second.3.iter().map(|m| m.to_uci()).collect::<Vec<_>>()
             );
             // The cached best move must be a legal move in the root position.
             let mut pos = Position::from_fen(fen).expect("fen");
