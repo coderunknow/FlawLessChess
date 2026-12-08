@@ -252,32 +252,13 @@ def src_tree(commit: str) -> str | None:
     return proc.stdout.strip()
 
 
-def last_src_change() -> str | None:
+def src_touching_commits() -> list[str]:
     # `--full-history` is load-bearing: with a path-limited log, git's default
     # history simplification keeps only one TREESAME parent of a merge whose
     # parents share the same `src/` tree, so a newer `src/` commit that landed
     # through the *other* parent becomes invisible and the answer flips
     # depending on the tip's merge shape (seen live on 2026-12-01: the same
     # history reported `389f199` from one tip and `fb52308` from another).
-    proc = subprocess.run(
-        ["git", "log", "-1", "--full-history", "--format=%H", BRANCH_REF, "--", "src/"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    if proc.returncode != 0 or not proc.stdout.strip():
-        return None
-    return proc.stdout.strip()
-
-
-def boundary_for_tree(tree: str) -> str | None:
-    """The newest commit that touched `src/` and produced exactly this `src/` tree.
-
-    Every same-tree group of runs runs the binary built from one `src/` tree; that tree's
-    boundary commit is the last `src/` change that produced it (the newest, when the tree was
-    introduced more than once).
-    """
     proc = subprocess.run(
         ["git", "log", "--full-history", "--format=%H", BRANCH_REF, "--", "src/"],
         cwd=REPO_ROOT,
@@ -286,9 +267,60 @@ def boundary_for_tree(tree: str) -> str | None:
         timeout=120,
     )
     if proc.returncode != 0:
-        return None
-    for commit in proc.stdout.split():
-        if src_tree(commit) == tree:
+        return []
+    return proc.stdout.split()
+
+
+def commit_parents(commit: str) -> list[str]:
+    proc = subprocess.run(
+        ["git", "rev-list", "--parents", "-n", "1", commit],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if proc.returncode != 0:
+        return []
+    return proc.stdout.split()[1:]
+
+
+def is_src_change(commit: str) -> bool:
+    """A commit counts as a `src/` change only if it is not TREESAME to any parent.
+
+    A merge that imports a branch's existing `src/` content (the PR #13 merge
+    into `main`, 2026-12-08) carries a `src/` tree identical to the merged tip
+    and introduced no engine content; letting it become "the last `src/`
+    change" made the generated banner disagree with the committed table on
+    `main` while every branch commit was green. A commit whose `src/` tree
+    differs from every parent's really changed the engine source (the root
+    commit, with no parents, introduced it).
+    """
+    tree = src_tree(commit)
+    if tree is None:
+        return False
+    parents = commit_parents(commit)
+    if not parents:
+        return True
+    return all(src_tree(parent) != tree for parent in parents)
+
+
+def last_src_change() -> str | None:
+    for commit in src_touching_commits():
+        if is_src_change(commit):
+            return commit
+    return None
+
+
+def boundary_for_tree(tree: str) -> str | None:
+    """The newest commit that changed `src/` into exactly this tree.
+
+    Every same-tree group of runs runs the binary built from one `src/` tree; that tree's
+    boundary commit is the `src/` change that introduced it (the newest, when the tree was
+    introduced more than once). A merge that merely re-imports the tree is not
+    a `src/` change and never names the boundary.
+    """
+    for commit in src_touching_commits():
+        if is_src_change(commit) and src_tree(commit) == tree:
             return commit
     return None
 
