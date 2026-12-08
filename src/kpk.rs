@@ -1408,6 +1408,7 @@ mod tests {
             max_nodes: u64::MAX,
             soft_ms: u64::MAX,
             hard_ms: u64::MAX,
+            bank_ms: 0,
             infinite: false,
             ponder: false,
             fixed_time: false,

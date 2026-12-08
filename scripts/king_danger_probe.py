@@ -257,8 +257,13 @@ def main() -> int:
         print("no positions generated", file=sys.stderr)
         return 1
 
+    # Both arms carry the shipped default terms (king_attack) and differ ONLY in
+    # king_danger: the control runs the default configuration, the treatment adds
+    # king_danger on top. An explicit spec replaces the default set, so the
+    # treatment names both terms (CodeRabbit review 2026-12-07 — the arms used to
+    # differ in king_attack too once king_attack became a default term).
     default_scores = engine_eval_batch(engine, fens, modules=None)
-    module_scores = engine_eval_batch(engine, fens, modules="king_danger")
+    module_scores = engine_eval_batch(engine, fens, modules="king_attack,king_danger")
     deltas = [on - off for off, on in zip(default_scores, module_scores)]
 
     # White-POV normalized deltas: `flawless eval` is side-to-move POV.
@@ -273,7 +278,7 @@ def main() -> int:
 
     # Mirror symmetry with the module enabled, over the whole independent set.
     mirror_fens = [mirror_fen(fen) for fen in fens]
-    mirror_scores = engine_eval_batch(engine, mirror_fens, modules="king_danger")
+    mirror_scores = engine_eval_batch(engine, mirror_fens, modules="king_attack,king_danger")
     asymmetric = []
     for i, (fen, mfen, mscore) in enumerate(zip(fens, mirror_fens, mirror_scores)):
         a = side_to_move_sign(fen) * module_scores[i] + side_to_move_sign(mfen) * mscore

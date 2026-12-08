@@ -275,7 +275,17 @@ jobs:
           # bands. Identity cb367fdefc74746e, read from the hosted anchor-verify build of the
           # ENGINE-8 source (run 46840312359, head a2e9f3f). ENGINE-7 (4ba9e3cc338dcba7) stays
           # the identity of its own records.
-          WANT_SIG="cb367fdefc74746e"
+          # ENGINE-9 (2026-12-07, 2026-12-06 evidence-driven upgrade) = ENGINE-8 tree + adaptive
+          # time management (criticality detection + think-time bank gating) + the king_attack
+          # module term default-on (FLAWLESS_ABLATE=king_attack reproduces the ENGINE-8 tree
+          # byte-exactly: cb367fdefc74746e / 27,295,392 nodes). Identity a5705924fdd4b5d1
+          # (28,293,211 nodes at the fixed-depth bench), read from the hosted anchor-verify
+          # build of the ENGINE-9 source (run 47750344520, head 42e97f8). The constant update
+          # was due alongside the search/eval change (2519220 + f38412d) and is corrected
+          # here with the CI fix; AGENTS_LOG records the miss. ENGINE-8-era hosted sets stay
+          # valid records of their own engine and are diagnostic-only for ENGINE-9 strength
+          # claims.
+          WANT_SIG="a5705924fdd4b5d1"
           [ "$SIG" = "$WANT_SIG" ] || { echo "::error::bench signature mismatch: got $SIG want $WANT_SIG"; exit 7; }
           SHA=$(sha256sum "./$BIN" | cut -d' ' -f1)
           echo "binary_sha256=$SHA"

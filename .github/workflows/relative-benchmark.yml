@@ -182,7 +182,7 @@ jobs:
           import re
           import sys
           sys.path.insert(0, "scripts")
-          from module_spec import effective_module_terms
+          from module_spec import effective_configuration, effective_module_terms
           req = json.load(open("benches/benchmark-request.json"))
           if req.get("schema") != 1:
               raise SystemExit("benchmark-request schema must be 1")
@@ -247,17 +247,24 @@ jobs:
                       "the same-commit baseline runs exactly one variant"
                   )
               variant = variants[0]
-              if variant.get("ablate", ""):
+              # Compare EFFECTIVE configurations across BOTH axes — the module masks
+              # and the candidate ablation (the baseline is always unmasked in this
+              # mode; `relative_benchmark.py` passes --baseline-ablate ""): `all` and
+              # its explicit expansion are one configuration, an unknown term is
+              # refused (effective_configuration fails closed), and ablating a module
+              # the side never enabled is a no-op. Since DEFAULT_MODULES enables
+              # king_attack (2026-12-06 upgrade), ablating it is a real difference —
+              # that pair IS the registered term-isolation screen. If both sides
+              # compute to the same effective configuration the run would measure
+              # nothing and is refused (module_spec, 2026-12-07 sync).
+              cand_cfg = effective_configuration(
+                  variant.get("modules", ""), variant.get("ablate", "")
+              )
+              base_cfg = effective_configuration(variant.get("baseline_modules", ""), "")
+              if cand_cfg == base_cfg:
                   raise SystemExit(
-                      "the same-commit baseline does not support ablation variants"
-                  )
-              # Compare EFFECTIVE configurations: `all` and its explicit expansion are the same
-              # configuration, and an unknown term is refused (effective_module_terms fails closed).
-              if effective_module_terms(variant.get("modules", "")) == effective_module_terms(
-                  variant.get("baseline_modules", "")
-              ):
-                  raise SystemExit(
-                      "the same-commit baseline needs two different module masks (effective configurations)"
+                      "the same-commit baseline needs two different effective configurations "
+                      "(module masks and/or the candidate ablation)"
                   )
           suites = req.get("opening_suites") or ["benches/openings-20.txt"]
           if not isinstance(suites, list) or not suites:

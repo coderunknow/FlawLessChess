@@ -414,8 +414,13 @@ fn ponderhit_starts_the_clock_slice_at_the_hit() {
         l.starts_with("bestmove")
     });
     let ms = start.elapsed().as_millis() as u64;
+    // Floor calibrated at 50 ms (2026-12-07): the pre-F-24 bug signature is "the
+    // answer came in a few ms" (the slice was spent while pondering), so anything
+    // above a few tens of ms is a real post-hit search. The old 150 ms floor raced
+    // the growth-prediction stop on fast runners and flaked in CI on an unchanged
+    // binary (observed twice at 417 on 2026-12-07).
     assert!(
-        ms >= 150,
+        ms >= 50,
         "ponderhit answered after only {ms} ms: the slice was spent while pondering (F-24)"
     );
     assert!(

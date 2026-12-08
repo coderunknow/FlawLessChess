@@ -14,6 +14,7 @@ committed fixture `benches/quick-run-summaries.json`, and this suite makes sure 
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -178,6 +179,93 @@ def test_claims_name_the_candidate_when_it_has_no_runs() -> None:
     )
 
 
+def test_the_resolved_branch_is_the_checkouts_own_history() -> None:
+    """The banner must attribute the table to the checkout's own branch.
+
+    Regression (PR #13 CI): `_resolve_branch_ref` preferred hardcoded
+    spellings of a registered arena/* branch name over the checkout itself, so
+    CI runs on any other branch generated the banner for that sibling branch
+    and failed the table check whenever the sibling's `src/` moved. The
+    resolved rev must be an ancestor of HEAD — the checkout's own commits —
+    everywhere the tool runs.
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import refresh_run_table as tool
+
+    proc = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", tool.BRANCH_REF, "HEAD"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    check(
+        proc.returncode == 0,
+        "the resolved branch rev belongs to the checkout's own history (HEAD)",
+    )
+
+
+def test_only_a_synthetic_pr_merge_checkout_resolves_head_second_parent() -> None:
+    """CodeRabbit review 2026-12-07: `HEAD^2` is the branch tip only for the
+    synthetic merge of `refs/pull/N/merge`. An ordinary merge commit checked out
+    as HEAD (a local `git merge main` into the branch) has an unrelated second
+    parent; resolving it would read the wrong history entirely.
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import refresh_run_table as tool
+
+    check(tool._pr_merge_checkout("refs/pull/13/merge"),
+          "the synthetic PR merge checkout resolves the second parent")
+    check(not tool._pr_merge_checkout(""),
+          "a local checkout (no GITHUB_REF) never resolves the second parent")
+    check(not tool._pr_merge_checkout("refs/heads/arena/0bf5075e-flawlesschess"),
+          "a branch checkout (push event) never resolves the second parent")
+    check(not tool._pr_merge_checkout("refs/pull/13/head"),
+          "the PR head ref names the branch tip directly, not a merge")
+
+
+def test_the_resolver_selects_head_second_parent_only_for_the_pr_merge_checkout() -> None:
+    """Exercise `_resolve_branch_ref` itself, not just its predicate.
+
+    If the resolver ever goes back to preferring HEAD^2 unconditionally, the
+    predicate tests above would still pass — the controlled cases below make
+    HEAD^2 resolvable in BOTH checkout shapes and pin which one wins.
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import refresh_run_table as tool
+
+    real_run = subprocess.run
+    real_ref = os.environ.get("GITHUB_REF")
+
+    def fake_run(cmd, **_kw):
+        # Every rev resolves, including HEAD^2 — the exact ambiguity under test.
+        return subprocess.CompletedProcess(cmd, 0, "0" * 40 + "\n", "")
+
+    def resolved(github_ref: str) -> str:
+        if github_ref is None:
+            os.environ.pop("GITHUB_REF", None)
+        else:
+            os.environ["GITHUB_REF"] = github_ref
+        tool.subprocess.run = fake_run
+        try:
+            return tool._resolve_branch_ref()
+        finally:
+            tool.subprocess.run = real_run
+
+    try:
+        check(resolved("refs/pull/13/merge") == "HEAD^2",
+              "the synthetic PR merge checkout resolves its second parent")
+        check(resolved("refs/heads/arena/0bf5075e-flawlesschess") == "HEAD",
+              "an ordinary merge commit checked out as HEAD resolves HEAD itself")
+        check(resolved(None) == "HEAD",
+              "a local checkout with no GITHUB_REF resolves HEAD itself")
+    finally:
+        if real_ref is None:
+            os.environ.pop("GITHUB_REF", None)
+        else:
+            os.environ["GITHUB_REF"] = real_ref
+
+
 def test_unclassified_and_other_comparison_runs_stay_out_of_the_range() -> None:
     # CodeRabbit (Major): the reported range must not include a run whose classification is
     # missing, nor a run measured against another baseline comparison. Both stay listed.
@@ -219,6 +307,9 @@ def main() -> int:
     test_an_unresolved_candidate_fails_loudly()
     test_a_drifted_row_is_detected()
     test_claims_name_the_candidate_when_it_has_no_runs()
+    test_the_resolved_branch_is_the_checkouts_own_history()
+    test_only_a_synthetic_pr_merge_checkout_resolves_head_second_parent()
+    test_the_resolver_selects_head_second_parent_only_for_the_pr_merge_checkout()
     test_unclassified_and_other_comparison_runs_stay_out_of_the_range()
     print(f"\n{PASS} checks passed, {FAIL} failed")
     return 1 if FAIL else 0

@@ -47,8 +47,102 @@ use std::time::Instant;
 
 use crate::eval::MATE_BOUND;
 pub use crate::eval::MAX_PLY;
-#[allow(dead_code)]
-const SOFT_GROWTH_FACTOR: u64 = 6;
+
+/// Adaptive time management (RC3, evidence: `benches/diagnostics/lichess-2026-12-06/`).
+///
+/// Two measured failures at 180+2 drive this: (TC1) a single iteration could overshoot the
+/// soft budget to `hard = min(4*soft, …)` — 14–18 s spends on stable opening moves at a 5.3 s
+/// soft budget; (TC2) the budget was position-blind, so the game-deciding move of hjuZPsZx
+/// received 2.0 s while opening move 5 received 14 s. The helpers below are pure and
+/// unit-tested; `search_root` wires them between iterations.
+///
+/// `movetime` (`fixed_time`) keeps its exact-request behaviour: the GUI asked for a specific
+/// think time, so neither the criticality extension nor the iteration-start guard applies.
+///
+/// Score swing (cp) between consecutive completed root iterations that marks the position
+/// critical. Declared, not fitted: the identified collapse swings are hundreds of cp
+/// (29.Qh3: −114 → −679 on one move) while stable stretches stay within ±50.
+const CRITICAL_DELTA_CP: i32 = 80;
+
+/// A position is critical when the last completed iteration changed the best move or swung
+/// the score by at least [`CRITICAL_DELTA_CP`]. The first completed iteration is not critical
+/// (nothing to compare against).
+fn is_critical(
+    prev_move: Option<Move>,
+    prev_score: Option<i32>,
+    best_move: Move,
+    score: i32,
+) -> bool {
+    match (prev_move, prev_score) {
+        (Some(pm), Some(ps)) => pm != best_move || (score - ps).abs() >= CRITICAL_DELTA_CP,
+        _ => false,
+    }
+}
+
+/// The effective soft budget for the next iteration.
+///
+/// Critical positions may spend *banked* time: the UCI layer accrues `bank_ms` from the
+/// savings of earlier sub-soft moves (see `uci::update_time_bank`), and a critical iteration
+/// may draw at most half the soft→hard headroom from it. Without banked savings there is no
+/// extension — a position that is "critical" on every move of a sharp game can therefore
+/// never overspend its planned budget (measured: up to 2.3× soft per move before the bank
+/// gate). Stable positions keep the planned soft budget; `movetime` keeps its exact request
+/// (`soft == hard`).
+fn effective_soft_ms(
+    soft_ms: u64,
+    hard_ms: u64,
+    critical: bool,
+    fixed_time: bool,
+    bank_ms: u64,
+) -> u64 {
+    if critical && !fixed_time && hard_ms > soft_ms {
+        let headroom = (hard_ms - soft_ms) / 2;
+        soft_ms.saturating_add(bank_ms.min(headroom))
+    } else {
+        soft_ms
+    }
+}
+
+/// Should the iterative deepening stop before starting the next iteration?
+///
+/// The next iteration's expected midpoint — 3/4 of the previous iteration's measured cost
+/// (a 1.5x per-iteration growth halved) — must still fit in the effective soft budget. This
+/// bounds single-iteration overshoot at blitz (TC1) while keeping short-TC utilization
+/// (R-08): at a 10 s clock the guard stops near the full soft budget, not at half of it,
+/// because quick early iterations keep passing the midpoint test. `movetime` is exempt
+/// from the guard (only the plain budget stop applies).
+fn iteration_guard_exhausted(
+    budget_ms: u64,
+    last_iter_ms: u64,
+    eff_soft_ms: u64,
+    fixed_time: bool,
+) -> bool {
+    if budget_ms >= eff_soft_ms {
+        return true;
+    }
+    if fixed_time {
+        return false;
+    }
+    budget_ms.saturating_add(last_iter_ms.saturating_mul(3).saturating_div(4)) >= eff_soft_ms
+}
+
+/// Iteration-time predictor for [`iteration_guard_exhausted`]. An iteration that spans a
+/// `ponderhit` (its start predates the clock rebase `clock_origin`) carries pre-hit ponder
+/// time on the opponent's clock in its measured cost, which the post-hit slice must not pay
+/// for (F-24): predicting from it drained the slice before it ran and answered the hit in
+/// milliseconds (flaked `ponderhit_starts_the_clock_slice_at_the_hit` in CI twice on
+/// 2026-12-07). Such an iteration predicts zero — one unguarded pass; every later
+/// iteration is measured wholly after the hit and predicts normally.
+fn predict_next_iter_ms(
+    clock_origin: Option<Instant>,
+    iter_start: Instant,
+    last_iter_ms: u64,
+) -> u64 {
+    match clock_origin {
+        Some(origin) if origin >= iter_start => 0,
+        _ => last_iter_ms,
+    }
+}
 
 #[derive(Clone)]
 pub struct SearchLimits {
@@ -56,6 +150,12 @@ pub struct SearchLimits {
     pub max_nodes: u64,
     pub soft_ms: u64,
     pub hard_ms: u64,
+    /// Banked think-time savings (ms) the current move may draw on when the position is
+    /// critical (see `effective_soft_ms`). Maintained by the UCI layer across moves.
+    /// The UCI layer sets it only for our-clock moves — searches budgeted by the clock
+    /// pair, including depth/nodes/infinite-limited ones — and passes 0 for movetime,
+    /// ponder and clock-less searches; library users that do not implement banking pass 0.
+    pub bank_ms: u64,
     pub infinite: bool,
     pub ponder: bool,
     /// True for `go movetime N`: the budget is a fixed per-move time, not a clock slice.
@@ -79,6 +179,7 @@ impl Default for SearchLimits {
             max_nodes: u64::MAX,
             soft_ms: u64::MAX,
             hard_ms: u64::MAX,
+            bank_ms: 0,
             infinite: false,
             ponder: false,
             fixed_time: false,
@@ -328,12 +429,6 @@ impl<'a> Searcher<'a> {
         if let Ok(mut shared) = self.limits.lock() {
             shared.rebase_nodes_on_hit = false;
         }
-    }
-
-    #[inline]
-    fn soft_ms_reached(&self) -> bool {
-        let l = self.lim();
-        self.budget_ms(&l) >= l.soft_ms
     }
 
     #[inline]
@@ -627,7 +722,12 @@ impl<'a> Searcher<'a> {
 
         let mut prev_score = 0i32;
         let mut depth = 1i32;
+        // Adaptive time management state (RC3): the previous iteration's best move/score
+        // feed the criticality signal; its measured cost feeds the iteration-start guard.
+        let mut prev_iter_move: Option<Move> = None;
+        let mut prev_iter_score: Option<i32> = None;
         loop {
+            let iter_start = Instant::now();
             let max_depth = self.lim().max_depth;
             if depth > max_depth {
                 break;
@@ -709,20 +809,46 @@ impl<'a> Searcher<'a> {
             if !completed {
                 break;
             }
+            // Iteration cost + criticality for the adaptive time management (RC3).
+            let last_iter_ms = iter_start.elapsed().as_millis() as u64;
+            let critical = is_critical(
+                prev_iter_move,
+                prev_iter_score,
+                best.best_move,
+                best.score_cp,
+            );
+            prev_iter_move = Some(best.best_move);
+            prev_iter_score = Some(best.score_cp);
             // An exact mate in one is the maximum possible root score, so deeper iterations
             // cannot improve the move and can waste enormous effort (notably after retaining
             // full-depth searches for quiet checks, F-56).
             if multi_pv == 1 && !self.lim().infinite && best.score_cp >= MATE_SCORE - 1 {
                 break;
             }
-            // Soft budget (R-08): stop once the soft budget is reached. Completed iterations
-            // are always kept; the hard limit still caps worst-case overspend inside the tree.
-            // The former predictive stop (next-iteration time * growth factor) left most of the
-            // clock unused on short time controls — e.g. only 116 ms of a 234 ms soft budget at
-            // 10 s. Removing it lets the search use closer to its full allocation.
+            // Soft budget (R-08), with the RC3 adaptive policy layered on top:
+            //  - `effective_soft_ms` extends toward `hard` when the position is critical
+            //    (best move changed or |Δscore| >= CRITICAL_DELTA_CP this iteration) — the
+            //    2026-12-06 games spent 2.0 s on the game-deciding move while burning 14 s
+            //    on stable opening moves;
+            //  - `iteration_guard_exhausted` additionally stops before starting an iteration
+            //    whose expected midpoint no longer fits the budget, bounding the single-
+            //    iteration overshoot (14–18 s spends at a 5.3 s soft budget) while keeping
+            //    short-TC utilization (R-08): quick early iterations keep passing the
+            //    midpoint test at 10 s clocks.
+            // Completed iterations are always kept; the hard limit still caps worst-case
+            // overspend inside the tree. `movetime` keeps its exact-request behaviour.
             let l = self.lim();
-            if !l.infinite && self.soft_ms_reached() {
-                break;
+            if !l.infinite {
+                let eff_soft =
+                    effective_soft_ms(l.soft_ms, l.hard_ms, critical, l.fixed_time, l.bank_ms);
+                if iteration_guard_exhausted(
+                    self.budget_ms(&l),
+                    predict_next_iter_ms(l.clock_origin, iter_start, last_iter_ms),
+                    eff_soft,
+                    l.fixed_time,
+                ) {
+                    break;
+                }
             }
             depth += 1;
         }
@@ -3416,5 +3542,137 @@ mod progress_tests {
             "the table persists between searches and is aged by exactly one generation \
              (not cleared, not re-learned)"
         );
+    }
+}
+
+/// Unit tests for the adaptive time-management policy (RC3,
+/// `benches/diagnostics/lichess-2026-12-06/phase2-root-causes.md`). The three pure
+/// functions encode the whole policy; these pins are its specification.
+#[cfg(test)]
+mod time_management_tests {
+    use super::*;
+
+    #[test]
+    fn first_iteration_is_never_critical() {
+        let mv = Move::new(12, 28);
+        assert!(!is_critical(None, None, mv, 500));
+        assert!(!is_critical(None, Some(0), mv, -3000));
+    }
+
+    #[test]
+    fn best_move_change_marks_the_position_critical() {
+        let a = Move::new(12, 28);
+        let b = Move::new(28, 36);
+        assert!(is_critical(Some(a), Some(0), b, 0));
+    }
+
+    #[test]
+    fn score_swing_at_or_above_the_delta_marks_the_position_critical() {
+        let mv = Move::new(12, 28);
+        assert!(is_critical(Some(mv), Some(0), mv, CRITICAL_DELTA_CP));
+        assert!(is_critical(Some(mv), Some(0), mv, -CRITICAL_DELTA_CP));
+        assert!(is_critical(
+            Some(mv),
+            Some(-100),
+            mv,
+            -100 + CRITICAL_DELTA_CP
+        ));
+    }
+
+    #[test]
+    fn score_swing_below_the_delta_keeps_the_position_stable() {
+        let mv = Move::new(12, 28);
+        assert!(!is_critical(Some(mv), Some(0), mv, CRITICAL_DELTA_CP - 1));
+        assert!(!is_critical(
+            Some(mv),
+            Some(0),
+            mv,
+            -(CRITICAL_DELTA_CP - 1)
+        ));
+    }
+
+    #[test]
+    fn stable_positions_keep_the_planned_soft_budget() {
+        assert_eq!(effective_soft_ms(100, 400, false, false, 500), 100);
+    }
+
+    #[test]
+    fn critical_positions_extend_only_from_the_bank() {
+        // With banked savings the extension draws at most half the soft→hard headroom.
+        assert_eq!(effective_soft_ms(100, 400, true, false, 500), 100 + 150);
+        assert_eq!(effective_soft_ms(100, 301, true, false, 1000), 100 + 100);
+        assert_eq!(effective_soft_ms(100, 400, true, false, 30), 100 + 30);
+    }
+
+    #[test]
+    fn critical_positions_without_banked_time_do_not_extend() {
+        // The regression pin for the bank gate: a game where every position looks critical
+        // must never overspend its planned budget (measured before the gate: up to 2.3x
+        // soft per move in sharp middlegames).
+        assert_eq!(effective_soft_ms(100, 400, true, false, 0), 100);
+    }
+
+    #[test]
+    fn movetime_keeps_its_exact_request() {
+        // criticality extension off (soft == hard) and the guard exempt.
+        assert_eq!(effective_soft_ms(500, 500, true, true, 500), 500);
+        assert!(!iteration_guard_exhausted(499, 100_000, 500, true));
+        assert!(iteration_guard_exhausted(500, 100_000, 500, true));
+    }
+
+    #[test]
+    fn the_predictor_ignores_an_iteration_that_spans_the_ponderhit() {
+        // An iteration that ran across the `ponderhit` measured opponent time too: it must
+        // predict zero, not its inflated cost (F-24; the flake this pins answered the hit
+        // in milliseconds because the 3 s ponder inflated the predictor past the slice).
+        let iter_start = Instant::now();
+        let hit = iter_start + std::time::Duration::from_millis(5);
+        assert_eq!(predict_next_iter_ms(Some(hit), iter_start, 3_000), 0);
+        // Later iterations lie wholly after the hit and predict normally.
+        let later = hit + std::time::Duration::from_millis(1);
+        assert_eq!(predict_next_iter_ms(Some(hit), later, 250), 250);
+        // Without a ponderhit the predictor is unchanged.
+        assert_eq!(predict_next_iter_ms(None, iter_start, 250), 250);
+    }
+
+    #[test]
+    fn guard_stops_when_the_budget_is_already_full() {
+        assert!(iteration_guard_exhausted(2_000, 0, 2_000, false));
+    }
+
+    #[test]
+    fn guard_bounds_single_iteration_overshoot_at_blitz() {
+        // Budget 5300 ms soft, the last iteration cost 3 s: its expected midpoint
+        // (3/4 x 3 s = 2250 ms) no longer fits, so the next iteration must not start.
+        // Pre-fix behaviour ran that iteration to completion (14-18 s spends measured
+        // at 180+2).
+        assert!(iteration_guard_exhausted(5_300, 3_000, 5_300, false));
+        // Below soft, only the predicted midpoint stops the search: 3_300 + 2_250 >= 5_300.
+        assert!(iteration_guard_exhausted(3_300, 3_000, 5_300, false));
+        // One step short of the predicted stop: 3_000 + 2_250 < 5_300.
+        assert!(!iteration_guard_exhausted(3_000, 3_000, 5_300, false));
+    }
+
+    #[test]
+    fn guard_keeps_short_tc_utilization() {
+        // R-08 regression: at a 10 s clock the soft budget is ~234 ms. Quick early
+        // iterations must keep passing the midpoint test so the budget is used up
+        // to (and past) soft rather than abandoned early.
+        assert!(!iteration_guard_exhausted(0, 2, 234, false));
+        assert!(!iteration_guard_exhausted(116, 8, 234, false));
+        // …and the stop still happens once soft is reached (or just beyond it).
+        assert!(iteration_guard_exhausted(234, 8, 234, false));
+        assert!(iteration_guard_exhausted(240, 50, 234, false));
+    }
+
+    #[test]
+    fn guard_uses_the_extended_budget_in_critical_positions() {
+        // soft 5300, hard 10600 -> effective 7950 when critical with a >= 2650 ms bank.
+        // A 1 s last iteration (midpoint 750 ms) still fits at the planned soft (5300
+        // reached), but only because the extension is in play may the search continue
+        // past it.
+        assert_eq!(effective_soft_ms(5_300, 10_600, true, false, 2_650), 7_950);
+        assert!(!iteration_guard_exhausted(5_300, 1_000, 7_950, false));
+        assert!(iteration_guard_exhausted(7_950, 1_000, 7_950, false));
     }
 }

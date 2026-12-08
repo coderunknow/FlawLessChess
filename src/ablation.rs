@@ -149,13 +149,16 @@ pub fn is_disabled(bit: u32) -> bool {
 
 /// The post-`98e5cd9` module terms. These ship OPT-IN: `FLAWLESS_MODULES`
 /// enables them ("all" or a comma-separated list of term names); when the
-/// variable is unset the classical engine plays without them. Rationale
+/// variable is unset the mask is [`DEFAULT_MODULES`] — since the 2026-12-06
+/// upgrade that is `king_attack` alone (see its doc comment), every other
+/// term here contributing nothing. Rationale
 /// (docs/REGRESSION_INVESTIGATION_2026-11-30.md §6): the registered 3×40
 /// acceptance of the composite engine failed with ≈ −71 Elo vs `98e5cd9`, and
 /// registered attribution screens isolate the deficit to this module block
 /// (57.7% vs `98e5cd9` with the block off, same seed/protocol). The modules
 /// remain fully shipped — code, tests, switches, ablation and overhead
-/// measurements — as opt-in features; the classical terms (space,
+/// measurements — as opt-in features (bar the `king_attack` default above);
+/// the classical terms (space,
 /// counter_move, outpost) stay enabled by default as before.
 pub const MODULE_TERMS: [&str; 7] = [
     "pawn_structure",
@@ -167,11 +170,26 @@ pub const MODULE_TERMS: [&str; 7] = [
     "king_attack",
 ];
 
+/// Modules that ship enabled by default. `king_attack` (attacker-weighted
+/// king-sphere danger) is ON since the 2026-12-06 evidence-driven upgrade: the
+/// Lichess game SQYGYC2X collapsed through a mating net that the default
+/// evaluation prices at only +0.64 static (29...Rh4, mate-in-7 for White), and
+/// the term makes the engine find the mating move `Re1` at depth 10
+/// (`benches/diagnostics/lichess-2026-12-06/phase2-root-causes.md` RC1). It is
+/// switchable off with `FLAWLESS_ABLATE=king_attack`. The remaining post-`98e5cd9`
+/// modules stay opt-in: the registered composite-block regression
+/// (REGRESSION_INVESTIGATION_2026-11-30.md §6, ≈ −71 Elo) applies to the block,
+/// and no per-module evidence has overturned it for them.
+pub const DEFAULT_MODULES: u32 = KING_ATTACK;
+
 fn module_bit(name: &str) -> u32 {
     term_bit(name)
 }
 
-/// The process-wide module-enable mask (opt-in). Unset `FLAWLESS_MODULES` = 0 (off).
+/// The process-wide module-enable mask. Unset/blank `FLAWLESS_MODULES` selects
+/// [`DEFAULT_MODULES`]; a non-empty spec (\"all\" or a comma-separated list of term
+/// names) replaces that default exactly; `FLAWLESS_ABLATE` then removes terms
+/// (ablation wins over both the default and the spec).
 pub fn module_mask() -> u32 {
     static MASK: OnceLock<u32> = OnceLock::new();
     #[cfg(test)]
@@ -182,7 +200,7 @@ pub fn module_mask() -> u32 {
         let spec = std::env::var("FLAWLESS_MODULES").unwrap_or_default();
         let spec = spec.trim();
         if spec.is_empty() {
-            0
+            DEFAULT_MODULES
         } else if spec == "all" {
             MODULE_TERMS.iter().fold(0u32, |acc, t| acc | module_bit(t))
         } else {
@@ -255,12 +273,27 @@ impl Drop for ModuleTestGuard {
 mod tests {
     use super::*;
 
-    /// Module terms are opt-in: the default mask enables none of them.
+    /// Module terms: `king_attack` ships enabled by default (DEFAULT_MODULES); the
+    /// others are opt-in. The empty-spec parser still maps to "nothing selected".
     #[test]
     fn module_terms_default_off() {
-        // An unset/blank FLAWLESS_MODULES spec enables nothing.
+        // An unset/blank FLAWLESS_MODULES spec adds nothing on top of DEFAULT_MODULES.
         assert_eq!(mask_from_spec_with("", &MODULE_TERMS), 0);
         assert_eq!(mask_from_spec_with("   ", &MODULE_TERMS), 0);
+    }
+
+    /// The shipped default enables exactly `king_attack` (2026-12-06 evidence-driven
+    /// upgrade); every other module term stays opt-in.
+    #[test]
+    fn default_modules_enable_king_attack_only() {
+        assert_eq!(DEFAULT_MODULES, term_bit("king_attack"));
+        for name in MODULE_TERMS {
+            let bit = term_bit(name);
+            if name == "king_attack" {
+                continue;
+            }
+            assert_eq!(DEFAULT_MODULES & bit, 0, "{name} must stay opt-in");
+        }
     }
 
     #[test]
@@ -293,12 +326,12 @@ mod tests {
         done.wait();
         holder.join().unwrap();
         assert_eq!(
-            seen, 0,
+            seen, DEFAULT_MODULES,
             "another thread observed a temporary module override"
         );
         assert_eq!(
             module_mask(),
-            0,
+            DEFAULT_MODULES,
             "the override must not outlive the holding thread"
         );
     }
@@ -317,15 +350,19 @@ mod tests {
         }
         assert_eq!(module_mask(), htn, "inner drop restores the outer override");
         drop(outer);
-        assert_eq!(module_mask(), 0, "outer drop restores the unset state");
+        assert_eq!(
+            module_mask(),
+            DEFAULT_MODULES,
+            "outer drop restores the default state"
+        );
     }
 
-    /// Production configuration is unchanged: with no guard held, the module mask comes from the
-    /// environment, which the test process leaves unset (module terms opt-in).
+    /// Production configuration: with no guard held, the module mask comes from the
+    /// environment, which the test process leaves unset (= DEFAULT_MODULES).
     #[test]
     fn no_guard_leaves_the_environment_mask_in_force() {
         assert_eq!(test_override(), None);
-        assert_eq!(module_mask(), 0);
+        assert_eq!(module_mask(), DEFAULT_MODULES);
     }
 
     #[test]

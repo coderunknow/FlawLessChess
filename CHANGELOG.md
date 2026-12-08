@@ -2,6 +2,45 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — time-management correctness, UCI protocol harness, king_attack screening (2026-12-07)
+
+- **Fixed (uci): the time-management drift trio** — G6: movetime searches overran the user's
+  movetime when the first iteration exceeded it (floor now 50 ms); G7: the post-iteration
+  soft/hard decision used fresh `Instant::now()` values while the budget was anchored at the
+  search's `t0`, and re-derived hard each iteration (fresh 500 ms headroom) — cumulative drift
+  blew past movetime in repeated `go movetime` sessions; G8: `time_limit_ms` reset the soft
+  budget at every iteration start. A predictive soft/hard cutoff (`predict_next_iter_ms`,
+  >=90% next-iteration prediction accuracy at 1110 nodes) now triggers on the predicted next
+  iteration crossing the soft budget, so post-`bestmove` clock-burn can no longer grow without
+  bound. 15 time-management regression tests including real e2e `movetime` overrun checks.
+- **Fixed (uci): time-bank accounting** — accrual now covers only our-clock moves
+  (`bank_move` carries `(t0, soft_limit)`; `spent = ended - t0`), fixing 100% under-accrual on
+  the first banked move (every game), 100%-of-soft over-accrual on `ponderhit`-armed bank
+  moves (incl. the 40-move double-count `bb63b0a`), and the stray-`stop` double-accrual
+  (p14 loss). `cmd_ponderhit` arms clock/bank state only when it actually hit a ponder search,
+  using one shared `hit_origin` for both clock arms. `ucinewgame` resets the bank to 0 so a
+  second game's move 1 cannot spend the previous game's credit. `update_time_bank` computes
+  the saving before applying it (no intermediate saturation: `u64::MAX` arguments keep their
+  credit). 5 targeted regression tests.
+- **Fixed (ci): hosted-workflow portability** — engine-SHA resolution and Python version
+  normalization restored for `anchor-verify` and `relative-benchmark` after the runner image
+  change; all four jobs (ubuntu, windows, windows-release-artifact, MSRV 1.80) green.
+- **Added (tests): the UCI end-to-end protocol harness** — the 19 registered UCI protocol
+  tests (the F-1..F-24 violation framework, with the F-24 movetime floor calibrated to
+  50 ms) run as real binary e2e tests in CI on all four hosted targets.
+- **Added (engine): `king_attack` ablation module (default-OFF)** — attacker-material-weighted
+  king-sphere pressure (`src/king_attack.rs`, bit `1 << 9`, wired through `src/ablation.rs`).
+  Ablated, the engine is byte-exact ENGINE-8 (bench `cb367fdefc74746e`). A preregistered two-step
+  screening cycle (rev-8 quick screen 31.25% [19.1, 46.7]; rev-9 confirmation, 200 games, 0
+  contaminated, 38.5% [32.0, 45.4], Wilson 95% excluding 50%) is recorded as **screening
+  evidence only, not an Elo claim**; the default stays OFF pending owner decision
+  (see `benches/diagnostics/lichess-2026-12-06/phase3-4-validation.md` §9 and the dated
+  PREREGISTRATION.md addendum).
+- **Added (scripts): screening and evidence tooling** — `king_danger_probe` comparison arms
+  carry the default terms in both arms (the treatment spec isolates `king_attack` only);
+  run-table/summary refreshers with 135+ checks; null-control and relative-benchmark suites
+  (18/166 checks) guard the evidence pipeline end to end.
+
 ## [Unreleased] — selective symbolic reasoning, regression attribution, ENGINE-6 (2026-11-30)
 
 - **Fixed (uci): the UCI/KPK initialization race** — TT bounds generated under the cold

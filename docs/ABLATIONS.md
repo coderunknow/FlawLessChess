@@ -61,8 +61,12 @@ per-engine option is the only way to ablate a benchmark run.
 
 ## Modules (`FLAWLESS_MODULES`)
 
-Seven evaluation/search refinements ship **opt-in** behind `FLAWLESS_MODULES` (accepted values:
-comma-separated term names or `all`; see `src/ablation.rs` `MODULE_TERMS`):
+Seven evaluation/search refinements are available behind `FLAWLESS_MODULES` (accepted values:
+comma-separated term names or `all`; see `src/ablation.rs` `MODULE_TERMS`). Six ship
+**opt-in**; `king_attack` ships **enabled by default** since the 2026-12-06 evidence-driven
+upgrade (it prices the SQYGYC2X mating net that the default evaluation missed —
+`benches/diagnostics/lichess-2026-12-06/phase2-root-causes.md` RC1) and is switched off per
+process with `FLAWLESS_ABLATE=king_attack`:
 
 | Module term   | Effect when enabled                                                      | Location            |
 |---------------|--------------------------------------------------------------------------|---------------------|
@@ -72,16 +76,21 @@ comma-separated term names or `all`; see `src/ablation.rs` `MODULE_TERMS`):
 | `htn`         | The heuristic threat-net move nudges are applied (depth ≥ 6).            | `src/search.rs`     |
 | `king_safety` | The attack-unit king-safety score is applied (mg full, eg quarter).      | `src/eval.rs`       |
 | `king_danger` | The attacker-weighted, geometry-based king-zone danger term is applied (mg full, eg quarter; one tempo per attack unit). | `src/eval.rs` |
-| `king_attack` | The attacker-material-weighted pressure on the clipped 5x5 sphere around the king is applied (mg full, eg quarter; quadratic response). | `src/king_attack.rs` |
+| `king_attack` | **(default ON)** The attacker-material-weighted pressure on the clipped 5x5 sphere around the king is applied (mg full, eg quarter; quadratic response). | `src/king_attack.rs` |
 
-Default OFF: with `FLAWLESS_MODULES` unset no module term contributes, and the default
-evaluation/search behaviour (the ENGINE-7 identity) is preserved bit-for-bit. `FLAWLESS_ABLATE`
+Default: with `FLAWLESS_MODULES` unset the mask is `src/ablation.rs::DEFAULT_MODULES` =
+`king_attack` only, and every other module term contributes nothing. With
+`FLAWLESS_ABLATE=king_attack` as well, no module term contributes and the fixed-depth bench
+reproduces the ENGINE-8 identity (`cb367fdefc74746e`) byte-exactly; the shipped default
+itself is ENGINE-9 (`a5705924fdd4b5d1`, the identity pinned in
+`.github/workflows/anchor-verify.yml`). `FLAWLESS_ABLATE`
 always wins over `FLAWLESS_MODULES`: a term listed in both is disabled.
 
 ## Design guarantees
 
-* **Default off.** With `FLAWLESS_ABLATE` unset the mask is `0` and every term behaves exactly as
-  it does in a normal build. A regression test asserts this
+* **Ablation is opt-out, never opt-in.** With `FLAWLESS_ABLATE` unset nothing is ablated and
+  every term behaves exactly as it does in a normal build (including the default-on
+  `king_attack`). A regression test asserts this
   (`outposts_follow_the_classical_definition_and_are_colour_symmetric`).
 * **Process-wide and read once.** The mask is computed once from the environment and cached in a
   `OnceLock`. The evaluation reads one bit mask per side and the search captures it once per
