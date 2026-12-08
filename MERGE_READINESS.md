@@ -6,6 +6,25 @@ Never merge/tag/release without explicit user authorization (§9).
 
 Current PR head: see `git log --oneline -1` / `gh pr view 1 --json headRefOid`.
 
+## PR #15 — `arena/a3e3704b-flawlesschess` (perf: king_safety gating + sphere_mask table)
+
+- [x] Value-identity proven — depth-10 bench signature `a5705924fdd4b5d1` and nodes_total 28,293,211
+      **unchanged** in every A/B run (frozen baseline `ce210ec4…` vs optimized `495a9054…`); release
+      binary is byte-identical to the benched optimized binary, so the CI signature anchor is intact.
+- [x] Measurable improvement with reliable evidence — interleaved A/B, 3 runs each, 1 thread, depth 10,
+      identical node count/signature per run: baseline 294,439 nps avg → optimized 302,731 nps avg (**+2.81%**;
+      per-run +1.78/+4.05/+2.63%). Root cause documented: `ColorEval::king_safety` is written but never read;
+      the value reaches the total solely through `add_term` → `terms[T_KING_SAFETY]`, so the shield lookups
+      were dead work with the module OFF (the default).
+- [x] Regression tests added — `eval::king_safety_term_is_gated_on_its_module` (term exactly zero + total =
+      active-term sum when OFF; present/wired when ON) and
+      `king_attack::sphere_mask_table_matches_the_reference_loop_for_every_square` (exhaustive 64-square check).
+- [x] `cargo fmt --check`, `cargo clippy --all-targets --all-features -D warnings`, `cargo test --release`
+      (358/0), `--features profile-search` build — all green on the PR head.
+- [ ] CodeRabbit review — **BLOCKED by billing** (Qodo trial ended, `qodo:billing-blocked`); no review content
+      produced. Replaced by manual self-review (no actionable findings). Resume with `@coderabbitai full review`
+      on PR #15 once billing is restored. This is the only open item on this PR.
+
 ## Correctness & reliability
 
 - [x] Project correctness and reliability audit complete — engine audit pass recorded in

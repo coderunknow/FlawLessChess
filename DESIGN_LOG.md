@@ -832,3 +832,12 @@ At depth 7 on 92 deterministic random legal positions (seed 2112026), F-65 pre-r
 - Rejected: the Texel-B table (see FAILURE_LEDGER 2026-12-03). It is opt-in only and is not a default change.
 - Tuning pipeline: `scripts/texel_fit.py` (engine-faithful features, exact reconstruction on every row, game-grouped CV,
   held-out and bootstrap). Protocol and corrections: `docs/TEXEL_2026-12-03.md`.
+
+## 2026-12-08 — Hot-path evaluation optimizations (PR #15)
+
+Two value-identical optimizations to the evaluation leaf, both proven by an unchanged depth-10 bench signature (`a5705924fdd4b5d1`) and node count (28,293,211):
+
+- **`king_safety` shield gating (`src/eval.rs`).** The shield score (knight/bishop/rook slider-attack lookups around the castled king) reached the position score and the breakdown solely through `add_term` → `terms[T_KING_SAFETY]`; the `ColorEval::king_safety` field it was also stored in is never read anywhere. Since `add_term` is only reached when the module is active, the shield computation was dead work whenever `king_safety` was OFF — the default. The computation is now gated on `ablation::module_active(KING_SAFETY)`; the field is still written when the module is on (preserving the documented display behavior) and the score/breakdown are byte-identical to the always-on computation. Net effect on the default build: the per-leaf slider-attack scans are removed, worth **+2.8% nps** (interleaved A/B, 3 runs each, identical nodes/signature per run).
+- **`sphere_mask` precomputation (`src/king_attack.rs`).** `danger()` runs at every evaluation leaf for both colours and called `sphere_mask`, which rebuilt the Chebyshev-radius mask with a 5×5 loop each time. The mask depends only on the king square, so all 64 masks are now a compile-time `const [u64; 64]` table; `sphere_mask` is a single table load. Byte-identical, exhaustively pinned by a new test against an independent per-square loop for all 64 squares. Measured no net gain on this build (recorded so it is not re-tried expecting a win) but kept as a clean, obviously-correct refactor of a hot helper.
+
+Design rule reinforced: an optimization is only claimed with an A/B against the frozen verified baseline showing an unchanged value signature (bench signature + node count) plus a node/nps delta; a helper that "looks hot" is not assumed to be the bottleneck without measurement (the `sphere_mask` change measured zero).

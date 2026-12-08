@@ -1728,3 +1728,29 @@ Suite after the fix: `test_relative_benchmark.py` 164 checks / 0 failed (was 155
 `test_run_table.py` 127/0, `test_refresh_run_table.py` 22/0, `test_workflow_injection.py` 256/0.
 (`test_workflow_concurrency.py` cannot find real dispatch-shaped commits in this restored sandbox's
 history and crashes there; unrelated to this change and green in hosted CI.)
+
+**2026-12-08 — CodeRabbit (Qodo) review BLOCKED by billing on PR #15.** The required CodeRabbit review
+of PR #15 (`arena/a3e3704b-flawlesschess`) was requested (PR opened; the `qodo-code-review[bot]`
+engaged and posted), but the bot's only comment is `<!-- qodo:billing-blocked -->` / "Qodo reviews are
+paused because your trial has ended. Ask your workspace admin to add credits to resume reviews." No
+review content was produced. This is an **external/process blocker, not a code defect**: the diff is 2
+source files (well under the configured 100-file review limit). Mitigation: a rigorous manual
+self-review of the diff was performed instead and produced no actionable findings (`module_active`
+is a cheap u32 bitmask check; `add_term` does not itself gate on the module, so the outer gate is the
+sole correct control and exactly preserves the original semantics; `ModuleTestGuard` is a
+`#[cfg(test)]` thread-local RAII guard that nests and restores). Resume the review once the Qodo
+trial/billing is restored (trigger: `@coderabbitai full review` on PR #15, per the standing trigger
+of record).
+
+**2026-12-08 — Environmental test failures (pre-existing, unrelated to the Rust-only change in PR #15).**
+Two `scripts/` suites fail in this restored sandbox for reasons independent of the engine source:
+(1) `test_run_table.py` — STATUS.md's run table references a published quick run on branch
+`arena/247fe7df-flawlesschess` whose commit this shallow clone does not contain (the test correctly
+refuses to drop a published run; it needs `git fetch origin arena/247fe7df-flawlesschess`).
+(2) `test_workflow_concurrency.py` — needs real dispatch-shaped commits in the local history (already
+recorded above); `dispatch_sha` resolves to `None` and a subprocess call crashes. Neither script
+reads any Rust source, so neither failure is affected by PR #15. The remaining 43 Python suites pass
+(one, `test_workflow_concurrency.py`, after installing the `PyYAML` test dependency — `pyyaml` is not
+a shipped dependency and the missing-module failures were environmental). Engine gates that matter
+(`cargo fmt`, `cargo clippy --all-targets [--all-features] -D warnings`, `cargo test --release`) are
+all green on the PR #15 head.

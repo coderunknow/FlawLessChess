@@ -4,6 +4,17 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
 
 ## [Unreleased] — time-management correctness, UCI protocol harness, king_attack screening (2026-12-07)
 
+- **Performance (eval, value-identical): king_safety shield gating + sphere_mask table (2026-12-08, PR #15).**
+  The `king_safety` shield computation (per-leaf slider-attack lookups) is now gated on
+  `ablation::module_active(KING_SAFETY)`: its value reached the score/breakdown only through
+  `add_term` and the `ColorEval::king_safety` field is never read, so it was dead work whenever
+  the module was OFF (the default). Byte-identical when ON; **+2.8% nps** on the default build
+  (interleaved A/B, 3 runs each, bench signature `a5705924fdd4b5d1` and nodes_total 28,293,211
+  unchanged in every run). `king_attack::sphere_mask` is now a compile-time `const [u64; 64]`
+  table (single load) instead of a per-call 5×5 loop — byte-identical, no measured gain, kept as
+  a clean refactor of a hot helper. New regression tests: `eval::king_safety_term_is_gated_on_its_module`
+  and `king_attack::sphere_mask_table_matches_the_reference_loop_for_every_square`. No behavioral
+  change to search or evaluation output; suite 358/0.
 - **Fixed (uci): the time-management drift trio** — G6: movetime searches overran the user's
   movetime when the first iteration exceeded it (floor now 50 ms); G7: the post-iteration
   soft/hard decision used fresh `Instant::now()` values while the budget was anchored at the

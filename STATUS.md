@@ -2,11 +2,22 @@
 
 **Project state: `ACTIVE / INCOMPLETE`** (V1 NOT complete; absolute rating is UNKNOWN / NOT MEASURED and the strict 2,000 Elo gate is NOT MET. SCREEN-3 run 43820645420 ended with resolver + 60/60 shard jobs successful, but its aggregate-and-commit-evidence job was skipped. CTRL-2-R run 43820392119 ended with resolver + 120/120 shard jobs successful, but its aggregate-and-commit-evidence job was also skipped. These shard artifacts are not canonical committed gate evidence. The RATING-100 amendment is implemented as a candidate design but its prospective power report remains BLOCKED; no confirmatory batch or gate plan has been dispatched. The SEE ordering candidate and new tooling await CI and fresh review.)
 
-**Current branch:** `arena/247fe7df-flawlesschess` (based on `main` = `6ab5b33`, the PR #5 merge
-commit; verified 2026-11-24).
+**Current branch:** `arena/a3e3704b-flawlesschess` (based on `main` = `c10379d`, verified 2026-12-08;
+PR #15 open). The `arena/247fe7df-flawlesschess` line below is a historical checkpoint, preserved.
 **Starting commit (verified 2026-11-14):** `98b1a00203183d9c7ccb175f7d6eb8f5ef5eb429` (only an Apache-2.0 `LICENSE` present).
 **Engine identity (UCI):** `Flawless`
 **License:** Apache-2.0 (preserved)
+
+> **Current session (2026-12-08, branch `arena/a3e3704b-flawlesschess`, PR #15 open).**
+> Frozen verified baseline: `c10379d` (== `main`), binary `ce210ec4f91932fb56440eeb2d56246fd8f6065f6aa4fa8f22c6fa0d4780e3cf`,
+> bench signature `a5705924fdd4b5d1`, nodes_total 28,293,211, tests 356/0, perft(5) 4,865,609, fmt+clippy clean.
+> Full source audit (all modules incl. `sha256.rs`, `prof.rs`): **no correctness bugs found**; movegen verified by
+> differential fuzzing (~26k positions) against python-chess. Two value-identical optimizations landed in PR #15
+> (bench signature + node count unchanged in every A/B run): **king_safety shield gating in `src/eval.rs`
+> (+2.8% nps, real)** and **`sphere_mask` const-table in `src/king_attack.rs` (clean refactor, no measured gain)**.
+> Suite 358/0; fmt + clippy (`--all-targets`, `--all-features`) clean; `--features profile-search` builds.
+> **CodeRabbit review requested on PR #15 but BLOCKED by billing** (Qodo trial ended — `qodo:billing-blocked`);
+> replaced by a rigorous manual self-review (no actionable findings). See AGENTS_LOG / FAILURE_LEDGER 2026-12-08.
 
 > **Repository-state reconciliation (2026-11-24).** The entries above and much of the checklist and
 > review history in this file were written during the development of PR #1 (branch
