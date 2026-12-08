@@ -1352,11 +1352,46 @@ mod tests {
             on_b.total, off_b.total,
             "enabling king_safety must change the total (term is wired, not dead)"
         );
+        // Note: `ModuleTestGuard::enable(bits)` *replaces* the module mask, so enabling only
+        // `king_safety` also disables the default-on `king_attack` term — the total delta is not a
+        // clean king_safety-only delta, and `term_vector` is a white-minus-black difference (so a
+        // taper assertion on the difference is invalid). The valid invariants are above.
         // The identity still holds with the module on: the total is the tapered sum of terms.
         let mg: i32 = on_t.iter().map(|t| t.0).sum();
         let eg: i32 = on_t.iter().map(|t| t.1).sum();
         assert_eq!(on_b.mg, mg, "mg identity with king_safety on");
         assert_eq!(on_b.eg, eg, "eg identity with king_safety on");
+    }
+
+    /// The king-safety shield is computed only for a castled-side king on its home rank
+    /// (the gate is `home_rank && module_active`). With the module ON but the king NOT on
+    /// the home rank (an uncastled/exposed king), the term must still be exactly zero: the
+    /// shield lookups are skipped, so no shield score is manufactured for a king that has no
+    /// home-rank pawn shelter to evaluate. Pins the `home_rank` half of the gate independently
+    /// of the module half.
+    #[test]
+    fn king_safety_is_zero_for_an_uncastled_king_even_when_module_on() {
+        // Both kings off their home ranks and not adjacent: white king e4 (rank index 3, home is
+        // <= 2) and black king a5 (rank index 4, home is >= 5). With the module ON the shield
+        // lookups are still skipped for both (the gate is home_rank AND module_active), so the
+        // white-minus-black king_safety term must be exactly zero: no home-rank pawn shelter to
+        // score for either exposed king.
+        let fen = "8/8/8/k7/4K3/8/8/8 w - - 0 1";
+        let pos = Position::from_fen(fen).expect("fen");
+
+        let _guard =
+            crate::ablation::ModuleTestGuard::enable(crate::ablation::term_bit("king_safety"));
+        let b = breakdown_with(&pos, &WEIGHTS_DEFAULT);
+        let t = term_vector(&pos);
+        assert_eq!(
+            t[T_KING_SAFETY],
+            (0, 0),
+            "king_safety must be zero for a king off the home rank even with the module on"
+        );
+        assert_eq!(
+            b.king_safety, 0,
+            "breakdown king_safety must be 0 for an uncastled king"
+        );
     }
 
     /// Under the Texel weights each term's raw contribution is scaled by exactly its own weight
