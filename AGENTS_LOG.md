@@ -2825,5 +2825,11 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
 - Cleaned up: removed the baseline worktree; gitignoring the portable Rust toolchain (`rust-portable/`)
   that the sandbox-restore installed into the repo root (a 144MB toolchain artifact, not repo content) so
   the tree stays clean.
+- Correctness fuzz EXPANDED: ran movegen differential fuzz seeds 9-16 (8 new seeds, 40 games each) against
+  the python-chess oracle. **All 8 seeds PASS, 0 mismatches** - 65,516 checked positions in seeds 9-16
+  (engine_rejected_valid counts are all justified by the documented material-bound position validation).
+  Combined with the earlier seeds 1-8, the movegen differential fuzz now covers **16 seeds / ~125k+ checked
+  positions, all clean**. Strengthens the "no bugs" audit with broader differential coverage.
 - No source changes in this continuation: the substantive head `27cbdd7` and mission-complete docs
-  `47dd6b4` remain the PR #15 head. This continuation strengthens the A/B evidence and workspace hygiene.
+  `47dd6b4` remain the PR #15 head. This continuation strengthens the A/B evidence and correctness
+  coverage, and cleans workspace hygiene.

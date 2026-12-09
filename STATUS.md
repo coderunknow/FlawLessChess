@@ -12,9 +12,9 @@ PR #15 open). The `arena/247fe7df-flawlesschess` line below is a historical chec
 > Frozen verified baseline: `c10379d` (== `main`), binary `ce210ec4f91932fb56440eeb2d56246fd8f6065f6aa4fa8f22c6fa0d4780e3cf`,
 > bench signature `a5705924fdd4b5d1`, nodes_total 28,293,211, tests 356/0, perft(5) 4,865,609, fmt+clippy clean.
 > Full source audit (all modules incl. `sha256.rs`, `prof.rs`): **no correctness bugs found**; movegen verified by
-> differential fuzzing (~26k positions) against python-chess. Two value-identical optimizations landed in PR #15
+> differential fuzzing (~125k+ positions across 16 seeds) against python-chess. Two value-identical optimizations landed in PR #15
 > (bench signature + node count unchanged in every A/B run): **king_safety shield gating in `src/eval.rs`
-> (+2.8% nps, real)** and **`sphere_mask` const-table in `src/king_attack.rs` (clean refactor, no measured gain)**.
+> (+2.9% nps mean, real; 7-run +2.83% and 10-run +2.95% corroborate)** and **`sphere_mask` const-table in `src/king_attack.rs` (clean refactor, no measured gain)**.
 > Suite 358/0; fmt + clippy (`--all-targets`, `--all-features`) clean; `--features profile-search` builds.
 > **Hosted CI GREEN** on final head `9214f42` (run 48077829789): ubuntu, windows, msrv, windows-artifact all
 > SUCCESS, and `anchor-verify` Deliberate-verify gate SUCCESS (bench-signature anchor `a5705924fdd4b5d1`
