@@ -2771,3 +2771,18 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   recent review", Merge Risk: Minimal (up to 3d1ff84), no inline comments. MERGE_READINESS.md CodeRabbit
   item updated to [x]. FAILURE_LEDGER.md updated. PR #15 now has every requirement met (audit, tests,
   optimization with pinned A/B evidence, CI green, CodeRabbit review passed).
+
+## 2026-12-08 20:30 UTC — sandbox snapshot restore + full recovery (PR #15 final head intact)
+- Sandbox snapshot restore wiped the toolchain (`~/.toolchain`), venv (`~/.venv`) and the target
+  build, and reset the local branch ref to the baseline `c10379d` (remote head `27cbdd7` was intact).
+- Recovery: re-fetched `27cbdd7` from origin, `git reset --hard 27cbdd7` (local ref recovered; working
+  tree matched the pushed head exactly), reinstalled the Rust toolchain from
+  `@ihason/rust-portable-linux-x64@1.100.1` (rustc/cargo 1.100.1), recreated the venv
+  (python-chess 1.11.2 + pyyaml), `chmod 755` on rust-lld/gcc-ld, rebuilt release.
+- The clone was shallow; `git fetch --unshallow` + all-branches fetch restored the full-history view
+  so `refresh_run_table.py --check` passes again (the `98e5cd9` boundary label is history-depth
+  dependent; CI's `fetch-depth: 0` computes "last src/ change", matching the committed STATUS.md).
+- Re-verified from the fresh rebuild: `cargo fmt --check` clean, `cargo clippy --all-targets
+  --all-features -D warnings` clean, `cargo test --release --locked` 363/0, STATUS table ok, and
+  `bench` signature `a5705924fdd4b5d1` + nodes 28,293,211 (value-identity intact). Final head `27cbdd7`
+  remains CI-green and MERGEABLE with all checks (incl. CodeRabbit) passing.
