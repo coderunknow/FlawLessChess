@@ -1609,9 +1609,12 @@ impl<'a> Searcher<'a> {
 
         // Terminal BEFORE the stand-pat cutoffs: stand-pat is only valid when the side
         // to move has at least one legal move. Stalemate is a draw; mate is scored.
+        // In check, every legal evasion is a candidate (quiet king moves included). The tactical
+        // list holds only captures and promotions, so using it here made a check whose only
+        // capture loses material score as that loss: the king's escape was never searched.
         let mut moves = match initial_moves {
             Some(m) => m,
-            None if quiet_possible => generate_legal(pos),
+            None if quiet_possible || in_chk => generate_legal(pos),
             None => {
                 let tac = crate::movegen::generate_legal_tactical(pos);
                 if tac.len != 0 {
@@ -2286,6 +2289,80 @@ mod draw_rule_tests {
             searcher.nodes() > 2,
             "search and quiescence must both ignore historical repetitions under a null move"
         );
+    }
+
+    /// Quiescence in check must consider the king's evasions, not only the captures.
+    ///
+    /// White is in check from the knight on f3. The queen can take it, but only into the
+    /// recapture g4xf3 (queen for knight), while Kf2 and Kh2 leave check for free and keep the
+    /// queen. A quiescence that scores the captures alone reads the position as a lost queen.
+    #[test]
+    fn quiescence_in_check_considers_quiet_evasions() {
+        let mut pos = Position::from_fen("k7/8/8/8/6p1/5n2/8/3Q2K1 w - - 0 1").expect("fen");
+        assert!(
+            crate::movegen::in_check(&pos),
+            "setup: white must be in check"
+        );
+        let mut tt = TranspositionTable::new(4);
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let score = s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0);
+        assert!(
+            score > 300,
+            "in check the evasion Kf2 keeps a queen for a knight; qsearch scored {score}"
+        );
+    }
+
+    /// Quiescence terminal detection (no tactical moves, not in check): a position with quiet
+    /// legal moves is not terminal. It stands pat on its static score, and must not be scored
+    /// as a draw just because no capture exists.
+    #[test]
+    fn quiescence_quiet_only_position_stands_pat_not_draw() {
+        // White Q + K versus a bare king: no captures, no check, many quiet moves.
+        let mut pos = Position::from_fen("k7/8/8/8/8/8/8/K1Q5 w - - 0 1").expect("fen");
+        assert!(!crate::movegen::in_check(&pos));
+        let mut tt = TranspositionTable::new(4);
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let score = s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0);
+        assert_ne!(
+            score, DRAW_SCORE,
+            "a quiet-only position with legal moves is not a draw"
+        );
+        assert!(
+            score > 500,
+            "a queen up must stand pat well above zero, got {score}"
+        );
+    }
+
+    /// Quiescence terminal detection: a stalemated side (no legal move, not in check) is a draw.
+    #[test]
+    fn quiescence_stalemate_is_a_draw() {
+        // Black Ka8 is boxed in by Qc7 and Kb6; it is not attacked.
+        let mut pos = Position::from_fen("k7/2Q5/1K6/8/8/8/8/8 b - - 0 1").expect("fen");
+        assert!(!crate::movegen::in_check(&pos));
+        assert!(!crate::movegen::has_legal_move(&mut pos));
+        let mut tt = TranspositionTable::new(4);
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        assert_eq!(s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0), DRAW_SCORE);
+    }
+
+    /// Quiescence terminal detection: a checkmated side scores mate, not a draw or stand-pat.
+    #[test]
+    fn quiescence_checkmate_scores_mate() {
+        // Black Ka8 is checked by Qb7 (defended by Kb6) and has no escape square.
+        let mut pos = Position::from_fen("k7/1Q6/1K6/8/8/8/8/8 b - - 0 1").expect("fen");
+        assert!(crate::movegen::in_check(&pos));
+        assert!(!crate::movegen::has_legal_move(&mut pos));
+        let mut tt = TranspositionTable::new(4);
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        assert_eq!(s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0), -MATE_SCORE);
     }
 
     /// R-02a: a repeated ROOT must still be searched (not scored as an instant draw).

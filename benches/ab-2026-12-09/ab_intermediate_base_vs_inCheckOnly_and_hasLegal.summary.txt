@@ -1,0 +1,5 @@
+base run1 start=12:07:14 end=12:08:28 bench signature: a5705924fdd4b5d1 | bench: 12 positions at depth 10 — 27995922 nodes in 73.32s (381809 nps)
+cand run1 start=12:08:28 end=12:09:40 bench signature: a5705924fdd4b5d1 | bench: 12 positions at depth 10 — 28293211 nodes in 72.48s (390351 nps)
+base run2 start=12:09:40 end=12:10:53 bench signature: a5705924fdd4b5d1 | bench: 12 positions at depth 10 — 27995922 nodes in 72.06s (388525 nps)
+cand run2 start=12:10:53 end=12:12:06 bench signature: a5705924fdd4b5d1 | bench: 12 positions at depth 10 — 28293211 nodes in 72.81s (388577 nps)
+DONE

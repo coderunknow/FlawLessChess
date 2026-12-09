@@ -7,16 +7,13 @@
 //! to the search or evaluation that alters a depth-10 bestmove fails the ordinary
 //! test suite, not just the special anchor workflow.
 //!
-//! The expected values are the verified, value-identical output of the frozen
-//! baseline `c10379d`. The king_safety gating + sphere_mask changes are
-//! value-identical, so the depth-10 bestmoves are unchanged. The quiesce
-//! tactical-movegen optimization (captures + promotions only at quiescence
-//! leaves, instead of the full legal move list) is also value-identical — the
-//! bench signature (`a5705924fdd4b5d1`) and depth-14 scores match the baseline
-//! exactly — but it intentionally changes the quiesce node count (fewer moves
-//! generated at leaves), so the startpos node count is lower than the historical
-//! baseline record. The bestmove remains the invariant; the node count is a
-//! secondary guard that tracks the current movegen path. The setup replicates
+//! The expected bestmoves are the verified output of the frozen baseline. The node counts track
+//! the current search tree. The quiesce tactical-movegen optimization (captures + promotions only
+//! at quiescence leaves) lowered the node count, because in-check quiescence nodes also used the
+//! tactical list and skipped the king's evasions. That was a search bug (FAILURE_LEDGER
+//! 2026-12-09); the fix searches every legal evasion in check, which raises the startpos count
+//! from 575,914 to 578,884 without changing the bestmove. The bestmove remains the invariant;
+//! the node count is a secondary guard that tracks the current movegen path. The setup replicates
 //! `cmd_bench` exactly (init_attacks, kpk warm_up, 16 MB TT, fixed SearchLimits
 //! at depth 10) so the node counts are reproducible.
 
@@ -32,13 +29,14 @@ const DEPTH: i32 = 10;
 /// (fen, expected bestmove uci, expected nodes) for a fast subset of the bench positions.
 /// Position indices refer to `BENCH_POSITIONS` in `src/main.rs`.
 const ANCHORS: [(&str, &str, u64); 3] = [
-    // index 0: startpos. Node count reflects the quiesce tactical-movegen path
-    // (captures + promotions at leaves); value-identical to baseline (same bestmove
-    // and bench signature a5705924fdd4b5d1), but a lower node count.
+    // index 0: startpos. Node count 578,884 (2026-12-09). It was 575,914 while quiescence
+    // searched only captures at in-check nodes (FAILURE_LEDGER 2026-12-09 12:14 UTC). The best
+    // move is unchanged: every legal evasion is now searched in check, and the bench signature
+    // a5705924fdd4b5d1 is the same.
     (
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
         "b1c3",
-        575_914,
+        578_884,
     ),
     // index 9: K6k, both kings far apart; the search is trivial (40 nodes).
     ("8/8/8/8/8/8/8/K6k w - - 0 1", "a1b1", 40),

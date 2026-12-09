@@ -1824,3 +1824,32 @@ harness + estimator regression tests" step green on PR #15.
   stay identical on every OS. Verified value-identical: signature `a5705924fdd4b5d1`,
   27,995,922 nodes, exit 0 under a 1 MB ulimit. Committed `bb06c55`; CI re-ran green on
   `24cc1f2` (runs 861 main + 798 anchor-verify, both success).
+
+## 2026-12-09 12:14 UTC — quiescence in check searched only captures (search correctness bug)
+
+- **Symptom (found by audit, reproduced by a new failing test before any fix):** a quiescence node
+  where the side to move is in check, reached as a child of another quiescence node (the children
+  pass no initial move list), built its move list with `generate_legal_tactical`. That list holds
+  only captures and promotions. When any such capture existed, the king's quiet evasions were never
+  searched. Test position `k7/8/8/8/6p1/5n2/8/3Q2K1 w - - 0 1` (Qd1 may take the checking Nf3 only
+  into g4xf3; Kf2/Kh2 escape for free): quiescence scored **-218**; with every legal evasion searched
+  the value is above +300. The engine was misreading a checked side as losing its queen.
+- **Root cause:** the quiescence tactical-movegen optimization (the depth-10 anchor's own comment in
+  `tests/depth10_bestmove_anchor.rs` says it "intentionally changes the quiesce node count") was
+  applied to in-check nodes too. Its "value-identical" claim held only for positions that are not in
+  check.
+- **Fix (`src/search.rs`, `quiesce_core`):** when in check, the candidate list is the full legal list
+  (`generate_legal`). Off check the tactical path is unchanged. Checks are rare inside quiescence, so
+  the extra cost is negligible (see DESIGN_LOG 2026-12-09).
+- **Evidence:**
+  - Regression test `quiescence_in_check_considers_quiet_evasions`: FAILS on the baseline (-218),
+    PASSES after the fix.
+  - Bench, depth 10, 12 positions: best moves unchanged (signature `a5705924fdd4b5d1` in every run,
+    base and fixed), node count 27,995,922 -> 28,293,211. The fixed count equals the value recorded
+    in the ENGINE-9 anchor history (AGENTS_LOG 2026-12-08, FAILURE_LEDGER/DESIGN_LOG entries), so the
+    fix restores the tree the anchor documented before the tactical-movegen change.
+  - Negative-control reasoning: the change only alters nodes where the side to move is in check
+    inside quiescence; the bench signature (best moves) is the same, so no bench bestmove changed.
+- **Not a bug, documented for clarity:** `quit`/EOF arriving while a `go` search is running stops
+  it immediately (`info nodes 1`, a 1-node bestmove). This is an explicit stop, not a search fault.
+  Verified: with a delay before `quit`, `go depth 5` completes (10,262 nodes, depth 5).
