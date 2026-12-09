@@ -1,0 +1,106 @@
+//! Depth-10 bestmove anchor (regression guard for the search + evaluation).
+//!
+//! The hosted `anchor-verify` workflow checks the full bench signature
+//! (`a5705924fdd4b5d1`) over all 12 positions, but that runs as a separate
+//! workflow. This test pins the depth-10 bestmove (and node count) for a fast
+//! subset of the same fixed bench positions inside `cargo test`, so any change
+//! to the search or evaluation that alters a depth-10 bestmove fails the ordinary
+//! test suite, not just the special anchor workflow.
+//!
+//! The expected values are the verified, value-identical output of the frozen
+//! baseline `c10379d`. The king_safety gating + sphere_mask changes are
+//! value-identical, so the depth-10 bestmoves are unchanged. The quiesce
+//! tactical-movegen optimization (captures + promotions only at quiescence
+//! leaves, instead of the full legal move list) is also value-identical — the
+//! bench signature (`a5705924fdd4b5d1`) and depth-14 scores match the baseline
+//! exactly — but it intentionally changes the quiesce node count (fewer moves
+//! generated at leaves), so the startpos node count is lower than the historical
+//! baseline record. The bestmove remains the invariant; the node count is a
+//! secondary guard that tracks the current movegen path. The setup replicates
+//! `cmd_bench` exactly (init_attacks, kpk warm_up, 16 MB TT, fixed SearchLimits
+//! at depth 10) so the node counts are reproducible.
+
+use flawless::history::Histories;
+use flawless::position::Position;
+use flawless::search::{SearchLimits, Searcher};
+use flawless::tt::TranspositionTable;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+
+const DEPTH: i32 = 10;
+
+/// (fen, expected bestmove uci, expected nodes) for a fast subset of the bench positions.
+/// Position indices refer to `BENCH_POSITIONS` in `src/main.rs`.
+const ANCHORS: [(&str, &str, u64); 3] = [
+    // index 0: startpos. Node count reflects the quiesce tactical-movegen path
+    // (captures + promotions at leaves); value-identical to baseline (same bestmove
+    // and bench signature a5705924fdd4b5d1), but a lower node count.
+    (
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "b1c3",
+        575_914,
+    ),
+    // index 9: K6k, both kings far apart; the search is trivial (40 nodes).
+    ("8/8/8/8/8/8/8/K6k w - - 0 1", "a1b1", 40),
+    // index 10: 6k1/8/6K1/8/8/8/8/1Q6; Qb8 is immediate mate, found at depth 1 (67 nodes).
+    ("6k1/8/6K1/8/8/8/8/1Q6 w - - 0 1", "b1b8", 67),
+];
+
+fn search_depth(fen: &str) -> (String, u64, i32) {
+    flawless::attack::init_attacks();
+    flawless::kpk::warm_up();
+    let mut pos = Position::from_fen(fen).expect("valid fen");
+    let stop = Arc::new(AtomicBool::new(false));
+    let limits = Arc::new(Mutex::new(SearchLimits {
+        max_depth: DEPTH,
+        max_nodes: u64::MAX,
+        soft_ms: u64::MAX,
+        hard_ms: u64::MAX,
+        bank_ms: 0,
+        infinite: false,
+        ponder: false,
+        fixed_time: false,
+        clock_origin: None,
+        rebase_nodes_on_hit: false,
+    }));
+    let mut tt = TranspositionTable::new(16);
+    let result = Searcher::new(&mut tt, &stop, limits, &mut Histories::new()).search_root(
+        &mut pos,
+        None,
+        1,
+        &mut |_| {},
+    );
+    (result.best_move.to_uci(), result.nodes, result.depth)
+}
+
+#[test]
+fn depth10_bestmoves_match_the_verified_anchor() {
+    for (fen, expected_move, expected_nodes) in ANCHORS {
+        let (bm, nodes, depth) = search_depth(fen);
+        assert_eq!(
+            bm, expected_move,
+            "depth-10 bestmove changed for {fen}: got {bm}, expected {expected_move}"
+        );
+        assert_eq!(
+            nodes, expected_nodes,
+            "depth-10 node count changed for {fen}: got {nodes}, expected {expected_nodes} \
+             (a node-count change with the same bestmove still indicates a search/eval change)"
+        );
+        assert!(
+            depth >= 1,
+            "search did not reach depth 1 for {fen} (depth {depth})"
+        );
+    }
+}
+
+/// The two trivial anchors must reach the full requested depth (10) for the
+/// king-only position, proving the search is not short-circuiting.
+#[test]
+fn king_only_position_reaches_full_depth() {
+    let fen = "8/8/8/8/8/8/8/K6k w - - 0 1";
+    let (_bm, _nodes, depth) = search_depth(fen);
+    assert_eq!(
+        depth, DEPTH,
+        "king-only position must search to depth {DEPTH}"
+    );
+}

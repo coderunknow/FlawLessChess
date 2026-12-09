@@ -539,42 +539,101 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         }
     }
 
-    // mobility
+    // mobility + space (fused). Each piece's attack set is generated ONCE and reused for both
+    // the mobility count and the space-weight sum. The sliding attack generation
+    // (bishop/rook/queen) is the dominant cost of the evaluation, and the previous code generated
+    // these sets twice (once in the mobility block, once in the space block). The arithmetic
+    // performed on each attack set is identical and accumulated in the same order, so the result
+    // is value-identical to the two-block form. Pawns and the king contribute to space only
+    // (mobility counts pieces, not pawns/kings); their attack sets are generated only when the
+    // space term is active, so disabling space leaves the mobility path byte-for-byte unchanged.
     let own_occ = pos.occ[color];
     let occ = pos.occ_all;
+    let space_on = (ablate & crate::ablation::SPACE) == 0;
     let mut mob_mg = 0i32;
     let mut mob_eg = 0i32;
-    let mut mobility_piece = |_sq: Square, att: u64, per: i32, baseline: i32| {
-        let n = popcount(att & !own_occ) as i32 - baseline;
-        mob_mg += n * per;
-        mob_eg += n * per;
+    let mut space_mg = 0i32;
+    let mut space_eg = 0i32;
+    let mut add_space = |att: u64| {
+        if !space_on {
+            return;
+        }
+        let mut a = att;
+        while a != 0 {
+            let asq = lsb(a);
+            a &= a - 1;
+            let w = if is_white {
+                SPACE_WEIGHT[asq as usize]
+            } else {
+                SPACE_WEIGHT[(asq ^ 56) as usize]
+            };
+            space_mg += w;
+            space_eg += w / 2;
+        }
     };
+    // Pawns: space only.
+    if space_on {
+        let mut p = pos.pieces[base + PAWN];
+        while p != 0 {
+            let sq = lsb(p);
+            add_space(attack::pawn_attacks_lookup(color, sq));
+            p &= p - 1;
+        }
+    }
+    // Knights: mobility (per=4, baseline=4) + space.
     let mut knights = pos.pieces[base + KNIGHT];
     while knights != 0 {
         let sq = lsb(knights);
         knights &= knights - 1;
-        mobility_piece(sq, attack::KNIGHT_ATTACKS[sq as usize], 4, 4);
+        let att = attack::KNIGHT_ATTACKS[sq as usize];
+        let n = popcount(att & !own_occ) as i32 - 4;
+        mob_mg += n * 4;
+        mob_eg += n * 4;
+        add_space(att);
     }
+    // Bishops: mobility (per=3, baseline=3) + space.
     let mut bishops_b = pos.pieces[base + BISHOP];
     while bishops_b != 0 {
         let sq = lsb(bishops_b);
         bishops_b &= bishops_b - 1;
-        mobility_piece(sq, attack::bishop_attacks(sq, occ), 3, 3);
+        let att = attack::bishop_attacks(sq, occ);
+        let n = popcount(att & !own_occ) as i32 - 3;
+        mob_mg += n * 3;
+        mob_eg += n * 3;
+        add_space(att);
     }
+    // Rooks: mobility (per=2, baseline=5) + space.
     let mut rooks_b = pos.pieces[base + ROOK];
     while rooks_b != 0 {
         let sq = lsb(rooks_b);
         rooks_b &= rooks_b - 1;
-        mobility_piece(sq, attack::rook_attacks(sq, occ), 2, 5);
+        let att = attack::rook_attacks(sq, occ);
+        let n = popcount(att & !own_occ) as i32 - 5;
+        mob_mg += n * 2;
+        mob_eg += n * 2;
+        add_space(att);
     }
+    // Queens: mobility (per=1, baseline=9) + space.
     let mut queens_b = pos.pieces[base + QUEEN];
     while queens_b != 0 {
         let sq = lsb(queens_b);
         queens_b &= queens_b - 1;
-        mobility_piece(sq, attack::queen_attacks(sq, occ), 1, 9);
+        let att = attack::queen_attacks(sq, occ);
+        let n = popcount(att & !own_occ) as i32 - 9;
+        mob_mg += n;
+        mob_eg += n;
+        add_space(att);
+    }
+    // King: space only.
+    if space_on && king_found {
+        add_space(attack::KING_ATTACKS[king_sq as usize]);
     }
     out.mobility = mob_mg;
     add_term(&mut out, T_MOBILITY, mob_mg, mob_eg);
+    out.space = space_mg;
+    if space_on {
+        add_term(&mut out, T_SPACE, space_mg, space_eg);
+    }
 
     // pawn structure
     let pawns = pos.pieces[base + PAWN];
@@ -680,65 +739,11 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
     out.rook_file = rfile_mg;
     add_term(&mut out, T_ROOK_FILE, rfile_mg, rfile_eg);
 
-    // space: reward control of important squares, especially in the centre.
-    // Squares are mirrored for black so the score is colour-symmetric.
-    // Space matters more in the middlegame (full weight) than the endgame (half weight).
-    if (ablate & crate::ablation::SPACE) == 0 {
-        let mut space_mg = 0i32;
-        let mut space_eg = 0i32;
-        let mut add_space = |att: u64| {
-            let mut a = att;
-            while a != 0 {
-                let asq = lsb(a);
-                a &= a - 1;
-                let w = if is_white {
-                    SPACE_WEIGHT[asq as usize]
-                } else {
-                    SPACE_WEIGHT[(asq ^ 56) as usize]
-                };
-                space_mg += w;
-                space_eg += w / 2;
-            }
-        };
-        // Pawns
-        let mut p = pos.pieces[base + PAWN];
-        while p != 0 {
-            add_space(attack::pawn_attacks_lookup(color, lsb(p)));
-            p &= p - 1;
-        }
-        // Knights
-        let mut n = pos.pieces[base + KNIGHT];
-        while n != 0 {
-            add_space(attack::KNIGHT_ATTACKS[lsb(n) as usize]);
-            n &= n - 1;
-        }
-        // Bishops
-        let mut b = pos.pieces[base + BISHOP];
-        while b != 0 {
-            add_space(attack::bishop_attacks(lsb(b), occ));
-            b &= b - 1;
-        }
-        // Rooks
-        let mut r = pos.pieces[base + ROOK];
-        while r != 0 {
-            add_space(attack::rook_attacks(lsb(r), occ));
-            r &= r - 1;
-        }
-        // Queens
-        let mut q = pos.pieces[base + QUEEN];
-        while q != 0 {
-            add_space(attack::queen_attacks(lsb(q), occ));
-            q &= q - 1;
-        }
-        // King
-        // A king on a1 has square index 0; gate on a found-flag, never on the square value
-        // (the old `king_sq != 0` sentinel silently dropped the king's space on a1).
-        if king_found {
-            add_space(attack::KING_ATTACKS[king_sq as usize]);
-        }
-        out.space = space_mg;
-        add_term(&mut out, T_SPACE, space_mg, space_eg);
-    }
+    // The space term (reward for controlling important squares, colour-mirrored, full weight in
+    // the middlegame and half in the endgame) is now computed together with mobility in the fused
+    // block above: each piece's attack set is generated once and feeds both terms. That fusion is
+    // value-identical to the previous separate space block (same per-square weights, same
+    // accumulation order) while eliminating a duplicate set of sliding-attack generations.
 
     // outpost: minor pieces standing on a protected square in the opponent's camp that no enemy
     // pawn can attack. Knights benefit most; bishops get a smaller bonus.
@@ -849,11 +854,16 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         add_term(&mut out, T_BISHOP_PAIR, 22, 44);
     }
 
-    // king safety (midgame only, castled-side kings)
+    // king safety (midgame only, castled-side kings). The shield score is computed only when
+    // the `king_safety` module is active: its value reaches the total (and the breakdown) solely
+    // through `add_term` below, and the `ColorEval::king_safety` field it is stored in is never
+    // read anywhere. When the module is off (the default) the slider-attack lookups below are
+    // pure waste on the hot evaluation path, so the whole computation is gated on the module.
+    // The result is byte-identical to the always-on computation whenever the module is on.
     let kf = file_of(king_sq) as i32;
     let kr = rank_of(king_sq) as i32;
     let home_rank = if is_white { kr <= 2 } else { kr >= 5 };
-    if home_rank {
+    if home_rank && crate::ablation::module_active(crate::ablation::KING_SAFETY) {
         let mut kscore = 0i32;
         let shield_rank = if is_white { kr + 1 } else { kr - 1 };
         if (0..8).contains(&shield_rank) {
@@ -909,9 +919,7 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         }
         kscore -= units * units / 14 + units * 2;
         out.king_safety = kscore;
-        if crate::ablation::module_active(crate::ablation::KING_SAFETY) {
-            add_term(&mut out, T_KING_SAFETY, kscore, kscore / 4);
-        }
+        add_term(&mut out, T_KING_SAFETY, kscore, kscore / 4);
     }
 
     // king danger (module `king_danger`; ROADMAP follow-up to the documented
@@ -1302,6 +1310,93 @@ mod tests {
             assert_eq!(b.king_danger, t[T_KING_DANGER].0, "king_danger {fen}");
             assert_eq!(b.king_attack, t[T_KING_ATTACK].0, "king_attack {fen}");
         }
+    }
+
+    /// Regression for the king-safety hot-path gating: the shield score (slider-attack
+    /// lookups) is computed only when the `king_safety` module is active, because its value
+    /// reaches the total solely through `add_term` and the `ColorEval::king_safety` field is
+    /// never read. When the module is off (the default) the term must be exactly zero and the
+    /// total must equal the sum of the active terms; when it is on the term must be present
+    /// and the total must reflect it. This pins that the gate neither drops the term when it is
+    /// enabled nor adds it (or its cost) when it is disabled.
+    #[test]
+    fn king_safety_term_is_gated_on_its_module() {
+        // A white king on g1 with a black queen pressing the king's zone: the shield score is
+        // negative (measured -11 cp with the module on), so the term is clearly non-zero.
+        let fen = "6k1/8/8/8/8/8/6q1/6K1 w - - 0 1";
+        let pos = Position::from_fen(fen).expect("fen");
+
+        // Default (module off): the term is absent and the field is zero.
+        let off_b = breakdown_with(&pos, &WEIGHTS_DEFAULT);
+        let off_t = term_vector(&pos);
+        assert_eq!(
+            off_t[T_KING_SAFETY],
+            (0, 0),
+            "king_safety must be off by default"
+        );
+        assert_eq!(
+            off_b.king_safety, 0,
+            "breakdown king_safety must be 0 when off"
+        );
+
+        // Module on: the term is present, matches the breakdown field, and changes the total.
+        let _guard =
+            crate::ablation::ModuleTestGuard::enable(crate::ablation::term_bit("king_safety"));
+        let on_b = breakdown_with(&pos, &WEIGHTS_DEFAULT);
+        let on_t = term_vector(&pos);
+        assert_eq!(
+            on_b.king_safety, on_t[T_KING_SAFETY].0,
+            "king_safety mg term must match the breakdown field when on"
+        );
+        assert_ne!(
+            on_t[T_KING_SAFETY],
+            (0, 0),
+            "the king_safety term must be non-zero for this thin-shield position"
+        );
+        assert_ne!(
+            on_b.total, off_b.total,
+            "enabling king_safety must change the total (term is wired, not dead)"
+        );
+        // Note: `ModuleTestGuard::enable(bits)` *replaces* the module mask, so enabling only
+        // `king_safety` also disables the default-on `king_attack` term — the total delta is not a
+        // clean king_safety-only delta, and `term_vector` is a white-minus-black difference (so a
+        // taper assertion on the difference is invalid). The valid invariants are above.
+        // The identity still holds with the module on: the total is the tapered sum of terms.
+        let mg: i32 = on_t.iter().map(|t| t.0).sum();
+        let eg: i32 = on_t.iter().map(|t| t.1).sum();
+        assert_eq!(on_b.mg, mg, "mg identity with king_safety on");
+        assert_eq!(on_b.eg, eg, "eg identity with king_safety on");
+    }
+
+    /// The king-safety shield is computed only for a castled-side king on its home rank
+    /// (the gate is `home_rank && module_active`). With the module ON but the king NOT on
+    /// the home rank (an uncastled/exposed king), the term must still be exactly zero: the
+    /// shield lookups are skipped, so no shield score is manufactured for a king that has no
+    /// home-rank pawn shelter to evaluate. Pins the `home_rank` half of the gate independently
+    /// of the module half.
+    #[test]
+    fn king_safety_is_zero_for_an_uncastled_king_even_when_module_on() {
+        // Both kings off their home ranks and not adjacent: white king e4 (rank index 3, home is
+        // <= 2) and black king a5 (rank index 4, home is >= 5). With the module ON the shield
+        // lookups are still skipped for both (the gate is home_rank AND module_active), so the
+        // white-minus-black king_safety term must be exactly zero: no home-rank pawn shelter to
+        // score for either exposed king.
+        let fen = "8/8/8/k7/4K3/8/8/8 w - - 0 1";
+        let pos = Position::from_fen(fen).expect("fen");
+
+        let _guard =
+            crate::ablation::ModuleTestGuard::enable(crate::ablation::term_bit("king_safety"));
+        let b = breakdown_with(&pos, &WEIGHTS_DEFAULT);
+        let t = term_vector(&pos);
+        assert_eq!(
+            t[T_KING_SAFETY],
+            (0, 0),
+            "king_safety must be zero for a king off the home rank even with the module on"
+        );
+        assert_eq!(
+            b.king_safety, 0,
+            "breakdown king_safety must be 0 for an uncastled king"
+        );
     }
 
     /// Under the Texel weights each term's raw contribution is scaled by exactly its own weight

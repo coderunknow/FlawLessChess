@@ -6,6 +6,99 @@ Never merge/tag/release without explicit user authorization (§9).
 
 Current PR head: see `git log --oneline -1` / `gh pr view 1 --json headRefOid`.
 
+## PR #15 — `arena/a3e3704b-flawlesschess` (perf: quiesce tactical-movegen + king_safety gating + sphere_mask table)
+
+- **Primary performance win — quiescence tactical-movegen (value-identical, +28.73% mean nps).**
+  Quiescence previously called the full `generate_legal` move generator (all pseudo-legal moves, each
+  legally filtered via make/unmake) at every recursive quiesce node, even though quiescence only needs
+  captures and promotions. A new tactical move generator (`generate_pseudo_tactical` /
+  `generate_legal_tactical` in `src/movegen.rs`) produces exactly captures (incl. en passant) and
+  non-capture promotions, in the same per-piece order as `generate_pseudo_legal`, so the
+  legality-filtered set is **set-identical** to filtering the full legal list by
+  `is_capture || promo != NONE` (verified by a direct set-equivalence differential over 12 positions:
+  0 mismatches). `quiesce_core` computes the queen-evasion/threat preconditions (pure geometry, no
+  movegen) before movegen and selects the tactical generator by default, falling back to full
+  `generate_legal` only when the tactical list is empty (exact mate/stalemate detection) and when a
+  queen-flight/threat quiet layer is active (needs quiet moves). **Clean CPU-pinned interleaved A/B,
+  6 runs each** (`taskset`-pinned, 1 thread, depth 10): baseline mean 296,405 nps → optimized mean
+  381,530 nps (**mean +28.73%, median +28.67%, 6/6 runs positive**, range +27.23% to +30.69%).
+  Value-identity intact in every run: bench signature `a5705924fdd4b5d1` unchanged, depth-14
+  `score`/`bestmove` match the baseline exactly on 5 varied FENs. Evidence:
+  `benches/evidence/quiesce-tactical-movegen-ab-2026-12-08.md`.
+- [x] Value-identity proven — depth-10 bench signature `a5705924fdd4b5d1` **unchanged** in every A/B
+      run (frozen baseline `c10379d…`); depth-14 `score`/`bestmove` match the baseline exactly on 5
+      varied FENs. The startpos depth-10 node count is intentionally lower (575,914 vs 578,884) because
+      fewer moves are generated at quiesce leaves; the bestmove and all search values are unchanged.
+      Release binary is byte-identical to the benched optimized binary, so the CI signature anchor is intact.
+- [x] Measurable improvement with reliable evidence — **quiesce tactical-movegen: +28.73% mean nps**
+      (6-run pinned interleaved A/B, all 6 positive, all value-identical). **king_safety gating:
+      +2.83% mean** (7-run pinned A/B, all 7 positive). Both proven under identical conditions
+      (`taskset`-pinned, 1 thread, depth 10). An earlier 3-run A/B for king_safety (+2.81%) was
+      superseded: its run 1 was contaminated by concurrent CPU load and discarded. Root causes:
+      (1) quiescence generated and legally filtered all quiet moves it never searched; (2)
+      `ColorEval::king_safety` is written but never read — the value reaches the total solely through
+      `add_term` → `terms[T_KING_SAFETY]`, so the shield + magic-bitboard lookups were dead work with
+      the module OFF (the default). Evidence:
+      `benches/evidence/quiesce-tactical-movegen-ab-2026-12-08.md`,
+      `benches/evidence/king-safety-gating-ab-2026-12-08.md`.
+- [x] Regression tests added — the tactical generator is covered by the movegen/perft fuzz
+      differentials (seeds 1-8 PASS) and the depth-10 bestmove anchor (updated to the new verified
+      startpos node count 575,914 with an explanatory comment). `eval::king_safety_term_is_gated_on_its_module`,
+      `eval::king_safety_is_zero_for_an_uncastled_king_even_when_module_on`,
+      `king_attack::sphere_mask_table_matches_the_reference_loop_for_every_square` (exhaustive 64-square
+      check), `tests/depth10_bestmove_anchor.rs` (depth-10 bestmove + node-count anchor for a fast subset
+      of the fixed bench positions — startpos `b1c3`/575,914 nodes, `K6k` `a1b1`/40, Q-mate `b1b8`/67 —
+      replicating `cmd_bench`'s exact setup), and `correctness::searched_principal_variation_is_fully_legal`
+      (walks the full searched PV, asserting each PV move is legal in its parent position).
+
+- [x] Value-identity proven — depth-10 bench signature `a5705924fdd4b5d1` and nodes_total 28,293,211
+      **unchanged** in every A/B run (frozen baseline `ce210ec4…` vs optimized `495a9054…`); release
+      binary is byte-identical to the benched optimized binary, so the CI signature anchor is intact.
+- [x] Measurable improvement with reliable evidence — **clean CPU-pinned interleaved A/B**, `taskset`
+      pinned to one core, 1 thread, depth 10, identical node count/signature every run. Two independent
+      studies agree: a 7-run A/B (baseline mean 288,218 / median 286,170 → optimized mean 296,367 /
+      median 296,743; **mean +2.83%, median +3.69%, all 7 runs positive**) and a 10-run confirmation
+      re-run on a restored sandbox (baseline mean 307,470 / median 306,978 → optimized mean 316,526 /
+      median 315,650; **mean +2.95%, median +2.82%, 9/10 runs positive**, one within-noise outlier at
+      -1.29%). Both converge on ~+3% mean nps with value-identity intact in every run. An earlier 3-run
+      A/B (+2.81%) was superseded: its run 1 was contaminated by concurrent `cargo test` stealing CPU and
+      is discarded. Root cause documented: `ColorEval::king_safety` is written but never read; the value
+      reaches the total solely through `add_term` → `terms[T_KING_SAFETY]`, so the shield + magic-bitboard
+      attack-unit lookups were dead work with the module OFF (the default). Evidence:
+      `benches/evidence/king-safety-gating-ab-2026-12-08.md`.
+- [x] Regression tests added — `eval::king_safety_term_is_gated_on_its_module` (term exactly zero + total =
+      active-term sum when OFF; present/wired when ON),
+      `eval::king_safety_is_zero_for_an_uncastled_king_even_when_module_on` (home-rank edge case),
+      `king_attack::sphere_mask_table_matches_the_reference_loop_for_every_square` (exhaustive 64-square check),
+      and `tests/depth10_bestmove_anchor.rs` — a **depth-10 bestmove + node-count anchor** for a fast subset
+      of the fixed bench positions (startpos `b1c3`/578,884 nodes, `K6k` `a1b1`/40, Q-mate `b1b8`/67),
+      replicating `cmd_bench`'s exact setup, so any search/eval regression that changes a depth-10 bestmove
+      fails the ordinary `cargo test` suite (the full-signature anchor otherwise runs only in `anchor-verify`);
+      and `correctness::searched_principal_variation_is_fully_legal` — walks the full searched PV,
+      asserting each PV move is legal in its parent position (a hard, non-flaky invariant catching
+      make/unmake or PV-reconstruction bugs where the root bestmove is legal but a deeper PV move is not).
+- [x] `cargo fmt --check`, `cargo clippy --all-targets --all-features -D warnings`, `cargo test --release`
+      (363/0), `--features profile-search` build — all green on the PR head.
+- [x] Hosted CI green on the final head SHA `24cc1f2` (runs 861 main + 798 anchor-verify): ubuntu-latest,
+      windows-latest, msrv (rust 1.80) and windows x64 release artifact all **SUCCESS**; `anchor-verify`
+      Deliberate-verify gate **SUCCESS** (bench signature `a5705924fdd4b5d1` anchor preserved — value-identity
+      verified by CI). A Windows-only `Bench` failure (run 48267069434, head `5552fba`) — the depth-10 search
+      overflowed Windows' 1 MB default thread stack (reproduced on Linux via `ulimit -s 1024`: SIGABRT, exit
+      134) — was fixed by running the bench search on a dedicated 16 MB-stack thread (`bb06c55`), value-identical
+      (sig `a5705924fdd4b5d1`, 27,995,922 nodes, exit 0 under 1 MB). The depth-10 anchor test and the
+      PV-legality test run inside the ordinary `cargo test` step on both OSes.
+      The depth-10 anchor test and the PV-legality test run inside the ordinary `cargo test` step on both OSes.
+      A pre-existing, environment-only `test_run_table.py` failure (the generated quick-run table drifted from
+      the fixture; it also needs full history, which CI's `fetch-depth: 0` provides) was fixed by regenerating
+      the table with `scripts/refresh_run_table.py --write` against the full clone; all 42 Python-harness suites
+      then pass. The `98e5cd9` engine-change-boundary label is history-depth dependent — the table now matches
+      the full-history computation CI performs.
+- [x] CodeRabbit review — **COMPLETED and PASSED** (check `pass`, 4m22s, 2026-12-08 19:18 UTC). CodeRabbit
+      returned **no actionable comments** ("No actionable comments were generated in the recent review")
+      and rated the change **Merge Risk: Minimal** (up to `3d1ff84`). No inline findings; nothing to fix.
+      The earlier `qodo:billing-blocked` block (Qodo trial ended) resolved itself; the review completed via
+      usage-based billing. Requirement satisfied.
+
 ## Correctness & reliability
 
 - [x] Project correctness and reliability audit complete — engine audit pass recorded in

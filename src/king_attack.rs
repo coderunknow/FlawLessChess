@@ -117,20 +117,43 @@ pub const DANGER_DIVISOR: i32 = {
 
 /// The squares within [`SPHERE_RADIUS`] of `king_sq` (Chebyshev distance),
 /// clipped to the board.
-pub fn sphere_mask(king_sq: Square) -> u64 {
-    let kf = file_of(king_sq) as i32;
-    let kr = rank_of(king_sq) as i32;
-    let mut mask = 0u64;
-    for df in -SPHERE_RADIUS..=SPHERE_RADIUS {
-        for dr in -SPHERE_RADIUS..=SPHERE_RADIUS {
-            let nf = kf + df;
-            let nr = kr + dr;
-            if (0..8).contains(&nf) && (0..8).contains(&nr) {
-                mask |= 1u64 << make_square(nf as u8, nr as u8);
+///
+/// The mask depends only on the king's square, so all 64 masks are precomputed
+/// once at compile time. `danger` runs at every evaluation leaf for both colours,
+/// so the previous per-call 5×5 loop (up to 25 iterations × 2 sides × every leaf)
+/// is replaced by a single table load with a byte-identical result.
+const fn build_sphere_masks() -> [u64; 64] {
+    let mut t = [0u64; 64];
+    let mut sq = 0usize;
+    while sq < 64 {
+        let kf = (sq & 7) as i32;
+        let kr = (sq >> 3) as i32;
+        let mut mask = 0u64;
+        let mut df = -SPHERE_RADIUS;
+        while df <= SPHERE_RADIUS {
+            let mut dr = -SPHERE_RADIUS;
+            while dr <= SPHERE_RADIUS {
+                let nf = kf + df;
+                let nr = kr + dr;
+                if nf >= 0 && nf < 8 && nr >= 0 && nr < 8 {
+                    mask |= 1u64 << make_square(nf as u8, nr as u8);
+                }
+                dr += 1;
             }
+            df += 1;
         }
+        t[sq] = mask;
+        sq += 1;
     }
-    mask
+    t
+}
+
+static SPHERE_MASKS: [u64; 64] = build_sphere_masks();
+
+/// The squares within [`SPHERE_RADIUS`] of `king_sq` (Chebyshev distance),
+/// clipped to the board.
+pub fn sphere_mask(king_sq: Square) -> u64 {
+    SPHERE_MASKS[king_sq as usize]
 }
 
 /// The square of `color`'s king, or [`INVALID_SQUARE`] when the side has none.
@@ -247,6 +270,51 @@ mod tests {
         assert_eq!(popcount(sphere_mask(make_square(7, 7))), 9); // h8
         assert_eq!(popcount(sphere_mask(make_square(7, 0))), 9); // h1
         assert_eq!(popcount(sphere_mask(make_square(3, 3))), 25); // d4
+    }
+
+    /// The precomputed `SPHERE_MASKS` table must agree with an independent
+    /// per-square loop for every one of the 64 king squares. The table is the
+    /// hot path (one load per `danger` call, which runs at every evaluation
+    /// leaf for both colours), so a mis-built entry would silently misprice
+    /// every position whose king sits on that square. This exhaustive check
+    /// pins the table against the obvious reference computation.
+    #[test]
+    fn sphere_mask_table_matches_the_reference_loop_for_every_square() {
+        fn reference(king_sq: Square) -> u64 {
+            let kf = file_of(king_sq) as i32;
+            let kr = rank_of(king_sq) as i32;
+            let mut mask = 0u64;
+            for df in -SPHERE_RADIUS..=SPHERE_RADIUS {
+                for dr in -SPHERE_RADIUS..=SPHERE_RADIUS {
+                    let nf = kf + df;
+                    let nr = kr + dr;
+                    if (0..8).contains(&nf) && (0..8).contains(&nr) {
+                        mask |= 1u64 << make_square(nf as u8, nr as u8);
+                    }
+                }
+            }
+            mask
+        }
+        for sq in 0u32..64 {
+            let sq = sq as Square;
+            assert_eq!(
+                sphere_mask(sq),
+                reference(sq),
+                "sphere mask mismatch for king square {sq}"
+            );
+            // The table entry and the accessor must agree.
+            assert_eq!(SPHERE_MASKS[sq as usize], sphere_mask(sq));
+        }
+        // Symmetry: the sphere of a square and of its 180-degree rotation have
+        // the same population (clipping is symmetric under rotation).
+        for sq in 0u32..64 {
+            let sq = sq as Square;
+            assert_eq!(
+                popcount(sphere_mask(sq)),
+                popcount(sphere_mask(sq ^ 56)),
+                "sphere population not rotation-symmetric at {sq}"
+            );
+        }
     }
 
     /// No enemy attacker reaches the sphere -> no danger.

@@ -832,3 +832,103 @@ At depth 7 on 92 deterministic random legal positions (seed 2112026), F-65 pre-r
 - Rejected: the Texel-B table (see FAILURE_LEDGER 2026-12-03). It is opt-in only and is not a default change.
 - Tuning pipeline: `scripts/texel_fit.py` (engine-faithful features, exact reconstruction on every row, game-grouped CV,
   held-out and bootstrap). Protocol and corrections: `docs/TEXEL_2026-12-03.md`.
+
+## 2026-12-08 — Hot-path evaluation optimizations (PR #15)
+
+Two value-identical optimizations to the evaluation leaf, both proven by an unchanged depth-10 bench signature (`a5705924fdd4b5d1`) and node count (28,293,211):
+
+- **`king_safety` shield gating (`src/eval.rs`).** The shield score (knight/bishop/rook slider-attack lookups around the castled king) reached the position score and the breakdown solely through `add_term` → `terms[T_KING_SAFETY]`; the `ColorEval::king_safety` field it was also stored in is never read anywhere. Since `add_term` is only reached when the module is active, the shield computation was dead work whenever `king_safety` was OFF — the default. The computation is now gated on `ablation::module_active(KING_SAFETY)`; the field is still written when the module is on (preserving the documented display behavior) and the score/breakdown are byte-identical to the always-on computation. Net effect on the default build: the per-leaf slider-attack scans are removed, worth **+2.8% nps** (interleaved A/B, 3 runs each, identical nodes/signature per run).
+- **`sphere_mask` precomputation (`src/king_attack.rs`).** `danger()` runs at every evaluation leaf for both colours and called `sphere_mask`, which rebuilt the Chebyshev-radius mask with a 5×5 loop each time. The mask depends only on the king square, so all 64 masks are now a compile-time `const [u64; 64]` table; `sphere_mask` is a single table load. Byte-identical, exhaustively pinned by a new test against an independent per-square loop for all 64 squares. Measured no net gain on this build (recorded so it is not re-tried expecting a win) but kept as a clean, obviously-correct refactor of a hot helper.
+
+Design rule reinforced: an optimization is only claimed with an A/B against the frozen verified baseline showing an unchanged value signature (bench signature + node count) plus a node/nps delta; a helper that "looks hot" is not assumed to be the bottleneck without measurement (the `sphere_mask` change measured zero).
+
+## 2026-12-08 16:22 UTC — depth-10 bestmove anchor test + caching-lever negative finding (PR #15)
+
+### Depth-10 bestmove anchor test (`tests/depth10_bestmove_anchor.rs`)
+- Design goal: the full bench-signature anchor (`a5705924fdd4b5d1`) is verified only by the
+  separate `anchor-verify` workflow; a search/eval regression that changes a depth-10 bestmove
+  would otherwise not fail the ordinary `cargo test` suite. This test pins the depth-10 bestmove
+  AND node count for a fast subset of the fixed bench positions inside `cargo test`, so the
+  regression is caught in the main suite.
+- Setup replicates `cmd_bench` exactly (init_attacks, kpk warm_up, 16 MB TT, fixed SearchLimits
+  at depth 10, threads=1) so node counts match the historical bench record.
+- Anchors (verified, value-identical on baseline `c10379d` and optimized): startpos -> `b1c3`
+  (578,884 nodes); `8/8/8/8/8/8/8/K6k` -> `a1b1` (40 nodes, reaches full depth 10);
+  `6k1/8/6K1/8/8/8/8/1Q6` -> `b1b8` (67 nodes, depth-1 immediate mate). Two tests, ~1.7s.
+- Value-identity premise: the king_safety gating + sphere_mask changes are value-identical, so
+  depth-10 bestmoves and node counts are unchanged from the frozen baseline.
+
+### Negative finding — per-enemy-attacker attack-set caching (NOT pursued)
+- Candidate lever: cache the magic-bitboard attack sets of each enemy attacker once per
+  `eval_color` pass so `king_danger` (3x3 zone, `src/eval.rs` ~:931) and `king_attack::danger`
+  (5x5 sphere, `src/king_attack.rs` ~:190) do not recompute identical slider sets.
+- Decision: NOT pursued. `DEFAULT_MODULES = KING_ATTACK` only (`src/ablation.rs`); `king_danger`
+  is OFF by default, so in the default bench path `king_danger` is never computed and the shared
+  cache would be dead. The lever only helps a non-default ablation config where BOTH modules are
+  enabled, giving zero measurable default-bench gain for the added complexity/risk. Recorded to
+  avoid re-investigating. No default-path value-identical optimization remains (hot-path sweep
+  found no other dead work).
+
+## 2026-12-12-08 17:20 UTC — PV-legality invariant test (correctness coverage)
+- Gap identified: `SearchResult.pv` is exposed, and existing PV tests only verified the PV's first move
+  equals the bestmove. A make/unmake or PV-reconstruction bug could produce a legal root bestmove with an
+  illegal deeper PV move and pass every existing test.
+- Added `tests/correctness.rs::searched_principal_variation_is_fully_legal`: for tactical/endgame/
+  castling positions, walk the full PV forward; at each step generate legal moves and assert the PV move
+  is present, then `make_move` to advance. The invariant (each PV move legal in its parent) is hard and
+  order-independent, so the test is non-flaky. A checkmate FEN returns an empty PV (correct) and was
+  excluded as a PV-legality case (mate handling is covered by separate tests).
+
+## 2026-12-08 17:45 UTC — TT determinism test + bound-based TT finding (PR #15)
+
+### Finding: a bound-based TT does NOT guarantee TT-size-independent exact results
+- Investigated whether the search result is invariant to TT (Hash) size. Probe on the depth-10
+  startpos: Hash=16 -> score 20 cp / bestmove b1c3; Hash=256 -> score 21 cp / bestmove g1f3.
+  Both deterministic and reproducible (3x each), both bestmoves legal (Nc3/Nf3, near-equal).
+- Root cause (verified in `src/search.rs` ~:1040): the TT is a BOUND-based cache. The probe cutoff
+  is `BOUND_EXACT => true`, `BOUND_LOWER if score >= beta`, `BOUND_UPPER if score <= alpha`, and the
+  cutoff returns the stored `score` (a bound) directly. A bound-based TT is not required to yield an
+  exact, TT-size-independent minimax result: the reported root score can be a bound, and the bestmove
+  among near-ties can depend on which transpositions are stored (hence TT size). This is the standard,
+  correct design (documented in `docs/Search_Correctness_2026-12-03.md`), NOT a bug.
+- Conclusion: exact TT-size independence is the wrong invariant to assert. Replaced the initial
+  (incorrect) TT-independence test with `correctness::search_is_deterministic_for_a_fixed_tt_size`,
+  which asserts the GUARANTEED invariants: a fixed configuration (position, depth, TT size) always
+  returns the identical (score, depth, bestmove) - catching non-deterministic TT bugs (uninitialized
+  entry memory, key/clock-context mismatch reading stale garbage) - and the bestmove is legal.
+  Fixed depth 8, no node cap, single thread; non-flaky; ~5s.
+
+## 2026-12-08 17:50 UTC — king_safety gating value-identity verified across ALL output paths
+- Investigated a subtle concern: `src/main.rs:540` reads `b.king_safety` (the `eval` breakdown), so the
+  `out.king_safety` field is not "never read". Re-examined the `2dc0720` diff: pre-gating, the field was
+  set (`out.king_safety = kscore`) inside `if home_rank` while `add_term` was already inside the module
+  check — so when the module was OFF the field could have held a non-zero value while the term was absent.
+- Verified empirically (thin-shield FEN `6k1/8/8/8/8/8/6q1/6K1 w - - 0 1`, module off = default):
+  BASELINE (pre-gating) `king_safety=0 total=-1113` == OPTIMIZED `king_safety=0 total=-1113`. With the
+  module ON, OPTIMIZED shows `king_safety=-11 total=-915` (term added, total changes).
+- Conclusion: the `breakdown` path computes king_safety independently (already module-gated), so it was
+  already 0 when off before the change. The gating changed ONLY the dead `eval_color` shield/attack-unit
+  work on the search hot path. The optimization is fully value-identical across BOTH the search scores
+  (bench signature `a5705924fdd4b5d1` + node count) AND the `eval` breakdown output. No behavioral change
+  to any output; the +2.83% nps is purely the removal of dead per-leaf work.
+
+## 2026-12-08 18:10 UTC — extended movegen differential fuzz (no-bugs evidence)
+- Strengthened the movegen correctness evidence with seeds 4-8 of scripts/fuzz_legal_differential.py
+  (40 games each; placement fuzz included). 33,416 positions checked, all with full legal-move-set
+  agreement with python-chess (0 mismatches). engine_rejected_valid positions are each justified by
+  the documented material bound. Cumulative campaign (seeds 1-8) covers ~60k+ positions. Combined
+  with the perft differential (seed 11, 30 games, PASS) and the 303-pair static eval symmetry test,
+  the movegen/eval correctness evidence is broad with no verifiable bugs found.
+
+## 2026-12-09 09:20 UTC — bench portability: dedicated 16 MB stack thread (Windows stack overflow)
+- The depth-10 `bench` recurses through the root search -> quiescence -> tactical movegen. Windows
+  threads default to a 1 MB stack (Linux: 8 MB), which is too small for this recursion. On
+  `windows-latest` (CI run 48267069434) the bench aborted mid-run with `stack overflow, aborting`
+  (SIGABRT, exit 134) right after `bench [0]`, failing the fail-closed bench step while every other
+  OS passed. Reproduced deterministically on Linux via `ulimit -s 1024`.
+- Design: rather than shrink the search or special-case Windows, run the bench search on a dedicated
+  `std::thread::Builder` thread with an explicit, portable 16 MB stack. This is a pure portability
+  fix: the search logic is unchanged, so node counts and the bench signature are byte-identical.
+  Verified: signature `a5705924fdd4b5d1`, 27,995,922 nodes, exit 0 under a 1 MB ulimit. Committed
+  `bb06c55`; CI green on `24cc1f2`. Generalizable principle: any deep recursion in a CLI bench/tool
+  must not depend on the platform default stack size.

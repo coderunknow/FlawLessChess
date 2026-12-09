@@ -165,64 +165,79 @@ fn cmd_bench() {
     // overlay available. Initializing before the loop preserves the exact node counts of
     // every historical bench record.
     flawless::kpk::warm_up();
-    let t = Instant::now();
-    let mut total_nodes = 0u64;
-    let mut signature: u64 = 0xcbf29ce484222325;
-    let mut fnv = |bytes: &[u8]| {
-        for &b in bytes {
-            signature ^= b as u64;
-            signature = signature.wrapping_mul(0x100000001b3);
-        }
-    };
+    // The depth-10 root search recurses through the quiescence search, which itself
+    // recurses through tactical movegen. Windows defaults to a 1 MB thread stack, which
+    // is too small for this recursion: the bench aborted with a stack overflow on
+    // windows-latest (hosted run 48267069434) while the 8 MB Linux default passed. Run
+    // the bench on a dedicated thread with an explicit, portable 16 MB stack so node
+    // counts and the signature stay identical on every OS.
+    let (dt, total_nodes, signature) = std::thread::Builder::new()
+        .name("bench".into())
+        .stack_size(16 * 1024 * 1024)
+        .spawn(move || {
+            let t = Instant::now();
+            let mut total_nodes = 0u64;
+            let mut signature: u64 = 0xcbf29ce484222325;
+            let mut fnv = |bytes: &[u8]| {
+                for &b in bytes {
+                    signature ^= b as u64;
+                    signature = signature.wrapping_mul(0x100000001b3);
+                }
+            };
 
-    for (i, fen) in positions.iter().enumerate() {
-        let mut pos = Position::from_fen(fen).unwrap_or_else(|e| {
-            flawless::err_line!("bench FEN {i} invalid: {e}");
-            std::process::exit(1);
-        });
-        let stop = Arc::new(AtomicBool::new(false));
-        let limits = Arc::new(Mutex::new(SearchLimits {
-            max_depth: DEPTH,
-            max_nodes: u64::MAX,
-            soft_ms: u64::MAX,
-            hard_ms: u64::MAX,
-            bank_ms: 0,
-            infinite: false,
-            ponder: false,
-            fixed_time: false,
-            clock_origin: None,
-            rebase_nodes_on_hit: false,
-        }));
-        let mut tt = TranspositionTable::new(16);
-        let result = Searcher::new(
-            &mut tt,
-            &stop,
-            limits,
-            &mut flawless::history::Histories::new(),
-        )
-        .search_root(&mut pos, None, 1, &mut |_| {});
-        total_nodes += result.nodes;
-        let bm = result.best_move.to_uci();
-        fnv(fen.as_bytes());
-        fnv(b"|");
-        fnv(&DEPTH.to_le_bytes());
-        fnv(bm.as_bytes());
-        fnv(b"\n");
-        flawless::out_line!(
-            "bench [{i:2}]: depth {} score {:6} nodes {} pv {}",
-            result.depth,
-            result.score_cp,
-            result.nodes,
-            result
-                .pv
-                .iter()
-                .map(|m| m.to_uci())
-                .collect::<Vec<_>>()
-                .join(" ")
-        );
-    }
+            for (i, fen) in positions.iter().enumerate() {
+                let mut pos = Position::from_fen(fen).unwrap_or_else(|e| {
+                    flawless::err_line!("bench FEN {i} invalid: {e}");
+                    std::process::exit(1);
+                });
+                let stop = Arc::new(AtomicBool::new(false));
+                let limits = Arc::new(Mutex::new(SearchLimits {
+                    max_depth: DEPTH,
+                    max_nodes: u64::MAX,
+                    soft_ms: u64::MAX,
+                    hard_ms: u64::MAX,
+                    bank_ms: 0,
+                    infinite: false,
+                    ponder: false,
+                    fixed_time: false,
+                    clock_origin: None,
+                    rebase_nodes_on_hit: false,
+                }));
+                let mut tt = TranspositionTable::new(16);
+                let result = Searcher::new(
+                    &mut tt,
+                    &stop,
+                    limits,
+                    &mut flawless::history::Histories::new(),
+                )
+                .search_root(&mut pos, None, 1, &mut |_| {});
+                total_nodes += result.nodes;
+                let bm = result.best_move.to_uci();
+                fnv(fen.as_bytes());
+                fnv(b"|");
+                fnv(&DEPTH.to_le_bytes());
+                fnv(bm.as_bytes());
+                fnv(b"\n");
+                flawless::out_line!(
+                    "bench [{i:2}]: depth {} score {:6} nodes {} pv {}",
+                    result.depth,
+                    result.score_cp,
+                    result.nodes,
+                    result
+                        .pv
+                        .iter()
+                        .map(|m| m.to_uci())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                );
+            }
 
-    let dt = t.elapsed().as_secs_f64();
+            let dt = t.elapsed().as_secs_f64();
+            (dt, total_nodes, signature)
+        })
+        .expect("failed to spawn bench thread")
+        .join()
+        .expect("bench thread panicked");
     flawless::out_line!("bench signature: {signature:016x}");
     flawless::out_line!(
         "bench: {} positions at depth {} — {} nodes in {:.2}s ({} nps)",

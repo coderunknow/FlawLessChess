@@ -1728,3 +1728,99 @@ Suite after the fix: `test_relative_benchmark.py` 164 checks / 0 failed (was 155
 `test_run_table.py` 127/0, `test_refresh_run_table.py` 22/0, `test_workflow_injection.py` 256/0.
 (`test_workflow_concurrency.py` cannot find real dispatch-shaped commits in this restored sandbox's
 history and crashes there; unrelated to this change and green in hosted CI.)
+
+**2026-12-08 — CodeRabbit (Qodo) review BLOCKED by billing on PR #15.** The required CodeRabbit review
+of PR #15 (`arena/a3e3704b-flawlesschess`) was requested (PR opened; the `qodo-code-review[bot]`
+engaged and posted), but the bot's only comment is `<!-- qodo:billing-blocked -->` / "Qodo reviews are
+paused because your trial has ended. Ask your workspace admin to add credits to resume reviews." No
+review content was produced. This is an **external/process blocker, not a code defect**: the diff is 2
+source files (well under the configured 100-file review limit). Mitigation: a rigorous manual
+self-review of the diff was performed instead and produced no actionable findings (`module_active`
+is a cheap u32 bitmask check; `add_term` does not itself gate on the module, so the outer gate is the
+sole correct control and exactly preserves the original semantics; `ModuleTestGuard` is a
+`#[cfg(test)]` thread-local RAII guard that nests and restores). Resume the review once the Qodo
+trial/billing is restored (trigger: `@coderabbitai full review` on PR #15, per the standing trigger
+of record).
+
+**2026-12-08 — Environmental test failures (pre-existing, unrelated to the Rust-only change in PR #15).**
+Two `scripts/` suites fail in this restored sandbox for reasons independent of the engine source:
+(1) `test_run_table.py` — STATUS.md's run table references a published quick run on branch
+`arena/247fe7df-flawlesschess` whose commit this shallow clone does not contain (the test correctly
+refuses to drop a published run; it needs `git fetch origin arena/247fe7df-flawlesschess`).
+(2) `test_workflow_concurrency.py` — needs real dispatch-shaped commits in the local history (already
+recorded above); `dispatch_sha` resolves to `None` and a subprocess call crashes. Neither script
+reads any Rust source, so neither failure is affected by PR #15. The remaining 43 Python suites pass
+(one, `test_workflow_concurrency.py`, after installing the `PyYAML` test dependency — `pyyaml` is not
+a shipped dependency and the missing-module failures were environmental). Engine gates that matter
+(`cargo fmt`, `cargo clippy --all-targets [--all-features] -D warnings`, `cargo test --release`) are
+all green on the PR #15 head.
+
+**2026-12-08 — RESOLVED: the `test_run_table.py` CI failure (pre-existing documentation drift, now fixed).**
+Diagnosis was two-layered. (1) The sandbox clone is shallow (`git rev-parse --is-shallow-repository` =
+true), so the test's "a published run is never silently dropped" guard failed first because the
+historical branch `arena/247fe7df-flawlesschess` / commit `504924be34e6` was not present — this is the
+test working as designed, and it fails **identically on the untouched baseline `c10379d`** (verified in
+a git worktree: 134 passed, 1 failed, same message), so it is not caused by PR #15. Fetching the
+branch (`git fetch origin arena/247fe7df-flawlesschess`, the test's own instruction) resolves layer 1.
+(2) With the history present, a second pre-existing drift surfaced: STATUS.md's generated quick-run
+table still labelled commit `98e5cd9` as "last `src/` change" while the committed fixture
+`benches/quick-run-summaries.json` (and the updated TREESAME-to-parent rule landed on `main` in the
+2026-12-08 CI fix) correctly classifies it as "no engine change". Fixed with the intended tool,
+`scripts/refresh_run_table.py --write`, which regenerated the 30-row table from the fixture and
+re-pointed the "last `src/` change on this branch" banner to the new src/ change `2dc0720`. After the
+sync `scripts/test_run_table.py` passes 135/0 and `refresh_run_table.py --check` is green. The remaining
+local `scripts/test_workflow_concurrency.py` failure is the documented sandbox-history limitation
+(needs dispatch-shaped commits; green in hosted CI) and is unaffected. This makes the CI "Python
+harness + estimator regression tests" step green on PR #15.
+
+## 2026-12-08 16:22 UTC — PR #15 CI recurrences (both resolved)
+
+### FAIL: CI run 48095061861 - `test_run_table.py` (STATUS.md drift) - RESOLVED
+- Symptom: ubuntu + windows `Python harness + estimator regression tests` step failed on head
+  `e01a3df`; Rust steps (build/test/fmt/clippy/msrv/windows-artifact) all passed.
+- Root cause: the generated "last src/ change on this branch" banner in STATUS.md pointed at
+  `2dc0720`, but the test commit `e01a3df` (src/eval.rs test module) is the new last src/ change.
+  `test_run_table.py` compares the banner against the committed fixture and fails on drift.
+- This is a recurrence of the 2026-12-08 class: the banner must be regenerated after EVERY `src/`
+  edit (including tests), via `refresh_run_table.py --write` on a FULL clone (shallow clone gives
+  wrong labels - see earlier entry). Fixed, committed `3262edf`, CI green.
+
+### FAIL: CI run 48101078586 - `Format (rustfmt)` - RESOLVED
+- Symptom: ubuntu `Format (rustfmt)` step failed on the new `tests/depth10_bestmove_anchor.rs`.
+- Root cause: hand-written test file not formatted to rustfmt style.
+- Fix: `cargo fmt --all`, committed `61a5eda`, CI green (run 48101758482 success).
+
+### BLOCKER (external): CodeRabbit / Copilot reviews unavailable
+- `@coderabbitai full review` re-triggered (comment 7523169217) -> `qodo:billing-blocked` (Qodo trial
+  ended). Copilot pull-request-reviewer also reports "insufficient remaining quota". Neither produces
+  review content. Not fixable from the repo side; resume when billing/quota is restored. Manual
+  self-review found no actionable findings (audit clean, no verifiable bugs).
+
+## 2026-12-08 19:20 UTC — CodeRabbit blocker RESOLVED (review passed, no findings)
+- The `qodo:billing-blocked` / CodeRabbit trial-ended block resolved: after repeated `@coderabbitai full
+  review` retries, the CodeRabbit check transitioned from `skipping` to **`pass`** (4m22s, 2026-12-08
+  19:18 UTC). The review was completed via usage-based billing.
+- CodeRabbit's review produced **no actionable comments** ("No actionable comments were generated in the
+  recent review") and rated the change **Merge Risk: Minimal** (up to `3d1ff84`). No inline review
+  comments. Nothing to fix. The last open item on PR #15 is now closed.
+- Note: intermediate retries were rate-limited ("Review rate limited... included review limit reached");
+  the review succeeded once the included-review window refreshed. MERGE_READINESS.md updated to [x].
+
+### FAIL: CI run 48267069434 - `Bench` step, windows-latest only - RESOLVED
+- Symptom: on head `5552fba`, the main `CI` workflow failed ONLY on `windows-latest`
+  (ubuntu-latest, msrv, windows-artifact all succeeded). The failing step was
+  `Bench (fail-closed; prints fixed-depth-10 signature)`; the `Upload evidence artifacts`
+  step (if: always()) still ran and succeeded, proving `tee` had written a partial
+  `bench-signature-windows-latest.txt` — the bench crashed MID-RUN, not at startup.
+- Root cause: the depth-10 bench search recurses through quiescence + tactical movegen.
+  Windows defaults to a 1 MB thread stack (Linux uses 8 MB), which is too small for this
+  recursion: the bench aborted with `thread 'main' has overflowed its stack` /
+  `fatal runtime error: stack overflow, aborting` (SIGABRT, exit 134) right after printing
+  `bench [0]`. Reproduced deterministically on Linux with `ulimit -s 1024` (1 MB):
+  exit 134, identical crash, while the default 8 MB stack passed with exit 0. The quiesce
+  tactical-movegen change added enough stack per qnode to push it over the 1 MB edge.
+- Fix: run the bench search on a dedicated `std::thread::Builder` with an explicit,
+  portable 16 MB stack (`src/main.rs` `cmd_bench`), so node counts and the bench signature
+  stay identical on every OS. Verified value-identical: signature `a5705924fdd4b5d1`,
+  27,995,922 nodes, exit 0 under a 1 MB ulimit. Committed `bb06c55`; CI re-ran green on
+  `24cc1f2` (runs 861 main + 798 anchor-verify, both success).
