@@ -7,6 +7,7 @@
 use crate::attack;
 use crate::position::Position;
 use crate::types::*;
+use std::sync::LazyLock;
 
 #[inline]
 fn push_pawn_moves(moves: &mut MoveList, _us: usize, from: Square, to: Square, promotion: bool) {
@@ -186,6 +187,26 @@ const E8: Square = 60;
 
 /// Squares strictly between two squares on one rank, file or diagonal (0 when not aligned).
 fn between_mask(a: Square, b: Square) -> u64 {
+    // Precomputed 64x64 table (32 KiB static): `pinned_pieces` calls this once per
+    // generated node for every enemy slider on line with the king, so the scalar
+    // walk (up to six iterations with carry flags) was measurable per-node cost.
+    // The table is built once, lazily, by the same scalar walk below, so the
+    // mapping is byte-identical to the historical function.
+    static BETWEEN: LazyLock<Vec<u64>> = LazyLock::new(|| {
+        let mut table = vec![0u64; 64 * 64];
+        for a in 0..64u16 {
+            for b in 0..64u16 {
+                table[(a as usize) * 64 + b as usize] =
+                    between_mask_scalar(a as Square, b as Square);
+            }
+        }
+        table
+    });
+    BETWEEN[(a as usize) * 64 + b as usize]
+}
+
+/// The scalar between-walk the table is built from (see `between_mask`).
+fn between_mask_scalar(a: Square, b: Square) -> u64 {
     let (af, ar) = ((a & 7) as i32, (a >> 3) as i32);
     let (bf, br) = ((b & 7) as i32, (b >> 3) as i32);
     let (df, dr) = ((bf - af).signum(), (br - ar).signum());
@@ -621,6 +642,22 @@ mod legal_fast_path_tests {
         assert_eq!(between_mask(0, 56), 0x0001_0101_0101_0100); // a1..a8 interior
         assert_eq!(between_mask(0, 9), 0); // a1 b2 adjacent diagonal: nothing between
         assert_eq!(between_mask(0, 10), 0); // a1 to c2 is not a line
+    }
+
+    /// The precomputed table must equal the scalar walk for every ordered pair of
+    /// squares — exhaustive over 64x64, so the fast lookup cannot drift from the
+    /// historical function it replaced.
+    #[test]
+    fn between_table_matches_scalar_exhaustively() {
+        for a in 0..64u16 {
+            for b in 0..64u16 {
+                assert_eq!(
+                    between_mask(a as Square, b as Square),
+                    between_mask_scalar(a as Square, b as Square),
+                    "table mismatch at ({a},{b})"
+                );
+            }
+        }
     }
 
     /// Reference tactical set: every pseudo-tactical move, filtered by make/unmake. This is the
