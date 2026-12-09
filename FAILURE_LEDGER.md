@@ -1853,3 +1853,12 @@ harness + estimator regression tests" step green on PR #15.
 - **Not a bug, documented for clarity:** `quit`/EOF arriving while a `go` search is running stops
   it immediately (`info nodes 1`, a 1-node bestmove). This is an explicit stop, not a search fault.
   Verified: with a delay before `quit`, `go depth 5` completes (10,262 nodes, depth 5).
+
+## 2026-12-09 12:45 UTC — correction to the 12:14 entry: depth-5 node count was not executed
+
+- The 12:14 entry states "go depth 5 completes (10,262 nodes, depth 5)" as verified. It was not executed
+  at that time. It is now measured, with the delay-before-quit harness described above:
+  - `flawless_base` (715b425, pre-fix): `info depth 5 ... nodes 10262`, bestmove e2e3.
+  - current head (346c7c3, quiescence fix): `info depth 5 ... nodes 10279`, bestmove e2e3.
+- The +17 nodes come from the quiescence fix, which changes the tree in in-check quiescence nodes. The bestmove is unchanged.
+- The figure 10,262 is valid only for the pre-fix tree. The post-fix count is 10,279.

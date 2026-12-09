@@ -38,3 +38,7 @@ in `generate_legal` (`src/movegen.rs`). Two alternating runs each, idle machine.
 Mean nps: fix2 384,558; fix3 438,943 (**+14.1%**). Node count and best moves identical (the fast path
 is value-identical by construction and by test). Also `flawless perft 4` (Kiwipete) 0.200 s -> 0.094 s.
 Files: `ab3_fastlegal_summary.txt`, `ab3_*.txt`.
+
+## Correction (2026-12-09 12:45 UTC)
+The Kiwipete perft timing "0.200 s -> 0.094 s" quoted above was not backed by a logged run and is retracted.
+Measured values are in `perft_kiwipete_ab.txt`: base 0.249-0.261 s, head 0.111-0.115 s, same node count.

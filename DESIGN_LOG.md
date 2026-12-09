@@ -996,3 +996,9 @@ unchanged (signature identical in every run).
     389,057-380,058, range of this build 438,522-439,363. Wall time for the 12-position depth-10 bench: 64.4-64.5 s vs 72.7-74.4 s.
 - Not done: pin-aware generation for the quiescence-only tactical list, and the has_legal shortcut
   (previously measured as no gain). Next lever: avoid `generate_pseudo_legal` allocation of the full list in quiescence.
+
+## 2026-12-09 12:45 UTC — correction: perft timing claim (supersedes "0.200 s -> 0.094 s")
+
+- The timing "perft 4 Kiwipete 0.200 s -> 0.094 s" in commit 6b4919e and in the 12:37 entry was not backed by a logged measurement. It is retracted.
+- Measured on the same sandbox (benches/ab-2026-12-09/perft_kiwipete_ab.txt): base 715b425 0.249-0.261 s; head 346c7c3 0.111-0.115 s; identical 4,085,603 nodes.
+- This is a ~2.3x perft speedup from the movegen fast path. Perft does not exercise search, so the search fix has no effect on this number.
