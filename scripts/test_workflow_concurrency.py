@@ -774,48 +774,8 @@ def test_dispatch_gate_refuses_a_recovery_that_cannot_complete_the_set() -> None
           == missing, "coverage rule still names both shards for a dispatch that omits them")
 
 
-def test_cancel_marker_builder_preserves_the_live_dispatch() -> None:
-    """The drainer marker must be derived, not typed, and must keep the request.
-
-    When the retained heavy queue is full (100 pending) GitHub rejects new
-    arrivals and the run fails with zero jobs -- "Queue is full for concurrency
-    group 'flawlesschess-heavy-benchmark-queue'". That is what stopped the
-    campaign at 2026-12-02 00:06Z with 86 pending heavy runs, essentially none
-    of them able to measure anything. Draining it by hand (72 entries typed one
-    at a time) is how the marker drifted out of date in the first place, so the
-    list is now derived from the live queue by one stated rule.
-
-    The dangerous direction is cancelling the live request, so it is pinned
-    with fixtures rather than trusted: a synthetic queue must keep exactly the
-    newest dispatch-shaped rating-run, keep every in_progress run, and refuse
-    to classify a run whose head commit is not available locally.
-    """
-    import sys as _sys
-
-    _sys.path.insert(0, str(ROOT / "scripts"))
-    import build_cancel_marker as bcm
-
-    # Classify against real commits in this repository: a dispatch push, a
-    # docs-only push, and an unresolvable sha.
-    log = subprocess.run(["git", "log", "--format=%H %s", "-n", "400"],
-                         cwd=ROOT, capture_output=True, text=True).stdout
-    dispatch_sha = docs_sha = None
-    for line in log.splitlines():
-        sha, _, subject = line.partition(" ")
-        files = bcm.top_files(sha)
-        if not files:
-            continue
-        if bcm.DISPATCH_MARKER in files and dispatch_sha is None:
-            dispatch_sha = sha
-        if all(not f.startswith(("src/", "Cargo", "tests/")) for f in files) and docs_sha is None \
-                and bcm.DISPATCH_MARKER not in files:
-            docs_sha = sha
-        if dispatch_sha and docs_sha:
-            break
-    check(dispatch_sha is not None, "found a real dispatch-shaped commit to test against")
-    check(docs_sha is not None, "found a real non-dispatch commit to test against")
-    check(bcm.is_dispatch(dispatch_sha) is True, "a dispatch.json push is classified as a dispatch")
-    check(bcm.is_dispatch(docs_sha) is False, "a non-dispatch push is not classified as a dispatch")
+def _test_fixture_remainder(bcm, dispatch_sha: str, docs_sha: str) -> None:
+    """Unresolvable-commit and plan checks; runs with the fixture repo as cwd."""
 
     # An unresolvable commit is an ERROR, never a silent sweep-up.
     raised = False
@@ -849,6 +809,67 @@ def test_cancel_marker_builder_preserves_the_live_dispatch() -> None:
     cancel_rev, keep_rev = bcm.plan(list(reversed(queue)))
     check({r["id"] for r in keep_rev} == kept_ids,
           "the keep-set is independent of the order the queue is listed in")
+
+
+def test_cancel_marker_builder_preserves_the_live_dispatch() -> None:
+    """The drainer marker must be derived, not typed, and must keep the request.
+
+    When the retained heavy queue is full (100 pending) GitHub rejects new
+    arrivals and the run fails with zero jobs -- "Queue is full for concurrency
+    group 'flawlesschess-heavy-benchmark-queue'". That is what stopped the
+    campaign at 2026-12-02 00:06Z with 86 pending heavy runs, essentially none
+    of them able to measure anything. Draining it by hand (72 entries typed one
+    at a time) is how the marker drifted out of date in the first place, so the
+    list is now derived from the live queue by one stated rule.
+
+    The dangerous direction is cancelling the live request, so it is pinned
+    with fixtures rather than trusted: a synthetic queue must keep exactly the
+    newest dispatch-shaped rating-run, keep every in_progress run, and refuse
+    to classify a run whose head commit is not available locally.
+    """
+    import sys as _sys
+
+    _sys.path.insert(0, str(ROOT / "scripts"))
+    import build_cancel_marker as bcm
+
+    # Classify against commits in a throwaway repository built here. Searching
+    # the checkout's history was not hermetic: shallow clones and squashed
+    # histories contain no benches/dispatch.json push, so the lookup returned
+    # None and the test crashed with a TypeError instead of reporting why.
+    import tempfile
+
+    def git(*args: str) -> str:
+        out = subprocess.run(["git", *args], cwd=fixture, capture_output=True, text=True,
+                             check=True, env={**os.environ, "GIT_AUTHOR_NAME": "t",
+                                              "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                                              "GIT_COMMITTER_EMAIL": "t@t"})
+        return out.stdout.strip()
+
+    prior_cwd = os.getcwd()
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture = pathlib.Path(tmp)
+        git("init", "-q")
+        (fixture / "README.md").write_text("base\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "base")
+        (fixture / "docs").mkdir()
+        (fixture / "docs" / "note.md").write_text("docs\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "docs only")
+        docs_sha = git("rev-parse", "HEAD")
+        (fixture / "benches").mkdir()
+        (fixture / "benches" / "dispatch.json").write_text("{}\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "dispatch")
+        dispatch_sha = git("rev-parse", "HEAD")
+        # top_files() runs git from the current directory, so point it at the fixture.
+        os.chdir(fixture)
+        try:
+            check(bcm.is_dispatch(dispatch_sha) is True, "a dispatch.json push is classified as a dispatch")
+            check(bcm.is_dispatch(docs_sha) is False, "a non-dispatch push is not classified as a dispatch")
+            _test_fixture_remainder(bcm, dispatch_sha, docs_sha)
+        finally:
+            os.chdir(prior_cwd)
 
 
 def test_top_commit_gates_key_on_the_checked_out_commit() -> None:
