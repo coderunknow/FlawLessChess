@@ -1805,3 +1805,22 @@ harness + estimator regression tests" step green on PR #15.
   comments. Nothing to fix. The last open item on PR #15 is now closed.
 - Note: intermediate retries were rate-limited ("Review rate limited... included review limit reached");
   the review succeeded once the included-review window refreshed. MERGE_READINESS.md updated to [x].
+
+### FAIL: CI run 48267069434 - `Bench` step, windows-latest only - RESOLVED
+- Symptom: on head `5552fba`, the main `CI` workflow failed ONLY on `windows-latest`
+  (ubuntu-latest, msrv, windows-artifact all succeeded). The failing step was
+  `Bench (fail-closed; prints fixed-depth-10 signature)`; the `Upload evidence artifacts`
+  step (if: always()) still ran and succeeded, proving `tee` had written a partial
+  `bench-signature-windows-latest.txt` — the bench crashed MID-RUN, not at startup.
+- Root cause: the depth-10 bench search recurses through quiescence + tactical movegen.
+  Windows defaults to a 1 MB thread stack (Linux uses 8 MB), which is too small for this
+  recursion: the bench aborted with `thread 'main' has overflowed its stack` /
+  `fatal runtime error: stack overflow, aborting` (SIGABRT, exit 134) right after printing
+  `bench [0]`. Reproduced deterministically on Linux with `ulimit -s 1024` (1 MB):
+  exit 134, identical crash, while the default 8 MB stack passed with exit 0. The quiesce
+  tactical-movegen change added enough stack per qnode to push it over the 1 MB edge.
+- Fix: run the bench search on a dedicated `std::thread::Builder` with an explicit,
+  portable 16 MB stack (`src/main.rs` `cmd_bench`), so node counts and the bench signature
+  stay identical on every OS. Verified value-identical: signature `a5705924fdd4b5d1`,
+  27,995,922 nodes, exit 0 under a 1 MB ulimit. Committed `bb06c55`; CI re-ran green on
+  `24cc1f2` (runs 861 main + 798 anchor-verify, both success).

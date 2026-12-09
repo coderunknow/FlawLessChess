@@ -2856,3 +2856,14 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
 - Hosted CI on the continuation head `1b00256` (run `48242573945`): **success** - all four jobs green
   (ubuntu-latest, msrv rust 1.80, windows-latest, windows x64 release artifact); anchor-verify
   `48242573877` also success. PR #15 remains OPEN and MERGEABLE with all checks passing.
+
+## 2026-12-09 09:20 UTC — Windows-only CI failure diagnosed and fixed (bench stack overflow)
+- CI run 48267069434 on head `5552fba` failed ONLY on `windows-latest`, at the `Bench` step. The
+  `Upload evidence artifacts` (if: always()) step still succeeded, proving the bench crashed mid-run
+  (partial bench-signature file written). Diagnosed by reproducing on Linux with `ulimit -s 1024`
+  (1 MB, the Windows default): `fatal runtime error: stack overflow, aborting`, exit 134, right after
+  `bench [0]`. Root cause: depth-10 search + quiescence recursion exceeds Windows' 1 MB thread stack.
+- Fix (commit `bb06c55`): `cmd_bench` runs the search on a dedicated thread with an explicit 16 MB
+  stack. Value-identical (sig `a5705924fdd4b5d1`, 27,995,922 nodes, exit 0 under 1 MB ulimit).
+  STATUS.md regenerated (`24cc1f2`). CI re-ran GREEN on `24cc1f2`: run 861 (main) + run 798
+  (anchor-verify) both success, all jobs green on both OSes. PR #15 head is now `24cc1f2`.

@@ -919,3 +919,16 @@ Design rule reinforced: an optimization is only claimed with an A/B against the 
   the documented material bound. Cumulative campaign (seeds 1-8) covers ~60k+ positions. Combined
   with the perft differential (seed 11, 30 games, PASS) and the 303-pair static eval symmetry test,
   the movegen/eval correctness evidence is broad with no verifiable bugs found.
+
+## 2026-12-09 09:20 UTC — bench portability: dedicated 16 MB stack thread (Windows stack overflow)
+- The depth-10 `bench` recurses through the root search -> quiescence -> tactical movegen. Windows
+  threads default to a 1 MB stack (Linux: 8 MB), which is too small for this recursion. On
+  `windows-latest` (CI run 48267069434) the bench aborted mid-run with `stack overflow, aborting`
+  (SIGABRT, exit 134) right after `bench [0]`, failing the fail-closed bench step while every other
+  OS passed. Reproduced deterministically on Linux via `ulimit -s 1024`.
+- Design: rather than shrink the search or special-case Windows, run the bench search on a dedicated
+  `std::thread::Builder` thread with an explicit, portable 16 MB stack. This is a pure portability
+  fix: the search logic is unchanged, so node counts and the bench signature are byte-identical.
+  Verified: signature `a5705924fdd4b5d1`, 27,995,922 nodes, exit 0 under a 1 MB ulimit. Committed
+  `bb06c55`; CI green on `24cc1f2`. Generalizable principle: any deep recursion in a CLI bench/tool
+  must not depend on the platform default stack size.

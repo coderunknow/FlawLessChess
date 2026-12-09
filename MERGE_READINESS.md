@@ -79,9 +79,14 @@ Current PR head: see `git log --oneline -1` / `gh pr view 1 --json headRefOid`.
       make/unmake or PV-reconstruction bugs where the root bestmove is legal but a deeper PV move is not).
 - [x] `cargo fmt --check`, `cargo clippy --all-targets --all-features -D warnings`, `cargo test --release`
       (363/0), `--features profile-search` build — all green on the PR head.
-- [x] Hosted CI green on the final head SHA `8f20dd8` (run 48109268781): ubuntu-latest, windows-latest,
-      msrv (rust 1.80) and windows x64 release artifact all **SUCCESS**; `anchor-verify` Deliberate-verify
-      gate **SUCCESS** (bench signature `a5705924fdd4b5d1` anchor preserved — value-identity verified by CI).
+- [x] Hosted CI green on the final head SHA `24cc1f2` (runs 861 main + 798 anchor-verify): ubuntu-latest,
+      windows-latest, msrv (rust 1.80) and windows x64 release artifact all **SUCCESS**; `anchor-verify`
+      Deliberate-verify gate **SUCCESS** (bench signature `a5705924fdd4b5d1` anchor preserved — value-identity
+      verified by CI). A Windows-only `Bench` failure (run 48267069434, head `5552fba`) — the depth-10 search
+      overflowed Windows' 1 MB default thread stack (reproduced on Linux via `ulimit -s 1024`: SIGABRT, exit
+      134) — was fixed by running the bench search on a dedicated 16 MB-stack thread (`bb06c55`), value-identical
+      (sig `a5705924fdd4b5d1`, 27,995,922 nodes, exit 0 under 1 MB). The depth-10 anchor test and the
+      PV-legality test run inside the ordinary `cargo test` step on both OSes.
       The depth-10 anchor test and the PV-legality test run inside the ordinary `cargo test` step on both OSes.
       A pre-existing, environment-only `test_run_table.py` failure (the generated quick-run table drifted from
       the fixture; it also needs full history, which CI's `fetch-depth: 0` provides) was fixed by regenerating
