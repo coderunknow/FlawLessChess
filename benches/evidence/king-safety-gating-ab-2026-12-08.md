@@ -47,9 +47,42 @@ PR #15 (`arena/a3e3704b-flawlesschess`), source change `2dc0720`:
 - Optimized: mean 296,367 nps, median 296,743, range 290,619-302,998.
 - **Mean gain +2.83%, median gain +3.69%. All 7 runs positive.**
 
+## 10-run confirmation (re-run on restored sandbox, 2026-12-09)
+
+The sandbox was restored (toolchain + baseline rebuilt from `c10379d`). A larger
+10-run, CPU-pinned, interleaved A/B was run under identical conditions to
+corroborate and strengthen the 7-run result. Same method, same bench config
+(`bench depth=10 positions=12 threads=1 hash_mb=16`), value-identity re-verified.
+
+| run | baseline nps | optimized nps | gain |
+|----:|-------------:|--------------:|-----:|
+| 1 | 301,898 | 322,756 | +6.91% |
+| 2 | 315,820 | 333,247 | +5.52% |
+| 3 | 319,430 | 322,700 | +1.02% |
+| 4 | 301,498 | 319,119 | +5.84% |
+| 5 | 311,108 | 307,108 | -1.29% |
+| 6 | 301,062 | 308,089 | +2.33% |
+| 7 | 300,473 | 317,292 | +5.60% |
+| 8 | 309,456 | 311,953 | +0.81% |
+| 9 | 306,771 | 314,008 | +2.36% |
+| 10 | 307,186 | 308,991 | +0.59% |
+
+- Baseline: mean 307,470 nps, median 306,978, range 300,473-319,430.
+- Optimized: mean 316,526 nps, median 315,650, range 307,108-333,247.
+- **Mean gain +2.95%, median gain +2.82%. 9/10 runs positive.**
+- Value-identity: signature `a5705924fdd4b5d1` and nodes 28,293,211 identical in
+  **all 10 runs** (both arms) - depth-10 bestmoves unchanged.
+- Run 5 (-1.29%) is a single within-noise outlier; the mean/median and the
+  9/10 sign agreement confirm the optimization is reliably faster. The absolute
+  nps levels differ from the 7-run (307k vs 288k baseline) due to a warmer CPU
+  state on the restored sandbox, which is why the interleaved per-run ratio -
+  not the absolute nps - is the metric.
+
 ## Conclusion
 The optimization is value-identical (identical node count and bench signature in
-every run) and measurably faster: +2.83% mean nps (median +3.69%), with every
-individual run positive. The earlier unpinned 3-run A/B (run 1 showed the
+every run) and measurably faster. The two independent pinned A/B studies agree:
+7-run +2.83% mean / +3.69% median (7/7 positive), and 10-run +2.95% mean /
++2.82% median (9/10 positive). The earlier unpinned 3-run A/B (run 1 showed the
 optimized arm marginally slower) was contaminated by concurrent CPU load from a
-test build; the pinned, load-free 7-run A/B above is the reliable measurement.
+test build; the pinned, load-free 7-run and 10-run A/B above are the reliable
+measurements, and both converge on roughly +3% mean nps.

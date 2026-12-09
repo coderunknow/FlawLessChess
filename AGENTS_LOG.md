@@ -2804,3 +2804,26 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   breakdown), sphere_mask const-table cleanup, 5 new/strengthened tests, ~60k+ movegen differential fuzz
   positions, reproducible A/B against the frozen baseline, CI/CD green, CodeRabbit review completed and
   passed. No remaining blockers.
+
+## 2026-12-09 05:16+ UTC — POST-GATE CONTINUATION (gate is a hard minimum, not a stop)
+- User correction: the 05:00 UTC gate is a hard minimum, NOT a stopping point. The 05:00:32 "mission
+  complete" declaration was premature. Work continued past the gate to make the result genuinely,
+  thoroughly complete and merge-ready.
+- Re-audited the full default eval path (`src/eval.rs::eval_color`) for further value-identical dead work:
+  confirmed every module-gated term (space, outpost, king_danger, king_attack) is correctly gated and the
+  king_safety gating fix is the only dead-work removal on the default path. No further value-identical
+  optimization exists; did not fabricate one.
+- Sandbox `/tmp` wiped on restore; rebuilt the frozen baseline `c10379d` via a detached git worktree and
+  rebuilt both arms. Re-verified value-identity of both binaries BEFORE benchmarking: signature
+  `a5705924fdd4b5d1`, nodes 28,293,211 in both.
+- Ran a STRONGER 10-run CPU-pinned (`taskset -c 0`), interleaved A/B under identical bench config to
+  corroborate the 7-run result: **mean +2.95%, median +2.82%, 9/10 runs positive**, with signature
+  `a5705924fdd4b5d1` + nodes 28,293,211 identical in ALL 10 runs (value-identity re-proven). Run 5
+  (-1.29%) is a single within-noise outlier; mean/median and 9/10 sign agreement confirm reliability.
+  Updated `benches/evidence/king-safety-gating-ab-2026-12-08.md` with the 10-run confirmation section; the
+  7-run (+2.83% mean) and 10-run (+2.95% mean) converge on ~+3% mean nps.
+- Cleaned up: removed the baseline worktree; gitignoring the portable Rust toolchain (`rust-portable/`)
+  that the sandbox-restore installed into the repo root (a 144MB toolchain artifact, not repo content) so
+  the tree stays clean.
+- No source changes in this continuation: the substantive head `27cbdd7` and mission-complete docs
+  `47dd6b4` remain the PR #15 head. This continuation strengthens the A/B evidence and workspace hygiene.
