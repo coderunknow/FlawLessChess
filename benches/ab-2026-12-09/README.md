@@ -22,3 +22,19 @@ Files: `ab_clean_base_vs_final.summary.txt` (the table above, machine-written),
 `ab2_*.txt` (raw bench output), `ab_intermediate_*` (an earlier candidate with an extra
 `has_legal_move` change, reverted; same conclusion), `abl_ka.txt` / `abl_all.txt`
 (ablation diagnostics, `FLAWLESS_ABLATE`; they change the search, so they measure cost only).
+
+## Second A/B: fast legal move path (`generate_legal`)
+
+Same config. `fix2` = the in-check fix (previous commit). `fix3` = `fix2` + the non-pinned fast path
+in `generate_legal` (`src/movegen.rs`). Two alternating runs each, idle machine.
+
+| run | build | nps | wall (s) | nodes | bench signature |
+|---|---|---|---|---|---|
+| 1 | fix2 | 380,058 | 74.44 | 28,293,211 | a5705924fdd4b5d1 |
+| 1 | fix3 | 439,363 | 64.40 | 28,293,211 | a5705924fdd4b5d1 |
+| 2 | fix2 | 389,057 | 72.72 | 28,293,211 | a5705924fdd4b5d1 |
+| 2 | fix3 | 438,522 | 64.52 | 28,293,211 | a5705924fdd4b5d1 |
+
+Mean nps: fix2 384,558; fix3 438,943 (**+14.1%**). Node count and best moves identical (the fast path
+is value-identical by construction and by test). Also `flawless perft 4` (Kiwipete) 0.200 s -> 0.094 s.
+Files: `ab3_fastlegal_summary.txt`, `ab3_*.txt`.

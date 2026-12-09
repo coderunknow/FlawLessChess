@@ -970,3 +970,29 @@ prerequisites).
 27,995,922 on the baseline and 28,293,211 with the fix. The value 28,293,211 is the count recorded in
 the ENGINE-9 anchor history (DESIGN_LOG and AGENTS_LOG entries of 2026-12-07 and 2026-12-08). The bestmoves of all 12 bench positions are
 unchanged (signature identical in every run).
+
+## 2026-12-09 12:38 UTC — legal move generation: non-pinned fast path (measured +14.1% nps, value-identical)
+
+- Before: `generate_legal` made and unmade EVERY pseudo-legal move and tested the king with
+  `is_attacked`. That is the dominant cost of every legal-list request in the search and in `perft`'s leaf count.
+- Change (`src/movegen.rs`): when the king is not in check, a move by a non-king piece is legal without
+  being made, unless (a) the piece is pinned (computed once per call by `pinned_pieces`: enemy sliders
+  on lines through the king with exactly one of our pieces between) or (b) it is an en passant
+  capture (which can remove two pawns from a rank). Everything else (king moves, pinned pieces, en
+  passant, all moves while in check, and a missing king) keeps the original make/unmake test.
+- Correctness argument: a non-king piece that is not pinned can only expose the king if it leaves
+  a line between the king and an enemy slider, which is exactly the pin definition; in check the
+  full test always runs.
+- Evidence:
+  - Unit tests `legal_fast_path_tests` (3): the fast set equals the make/unmake reference on 14 tricky
+    positions (pins on files/ranks/diagonals, pinned piece sliding along its pin, ep discovered check,
+    double check, promotions, castling); the pinned mask names exactly the pinned piece; `between_mask`
+    edges. Mutation check: disabling pin detection makes the reference test FAIL; removing the ep guard
+    makes it FAIL.
+  - `perft` depth 4 Kiwipete = 4,085,603 and startpos depth 5 = 4,865,609 (both known values); pos3 d4 = 43,238.
+  - python-chess differential `scripts/diftest.py` (60 games, seed 4242): PASSED, 467 positions, 0 mismatches.
+  - Bench: signature and node count identical to the previous build (28,293,211 nodes, a5705924fdd4b5d1).
+  - Clean A/B, 2 alternating runs each: mean 438,943 vs 384,558 nps (+14.1%); range of the previous build
+    389,057-380,058, range of this build 438,522-439,363. Wall time for the 12-position depth-10 bench: 64.4-64.5 s vs 72.7-74.4 s.
+- Not done: pin-aware generation for the quiescence-only tactical list, and the has_legal shortcut
+  (previously measured as no gain). Next lever: avoid `generate_pseudo_legal` allocation of the full list in quiescence.
