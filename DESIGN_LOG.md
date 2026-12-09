@@ -932,3 +932,73 @@ Design rule reinforced: an optimization is only claimed with an A/B against the 
   Verified: signature `a5705924fdd4b5d1`, 27,995,922 nodes, exit 0 under a 1 MB ulimit. Committed
   `bb06c55`; CI green on `24cc1f2`. Generalizable principle: any deep recursion in a CLI bench/tool
   must not depend on the platform default stack size.
+
+## 2026-12-09 12:18 UTC — quiescence in check: full evasion list; two negative optimization results
+
+**Decision (correctness).** In quiescence, a node in check uses the full legal list (`generate_legal`)
+instead of the tactical list. Reason: FAILURE_LEDGER 2026-12-09 12:14 UTC. The tactical list cannot
+represent a forced evasion, and the stand-pat is disabled in check, so the score is the max over the
+list. Restricting the list to captures scores a checked side as if its only options were captures.
+Cost: only nodes in check inside quiescence generate the full list. Checks are rare there, and the
+bench shows no measurable nps change (see below).
+
+**Negative result 1 — reuse the enemy attack sets for `king_attack` (reverted).** The `king_attack`
+term calls `king_attack::danger(pos, color)`, which regenerates the enemy's slider attack sets that
+mobility already produced. I moved the pressure into the per-side piece loops (one popcount per
+piece), value-identical (bench signature and node count unchanged: 27,995,922). Measured nps:
+384,820 vs baseline 386,120 (single run, noise level). No measurable gain, so it was reverted rather
+than merged as complexity.
+
+**Negative result 2 — `has_legal_move` for the quiet-only terminal check (reverted).** Off check,
+when no tactical move exists, the code generates and filters the full legal list only to decide
+between stalemate and stand-pat. `has_legal_move` answers that by stopping at the first legal move.
+Clean A/B (2 alternating runs, identical bench config), candidate with and without this change:
+nps 390,351 / 388,577 (with) vs 381,809 / 388,525 (baseline, which lacked both changes). Within
+noise, so it was reverted. The stalemate/mate/quiet-only regression tests stay in place.
+
+**Where the time goes (ablation diagnostics, not shipped code).** Bench with `FLAWLESS_ABLATE=king_attack`:
+402,915 nps (26,943,319 nodes), against 386,120 nps with the term on. Ablating all 12 evaluation
+and search terms: 419,752 nps. The evaluator is therefore at most ~9% of per-node time. Eval-only
+micro-optimizations cannot deliver a large speed-up. The large levers are in move generation (every
+pseudo-legal move is made and checked with `is_attacked` in `generate_legal`, and the search repeats
+legality in several places) and in the search loop itself. A pin-aware legal generator is the
+recommended next step. It is a larger change and was not started here, because it needs its own
+perft/differential evidence (the perft gates and the python-chess differential test are the
+prerequisites).
+
+**Verification of the claim that the fix restores the tree.** The depth-10 bench node count is
+27,995,922 on the baseline and 28,293,211 with the fix. The value 28,293,211 is the count recorded in
+the ENGINE-9 anchor history (DESIGN_LOG and AGENTS_LOG entries of 2026-12-07 and 2026-12-08). The bestmoves of all 12 bench positions are
+unchanged (signature identical in every run).
+
+## 2026-12-09 12:38 UTC — legal move generation: non-pinned fast path (measured +14.1% nps, value-identical)
+
+- Before: `generate_legal` made and unmade EVERY pseudo-legal move and tested the king with
+  `is_attacked`. That is the dominant cost of every legal-list request in the search and in `perft`'s leaf count.
+- Change (`src/movegen.rs`): when the king is not in check, a move by a non-king piece is legal without
+  being made, unless (a) the piece is pinned (computed once per call by `pinned_pieces`: enemy sliders
+  on lines through the king with exactly one of our pieces between) or (b) it is an en passant
+  capture (which can remove two pawns from a rank). Everything else (king moves, pinned pieces, en
+  passant, all moves while in check, and a missing king) keeps the original make/unmake test.
+- Correctness argument: a non-king piece that is not pinned can only expose the king if it leaves
+  a line between the king and an enemy slider, which is exactly the pin definition; in check the
+  full test always runs.
+- Evidence:
+  - Unit tests `legal_fast_path_tests` (3): the fast set equals the make/unmake reference on 14 tricky
+    positions (pins on files/ranks/diagonals, pinned piece sliding along its pin, ep discovered check,
+    double check, promotions, castling); the pinned mask names exactly the pinned piece; `between_mask`
+    edges. Mutation check: disabling pin detection makes the reference test FAIL; removing the ep guard
+    makes it FAIL.
+  - `perft` depth 4 Kiwipete = 4,085,603 and startpos depth 5 = 4,865,609 (both known values); pos3 d4 = 43,238.
+  - python-chess differential `scripts/diftest.py` (60 games, seed 4242): PASSED, 467 positions, 0 mismatches.
+  - Bench: signature and node count identical to the previous build (28,293,211 nodes, a5705924fdd4b5d1).
+  - Clean A/B, 2 alternating runs each: mean 438,943 vs 384,558 nps (+14.1%); range of the previous build
+    389,057-380,058, range of this build 438,522-439,363. Wall time for the 12-position depth-10 bench: 64.4-64.5 s vs 72.7-74.4 s.
+- Not done: pin-aware generation for the quiescence-only tactical list, and the has_legal shortcut
+  (previously measured as no gain). Next lever: avoid `generate_pseudo_legal` allocation of the full list in quiescence.
+
+## 2026-12-09 12:45 UTC — correction: perft timing claim (supersedes "0.200 s -> 0.094 s")
+
+- The timing "perft 4 Kiwipete 0.200 s -> 0.094 s" in commit 6b4919e and in the 12:37 entry was not backed by a logged measurement. It is retracted.
+- Measured on the same sandbox (benches/ab-2026-12-09/perft_kiwipete_ab.txt): base 715b425 0.249-0.261 s; head 346c7c3 0.111-0.115 s; identical 4,085,603 nodes.
+- This is a ~2.3x perft speedup from the movegen fast path. Perft does not exercise search, so the search fix has no effect on this number.

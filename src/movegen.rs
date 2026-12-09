@@ -184,14 +184,78 @@ const C8: Square = 58;
 const B8: Square = 57;
 const E8: Square = 60;
 
+/// Squares strictly between two squares on one rank, file or diagonal (0 when not aligned).
+fn between_mask(a: Square, b: Square) -> u64 {
+    let (af, ar) = ((a & 7) as i32, (a >> 3) as i32);
+    let (bf, br) = ((b & 7) as i32, (b >> 3) as i32);
+    let (df, dr) = ((bf - af).signum(), (br - ar).signum());
+    let (ddf, ddr) = ((bf - af).abs(), (br - ar).abs());
+    if !(ddf == 0 || ddr == 0 || ddf == ddr) || (df == 0 && dr == 0) {
+        return 0;
+    }
+    let mut mask = 0u64;
+    let (mut f, mut r) = (af + df, ar + dr);
+    while (f, r) != (bf, br) {
+        mask |= 1u64 << (r * 8 + f);
+        f += df;
+        r += dr;
+    }
+    mask
+}
+
+/// The pieces of `us` that are pinned to its king by an enemy slider: exactly one piece stands
+/// between the king and the slider on that line.
+pub fn pinned_pieces(pos: &Position, us: usize, ksq: Square) -> u64 {
+    let them = 1 - us;
+    let occ = pos.occ_all;
+    let own = pos.occ[us];
+    let rooks_queens = pos.pieces[them * 6 + ROOK] | pos.pieces[them * 6 + QUEEN];
+    let bishops_queens = pos.pieces[them * 6 + BISHOP] | pos.pieces[them * 6 + QUEEN];
+    // Candidate snipers: enemy sliders on a line with the king on an otherwise empty board.
+    let mut snipers = (attack::rook_attacks(ksq, 0) & rooks_queens)
+        | (attack::bishop_attacks(ksq, 0) & bishops_queens);
+    let mut pinned = 0u64;
+    while snipers != 0 {
+        let sq = snipers.trailing_zeros() as Square;
+        snipers &= snipers - 1;
+        let blockers = between_mask(ksq, sq) & occ;
+        if blockers != 0 && blockers & (blockers - 1) == 0 && blockers & own != 0 {
+            pinned |= blockers;
+        }
+    }
+    pinned
+}
+
 /// Generate legal moves (filters pseudo-legal moves by applying them and testing king safety).
+///
+/// Fast path: when the king is not in check, a move by a non-king piece that is not pinned and is
+/// not an en passant capture cannot expose the king, so it is legal without being made. Every
+/// other move (king moves, pinned pieces, en passant, and everything while in check) still gets
+/// the make/unmake test, so the result is the same set as filtering every pseudo-legal move.
 pub fn generate_legal(pos: &mut Position) -> MoveList {
     let mut legal = MoveList::new();
     let pseudo = generate_pseudo_legal(pos);
     let us = pos.side;
+    let them = 1 - us;
+    let ksq = pos.king_sq(us);
+    // A missing king (ksq out of range) takes the full test, as before this fast path existed.
+    let check_all = ksq as usize >= 64 || pos.is_attacked(ksq, them);
+    let pinned = if check_all {
+        u64::MAX
+    } else {
+        pinned_pieces(pos, us, ksq)
+    };
     for &m in pseudo.iter() {
+        let needs_test = check_all
+            || m.from == ksq
+            || (pinned >> m.from) & 1 != 0
+            || (pos.ep >= 0 && m.to as i8 == pos.ep);
+        if !needs_test {
+            legal.push(m);
+            continue;
+        }
         let undo = pos.make_move(m);
-        if !pos.is_attacked(pos.king_sq(us), 1 - us) {
+        if !pos.is_attacked(pos.king_sq(us), them) {
             legal.push(m);
         }
         pos.unmake_move(m, &undo);
@@ -382,4 +446,92 @@ pub fn generate_legal_tactical(pos: &mut Position) -> MoveList {
         pos.unmake_move(m, &undo);
     }
     legal
+}
+
+#[cfg(test)]
+mod legal_fast_path_tests {
+    use super::*;
+
+    /// Reference legal set: every pseudo-legal move, filtered by make/unmake. This is the rule the
+    /// fast path in `generate_legal` must reproduce exactly.
+    fn reference_legal(pos: &mut Position) -> Vec<Move> {
+        let us = pos.side;
+        let mut out = Vec::new();
+        for &m in generate_pseudo_legal(pos).iter() {
+            let undo = pos.make_move(m);
+            if !pos.is_attacked(pos.king_sq(us), 1 - us) {
+                out.push(m);
+            }
+            pos.unmake_move(m, &undo);
+        }
+        out
+    }
+
+    fn assert_fast_equals_reference(fen: &str) {
+        let mut pos = Position::from_fen(fen).expect("valid fen");
+        let mut want = reference_legal(&mut pos);
+        let mut got: Vec<Move> = generate_legal(&mut pos).iter().copied().collect();
+        want.sort();
+        got.sort();
+        assert_eq!(
+            got, want,
+            "fast legal set differs from make/unmake reference for {fen}"
+        );
+        // The position itself must be left exactly as it was.
+        assert_eq!(pos.to_fen(), Position::from_fen(fen).unwrap().to_fen());
+    }
+
+    /// Tricky positions: pins along files, ranks and diagonals, pins whose pinned piece may slide
+    /// along the pin line, en passant with a horizontal discovered check, double check, promotions
+    /// under a pin, and castling through attacks.
+    #[test]
+    fn fast_legal_set_matches_make_unmake_reference() {
+        let fens = [
+            // Startpos and Kiwipete (movegen gate positions).
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            // Knight pinned on the e-file by Re8: a pinned knight has no legal move.
+            "4r1k1/8/8/8/4N3/8/8/4K2R w - - 0 1",
+            // Bishop pin on the a5-c3 diagonal: the pinned bishop b4 may capture the pinner a5.
+            "7k/8/8/b7/1B6/2K5/8/8 w - - 0 1",
+            "4k3/8/8/3q4/8/8/3B4/4K3 w - - 0 1",
+            // Horizontal en passant that would expose the king along the rank (illegal).
+            "8/8/8/KpP4r/8/8/8/7k w - b6 0 1",
+            // En passant that is legal (no discovered check).
+            "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1",
+            // Pawn pinned on the d-file: pushes along the pin are legal, captures off it are not.
+            "3r3k/8/8/8/8/8/3P4/3K4 w - - 0 1",
+            // Promotions and captures with a pinned pawn.
+            "1r4k1/P7/8/8/8/8/8/K6r w - - 0 1",
+            // In check: only evasions survive; a pinned-looking piece cannot block illegally.
+            "4k3/8/8/8/1b6/8/3R4/4K3 w - - 0 1",
+            // Double check: only king moves.
+            "4k3/8/8/8/8/5n2/8/4K2r w - - 0 1",
+            // Castling through an attacked square and out of check.
+            "r3k2r/8/8/8/8/5q2/8/R3K2R w KQkq - 0 1",
+            // Two sliders, one pinned piece between them on different lines.
+            "k3r3/8/8/2b5/8/8/3N4/K2R3r w - - 0 1",
+        ];
+        for fen in fens {
+            assert_fast_equals_reference(fen);
+        }
+    }
+
+    /// The pinned-piece mask names exactly the piece pinned on the e-file.
+    #[test]
+    fn pinned_mask_marks_only_the_pinned_piece() {
+        let pos = Position::from_fen("4r1k1/8/8/8/4N3/8/8/4K2R w - - 0 1").expect("fen");
+        let ksq = pos.king_sq(WHITE);
+        let knight = 1u64 << 28; // e4
+        assert_eq!(pinned_pieces(&pos, WHITE, ksq), knight);
+    }
+
+    /// Squares strictly between aligned squares, and nothing for unaligned pairs.
+    #[test]
+    fn between_mask_is_strict_and_aligned_only() {
+        assert_eq!(between_mask(0, 7), 0b0111_1110); // a1..h1 interior
+        assert_eq!(between_mask(0, 56), 0x0001_0101_0101_0100); // a1..a8 interior
+        assert_eq!(between_mask(0, 9), 0); // a1 b2 adjacent diagonal: nothing between
+        assert_eq!(between_mask(0, 10), 0); // a1 to c2 is not a line
+    }
 }

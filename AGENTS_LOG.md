@@ -2867,3 +2867,11 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   stack. Value-identical (sig `a5705924fdd4b5d1`, 27,995,922 nodes, exit 0 under 1 MB ulimit).
   STATUS.md regenerated (`24cc1f2`). CI re-ran GREEN on `24cc1f2`: run 861 (main) + run 798
   (anchor-verify) both success, all jobs green on both OSes. PR #15 head is now `24cc1f2`.
+
+**2026-12-09 — PR audit, quiescence in-check bug fix, A/B evidence (branch `arena/7ca6bdcc-flawlesschess`, base `715b425`).**
+- Timeline (UTC, from `date -u`): session start 11:45:58; toolchain installed from the npm mirror (Rust 1.99.0; 1.100.1 is not published there) and verified; baseline build/test/clippy/fmt green at 715b425 (376 tests, ~3 min); baseline bench measured; audit; fix and tests 12:05–12:14; clean A/B 12:18–12:24; docs and commit 12:25.
+- Baseline frozen: commit `715b4252e6c855d3cff400d6cfe58fb81ba0f2b9`; bench config `flawless bench` (depth 10, 12 positions, 16 MB TT, 1 thread). Baseline nps 383,068 / 369,576; signature `a5705924fdd4b5d1`; 27,995,922 nodes.
+- Bug fixed: quiescence in check used the tactical (captures-only) move list, so a checked side never searched its quiet evasions. Regression test fails before the fix (-218) and passes after. Details: FAILURE_LEDGER 2026-12-09 12:14 UTC; DESIGN_LOG 2026-12-09 12:18 UTC.
+- Evidence: best moves unchanged on all 12 bench positions (same signature); nodes 28,293,211 after the fix, equal to the ENGINE-9 anchor count recorded earlier.
+- Perf result, honest: **no measurable speed-up.** Clean A/B mean 378,947 vs 376,322 nps (+0.7%, within the ±4% run spread). Two candidate optimizations were measured and reverted for no gain (king_attack pressure reuse; `has_legal_move` terminal check). Ablation: the whole evaluator is ≤~9% of per-node time, so evaluation micro-optimization cannot deliver a large gain. The real lever is move legality/movegen (DESIGN_LOG 2026-12-09 12:18 UTC).
+- Process: the anchor test pin for startpos node count was updated with the reason in its comment; bench signature anchor (`anchor-verify.yml`) is unchanged because best moves are unchanged.

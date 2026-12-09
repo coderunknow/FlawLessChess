@@ -1,0 +1,14 @@
+Perft timing A/B, Kiwipete d4 (r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1)
+Collected 2026-12-09 ~12:44 UTC on the same sandbox, sequential, 2 alternating runs each.
+  flawless_base = 715b425 (frozen baseline binary /tmp/flawless_base)
+  flawless_head = 346c7c3 source (movegen fast path + quiescence fix), built with rustc 1.99.0 --release --locked
+Command: <binary> perft 4 "<FEN>"
+
+flawless_base run1: perft(4) = 4085603  (0.261s, 15.64M nodes/s)
+flawless_head run1: perft(4) = 4085603  (0.111s, 36.93M nodes/s)
+flawless_base run2: perft(4) = 4085603  (0.249s, 16.43M nodes/s)
+flawless_head run2: perft(4) = 4085603  (0.115s, 35.66M nodes/s)
+
+Summary: base 0.249-0.261 s, head 0.111-0.115 s, identical node count.
+This replaces the unverified figures "0.200 s -> 0.094 s" quoted in commit 6b4919e and DESIGN_LOG.
+Perft is movegen-only, so the search-side quiescence fix does not contribute to this number.

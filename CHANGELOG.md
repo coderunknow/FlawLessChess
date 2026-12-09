@@ -2,6 +2,31 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — quiescence in-check correctness fix (2026-12-09)
+
+### Fixed
+- **Quiescence in check searched only captures.** A quiescence node where the side to move was in
+  check (reached from another quiescence node) built its move list from the tactical generator,
+  which holds captures and promotions only. When a capture existed, the king's quiet evasions were
+  never searched, so a checked side could be scored as losing material it could keep. Every legal
+  evasion is now searched in check; off check the tactical path is unchanged.
+  Regression test `quiescence_in_check_considers_quiet_evasions` fails before the fix (score -218)
+  and passes after it. Depth-10 bench: best moves unchanged (signature `a5705924fdd4b5d1`), node
+  count 27,995,922 -> 28,293,211 (the count recorded for the ENGINE-9 anchor). See FAILURE_LEDGER
+  2026-12-09.
+
+### Performance
+- Legal move generation skips the make/unmake test for moves that cannot expose the king (not in
+  check, piece not pinned, not en passant). Value-identical: bench signature and node count unchanged
+  (`a5705924fdd4b5d1`, 28,293,211 nodes). Clean A/B on the depth-10 bench: +14.1% nps (mean of two
+  runs each); `perft 4` on Kiwipete 2.1x faster. See DESIGN_LOG 2026-12-09 12:38 UTC.
+
+### Tests
+- Legal fast path equals the make/unmake reference on tricky positions (pins, en passant, checks).
+- Quiescence terminal detection: quiet-only positions stand pat (not a draw), stalemate is a draw,
+  checkmate scores mate.
+- `depth10_bestmove_anchor`: startpos node pin updated 575,914 -> 578,884 (same best move `b1c3`).
+
 ## [Unreleased] — time-management correctness, UCI protocol harness, king_attack screening (2026-12-07)
 
 - **Performance (search, value-identical): quiescence tactical-movegen (2026-12-08, PR #15).**
