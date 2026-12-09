@@ -1088,29 +1088,6 @@ impl<'a> Searcher<'a> {
             );
         }
 
-        // Internal iterative reduction (ablatable): a node this deep almost always has a TT
-        // move — the transposition table is what makes deep ordering affordable. When it does
-        // not, searching the full nominal depth re-derives the ordering from scratch, so the
-        // node drops one ply of nominal depth instead. This is a whole-node depth reduction,
-        // not a prune: every move is still searched, the terminal/queen-trap machinery above
-        // is untouched, and pruning below simply sees the (smaller) depth it actually gets.
-        // The reduced depth is what the child searches run at and what is stored in the TT,
-        // so stored depths remain exactly what was searched. Off at the root (the iterative
-        // deepening loop owns the root depth), while in check (the check extension and the
-        // evasion search own that node), and under a fifty-move claim (those nodes disable
-        // TT cutoffs and pruning already).
-        let depth = if (self.ablate & crate::ablation::INTERNAL_ITERATIVE_REDUCTION) == 0
-            && depth >= 3
-            && ply > 0
-            && tt_move.is_none()
-            && !in_chk
-            && !fifty_claim
-        {
-            depth - 1
-        } else {
-            depth
-        };
-
         // Null-move pruning (not in check, not PV, non-trivial material). Skip it in positions
         // with at most thirteen pieces (F-63/F-65): false fail-highs hid forced mates in two in
         // low-material positions, despite the side to move having non-pawn material.
