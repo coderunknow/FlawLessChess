@@ -1602,16 +1602,19 @@ impl<'a> Searcher<'a> {
                 let esq = enemy_queen_squares[i] as Square;
                 pos.is_attacked(esq, us) || Self::quiet_flights_all_covered(pos, opp, esq)
             });
-        // Quiet layers (flight / threat) need quiet moves -> full legal movegen. Otherwise the
-        // default tactical generator suffices and is far cheaper. When it is empty we still fall
-        // back to full legal movegen so the mate/stalemate terminal detection below is exact.
+        // Quiescence uses the tactical generator by default. It switches to the full legal
+        // generator in two cases: the quiet layers (flight / threat) need quiet moves, and the
+        // side to move is in check (every evasion is a candidate; see the in-check case below).
+        // When the tactical list is empty we still fall back to the full legal list, so the
+        // mate/stalemate terminal detection below is exact.
         let quiet_possible = (queen_evasion != 0 && flights_left > 0) || threat_mode;
 
         // Terminal BEFORE the stand-pat cutoffs: stand-pat is only valid when the side
         // to move has at least one legal move. Stalemate is a draw; mate is scored.
-        // In check, every legal evasion is a candidate (quiet king moves included). The tactical
-        // list holds only captures and promotions, so using it here made a check whose only
-        // capture loses material score as that loss: the king's escape was never searched.
+        // Candidate list (see the generator choice above): in check, the full legal list, so
+        // every evasion including quiet king moves is searched. The tactical list holds only
+        // captures and promotions; using it in check made a check whose only capture loses
+        // material score as that loss, and the king's escape was never searched.
         let mut moves = match initial_moves {
             Some(m) => m,
             None if quiet_possible || in_chk => generate_legal(pos),
