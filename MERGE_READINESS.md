@@ -11,14 +11,17 @@ Current PR head: see `git log --oneline -1` / `gh pr view 1 --json headRefOid`.
 - [x] Value-identity proven — depth-10 bench signature `a5705924fdd4b5d1` and nodes_total 28,293,211
       **unchanged** in every A/B run (frozen baseline `ce210ec4…` vs optimized `495a9054…`); release
       binary is byte-identical to the benched optimized binary, so the CI signature anchor is intact.
-- [x] Measurable improvement with reliable evidence — **clean CPU-pinned interleaved A/B, 7 runs each**,
-      `taskset`-pinned to one core, 1 thread, depth 10, identical node count/signature every run:
-      baseline mean 288,218 nps / median 286,170 → optimized mean 296,367 nps / median 296,743
-      (**mean +2.83%, median +3.69%, all 7 runs positive**: +4.16/+0.88/+4.05/+3.95/+2.28/+2.38/+2.19%).
-      An earlier 3-run A/B (+2.81%) was superseded: its run 1 was contaminated by concurrent `cargo test`
-      stealing CPU and is discarded. Root cause documented: `ColorEval::king_safety` is written but never
-      read; the value reaches the total solely through `add_term` → `terms[T_KING_SAFETY]`, so the shield
-      + magic-bitboard attack-unit lookups were dead work with the module OFF (the default). Evidence:
+- [x] Measurable improvement with reliable evidence — **clean CPU-pinned interleaved A/B**, `taskset`
+      pinned to one core, 1 thread, depth 10, identical node count/signature every run. Two independent
+      studies agree: a 7-run A/B (baseline mean 288,218 / median 286,170 → optimized mean 296,367 /
+      median 296,743; **mean +2.83%, median +3.69%, all 7 runs positive**) and a 10-run confirmation
+      re-run on a restored sandbox (baseline mean 307,470 / median 306,978 → optimized mean 316,526 /
+      median 315,650; **mean +2.95%, median +2.82%, 9/10 runs positive**, one within-noise outlier at
+      -1.29%). Both converge on ~+3% mean nps with value-identity intact in every run. An earlier 3-run
+      A/B (+2.81%) was superseded: its run 1 was contaminated by concurrent `cargo test` stealing CPU and
+      is discarded. Root cause documented: `ColorEval::king_safety` is written but never read; the value
+      reaches the total solely through `add_term` → `terms[T_KING_SAFETY]`, so the shield + magic-bitboard
+      attack-unit lookups were dead work with the module OFF (the default). Evidence:
       `benches/evidence/king-safety-gating-ab-2026-12-08.md`.
 - [x] Regression tests added — `eval::king_safety_term_is_gated_on_its_module` (term exactly zero + total =
       active-term sum when OFF; present/wired when ON),
