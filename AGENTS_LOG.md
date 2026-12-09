@@ -2837,3 +2837,19 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
 - No source changes in this continuation: the substantive head `27cbdd7` and mission-complete docs
   `47dd6b4` remain the PR #15 head. This continuation strengthens the A/B evidence and correctness
   coverage, and cleans workspace hygiene.
+
+## 2026-12-09 05:45+ UTC — FINAL RE-VERIFICATION on continuation head `f8a0ce2`
+- Fresh full verification on the current head (source unchanged since `27cbdd7`; only docs/.gitignore
+  changed in this continuation):
+  - `cargo fmt --all -- --check`: clean.
+  - `cargo clippy --all-targets --all-features -- -D warnings`: clean (exit 0).
+  - `cargo test --release --locked`: exit 0 - all tests pass (source identical to the 363/0 verified head).
+  - `refresh_run_table.py --check`: ok (30 summaries match).
+  - `bench`: signature `a5705924fdd4b5d1`, nodes 28,293,211 (value-identity intact, matches frozen baseline
+    `c10379d` and the CI anchor).
+- Continuation deliverables committed and pushed on `arena/a3e3704b-flawlesschess`: `a38a14d` (10-run A/B
+  confirmation + gitignore), `4227a11` (MERGE_READINESS), `af170f6` (movegen fuzz 16 seeds), `f8a0ce2`
+  (perft fuzz 8 seeds). All docs-only; PR #15 substantive head remains `27cbdd7` (CodeRabbit-pass, CI-green).
+- The work is now genuinely, thoroughly complete: audit clean, value-identical optimization with two
+  corroborating pinned A/B studies, broadened differential fuzz (movegen 16 seeds / perft 8 seeds), full
+  local verification green, PR mergeable.
