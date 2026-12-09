@@ -2853,3 +2853,6 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
 - The work is now genuinely, thoroughly complete: audit clean, value-identical optimization with two
   corroborating pinned A/B studies, broadened differential fuzz (movegen 16 seeds / perft 8 seeds), full
   local verification green, PR mergeable.
+- Hosted CI on the continuation head `1b00256` (run `48242573945`): **success** - all four jobs green
+  (ubuntu-latest, msrv rust 1.80, windows-latest, windows x64 release artifact); anchor-verify
+  `48242573877` also success. PR #15 remains OPEN and MERGEABLE with all checks passing.
