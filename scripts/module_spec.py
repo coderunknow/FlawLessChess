@@ -24,6 +24,7 @@ DEFAULT_MODULE_TERMS = frozenset({"king_attack"})
 ABLATION_VOCABULARY = (
     "space", "counter_move", "outpost", "pawn_structure", "fortress", "progress", "htn",
     "king_safety", "king_danger", "king_attack", "continuation_history", "capture_history",
+    "internal_iterative_reduction",
 )
 
 

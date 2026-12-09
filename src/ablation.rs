@@ -24,7 +24,7 @@ use std::sync::OnceLock;
 /// came back INCONCLUSIVE (commit 462bd65), so the entry had become a no-op
 /// term: ablating it measured nothing while the harness recorded an ablation.
 /// The historical protocol records are unchanged.
-pub const TERMS: [&str; 12] = [
+pub const TERMS: [&str; 13] = [
     "space",
     "counter_move",
     "outpost",
@@ -37,6 +37,7 @@ pub const TERMS: [&str; 12] = [
     "king_attack",
     "continuation_history",
     "capture_history",
+    "internal_iterative_reduction",
 ];
 
 /// Mask bit for the `space` evaluation term.
@@ -76,6 +77,10 @@ pub const CONTINUATION_HISTORY: u32 = 1 << 10;
 /// refinement inside the SEE bands and its updates. When set, nothing is
 /// recorded and captures order by SEE alone.
 pub const CAPTURE_HISTORY: u32 = 1 << 11;
+/// Mask bit for the `internal_iterative_reduction` search heuristic: when set, a node
+/// without a TT move is searched at full depth; when clear (default), such nodes lose one
+/// ply of nominal depth (see the search-side comment for the exact gate).
+pub const INTERNAL_ITERATIVE_REDUCTION: u32 = 1 << 12;
 
 /// Maps a term name to its mask bit. Unknown names map to `0`, i.e. they disable nothing.
 pub fn term_bit(name: &str) -> u32 {
@@ -92,6 +97,7 @@ pub fn term_bit(name: &str) -> u32 {
         "king_attack" => KING_ATTACK,
         "continuation_history" => CONTINUATION_HISTORY,
         "capture_history" => CAPTURE_HISTORY,
+        "internal_iterative_reduction" => INTERNAL_ITERATIVE_REDUCTION,
         _ => 0,
     }
 }
