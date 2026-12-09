@@ -2829,7 +2829,11 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   the python-chess oracle. **All 8 seeds PASS, 0 mismatches** - 65,516 checked positions in seeds 9-16
   (engine_rejected_valid counts are all justified by the documented material-bound position validation).
   Combined with the earlier seeds 1-8, the movegen differential fuzz now covers **16 seeds / ~125k+ checked
-  positions, all clean**. Strengthens the "no bugs" audit with broader differential coverage.
+  positions, all clean**.
+- Perft differential fuzz EXPANDED: ran `perft_random_differential.py` seeds 1-8 at depth 3 (30 games each)
+  against python-chess perft. **All 8 seeds PASS, 0 failures** - 4,054 positions, 12,162 depth-1..3 perft
+  checks. Strengthens the "no bugs" audit with broader perft differential coverage (previously only a single
+  seed 11 depth-3 run).
 - No source changes in this continuation: the substantive head `27cbdd7` and mission-complete docs
   `47dd6b4` remain the PR #15 head. This continuation strengthens the A/B evidence and correctness
   coverage, and cleans workspace hygiene.
