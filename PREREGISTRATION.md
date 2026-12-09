@@ -1811,3 +1811,32 @@ screening cycle run on the current stack, in the two-step shape registered befor
   or weight is changed by this record. The owner decisions (ship default-OFF as-is /
   re-tune and re-register a calibration protocol / higher-powered confirmation first) remain
   open and none of them was taken here.
+
+## 2026-12-09 — IIR (internal iterative reduction) screening protocol, frozen BEFORE play
+
+* **Hypothesis.** Commit `c922026` adds ablatable IIR (no-TT-move nodes at depth ≥ 3, non-root,
+  non-check, non-fifty-claim, lose one nominal ply). At the fixed depth-10 bench this cut nodes
+  28,293,211 → 14,667,252 (−48.1%) and changed the startpos depth-10 bestmove (`b1c3` → `d2d4`).
+  At a fixed clock the candidate therefore reaches deeper depth per move; the question is whether
+  that converts into playing strength. The candidate also carries the committed movegen fast-path
+  work (`9f41c33`, search-identical, +12.4% bench nps).
+* **Arms.** White/black paired with exact colour reversal per opening. Candidate = `c922026`
+  release build (source_sha `c922026…`, binary sha recorded by the runner). Baseline = pre-change
+  commit `960829e` release build from a clean worktree (bench `a5705924fdd4b5d1` /
+  28,293,211 nodes re-verified before play). Both Threads=1, Hash 16 MiB.
+* **Config.** `scripts/match.py`, fixed movetime 100 ms/move (screening), openings
+  `benches/openings-20.txt` (20 lines × AB/BA = 40 games), parallel 1, 2-vCPU sandbox.
+  Binary identities and full config land in the run's `meta.json` (`--white-artifact` /
+  `--black-artifact`). Output: `benches/iir-screen-vs-960829e-2026-12-09/`.
+* **Stop rule.** All 40 games are played to adjudication; no early stop; no re-runs of the same
+  pairing; results reported as played (negative signals are not discarded).
+* **Decision rule (frozen).** Pooled game score with Wilson 95% CI over the 40 games:
+  POSITIVE if the CI excludes 50% with score > 50% → IIR stays default-ON and the depth-10
+  anchor is re-baselined with the evidence recorded; NEGATIVE if the CI excludes 50% with
+  score < 50% → IIR is reverted (the movegen fast-path work stays); INCONCLUSIVE if the CI
+  includes 50% → exactly one pre-declared extension batch of 40 games on the disjoint
+  `benches/rating-openings-batchB.txt` (first 40 games) decides by the same Wilson rule on the
+  80-game POOL. No third batch; no pooling with other runs; no cherry-picking of replicates.
+* **Interpretation limits.** Screening evidence only at an informal time control: NOT an Elo
+  estimate, no CCRL equivalence, no absolute-strength claim. Anchor re-baselining is justified
+  only by POSITIVE evidence under this rule.
