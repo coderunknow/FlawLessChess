@@ -7,6 +7,7 @@
 use crate::attack;
 use crate::position::Position;
 use crate::types::*;
+use std::sync::LazyLock;
 
 #[inline]
 fn push_pawn_moves(moves: &mut MoveList, _us: usize, from: Square, to: Square, promotion: bool) {
@@ -186,6 +187,26 @@ const E8: Square = 60;
 
 /// Squares strictly between two squares on one rank, file or diagonal (0 when not aligned).
 fn between_mask(a: Square, b: Square) -> u64 {
+    // Precomputed 64x64 table (32 KiB static): `pinned_pieces` calls this once per
+    // generated node for every enemy slider on line with the king, so the scalar
+    // walk (up to six iterations with carry flags) was measurable per-node cost.
+    // The table is built once, lazily, by the same scalar walk below, so the
+    // mapping is byte-identical to the historical function.
+    static BETWEEN: LazyLock<Vec<u64>> = LazyLock::new(|| {
+        let mut table = vec![0u64; 64 * 64];
+        for a in 0..64u16 {
+            for b in 0..64u16 {
+                table[(a as usize) * 64 + b as usize] =
+                    between_mask_scalar(a as Square, b as Square);
+            }
+        }
+        table
+    });
+    BETWEEN[(a as usize) * 64 + b as usize]
+}
+
+/// The scalar between-walk the table is built from (see `between_mask`).
+fn between_mask_scalar(a: Square, b: Square) -> u64 {
     let (af, ar) = ((a & 7) as i32, (a >> 3) as i32);
     let (bf, br) = ((b & 7) as i32, (b >> 3) as i32);
     let (df, dr) = ((bf - af).signum(), (br - ar).signum());
@@ -264,12 +285,35 @@ pub fn generate_legal(pos: &mut Position) -> MoveList {
 }
 
 /// True if `side` (to move) has at least one legal move.
+///
+/// Same fast path as `generate_legal`: a pseudo-legal move by a non-king piece that is not
+/// pinned and is not an en passant capture, while the king is not in check, is legal without
+/// being made — the first such move answers the question immediately. Every other move gets
+/// the make/unmake test. The answer is identical to the unfiltered scan; only the work per
+/// move changes. `has_legal_move` runs on quiescence's quiet-mate predicate, the
+/// repetition-mate check and every boundary-claim scan, so the saved make/unmake work
+/// compounds across the leaf search.
 pub fn has_legal_move(pos: &mut Position) -> bool {
     let pseudo = generate_pseudo_legal(pos);
     let us = pos.side;
+    let them = 1 - us;
+    let ksq = pos.king_sq(us);
+    let check_all = ksq as usize >= 64 || pos.is_attacked(ksq, them);
+    let pinned = if check_all {
+        u64::MAX
+    } else {
+        pinned_pieces(pos, us, ksq)
+    };
     for &m in pseudo.iter() {
+        let needs_test = check_all
+            || m.from == ksq
+            || (pinned >> m.from) & 1 != 0
+            || (pos.ep >= 0 && m.to as i8 == pos.ep);
+        if !needs_test {
+            return true;
+        }
         let undo = pos.make_move(m);
-        let ok = !pos.is_attacked(pos.king_sq(us), 1 - us);
+        let ok = !pos.is_attacked(pos.king_sq(us), them);
         pos.unmake_move(m, &undo);
         if ok {
             return true;
@@ -279,6 +323,11 @@ pub fn has_legal_move(pos: &mut Position) -> bool {
 }
 
 /// Perft: count leaf nodes of the legal move tree at `depth`.
+///
+/// The legality fast path (see `generate_legal`) skips the post-move king-attack test for
+/// moves that cannot expose the king; the move itself is still made, because the recursion
+/// needs the child position. `perft` is the project's exactness oracle, and these gates are
+/// the proof that the fast-path rule reproduces the make/unmake-filtered counts.
 pub fn perft(pos: &mut Position, depth: u32) -> u64 {
     if depth == 0 {
         return 1;
@@ -288,10 +337,26 @@ pub fn perft(pos: &mut Position, depth: u32) -> u64 {
     }
     let pseudo = generate_pseudo_legal(pos);
     let us = pos.side;
+    let them = 1 - us;
+    let ksq = pos.king_sq(us);
+    let check_all = ksq as usize >= 64 || pos.is_attacked(ksq, them);
+    let pinned = if check_all {
+        u64::MAX
+    } else {
+        pinned_pieces(pos, us, ksq)
+    };
     let mut nodes = 0u64;
     for &m in pseudo.iter() {
+        let needs_test = check_all
+            || m.from == ksq
+            || (pinned >> m.from) & 1 != 0
+            || (pos.ep >= 0 && m.to as i8 == pos.ep);
         let undo = pos.make_move(m);
-        if !pos.is_attacked(pos.king_sq(us), 1 - us) {
+        if needs_test {
+            if !pos.is_attacked(pos.king_sq(us), them) {
+                nodes += perft(pos, depth - 1);
+            }
+        } else {
             nodes += perft(pos, depth - 1);
         }
         pos.unmake_move(m, &undo);
@@ -303,10 +368,27 @@ pub fn perft(pos: &mut Position, depth: u32) -> u64 {
 pub fn perft_divide(pos: &mut Position, depth: u32) -> Vec<(Move, u64)> {
     let pseudo = generate_pseudo_legal(pos);
     let us = pos.side;
+    let them = 1 - us;
+    let ksq = pos.king_sq(us);
+    let check_all = ksq as usize >= 64 || pos.is_attacked(ksq, them);
+    let pinned = if check_all {
+        u64::MAX
+    } else {
+        pinned_pieces(pos, us, ksq)
+    };
     let mut out = Vec::with_capacity(pseudo.len);
     for &m in pseudo.iter() {
+        let needs_test = check_all
+            || m.from == ksq
+            || (pinned >> m.from) & 1 != 0
+            || (pos.ep >= 0 && m.to as i8 == pos.ep);
         let undo = pos.make_move(m);
-        if !pos.is_attacked(pos.king_sq(us), 1 - us) {
+        let legal = if needs_test {
+            !pos.is_attacked(pos.king_sq(us), them)
+        } else {
+            true
+        };
+        if legal {
             out.push((m, perft(pos, depth.saturating_sub(1))));
         }
         pos.unmake_move(m, &undo);
@@ -434,13 +516,40 @@ pub fn generate_pseudo_tactical(pos: &Position) -> MoveList {
 }
 
 /// Generate legal TACTICAL moves: pseudo-legal captures/promotions filtered by king safety.
+///
+/// Fast path (the same rule `generate_legal` uses, which perft and the differential suite
+/// pin): when the king is not in check, a tactical move by a non-king piece that is not
+/// pinned and is not an en passant capture cannot expose the king. Removing the mover from
+/// `from` can only open a slider line when the piece is pinned, and the destination square
+/// stays occupied (enemy piece replaced by ours), so no new line opens there. Every other
+/// move (king captures, pinned pieces, en passant, everything while in check) still gets the
+/// make/unmake test, so the result is the same set as filtering every pseudo-tactical move.
+/// This is quiescence's dominant generator, so the fast path removes most make/unmake work
+/// of the leaf search without changing the generated set.
 pub fn generate_legal_tactical(pos: &mut Position) -> MoveList {
     let mut legal = MoveList::new();
     let pseudo = generate_pseudo_tactical(pos);
     let us = pos.side;
+    let them = 1 - us;
+    let ksq = pos.king_sq(us);
+    // A missing king (ksq out of range) takes the full test, as `generate_legal` does.
+    let check_all = ksq as usize >= 64 || pos.is_attacked(ksq, them);
+    let pinned = if check_all {
+        u64::MAX
+    } else {
+        pinned_pieces(pos, us, ksq)
+    };
     for &m in pseudo.iter() {
+        let needs_test = check_all
+            || m.from == ksq
+            || (pinned >> m.from) & 1 != 0
+            || (pos.ep >= 0 && m.to as i8 == pos.ep);
+        if !needs_test {
+            legal.push(m);
+            continue;
+        }
         let undo = pos.make_move(m);
-        if !pos.is_attacked(pos.king_sq(us), 1 - us) {
+        if !pos.is_attacked(pos.king_sq(us), them) {
             legal.push(m);
         }
         pos.unmake_move(m, &undo);
@@ -533,5 +642,175 @@ mod legal_fast_path_tests {
         assert_eq!(between_mask(0, 56), 0x0001_0101_0101_0100); // a1..a8 interior
         assert_eq!(between_mask(0, 9), 0); // a1 b2 adjacent diagonal: nothing between
         assert_eq!(between_mask(0, 10), 0); // a1 to c2 is not a line
+    }
+
+    /// The precomputed table must equal the scalar walk for every ordered pair of
+    /// squares — exhaustive over 64x64, so the fast lookup cannot drift from the
+    /// historical function it replaced.
+    #[test]
+    fn between_table_matches_scalar_exhaustively() {
+        for a in 0..64u16 {
+            for b in 0..64u16 {
+                assert_eq!(
+                    between_mask(a as Square, b as Square),
+                    between_mask_scalar(a as Square, b as Square),
+                    "table mismatch at ({a},{b})"
+                );
+            }
+        }
+    }
+
+    /// Reference tactical set: every pseudo-tactical move, filtered by make/unmake. This is the
+    /// rule the fast path in `generate_legal_tactical` must reproduce exactly.
+    fn reference_legal_tactical(pos: &mut Position) -> Vec<Move> {
+        let us = pos.side;
+        let mut out = Vec::new();
+        for &m in generate_pseudo_tactical(pos).iter() {
+            let undo = pos.make_move(m);
+            if !pos.is_attacked(pos.king_sq(us), 1 - us) {
+                out.push(m);
+            }
+            pos.unmake_move(m, &undo);
+        }
+        out
+    }
+
+    /// Reference has-legal-move: the make/unmake scan over every pseudo-legal move.
+    fn reference_has_legal_move(pos: &mut Position) -> bool {
+        let us = pos.side;
+        for &m in generate_pseudo_legal(pos).iter() {
+            let undo = pos.make_move(m);
+            let ok = !pos.is_attacked(pos.king_sq(us), 1 - us);
+            pos.unmake_move(m, &undo);
+            if ok {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn assert_tactical_fast_equals_reference(fen: &str) {
+        let mut pos = Position::from_fen(fen).expect("valid fen");
+        let mut want = reference_legal_tactical(&mut pos);
+        let mut got: Vec<Move> = generate_legal_tactical(&mut pos).iter().copied().collect();
+        want.sort();
+        got.sort();
+        assert_eq!(
+            got, want,
+            "fast tactical set differs from make/unmake reference for {fen}"
+        );
+        // The position itself must be left exactly as it was.
+        assert_eq!(pos.to_fen(), Position::from_fen(fen).unwrap().to_fen());
+    }
+
+    /// The tactical fast path must reproduce the make/unmake-filtered capture/promotion set on
+    /// the same tricky family as `fast_legal_set_matches_make_unmake_reference`: pins that
+    /// make captures illegal, en passant with a discovered check, king captures under check,
+    /// and positions where a capture destination hosts a piece that shields the king (the
+    /// destination stays occupied, so the capture is legal — this is what the fast path must
+    /// not get wrong).
+    #[test]
+    fn fast_tactical_set_matches_make_unmake_reference() {
+        let fens = [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            // Knight pinned on the e-file by Re8: capturing the queen on d6 is pseudo-legal
+            // but the pin makes it illegal — only the tested branch sees the move.
+            "4r1k1/8/3q4/8/4N3/8/8/4K2R w - - 0 1",
+            // Bishop pinned on the a5-c3 diagonal: capturing the pinner (Bxa5) is legal.
+            "q6k/8/8/b7/1B6/2K5/8/8 w - - 0 1",
+            // Horizontal en passant that would expose the king along the rank (illegal).
+            "8/8/8/KpP4r/8/8/8/7k w - b6 0 1",
+            // En passant that is legal.
+            "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1",
+            // Pawn pinned on the d-file: both diagonal captures exist and both are illegal.
+            "3r3k/8/8/8/8/2p1p3/3P4/3K4 w - - 0 1",
+            // Promotions and captures with a pinned pawn: the a8 push promotion is legal (it
+            // moves along the pin line), the axb8 capture promotion is not.
+            "1r4k1/P7/8/8/8/8/8/K6r w - - 0 1",
+            // In check: the knight capture on d5 is pseudo-legal but does not resolve the
+            // e-file check, so it must be filtered out.
+            "4q2k/8/8/3p4/8/2N5/8/4K3 w - - 0 1",
+            // King captures: Kxc2 is pseudo-legal but the bishop defends c2, so the king-capture
+            // branch (always tested) must reject it; the tactical set is empty.
+            "8/8/8/8/k7/1b6/2r5/4K3 w - - 0 1",
+            // A capture whose destination square shields the king: the black rook on b1 stands
+            // between the black queen on a1 and the white king, and after Rxb1 the square stays
+            // occupied, so the capture is legal — and the fast path takes it without a test.
+            "7k/8/8/8/8/8/8/qr2K3 w - - 0 1",
+        ];
+        for fen in fens {
+            assert_tactical_fast_equals_reference(fen);
+        }
+    }
+
+    /// Deterministic random-walk differential: from many randomized games, at every position
+    /// compare the fast generators and `has_legal_move` against their make/unmake references.
+    /// This walks the fast path over pins, checks, en passant and promotions far beyond what a
+    /// hand-picked FEN list can reach, deterministically (fixed LCG seed, no external crates).
+    #[test]
+    fn random_walk_fast_paths_match_make_unmake_references() {
+        let mut state: u64 = 0x0B0B_C0DE_1234_5678;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for game in 0..24u32 {
+            let mut pos = Position::startpos();
+            for step in 0..120u32 {
+                // Differential assertions at every node of every game.
+                {
+                    let mut want = reference_legal_tactical(&mut pos);
+                    let mut got: Vec<Move> =
+                        generate_legal_tactical(&mut pos).iter().copied().collect();
+                    want.sort();
+                    got.sort();
+                    assert_eq!(
+                        got,
+                        want,
+                        "game {game} step {step} fen {}: tactical set mismatch",
+                        pos.to_fen()
+                    );
+                    let has = has_legal_move(&mut pos);
+                    let want_has = reference_has_legal_move(&mut pos);
+                    assert_eq!(
+                        has,
+                        want_has,
+                        "game {game} step {step} fen {}: has_legal_move mismatch",
+                        pos.to_fen()
+                    );
+                }
+                let mut legal: Vec<Move> = generate_legal(&mut pos).iter().copied().collect();
+                legal.sort();
+                if legal.is_empty() || pos.halfmove >= 100 || pos.is_fifty_move() {
+                    break;
+                }
+                let m = legal[(next() as usize) % legal.len()];
+                let undo = pos.make_move(m);
+                let _ = undo;
+            }
+        }
+    }
+
+    /// Targeted `has_legal_move` polarity: a stalemate answers false, a mate answers false, a
+    /// free quiet move answers true via the fast path (no make/unmake needed), and a position
+    /// whose only legal reply needs the tested path answers true.
+    #[test]
+    fn has_legal_move_fast_path_polarity() {
+        let mut pos = Position::from_fen("7k/5Q2/8/8/8/8/8/K7 b - - 0 1").expect("fen"); // stalemate
+        assert!(!has_legal_move(&mut pos));
+        assert!(!reference_has_legal_move(&mut pos));
+        let mut pos = Position::from_fen("6k1/6Q1/6K1/8/8/8/8/8 b - - 0 1").expect("fen"); // mate
+        assert!(!has_legal_move(&mut pos));
+        assert!(!reference_has_legal_move(&mut pos));
+        let mut pos = Position::from_fen("4k3/8/8/8/8/8/8/4K2R w - - 0 1").expect("fen");
+        assert!(has_legal_move(&mut pos)); // Rh1 move: legal without make/unmake
+        let mut pos = Position::from_fen("7k/8/8/8/8/8/1q6/K7 w - - 0 1").expect("fen");
+        // In check; the only legal reply is Kxc2 — a king capture, which always takes the
+        // tested path — and it exists.
+        assert!(has_legal_move(&mut pos));
+        assert!(reference_has_legal_move(&mut pos));
     }
 }

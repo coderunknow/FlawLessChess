@@ -2875,3 +2875,55 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
 - Evidence: best moves unchanged on all 12 bench positions (same signature); nodes 28,293,211 after the fix, equal to the ENGINE-9 anchor count recorded earlier.
 - Perf result, honest: **no measurable speed-up.** Clean A/B mean 378,947 vs 376,322 nps (+0.7%, within the ±4% run spread). Two candidate optimizations were measured and reverted for no gain (king_attack pressure reuse; `has_legal_move` terminal check). Ablation: the whole evaluator is ≤~9% of per-node time, so evaluation micro-optimization cannot deliver a large gain. The real lever is move legality/movegen (DESIGN_LOG 2026-12-09 12:18 UTC).
 - Process: the anchor test pin for startpos node count was updated with the reason in its comment; bench signature anchor (`anchor-verify.yml`) is unchanged because best moves are unchanged.
+
+## 2026-12-09 (2) — session log, branch `arena/b1609190-flawlesschess` (base `960829e` = `main`)
+
+- **Environment rebuild after sandbox restore.** Toolchain, venv and opponents were gone. Rebuilt
+  per docs/ENVIRONMENT.md: `@ihason/rust-portable-linux-x64@1.100.1` (chunks joined manually,
+  bundle SHA-256 verified `e9a61b5a3f62e0d41e20c0da8422d9d0df824f03bc3b9361e976ec0dd67e40e0`,
+  `linux/install.sh --prefix /home/user/.toolchain/sysroot-1.100.1 --no-path`, bin + rustlib bins
+  chmod 755); rustc 1.100.1 (20ddd0171) matches the documented pin. venv with python-chess 1.11.2
+  (+ pyyaml for the workflow suites). Pinned opponent reinstalled from npm `stockfish@19.0.1`:
+  `stockfish-19-lite-single.js` `ccb130d7…` and `.wasm` `ee4f115b…` both match BENCHMARKING.md.
+  Working-tree note: the bash tool cannot use `/tmp` as cwd; npm chunk staging moved under
+  `/home/user`.
+- **Baseline re-frozen and verified at `960829e`:** fmt clean, clippy clean, 393/0, perft(5)
+  4,865,609, bench `a5705924fdd4b5d1` / 28,293,211 nodes / ~397k nps (unpinned). Instrumented
+  `search-profile` reproduced 28,293,211 nodes exactly (search-neutrality of the profiler holds
+  on this machine); qsearch = 25,439,199 of all nodes (89.8%).
+- **`9f41c33` — legality fast path for `generate_legal_tactical`, `has_legal_move`,
+  `perft`, `perft_divide`.** `generate_legal` already had the pinned-piece fast path; the
+  quiescence-dominant tactical generator (89.8% of nodes) still made/unmade every move, and
+  `has_legal_move`/`perft` scanned the full list the same way. All four now use the identical
+  rule (non-king, non-pinned, non-EP while not in check => legal without make/unmake; missing
+  king takes the full test as before). Proof: new differential tests (10 tricky FENs + a
+  deterministic 24-game random walk with per-node tactical/has-legal/reference checks +
+  `has_legal_move` polarity cases) and the exact perft gates (startpos d6 119,060,324; Kiwipete
+  d5 193,690,690; position 3 d6 11,030,083; position 4 d6 706,045,033). Bench unchanged
+  (`a5705924fdd4b5d1` / 28,293,211).
+- **`16ae96f` — precomputed between-squares table.** `between_mask`'s scalar walk ran inside
+  `pinned_pieces` per node for every sniper; now a LazyLock 64x64 table built by the same walk,
+  pinned by an exhaustive 4096-pair equivalence test.
+- **A/B measurement discipline.** The unpinned before/after numbers in the commit messages
+  (+12.4% / +4.8%) were sequential runs under varying load; the authoritative measurement is the
+  interleaved taskset-pinned 10-pair A/B vs the pre-change binary: **+3.96% mean nps, 10/10
+  pairwise wins, value identity (signature + nodes) in all 20 outputs**. Raw evidence and both
+  binary digests in `benches/nps-ab-2026-12-09/` (SUMMARY.md includes the perft-5 Kiwipete
+  cross-check, ~neutral as expected for a check-dense position).
+- **IIR — implemented, pre-registered, measured, reverted.** `c922026` added internal iterative
+  reduction (no-TT-move nodes at depth >= 3 lose one nominal ply; ablation switch
+  `internal_iterative_reduction` synced to `scripts/module_spec.py`; anchor test failed as
+  expected — startpos bestmove `b1c3` -> `d2d4`, nodes 28,293,211 -> 14,667,252). PREREGISTRATION.md
+  2026-12-09 froze a two-batch 80-game decision protocol vs the pinned `960829e` binary at
+  100 ms/move BEFORE any game. Result: 47.5% [0.350, 0.600] then 58.8% [0.450, 0.713]; pooled
+  42.5/80 = 53.1% [0.438, 0.625] — INCONCLUSIVE. Reverted per the frozen rule (`25d613d`); the
+  ablation switch went with it (no no-op term, matching the `history_lmr` precedent). Evidence
+  directories retained.
+- **Correctness batteries on the final tree:** 397/0 Rust (4 new tests), fmt/clippy
+  (`--all-targets --all-features -D warnings`) clean, diftest 2321/0, perft-random 906/0,
+  fuzz-legal 8351/8351 (3 rejections justified by the material bound), UCI protocol 12/12,
+  UCI malformed 37/37, Python 42/42 suites (135/135 after `refresh_run_table.py --write`
+  regenerated the drifted quick-run table; the table drift was caused by accumulated merge
+  history moving the src-tree boundary, not by any engine change).
+- **Commits this session:** `9f41c33` (fast paths + tests), `efa4aaf` (preregistration),
+  `c922026` (IIR), `25d613d` (revert), `16ae96f` (between table + persisted evidence).

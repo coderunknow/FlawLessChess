@@ -1002,3 +1002,49 @@ unchanged (signature identical in every run).
 - The timing "perft 4 Kiwipete 0.200 s -> 0.094 s" in commit 6b4919e and in the 12:37 entry was not backed by a logged measurement. It is retracted.
 - Measured on the same sandbox (benches/ab-2026-12-09/perft_kiwipete_ab.txt): base 715b425 0.249-0.261 s; head 346c7c3 0.111-0.115 s; identical 4,085,603 nodes.
 - This is a ~2.3x perft speedup from the movegen fast path. Perft does not exercise search, so the search fix has no effect on this number.
+
+## 2026-12-09 (2) — fast-path extension to the quiescence hot path + between table (branch `arena/b1609190-flawlesschess`)
+
+- **Decision.** Extend the legality fast path (already proven for `generate_legal`: a move by a
+  non-king, non-pinned piece that is not en passant, while the king is not in check, cannot
+  expose the king) to `generate_legal_tactical` (quiescence's dominant generator, 89.8% of bench
+  nodes — it still made/unmade every pseudo-tactical move), to `has_legal_move` (quiescence's
+  quiet-mate predicate, the repetition-mate check, boundary-claim scans), and to
+  `perft`/`perft_divide` (which skip only the post-move king-attack probe; the move is still
+  made because the recursion needs the child position). The same session replaces `between_mask`'s
+  scalar walk inside `pinned_pieces` (once per generated node) with a lazily built 64x64 table
+  produced by the identical walk.
+- **Rationale.** Profiling (docs/SEARCH_PROFILE_2026-12-04.md, re-validated in this session:
+  instrumented nodes exactly 28,293,211) puts 89.8% of nodes in quiescence, whose per-node work
+  is tactical movegen + stand-pat eval + ordering. The pinned-piece rule is the same one perft
+  gates have been validating for `generate_legal`; extending it cannot change any generated set
+  without failing those gates or the new differential tests.
+- **Soundness of the rule (restated).** Removing the mover from `from` can open a slider line
+  only when the piece is pinned (that is exactly what `pinned_pieces` computes: one blocker,
+  ours, between king and enemy slider). The destination square stays occupied (enemy piece
+  replaced by ours for captures; the destination was empty for non-capture promotions), so no
+  new line opens there. En passant removes the captured pawn from a third square, so it always
+  takes the tested path. King moves always take the tested path. While in check every move takes
+  the tested path. A missing king takes the full test, exactly as `generate_legal` does.
+- **Identity evidence.** Bench signature `a5705924fdd4b5d1` and 28,293,211 nodes unchanged in
+  every run before/after; four perft gates exact; new differential tests (hand-picked pin/EP/
+  king-capture/destination-shield FENs; deterministic 24-game random walk with per-node
+  tactical + has-legal-move reference checks; exhaustive 64x64 between-table equivalence).
+- **Measurement honesty.** Sequential unpinned before/after nps (+12.4%, +4.8%) are recorded in
+  the commit messages but are noisy; the authoritative figure is the interleaved taskset-pinned
+  10-pair A/B vs the pre-change binary: +3.96% mean nps, 10/10 pairwise wins, value identity in
+  all 20 outputs (benches/nps-ab-2026-12-09/).
+- **Rejected this session, with evidence.** Internal iterative reduction (fixed-depth nodes
+  −48.1%) was implemented behind an ablation switch and measured in a pre-registered 80-game
+  screen vs the pinned baseline (PREREGISTRATION.md 2026-12-09, frozen before play): pooled
+  53.1% [0.438, 0.625] — INCONCLUSIVE; reverted per the frozen rule. The engine default remains
+  the corrected historical engine; the anchor `a5705924fdd4b5d1` / 28,293,211 stands.
+
+## 2026-12-09 (3) — note on the earlier "has_legal shortcut (no gain)" record
+
+- The 12:38 entry records that a standalone `has_legal_move` shortcut previously measured as no
+  gain. This session's `9f41c33` implements the same fast-path rule for `has_legal_move` anyway,
+  as part of the fast-path family: the rule and its proof (the new differential/polarity tests)
+  are shared with the other generators, the code gets simpler to reason about (one rule, four
+  users), and the aggregate 10-pair pinned A/B covers it. No standalone strength/efficiency claim
+  is made for that piece in isolation.

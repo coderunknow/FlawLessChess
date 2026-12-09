@@ -2,6 +2,42 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — tactical/has-legal/perft fast paths, between-table, IIR measured and reverted (2026-12-09)
+
+### Performance
+- **Legality fast path extended to the quiescence hot path.** `generate_legal_tactical`
+  (quiescence's dominant generator; 89.8% of bench nodes) made and unmade every pseudo-tactical
+  move to filter legality. It now uses the same pinned-piece rule as `generate_legal` (a move by
+  a non-king, non-pinned piece that is not en passant, while the king is not in check, cannot
+  expose the king), as do `has_legal_move` (runs on quiescence's quiet-mate predicate, the
+  repetition-mate check and boundary-claim scans) and `perft`/`perft_divide` (which skip only
+  the post-move king-attack probe). Value-identical: bench signature `a5705924fdd4b5d1` and
+  28,293,211 nodes unchanged; perft gates exact (startpos d6 119,060,324; Kiwipete d5
+  193,690,690; position 3 d6 11,030,083; position 4 d6 706,045,033).
+- **Precomputed between-squares table.** `between_mask` (a scalar walk inside `pinned_pieces`,
+  called once per generated node by both legal generators) is now a lazily built 64x64 table
+  produced by the same walk; an exhaustive 4096-pair test pins table == scalar.
+- **Measured (interleaved `taskset`-pinned A/B, 10 pairs, same machine, identical binary
+  conditions):** candidate `16ae96f` vs baseline `960829e` = **+3.96% mean nps, 10/10 pairwise
+  wins**, signature and node count identical in all 20 runs. Raw outputs + binary digests:
+  `benches/nps-ab-2026-12-09/`. Kiwipete perft-5 timing is ~neutral (+0.9%, check/pin-dense
+  positions keep the tested path); the gain concentrates where quiescence dominates.
+
+### Search (measured, then reverted by pre-registered rule)
+- Internal iterative reduction was implemented behind an ablation switch, measured in a
+  pre-registered two-batch screen (80 games vs the pinned pre-change binary at 100 ms/move):
+  fixed-depth bench nodes 28,293,211 -> 14,667,252 (-48.1%), but playing strength came back
+  INCONCLUSIVE (47.5% [0.350, 0.600] then 58.8% [0.450, 0.713]; pooled 53.1% [0.438, 0.625]).
+  Per the frozen decision rule (PREREGISTRATION 2026-12-09) the change was reverted; evidence
+  kept: `benches/iir-screen-vs-960829e-2026-12-09/`, `benches/iir-extension-batchB-vs-960829e-2026-12-09/`.
+
+### Tests
+- Tactical fast path equals the make/unmake reference on hand-picked pin/EP/king-capture/
+  destination-shield positions plus a deterministic 24-game random walk with per-node checks.
+- `has_legal_move` polarity (stalemate/mate false; free quiet move true via the fast path;
+  in-check king capture true via the tested path) versus the reference scan.
+- Exhaustive between-table equivalence (64x64).
+
 ## [Unreleased] — quiescence in-check correctness fix (2026-12-09)
 
 ### Fixed

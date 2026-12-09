@@ -1,0 +1,22 @@
+bench [ 0]: depth 10 score     20 nodes 578884 pv b1c3 d7d5 d2d4 b8c6 c1f4 c8f5 e2e3 e7e6 g2g4 f5g6
+bench [ 1]: depth 10 score    -74 nodes 8499716 pv e2a6 e6d5 c3d5 b6d5 a6b7 e7e5 b7a8 h3g2 f3g2 f6e4
+bench [ 2]: depth 10 score     49 nodes 230078 pv b4f4 h4g3 f4c4 h5h7 a5a6 g3g2 a6b7 h7e7 c4c7 e7e2
+bench [ 3]: depth 10 score   -519 nodes 4350983 pv c4c5 b6c5 b4c5 a3c5 d2d4 b2a1r d1a1 c5a7 f3e5 a5c4
+bench [ 4]: depth 10 score    500 nodes 240686 pv d7c8r d8c8 e1f2 c8f5 f2e1 e7h4 e2g3 f5e5 d1e2 h4g3
+bench [ 5]: depth 10 score    328 nodes 454919 pv e2e6 g8h8 h4g5 d5c4 f3e5 d8e8 e6e8 f8e8 g5f6 g7f6
+bench [ 6]: depth 10 score  29997 nodes 12448354 pv g3g6 e6f5 e5f7
+bench [ 7]: depth 10 score     85 nodes 452927 pv c3d5 e7d8 g5f6 g7f6 e2d2 g8g7 h2h3 g4f3 g2f3 g7g8
+bench [ 8]: depth 10 score    632 nodes 409842 pv g5f6 c7f4 c1f1 c6d4 f3d4 f4d4 g1h1 d5c4 f6g7 d4g7
+bench [ 9]: depth 10 score      0 nodes 40 pv a1b1
+bench [10]: depth 1 score  29999 nodes 67 pv b1b8
+bench [11]: depth 10 score     70 nodes 626715 pv d1e2 f8e7 d4c5 a5c5 b2b4 c5b6 b4b5 c6d8 f1e1 d8e6
+bench signature: a5705924fdd4b5d1
+bench: 12 positions at depth 10 — 28293211 nodes in 63.29s (447011 nps)
+bench evidence fingerprint:
+  fingerprint_version: 1
+  binary_sha256: 1ca87fd51fba36b7fdbd5bd83e40482467f4b7471a08b2833e79d1c74f225b81
+  source_sha: 25d613dd8f6eac2020019c065719e57e921039bd-dirty
+  rustc: 1.100.1 (20ddd01716a87c0fcf06ae4752d85a4abc15bcdf)
+  bench_signature: a5705924fdd4b5d1
+  nodes_total: 28293211
+  config: name=bench depth=10 positions=12 threads=1 hash_mb=16 tt_entries=2097152
