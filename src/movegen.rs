@@ -256,3 +256,130 @@ pub fn in_check(pos: &Position) -> bool {
     let us = pos.side;
     pos.is_attacked(pos.king_sq(us), 1 - us)
 }
+
+/// Generate pseudo-legal TACTICAL moves: captures (incl. en passant) and non-capture
+/// promotions only. Quiescence needs only these; it never searches quiet pushes or
+/// piece development. Order matches `generate_pseudo_legal` (pawns, knights, bishops,
+/// rooks, queens, king) so the legality-filtered set is identical to filtering the full
+/// pseudo-legal list by `is_capture || promo != NONE`.
+pub fn generate_pseudo_tactical(pos: &Position) -> MoveList {
+    let mut moves = MoveList::new();
+    let us = pos.side;
+    let them = 1 - us;
+    let _own_occ = pos.occ[us];
+    let enemy_occ = pos.occ[them];
+    let occ = pos.occ_all;
+
+    // ---------- pawns: captures (incl. ep) + non-capture promotions ----------
+    let white = us == WHITE;
+    let (push, _start_rank, promo_rank): (i32, u8, u8) = if white { (8, 1, 7) } else { (-8, 6, 0) };
+    let mut pawns = pos.pieces[us * 6 + PAWN];
+    while pawns != 0 {
+        let from = lsb(pawns);
+        pawns &= pawns - 1;
+        // non-capture promotion (push to promo rank with empty target)
+        let to_i = from as i32 + push;
+        if (0..64).contains(&to_i) {
+            let to = to_i as Square;
+            if rank_of(to) == promo_rank && (occ & (1u64 << to)) == 0 {
+                for promo in [PROMO_KNIGHT, PROMO_BISHOP, PROMO_ROOK, PROMO_QUEEN] {
+                    moves.push(Move::with_promo(from, to, promo));
+                }
+            }
+        }
+        // captures (incl. en passant)
+        let targets = attack::pawn_attacks_lookup(us, from)
+            & (enemy_occ
+                | if pos.ep >= 0 {
+                    1u64 << pos.ep as Square
+                } else {
+                    0
+                });
+        let mut t = targets;
+        while t != 0 {
+            let cap_to = lsb(t);
+            t &= t - 1;
+            let promo_cap = rank_of(cap_to) == promo_rank;
+            if promo_cap {
+                for promo in [PROMO_KNIGHT, PROMO_BISHOP, PROMO_ROOK, PROMO_QUEEN] {
+                    moves.push(Move::with_promo(from, cap_to, promo));
+                }
+            } else {
+                moves.push(Move::new(from, cap_to));
+            }
+        }
+    }
+
+    // ---------- knights: captures only ----------
+    let mut knights = pos.pieces[us * 6 + KNIGHT];
+    while knights != 0 {
+        let from = lsb(knights);
+        knights &= knights - 1;
+        let mut att = attack::KNIGHT_ATTACKS[from as usize] & enemy_occ;
+        while att != 0 {
+            moves.push(Move::new(from, lsb(att)));
+            att &= att - 1;
+        }
+    }
+
+    // ---------- bishops / rooks / queens: captures only ----------
+    let mut bishops = pos.pieces[us * 6 + BISHOP];
+    while bishops != 0 {
+        let from = lsb(bishops);
+        bishops &= bishops - 1;
+        let mut att = attack::bishop_attacks(from, occ) & enemy_occ;
+        while att != 0 {
+            moves.push(Move::new(from, lsb(att)));
+            att &= att - 1;
+        }
+    }
+    let mut rooks = pos.pieces[us * 6 + ROOK];
+    while rooks != 0 {
+        let from = lsb(rooks);
+        rooks &= rooks - 1;
+        let mut att = attack::rook_attacks(from, occ) & enemy_occ;
+        while att != 0 {
+            moves.push(Move::new(from, lsb(att)));
+            att &= att - 1;
+        }
+    }
+    let mut queens = pos.pieces[us * 6 + QUEEN];
+    while queens != 0 {
+        let from = lsb(queens);
+        queens &= queens - 1;
+        let mut att = attack::queen_attacks(from, occ) & enemy_occ;
+        while att != 0 {
+            moves.push(Move::new(from, lsb(att)));
+            att &= att - 1;
+        }
+    }
+
+    // ---------- king: captures only ----------
+    let mut kings = pos.pieces[us * 6 + KING];
+    while kings != 0 {
+        let from = lsb(kings);
+        kings &= kings - 1;
+        let mut att = attack::KING_ATTACKS[from as usize] & enemy_occ;
+        while att != 0 {
+            moves.push(Move::new(from, lsb(att)));
+            att &= att - 1;
+        }
+    }
+
+    moves
+}
+
+/// Generate legal TACTICAL moves: pseudo-legal captures/promotions filtered by king safety.
+pub fn generate_legal_tactical(pos: &mut Position) -> MoveList {
+    let mut legal = MoveList::new();
+    let pseudo = generate_pseudo_tactical(pos);
+    let us = pos.side;
+    for &m in pseudo.iter() {
+        let undo = pos.make_move(m);
+        if !pos.is_attacked(pos.king_sq(us), 1 - us) {
+            legal.push(m);
+        }
+        pos.unmake_move(m, &undo);
+    }
+    legal
+}

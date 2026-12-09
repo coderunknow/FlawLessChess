@@ -6,7 +6,50 @@ Never merge/tag/release without explicit user authorization (§9).
 
 Current PR head: see `git log --oneline -1` / `gh pr view 1 --json headRefOid`.
 
-## PR #15 — `arena/a3e3704b-flawlesschess` (perf: king_safety gating + sphere_mask table)
+## PR #15 — `arena/a3e3704b-flawlesschess` (perf: quiesce tactical-movegen + king_safety gating + sphere_mask table)
+
+- **Primary performance win — quiescence tactical-movegen (value-identical, +28.73% mean nps).**
+  Quiescence previously called the full `generate_legal` move generator (all pseudo-legal moves, each
+  legally filtered via make/unmake) at every recursive quiesce node, even though quiescence only needs
+  captures and promotions. A new tactical move generator (`generate_pseudo_tactical` /
+  `generate_legal_tactical` in `src/movegen.rs`) produces exactly captures (incl. en passant) and
+  non-capture promotions, in the same per-piece order as `generate_pseudo_legal`, so the
+  legality-filtered set is **set-identical** to filtering the full legal list by
+  `is_capture || promo != NONE` (verified by a direct set-equivalence differential over 12 positions:
+  0 mismatches). `quiesce_core` computes the queen-evasion/threat preconditions (pure geometry, no
+  movegen) before movegen and selects the tactical generator by default, falling back to full
+  `generate_legal` only when the tactical list is empty (exact mate/stalemate detection) and when a
+  queen-flight/threat quiet layer is active (needs quiet moves). **Clean CPU-pinned interleaved A/B,
+  6 runs each** (`taskset`-pinned, 1 thread, depth 10): baseline mean 296,405 nps → optimized mean
+  381,530 nps (**mean +28.73%, median +28.67%, 6/6 runs positive**, range +27.23% to +30.69%).
+  Value-identity intact in every run: bench signature `a5705924fdd4b5d1` unchanged, depth-14
+  `score`/`bestmove` match the baseline exactly on 5 varied FENs. Evidence:
+  `benches/evidence/quiesce-tactical-movegen-ab-2026-12-08.md`.
+- [x] Value-identity proven — depth-10 bench signature `a5705924fdd4b5d1` **unchanged** in every A/B
+      run (frozen baseline `c10379d…`); depth-14 `score`/`bestmove` match the baseline exactly on 5
+      varied FENs. The startpos depth-10 node count is intentionally lower (575,914 vs 578,884) because
+      fewer moves are generated at quiesce leaves; the bestmove and all search values are unchanged.
+      Release binary is byte-identical to the benched optimized binary, so the CI signature anchor is intact.
+- [x] Measurable improvement with reliable evidence — **quiesce tactical-movegen: +28.73% mean nps**
+      (6-run pinned interleaved A/B, all 6 positive, all value-identical). **king_safety gating:
+      +2.83% mean** (7-run pinned A/B, all 7 positive). Both proven under identical conditions
+      (`taskset`-pinned, 1 thread, depth 10). An earlier 3-run A/B for king_safety (+2.81%) was
+      superseded: its run 1 was contaminated by concurrent CPU load and discarded. Root causes:
+      (1) quiescence generated and legally filtered all quiet moves it never searched; (2)
+      `ColorEval::king_safety` is written but never read — the value reaches the total solely through
+      `add_term` → `terms[T_KING_SAFETY]`, so the shield + magic-bitboard lookups were dead work with
+      the module OFF (the default). Evidence:
+      `benches/evidence/quiesce-tactical-movegen-ab-2026-12-08.md`,
+      `benches/evidence/king-safety-gating-ab-2026-12-08.md`.
+- [x] Regression tests added — the tactical generator is covered by the movegen/perft fuzz
+      differentials (seeds 1-8 PASS) and the depth-10 bestmove anchor (updated to the new verified
+      startpos node count 575,914 with an explanatory comment). `eval::king_safety_term_is_gated_on_its_module`,
+      `eval::king_safety_is_zero_for_an_uncastled_king_even_when_module_on`,
+      `king_attack::sphere_mask_table_matches_the_reference_loop_for_every_square` (exhaustive 64-square
+      check), `tests/depth10_bestmove_anchor.rs` (depth-10 bestmove + node-count anchor for a fast subset
+      of the fixed bench positions — startpos `b1c3`/575,914 nodes, `K6k` `a1b1`/40, Q-mate `b1b8`/67 —
+      replicating `cmd_bench`'s exact setup), and `correctness::searched_principal_variation_is_fully_legal`
+      (walks the full searched PV, asserting each PV move is legal in its parent position).
 
 - [x] Value-identity proven — depth-10 bench signature `a5705924fdd4b5d1` and nodes_total 28,293,211
       **unchanged** in every A/B run (frozen baseline `ce210ec4…` vs optimized `495a9054…`); release

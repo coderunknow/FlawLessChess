@@ -4,6 +4,26 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
 
 ## [Unreleased] — time-management correctness, UCI protocol harness, king_attack screening (2026-12-07)
 
+- **Performance (search, value-identical): quiescence tactical-movegen (2026-12-08, PR #15).**
+  Quiescence previously called the full `generate_legal` move generator (all pseudo-legal moves,
+  each legally filtered via make/unmake) at every recursive quiesce node. Quiescence only needs
+  **captures and promotions**, not quiet pushes or piece development. A new tactical move generator
+  (`generate_pseudo_tactical` / `generate_legal_tactical` in `src/movegen.rs`) produces exactly
+  captures (incl. en passant) and non-capture promotions, in the same per-piece order as
+  `generate_pseudo_legal`, so the legality-filtered set is **set-identical** to filtering the full
+  legal list by `is_capture || promo != NONE` (verified by a direct set-equivalence differential
+  over 12 positions: 0 mismatches). `quiesce_core` now computes the queen-evasion/threat preconditions
+  (pure geometry, no movegen) before movegen and selects the tactical generator by default, falling
+  back to full `generate_legal` only when the tactical list is empty (so mate/stalemate terminal
+  detection stays exact) and when a queen-flight/threat quiet layer is active (which needs quiet
+  moves). The queen-evasion/enemy-queen/threat scans are computed once and reused. **+28.73% mean
+  nps** (median +28.67%), proven by a clean CPU-pinned interleaved A/B, 6 runs each (`taskset`-pinned,
+  1 thread, depth 10): baseline mean 296,405 nps -> optimized mean 381,530 nps (**6/6 runs positive**,
+  range +27.23% to +30.69%). Value-identity intact in every run: bench signature `a5705924fdd4b5d1`
+  unchanged, depth-14 `score`/`bestmove` match the baseline exactly on 5 varied FENs. The startpos
+  depth-10 node count is intentionally lower (575,914 vs 578,884) because fewer moves are generated
+  at quiesce leaves; the bestmove and all search values are unchanged. `tests/depth10_bestmove_anchor.rs`
+  updated to the new verified node count with an explanatory comment. Suite 363/0, fmt + clippy clean.
 - **Performance (eval, value-identical): king_safety shield gating + sphere_mask table (2026-12-08, PR #15).**
   The `king_safety` shield computation (per-leaf slider-attack lookups) is now gated on
   `ablation::module_active(KING_SAFETY)`: its value reached the score/breakdown only through

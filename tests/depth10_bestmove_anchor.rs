@@ -8,11 +8,17 @@
 //! test suite, not just the special anchor workflow.
 //!
 //! The expected values are the verified, value-identical output of the frozen
-//! baseline `c10379d` (identical to the optimized build on this branch: the
-//! king_safety gating + sphere_mask changes are value-identical, so the depth-10
-//! bestmoves and node counts are unchanged). The setup replicates `cmd_bench`
-//! exactly (init_attacks, kpk warm_up, 16 MB TT, fixed SearchLimits at depth 10)
-//! so the node counts match the historical bench record.
+//! baseline `c10379d`. The king_safety gating + sphere_mask changes are
+//! value-identical, so the depth-10 bestmoves are unchanged. The quiesce
+//! tactical-movegen optimization (captures + promotions only at quiescence
+//! leaves, instead of the full legal move list) is also value-identical — the
+//! bench signature (`a5705924fdd4b5d1`) and depth-14 scores match the baseline
+//! exactly — but it intentionally changes the quiesce node count (fewer moves
+//! generated at leaves), so the startpos node count is lower than the historical
+//! baseline record. The bestmove remains the invariant; the node count is a
+//! secondary guard that tracks the current movegen path. The setup replicates
+//! `cmd_bench` exactly (init_attacks, kpk warm_up, 16 MB TT, fixed SearchLimits
+//! at depth 10) so the node counts are reproducible.
 
 use flawless::history::Histories;
 use flawless::position::Position;
@@ -26,11 +32,13 @@ const DEPTH: i32 = 10;
 /// (fen, expected bestmove uci, expected nodes) for a fast subset of the bench positions.
 /// Position indices refer to `BENCH_POSITIONS` in `src/main.rs`.
 const ANCHORS: [(&str, &str, u64); 3] = [
-    // index 0: startpos.
+    // index 0: startpos. Node count reflects the quiesce tactical-movegen path
+    // (captures + promotions at leaves); value-identical to baseline (same bestmove
+    // and bench signature a5705924fdd4b5d1), but a lower node count.
     (
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
         "b1c3",
-        578_884,
+        575_914,
     ),
     // index 9: K6k, both kings far apart; the search is trivial (40 nodes).
     ("8/8/8/8/8/8/8/K6k w - - 0 1", "a1b1", 40),

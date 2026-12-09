@@ -539,42 +539,101 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
         }
     }
 
-    // mobility
+    // mobility + space (fused). Each piece's attack set is generated ONCE and reused for both
+    // the mobility count and the space-weight sum. The sliding attack generation
+    // (bishop/rook/queen) is the dominant cost of the evaluation, and the previous code generated
+    // these sets twice (once in the mobility block, once in the space block). The arithmetic
+    // performed on each attack set is identical and accumulated in the same order, so the result
+    // is value-identical to the two-block form. Pawns and the king contribute to space only
+    // (mobility counts pieces, not pawns/kings); their attack sets are generated only when the
+    // space term is active, so disabling space leaves the mobility path byte-for-byte unchanged.
     let own_occ = pos.occ[color];
     let occ = pos.occ_all;
+    let space_on = (ablate & crate::ablation::SPACE) == 0;
     let mut mob_mg = 0i32;
     let mut mob_eg = 0i32;
-    let mut mobility_piece = |_sq: Square, att: u64, per: i32, baseline: i32| {
-        let n = popcount(att & !own_occ) as i32 - baseline;
-        mob_mg += n * per;
-        mob_eg += n * per;
+    let mut space_mg = 0i32;
+    let mut space_eg = 0i32;
+    let mut add_space = |att: u64| {
+        if !space_on {
+            return;
+        }
+        let mut a = att;
+        while a != 0 {
+            let asq = lsb(a);
+            a &= a - 1;
+            let w = if is_white {
+                SPACE_WEIGHT[asq as usize]
+            } else {
+                SPACE_WEIGHT[(asq ^ 56) as usize]
+            };
+            space_mg += w;
+            space_eg += w / 2;
+        }
     };
+    // Pawns: space only.
+    if space_on {
+        let mut p = pos.pieces[base + PAWN];
+        while p != 0 {
+            let sq = lsb(p);
+            add_space(attack::pawn_attacks_lookup(color, sq));
+            p &= p - 1;
+        }
+    }
+    // Knights: mobility (per=4, baseline=4) + space.
     let mut knights = pos.pieces[base + KNIGHT];
     while knights != 0 {
         let sq = lsb(knights);
         knights &= knights - 1;
-        mobility_piece(sq, attack::KNIGHT_ATTACKS[sq as usize], 4, 4);
+        let att = attack::KNIGHT_ATTACKS[sq as usize];
+        let n = popcount(att & !own_occ) as i32 - 4;
+        mob_mg += n * 4;
+        mob_eg += n * 4;
+        add_space(att);
     }
+    // Bishops: mobility (per=3, baseline=3) + space.
     let mut bishops_b = pos.pieces[base + BISHOP];
     while bishops_b != 0 {
         let sq = lsb(bishops_b);
         bishops_b &= bishops_b - 1;
-        mobility_piece(sq, attack::bishop_attacks(sq, occ), 3, 3);
+        let att = attack::bishop_attacks(sq, occ);
+        let n = popcount(att & !own_occ) as i32 - 3;
+        mob_mg += n * 3;
+        mob_eg += n * 3;
+        add_space(att);
     }
+    // Rooks: mobility (per=2, baseline=5) + space.
     let mut rooks_b = pos.pieces[base + ROOK];
     while rooks_b != 0 {
         let sq = lsb(rooks_b);
         rooks_b &= rooks_b - 1;
-        mobility_piece(sq, attack::rook_attacks(sq, occ), 2, 5);
+        let att = attack::rook_attacks(sq, occ);
+        let n = popcount(att & !own_occ) as i32 - 5;
+        mob_mg += n * 2;
+        mob_eg += n * 2;
+        add_space(att);
     }
+    // Queens: mobility (per=1, baseline=9) + space.
     let mut queens_b = pos.pieces[base + QUEEN];
     while queens_b != 0 {
         let sq = lsb(queens_b);
         queens_b &= queens_b - 1;
-        mobility_piece(sq, attack::queen_attacks(sq, occ), 1, 9);
+        let att = attack::queen_attacks(sq, occ);
+        let n = popcount(att & !own_occ) as i32 - 9;
+        mob_mg += n;
+        mob_eg += n;
+        add_space(att);
+    }
+    // King: space only.
+    if space_on && king_found {
+        add_space(attack::KING_ATTACKS[king_sq as usize]);
     }
     out.mobility = mob_mg;
     add_term(&mut out, T_MOBILITY, mob_mg, mob_eg);
+    out.space = space_mg;
+    if space_on {
+        add_term(&mut out, T_SPACE, space_mg, space_eg);
+    }
 
     // pawn structure
     let pawns = pos.pieces[base + PAWN];
@@ -680,65 +739,11 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
     out.rook_file = rfile_mg;
     add_term(&mut out, T_ROOK_FILE, rfile_mg, rfile_eg);
 
-    // space: reward control of important squares, especially in the centre.
-    // Squares are mirrored for black so the score is colour-symmetric.
-    // Space matters more in the middlegame (full weight) than the endgame (half weight).
-    if (ablate & crate::ablation::SPACE) == 0 {
-        let mut space_mg = 0i32;
-        let mut space_eg = 0i32;
-        let mut add_space = |att: u64| {
-            let mut a = att;
-            while a != 0 {
-                let asq = lsb(a);
-                a &= a - 1;
-                let w = if is_white {
-                    SPACE_WEIGHT[asq as usize]
-                } else {
-                    SPACE_WEIGHT[(asq ^ 56) as usize]
-                };
-                space_mg += w;
-                space_eg += w / 2;
-            }
-        };
-        // Pawns
-        let mut p = pos.pieces[base + PAWN];
-        while p != 0 {
-            add_space(attack::pawn_attacks_lookup(color, lsb(p)));
-            p &= p - 1;
-        }
-        // Knights
-        let mut n = pos.pieces[base + KNIGHT];
-        while n != 0 {
-            add_space(attack::KNIGHT_ATTACKS[lsb(n) as usize]);
-            n &= n - 1;
-        }
-        // Bishops
-        let mut b = pos.pieces[base + BISHOP];
-        while b != 0 {
-            add_space(attack::bishop_attacks(lsb(b), occ));
-            b &= b - 1;
-        }
-        // Rooks
-        let mut r = pos.pieces[base + ROOK];
-        while r != 0 {
-            add_space(attack::rook_attacks(lsb(r), occ));
-            r &= r - 1;
-        }
-        // Queens
-        let mut q = pos.pieces[base + QUEEN];
-        while q != 0 {
-            add_space(attack::queen_attacks(lsb(q), occ));
-            q &= q - 1;
-        }
-        // King
-        // A king on a1 has square index 0; gate on a found-flag, never on the square value
-        // (the old `king_sq != 0` sentinel silently dropped the king's space on a1).
-        if king_found {
-            add_space(attack::KING_ATTACKS[king_sq as usize]);
-        }
-        out.space = space_mg;
-        add_term(&mut out, T_SPACE, space_mg, space_eg);
-    }
+    // The space term (reward for controlling important squares, colour-mirrored, full weight in
+    // the middlegame and half in the endgame) is now computed together with mobility in the fused
+    // block above: each piece's attack set is generated once and feeds both terms. That fusion is
+    // value-identical to the previous separate space block (same per-square weights, same
+    // accumulation order) while eliminating a duplicate set of sliding-attack generations.
 
     // outpost: minor pieces standing on a protected square in the opponent's camp that no enemy
     // pawn can attack. Knights benefit most; bishops get a smaller bonus.
