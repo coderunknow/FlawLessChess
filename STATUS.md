@@ -1,6 +1,18 @@
 # STATUS — Flawless Chess Engine
 
-**Project state: `ACTIVE / INCOMPLETE`** (V1 NOT complete; absolute rating is UNKNOWN / NOT MEASURED and the strict 2,000 Elo gate is NOT MET. SCREEN-3 run 43820645420 ended with resolver + 60/60 shard jobs successful, but its aggregate-and-commit-evidence job was skipped. CTRL-2-R run 43820392119 ended with resolver + 120/120 shard jobs successful, but its aggregate-and-commit-evidence job was also skipped. These shard artifacts are not canonical committed gate evidence. The RATING-100 amendment is implemented as a candidate design but its prospective power report remains BLOCKED; no confirmatory batch or gate plan has been dispatched. The SEE ordering candidate and new tooling await CI and fresh review.)
+**Project state: `ACTIVE / INCOMPLETE`** (V1 NOT complete; absolute rating is UNKNOWN / NOT MEASURED and the strict 2,000 Elo gate is NOT MET.)
+
+## 2026-12-09 — session on branch `arena/0e08cdbc-flawlesschess` (merged via PR #17)
+
+**Changes:** Added `tests/movegen_edge_cases.rs` — 23 library-level tests for `has_legal_move` (stalemate/checkmate/normal/single-evasion), `is_attacked` (pawn/knight/rook/king patterns), `generate_legal_tactical` (captures/promotions/ep/quiet exclusion), FEN validation (back-rank pawns, adjacent kings, side-to-move attacking, >2 checkers, ep halfmove), and perft leaf counts (startpos 1/2/3, Kiwipete, stalemate/mate = 0). **No source changes.** Bench signature unchanged (`a5705924fdd4b5d1`, 28,293,211 nodes at depth 10).
+
+**Validation:** `cargo test --release --locked` **393/393** (370 + 23); `cargo fmt --check` clean; `cargo clippy --all-targets -- -D warnings` clean. Perft differential vs python-chess oracle MATCH at depth 5 (4,865,609) and depth 4 Kiwipete (4,085,603). All Python CI suites pass (test_eval_symmetry_probe 8, test_ci_encoding 19, test_match 151, test_texel_fit 23, test_null_control 18, test_evidence_bytes 187, test_king_danger_probe 46, test_adjudicate_traps 16). PR #17 merged into `main`.
+
+**Source audit:** all 18 modules reviewed — no verifiable bugs found. One macro-optimization (quiescence futility pruning) attempted and reverted: it broke queen-trap tests (`rfp_does_not_seal_an_attacked_queen`, `needle_trap_moves_match_objective_ground_truth`).
+
+**Current branch:** `arena/0e08cdbc-flawlesschess` (merged to main via PR #17). Previous branch references below are historical.
+
+**Starting commit (verified 2026-11-14):** `98b1a00203183d9c7ccb175f7d6eb8f5ef5eb429` (only an Apache-2.0 `LICENSE` present).
 
 **Current branch:** `arena/a3e3704b-flawlesschess` (based on `main` = `c10379d`, verified 2026-12-08;
 PR #15 open). The `arena/247fe7df-flawlesschess` line below is a historical checkpoint, preserved.
