@@ -2,6 +2,47 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — per-node search restructure: eval bookkeeping bypass + evasion prefilter (2026-12-10)
+
+### Performance
+- **Evaluation: search path skips per-term bookkeeping (value-identical).** `eval_color`
+  accumulated a 12-entry `(mg, eg)` term vector for every piece of every term on every
+  evaluation; under the shipped identity weights that vector reaches the total only as a plain
+  sum (`scale_milli(v, 1000) == v`). `eval::search_total` computes the same `mg`/`eg` totals without
+  it; `breakdown`/`term_vector` (the Texel tuner and the CLI breakdown) keep the full vector, and
+  any non-identity weight set falls back to the full breakdown. ~19.8M evaluations per bench run.
+- **Evaluation: precomputed pawn geometry (value-identical).** The neighbouring-file mask, the
+  ahead-ranks mask and the passed-pawn span are looked up from tables built from the same scalar
+  formulas instead of recomputed per pawn per evaluation (twice per node, once per colour).
+  Exhaustive equivalence tests pin each table against its scalar twin.
+- **Move generation: one shared legality filter.** `generate_legal` and `generate_legal_tactical`
+  now share `keeps_legal` + `LegalCtx` instead of carrying two copies of the same loop.
+- **Move generation: single-checker evasion prefilter (value-identical).** While in check by exactly
+  one piece, a non-king move whose destination is neither the checker nor a square between it and
+  the king can never be legal. 92.5M of the 149.8M filtered candidates per bench run are such moves
+  (`docs/SEARCH_PROFILE_2026-12-10.md` §2); they are now dropped without make/unmake. En-passant
+  destinations are exempt, because an ep capture removes the checker from its *side* square — this
+  exception is load-bearing and was caught by the bench value-identity gate.
+- **Measured (interleaved `taskset`-pinned A/B, 8 pairs, identical config):** vs the frozen
+  baseline `b4ca652` (`main` tip, binary SHA-256 `6f963f00…`) = **+15.49% mean nps, +15.87% median,
+  8/8 pairwise wins** (min +5.98%, max +25.62%), value identity (bench signature
+  `a5705924fdd4b5d1` + 28,293,211 nodes) in all 16 runs — `benches/nps-ab-2026-12-10-3/`.
+- **Attribution (not pooled):** an eval-only binary measured in the same protocol gave median
+  +9.96% (6/6); the full tree vs that binary was median −1.22% (2/6), i.e. **the move-generation
+  work is value-identical but not separately shown to be faster** — it is kept as a provable work
+  reduction, not as a measured speedup.
+
+### Tests
+- `movegen::legal_fast_path_tests::single_check_evasions_match_python_chess` — six fixtures whose
+  legal sets were taken from `python-chess 1.11.2` (ep resolving a pawn check, ep that cannot,
+  bishop block, knight check, rook block/capture, double check), each also checked against the
+  make/unmake reference.
+- `movegen::legal_fast_path_tests::evasion_prefilter_matches_reference_on_random_walks` — seeded
+  random walks (120 positions) comparing the prefiltered generator with the reference filter.
+- `eval::tests::precomputed_pawn_masks_match_scalar_references` and
+  `eval::tests::pawn_span_agrees_with_passed_pawn_bits` — exhaustive over the tables' whole input
+  domains, including all 2^16 own/enemy pawn placements used by the passer test.
+
 ## [Unreleased] — lazy has_legal_move, mailbox make/unmake, order-key precompute (2026-12-10)
 
 ### Performance

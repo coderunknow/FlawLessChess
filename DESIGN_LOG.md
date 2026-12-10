@@ -1194,3 +1194,50 @@ unchanged (signature identical in every run).
   test-only `src/` touch is still a `src/` change, so `027151e` moved it; regenerated in
   `13cd566`. No hosted quick runs exist on any of these heads (they are not benchmarks); the
   measured candidate and the +28.08% A/B are unchanged (`04699ec` tree).
+
+## 2026-12-10 (5) — per-node search restructure: what the profile actually said
+
+Branch `arena/8916e2f0-flawlesschess`, baseline `b4ca652` (`main` tip). Full record:
+`docs/SEARCH_PROFILE_2026-12-10.md` (attribution), `benches/nps-ab-2026-12-10-3/SUMMARY.md`
+(measurement). Everything below is value-identical: bench signature `a5705924fdd4b5d1` and
+28,293,211 nodes before and after, verified in every A/B run.
+
+- **Instrumentation caveat first.** The `profile-search` timers wrap each call in
+  `Instant::now()`, which on this sandbox costs ~200 ns — the same order as the code being
+  measured. The timers therefore *overstate* small hot functions (`evaluate` reads 436–492 ns under
+  the timer against ~220–320 ns timed externally) and are unusable for per-call cost. Only the
+  call counts are used from that tool; per-call costs come from separate pinned microbenchmarks.
+  This is recorded because the 2026-12-04 profile's per-call ratios inherit the same bias.
+- **The shape of the work per node.** 12.96 make/unmake pairs per node. Of those, 215 M per bench
+  run are legality filtering: 147.7 M in the tactical generator's filter and 67.2 M in the
+  `has_legal_move` probes. `evaluate` runs 0.70 times per node at ~220–250 ns, i.e. it is the
+  largest single per-call cost even though its call count is small.
+- **In-check evasions are mostly provably illegal.** Of 149.8 M filtered candidates, 108.6 M are
+  under a single check, and 92.5 M of those (85.4%) are non-king moves that neither capture the
+  checker nor block it. Those moves cannot pass the test, so making and unmaking them is wasted
+  work by construction. `keeps_legal` now drops them before the position is touched.
+- **The en-passant exception is the subtle part.** The prefilter tests the destination square, but
+  an ep capture removes the captured pawn from the square *beside* the destination — so `f5g6` in
+  `4k3/8/8/5Pp1/5K2/8/8/8 w - g6 0 1` resolves a check from the pawn on g5 whose square is not the
+  destination. Skipping ep moves would be wrong, so `m.ep` destinations are exempt from the
+  prefilter and take the exact post-move test. The first implementation omitted this and the
+  depth-10 bench moved by 27 nodes; the value-identity gate caught it. The fixture is now pinned
+  with the legal set taken from python-chess 1.11.2.
+- **The eval's per-term vector is bookkeeping on the search path.** `eval_color` accumulates a
+  12-entry `(mg, eg)` term vector for every piece of every term. Under the shipped identity weights
+  each term is multiplied by 1000/1000 and summed, so the vector cannot influence the total; only
+  the tuner (`term_vector`) and the CLI (`breakdown`) need it. `search_total` computes the same
+  `mg`/`eg` totals without it and falls back to the full breakdown under any non-identity weight
+  set. The `ColorEval.track` flag keeps one implementation, so the two paths cannot drift.
+- **Geometry that is a function of a square is a table.** `file_mask`, `ahead_ranks_mask` and the
+  passed-pawn span are evaluated per pawn per side per node. They are pure functions of
+  (colour, square), so they are precomputed once from the same scalar formulas and pinned by
+  exhaustive equivalence tests. Notably the doubled-pawn test (`pawns & file_mask & ahead`) is
+  **not** redundant with the isolated test: an earlier attempt to drop it changed the
+  `pawn_structure_doubled_penalty` fixture from −18 to −8, which is exactly the negative signal
+  that fixture exists for; the branch was restored.
+- **Measurement honesty.** In the same protocol an eval-only binary measured median +9.96% (6/6)
+  over the baseline, while the full tree measured +9.78% over baseline and −1.22% over eval-only
+  (2/6). The move-generation changes are therefore shipped as a *work reduction with a correctness
+  proof*, not as a demonstrated speedup. The reported +15.49% (median +15.87%, 8/8) for the final tree comes from
+  the 8-pair run; both numbers are reported rather than the flattering one alone.

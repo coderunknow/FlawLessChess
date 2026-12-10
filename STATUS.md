@@ -936,3 +936,25 @@ UCI/search/fuzz/perft probes). No merge, tag, or release performed.
   `refresh_run_table.py --write` (135/135 checks, the tool's own remedy for table drift).
 - **Status:** branch is green locally (fmt, clippy `--all-targets --all-features -D warnings`,
   397/0, perft gates, bench anchor preserved). CI and review follow on the PR.
+
+## 2026-12-10 (5) — per-node search restructure (branch `arena/8916e2f0-flawlesschess`)
+
+- **Baseline:** `b4ca652` (== `main`), bench `a5705924fdd4b5d1` / 28,293,211 nodes, 401/0, perft(5)
+  4,865,609, fmt/clippy clean. Baseline binary `6f963f00…` frozen for A/B.
+- **Landed (value-identical):** `eval::search_total` (search path skips the per-term vector under
+  the identity weights; tuner/CLI paths unchanged, non-identity weights fall back); precomputed pawn
+  geometry tables with exhaustive equivalence tests; one shared legality filter for both legal
+  generators; single-checker evasion prefilter with the en-passant exception.
+- **Measured:** 8 interleaved `taskset`-pinned pairs vs `b4ca652`: **+15.49% mean nps, +15.87%
+  median, 8/8 wins** (min +5.98%, max +25.62%), value identity in all 16 runs —
+  `benches/nps-ab-2026-12-10-3/`. Not pooled with the earlier same-day measurements (different
+  baseline and tree). Eval-only attribution: median +9.96% (6/6); full tree vs eval-only −1.22%
+  (2/6) — the move-generation work is a provable work reduction, **not** a separately demonstrated
+  speedup.
+- **Negative signal, resolved:** the first evasion prefilter changed the depth-10 bench by 27 nodes
+  (en-passant evasions land off the ray). Fixed and pinned by a python-chess-verified fixture.
+- **Gates on the final tree:** fmt clean; clippy `--release --all-targets --all-features -D
+  warnings` clean; Rust **408/0**; diftest 2321/0; fuzz-legal 8351/8351 (3 justified); perft-random
+  906/0; UCI 12/12; malformed 37/37; fuzz-uci 100/0; perft(5) 4,865,609; perft(6) 119,060,324;
+  Python 42/42 suites. Bench anchor preserved exactly.
+- **Status:** branch green locally; PR and hosted CI follow.

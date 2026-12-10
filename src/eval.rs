@@ -9,6 +9,7 @@
 use crate::attack;
 use crate::position::Position;
 use crate::types::*;
+use std::sync::LazyLock;
 
 pub const MATE_SCORE: i32 = 30_000;
 pub const INF_SCORE: i32 = 31_000;
@@ -210,6 +211,92 @@ fn file_mask(file: i32) -> u64 {
     FILE_A << (file as u64)
 }
 
+// ---------- precomputed masks ----------
+//
+// Three tables used by the pawn-structure and passer terms on every evaluation. They are built
+// once from the scalar formulas in this file (dedicated tests pin each table against its scalar
+// twin, exhaustively over its whole input domain), so replacing a call site with a lookup cannot
+// change a single value.
+
+/// `file_mask(f-1) | file_mask(f+1)`, clipped to the board: the squares on the **neighbouring**
+/// files of `f` only (the isolation test asks whether a friendly pawn stands beside the pawn, so
+/// the pawn's own file is excluded).
+static ADJACENT_FILES: LazyLock<[u64; 8]> = LazyLock::new(|| {
+    let mut t = [0u64; 8];
+    for (f, slot) in t.iter_mut().enumerate() {
+        let f = f as i32;
+        let mut m = 0u64;
+        if f > 0 {
+            m |= file_mask(f - 1);
+        }
+        if f < 7 {
+            m |= file_mask(f + 1);
+        }
+        *slot = m;
+    }
+    t
+});
+
+/// `ahead_ranks_mask(white, rank)`, indexed `[white as usize]`.
+static AHEAD_RANKS: LazyLock<[[u64; 8]; 2]> = LazyLock::new(|| {
+    let mut t = [[0u64; 8]; 2];
+    for rank in 0..8u8 {
+        t[0][rank as usize] = ahead_ranks_mask(false, rank);
+        t[1][rank as usize] = ahead_ranks_mask(true, rank);
+    }
+    t
+});
+
+/// The squares a pawn of one colour must keep free of enemy pawns to count as passed: every square
+/// strictly ahead of it on its own and the two adjacent files. This is the *bitboard* form of the
+/// `enemy_pawns & (files in f-1..f+1) & ahead(rank)` test the passer loop performs, so the loop
+/// becomes one AND and one comparison per pawn.
+static PASSED_SPAN: LazyLock<[[u64; 64]; 2]> = LazyLock::new(|| {
+    let mut t = [[0u64; 64]; 2];
+    for (white, table) in t.iter_mut().enumerate() {
+        for (sq, slot) in table.iter_mut().enumerate() {
+            let sq = sq as Square;
+            let f = file_of(sq) as i32;
+            let mut files = file_mask(f);
+            if f > 0 {
+                files |= file_mask(f - 1);
+            }
+            if f < 7 {
+                files |= file_mask(f + 1);
+            }
+            *slot = files & ahead_ranks_mask(white == 1, rank_of(sq));
+        }
+    }
+    t
+});
+
+/// Exact scalar reference for the [`ADJACENT_FILES`] table (kept for the equivalence test).
+#[cfg(test)]
+fn adjacent_files_scalar(f: i32) -> u64 {
+    let mut m = 0u64;
+    if f > 0 {
+        m |= file_mask(f - 1);
+    }
+    if f < 7 {
+        m |= file_mask(f + 1);
+    }
+    m
+}
+
+/// Exact scalar reference for the [`PASSED_SPAN`] table (kept for the equivalence test).
+#[cfg(test)]
+fn passed_span_scalar(white: bool, sq: Square) -> u64 {
+    let f = file_of(sq) as i32;
+    let mut files = file_mask(f);
+    if f > 0 {
+        files |= file_mask(f - 1);
+    }
+    if f < 7 {
+        files |= file_mask(f + 1);
+    }
+    files & ahead_ranks_mask(white, rank_of(sq))
+}
+
 fn ahead_ranks_mask(us_white: bool, rank: u8) -> u64 {
     let mut m = 0u64;
     if us_white {
@@ -226,22 +313,13 @@ fn ahead_ranks_mask(us_white: bool, rank: u8) -> u64 {
 
 /// Bitboard of pawns on `pawns` that are passed against `enemy_pawns`.
 fn passed_pawn_bits(pawns: u64, enemy_pawns: u64, us_white: bool) -> u64 {
+    let span = &PASSED_SPAN[us_white as usize];
     let mut out = 0u64;
     let mut p = pawns;
     while p != 0 {
         let sq = lsb(p);
         p &= p - 1;
-        let f = file_of(sq) as i32;
-        let r = rank_of(sq);
-        let ahead = ahead_ranks_mask(us_white, r);
-        let mut files = file_mask(f);
-        if f > 0 {
-            files |= file_mask(f - 1);
-        }
-        if f < 7 {
-            files |= file_mask(f + 1);
-        }
-        if enemy_pawns & files & ahead == 0 {
+        if enemy_pawns & span[sq as usize] == 0 {
             out |= 1u64 << sq;
         }
     }
@@ -348,7 +426,7 @@ impl Evaluator for ClassicalEvaluator {
                 return score;
             }
         }
-        self.breakdown(pos).total
+        search_total(pos)
     }
     fn breakdown(&mut self, pos: &Position) -> EvalBreakdown {
         breakdown(pos)
@@ -415,6 +493,13 @@ pub const WEIGHTS_DEFAULT: TermWeights = TermWeights {
     tempo: 1000,
 };
 
+impl TermWeights {
+    /// True for the shipped weight set, where every term scales by exactly 1.0.
+    pub fn is_identity(&self) -> bool {
+        self.tempo == 1000 && self.terms.iter().all(|&t| t == 1000)
+    }
+}
+
 /// Texel variant B, fitted on benches/evidence outcomes (docs/TEXEL_2026-12-03.md). Material is
 /// anchored at 1.0, and the other weights are box-bounded to [0, 3]. Terms that are identically
 /// zero in the corpus (`pawn_structure`, `king_safety`, `king_danger`, `king_attack`) are left at
@@ -465,11 +550,15 @@ const T_KING_ATTACK: usize = 11;
 fn add_term(out: &mut ColorEval, t: usize, mg: i32, eg: i32) {
     out.mg += mg;
     out.eg += eg;
-    out.terms[t].0 += mg;
-    out.terms[t].1 += eg;
+    if out.track {
+        out.terms[t].0 += mg;
+        out.terms[t].1 += eg;
+    }
 }
 
 struct ColorEval {
+    /// Whether the per-term vector is recorded (only the tuner/`breakdown` needs it).
+    track: bool,
     /// Per-term (mg, eg) contributions, indexed by the `T_*` constants.
     terms: [(i32, i32); NTERMS],
     mg: i32,
@@ -489,11 +578,16 @@ struct ColorEval {
 }
 
 fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
+    eval_color_mode(pos, color, is_white, true)
+}
+
+fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) -> ColorEval {
     let base = color * 6;
     let them = 1 - color;
     // Ablation mask, read once per side so the hot path costs one atomic load and a bit test.
     let ablate = crate::ablation::mask();
     let mut out = ColorEval {
+        track,
         terms: [(0, 0); NTERMS],
         mg: 0,
         eg: 0,
@@ -647,24 +741,22 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
     let mut struct_mg = 0i32;
     let mut struct_eg = 0i32;
     if crate::ablation::module_active(crate::ablation::PAWN_STRUCTURE) {
+        let ahead_table = &AHEAD_RANKS[is_white as usize];
         let mut p = pawns;
         while p != 0 {
             let sq = lsb(p);
             p &= p - 1;
             let f = file_of(sq) as i32;
-            let mut neighbors = 0u64;
-            if f > 0 {
-                neighbors |= file_mask(f - 1);
-            }
-            if f < 7 {
-                neighbors |= file_mask(f + 1);
-            }
-            if pawns & neighbors == 0 {
+            // Neighbouring-file mask from the precomputed table (exactly the f-1/f+1 mask).
+            if pawns & ADJACENT_FILES[f as usize] == 0 {
                 struct_mg -= 12;
                 struct_eg -= 16;
             }
-            let ahead = ahead_ranks_mask(is_white, rank_of(sq));
-            if pawns & file_mask(f) & ahead != 0 {
+            // Doubled: another OWN pawn stands ahead on the same file. Not redundant with the
+            // isolation test above -- that one only looks at the neighbouring files, so a rear
+            // pawn in a doubled pair is isolated (penalised) *and* doubled (penalised again),
+            // which the `pawn_structure_doubled_penalty` fixture pins.
+            if pawns & file_mask(f) & ahead_table[rank_of(sq) as usize] != 0 {
                 struct_mg -= 10;
                 struct_eg -= 14;
             }
@@ -673,11 +765,12 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
     let mut pscore_mg = 0i32;
     let mut pscore_eg = 0i32;
     let passers = passed_pawn_bits(pawns, enemy_pawns, is_white);
+    let free_path = crate::ablation::module_active(crate::ablation::PAWN_STRUCTURE);
+    let span = &PASSED_SPAN[is_white as usize];
     let mut pp = passers;
     while pp != 0 {
         let sq = lsb(pp);
         pp &= pp - 1;
-        let f = file_of(sq) as i32;
         let r_idx = (if is_white {
             rank_of(sq)
         } else {
@@ -687,21 +780,12 @@ fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
             pscore_mg += PASSED_MG[r_idx - 1];
             pscore_eg += PASSED_EG[r_idx - 1];
         }
-        // Free-path refinement: a passer with no enemy pawn on the adjacent
-        // files ahead is much harder to stop (classic free-passed term).
-        if crate::ablation::module_active(crate::ablation::PAWN_STRUCTURE) {
-            let ahead = ahead_ranks_mask(is_white, rank_of(sq));
-            let mut adj = 0u64;
-            if f > 0 {
-                adj |= file_mask(f - 1);
-            }
-            if f < 7 {
-                adj |= file_mask(f + 1);
-            }
-            if enemy_pawns & adj & ahead == 0 {
-                struct_mg += 8;
-                struct_eg += 14;
-            }
+        // Free-path refinement: a passer with no enemy pawn on the adjacent files ahead is much
+        // harder to stop (classic free-passed term). `PASSED_SPAN` is exactly the old
+        // `adjacent-files & ahead-ranks` mask, so the predicate is unchanged.
+        if free_path && enemy_pawns & span[sq as usize] == 0 {
+            struct_mg += 8;
+            struct_eg += 14;
         }
     }
     out.pawns = pscore_mg;
@@ -1184,6 +1268,35 @@ pub fn breakdown(pos: &Position) -> EvalBreakdown {
     breakdown_with(pos, active_weights())
 }
 
+/// The search-facing score only: identical to `breakdown(pos).total`, computed without the
+/// per-term bookkeeping when the identity weights are active.
+///
+/// The per-term vector exists so the tuner can see each linear feature's contribution; it does
+/// not influence the total under identity weights, because `scale_milli(v, 1000) == v` and the
+/// total is the plain sum of the terms. Under a non-identity weight set the terms ARE scaled
+/// before summation, so that case keeps the full `breakdown` path. This is a pure restructure:
+/// every intermediate value, the phase, the fortress clamp and the tempo addition are the ones
+/// `breakdown_with` computes.
+pub fn search_total(pos: &Position) -> i32 {
+    let wt = active_weights();
+    if !wt.is_identity() {
+        return breakdown_with(pos, wt).total;
+    }
+    let mut phase = 0i32;
+    for color in 0..2 {
+        for (piece, &pw) in PHASE_WEIGHT.iter().enumerate() {
+            phase += pw * popcount(pos.pieces[color * 6 + piece]) as i32;
+        }
+    }
+    let phase = phase.min(TOTAL_PHASE);
+    let w = eval_color_mode(pos, WHITE, true, false);
+    let b = eval_color_mode(pos, BLACK, false, false);
+    let tapered = ((w.mg - b.mg) * phase + (w.eg - b.eg) * (TOTAL_PHASE - phase)) / TOTAL_PHASE;
+    let relative = if pos.side == WHITE { tapered } else { -tapered };
+    let (fortressed, _) = fortress_adjust(pos, relative);
+    fortressed + TEMPO
+}
+
 /// The evaluation under an explicit weight set. [`breakdown`] calls this with the active weights.
 pub fn breakdown_with(pos: &Position, wt: &TermWeights) -> EvalBreakdown {
     let mut phase = 0i32;
@@ -1245,6 +1358,116 @@ pub fn breakdown_with(pos: &Position, wt: &TermWeights) -> EvalBreakdown {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`PASSED_SPAN`] must equal its scalar formula for all 128 (colour, square) pairs, and the
+    /// rewritten `passed_pawn_bits` must return exactly the same set it did before: every pawn
+    /// whose span is enemy-free, over all 2^16 (own, enemy) pawn placements on one rank pair.
+    #[test]
+    fn passed_span_table_matches_scalar_reference() {
+        for white in [false, true] {
+            for sq in 0..64u8 {
+                assert_eq!(
+                    PASSED_SPAN[white as usize][sq as usize],
+                    passed_span_scalar(white, sq),
+                    "pawn span white={white} sq={sq}"
+                );
+            }
+        }
+        for white in [false, true] {
+            for own in 0..256u64 {
+                for enemy in 0..256u64 {
+                    let mut own_bb = 0u64;
+                    let mut enemy_bb = 0u64;
+                    for i in 0..8 {
+                        let sq = 8 + i as u8;
+                        if own & (1 << i) != 0 {
+                            own_bb |= 1u64 << sq;
+                        }
+                        if enemy & (1 << i) != 0 {
+                            enemy_bb |= 1u64 << sq;
+                        }
+                    }
+                    let mut want = 0u64;
+                    let mut bits = own_bb;
+                    while bits != 0 {
+                        let sq = lsb(bits);
+                        bits &= bits - 1;
+                        if enemy_bb & passed_span_scalar(white, sq) == 0 {
+                            want |= 1u64 << sq;
+                        }
+                    }
+                    assert_eq!(
+                        passed_pawn_bits(own_bb, enemy_bb, white),
+                        want,
+                        "white={white} own={own} enemy={enemy}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The three precomputed mask tables must equal the scalar formulas they replaced
+    /// **exhaustively over their whole input domain**: every file for the neighbouring-file mask,
+    /// every rank for both colours for the ahead mask, and all 128 (colour, square) pairs for the
+    /// passed span. A single wrong entry would silently
+    /// reprice a pawn term, so sampling is not enough.
+    #[test]
+    fn precomputed_pawn_masks_match_scalar_references() {
+        for f in 0..8 {
+            assert_eq!(
+                ADJACENT_FILES[f],
+                adjacent_files_scalar(f as i32),
+                "file {f}"
+            );
+        }
+        for rank in 0..8u8 {
+            assert_eq!(AHEAD_RANKS[0][rank as usize], ahead_ranks_mask(false, rank));
+            assert_eq!(AHEAD_RANKS[1][rank as usize], ahead_ranks_mask(true, rank));
+        }
+        for white in [false, true] {
+            for sq in 0..64u8 {
+                assert_eq!(
+                    PASSED_SPAN[white as usize][sq as usize],
+                    passed_span_scalar(white, sq),
+                    "passed span white={white} sq={sq}"
+                );
+            }
+        }
+    }
+
+    /// The passed-span table must also reproduce `passed_pawn_bits` itself, which the passer loop
+    /// still calls: a passer found by the scalar walk must have an entirely enemy-pawn-free span.
+    #[test]
+    fn passed_span_agrees_with_passed_pawn_bits() {
+        for white in [false, true] {
+            for own in 0..256u64 {
+                for enemy in 0..256u64 {
+                    let mut own_bb = 0u64;
+                    let mut enemy_bb = 0u64;
+                    for i in 0..8 {
+                        let sq = 8 + i as u8;
+                        if own & (1 << i) != 0 {
+                            own_bb |= 1u64 << sq;
+                        }
+                        if enemy & (1 << i) != 0 {
+                            enemy_bb |= 1u64 << sq;
+                        }
+                    }
+                    let scalar = passed_pawn_bits(own_bb, enemy_bb, white);
+                    let mut table = 0u64;
+                    let mut bits = own_bb;
+                    while bits != 0 {
+                        let sq = lsb(bits);
+                        bits &= bits - 1;
+                        if enemy_bb & PASSED_SPAN[white as usize][sq as usize] == 0 {
+                            table |= 1u64 << sq;
+                        }
+                    }
+                    assert_eq!(scalar, table, "white={white} own={own} enemy={enemy}");
+                }
+            }
+        }
+    }
 
     /// The term decomposition must reproduce the engine's own middlegame and endgame totals
     /// exactly, under the default module setting and with every module enabled. The tuner

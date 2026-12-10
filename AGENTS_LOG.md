@@ -3060,3 +3060,51 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   suite 403/0, fmt/clippy clean, 42 python suites pass, test_run_table 135/135,
   test_refresh_run_table 32/32. Docs: DESIGN_LOG 2026-12-10 (3), CHANGELOG Fixed, STATUS
   integrity addendum, MERGE_READINESS PR #22 checkpoint.
+
+## 2026-12-10 (5) 16:30+ UTC — per-node search restructure (branch `arena/8916e2f0-flawlesschess`)
+
+- **Environment rebuilt after a sandbox restore** (toolchain, venv and opponents were gone; `cargo`
+  was not on PATH at session start): Rust 1.100.1 reinstalled from
+  `@ihason/rust-portable-linux-x64@1.100.1` (`linux/install.sh --prefix /home/user/.toolchain/sysroot-1.100.1
+  --no-path --non-interactive`, bundle SHA-256 `e9a61b5a…` verified by the installer's own doctor),
+  venv at `/home/user/.venv` with python-chess 1.11.2 + pyyaml, clone unshallowed
+  (`git fetch --unshallow`, needed for `test_run_table.py`). Pinned SF19 WASM opponents were **not**
+  re-provisioned: no match/strength run was part of this session.
+- **Baseline frozen at `b4ca652`** (== `origin/main` = PR #22 merge), working tree clean, fmt and
+  clippy `--all-targets --all-features -D warnings` clean, `cargo test --release --locked` 401/0 at
+  the baseline, `perft(5)` 4,865,609, bench `a5705924fdd4b5d1` / 28,293,211 nodes. Baseline binary
+  preserved at `/home/user/baseline/flawless-b4ca652` (`6f963f00…`).
+- **Attribution first, measured not assumed.** The existing `profile-search` wall-clock timers were
+  found to distort the components they measure (`Instant::now` per call: `evaluate` reads 436–492 ns
+  under the timer vs ~220–320 ns timed externally), so only the **call counts** were used from that
+  tool, and per-call costs came from separate pinned microbenchmarks. New record:
+  `docs/SEARCH_PROFILE_2026-12-10.md` (12.96 make/unmake pairs per node; legality filters are 215 M
+  of the 366 M pairs; 92.5 M of 149.8 M filtered candidates are single-check moves off the check
+  ray; `evaluate` ~0.7 calls/node at ~220–250 ns).
+- **Landed (all value-identical):** `eval::search_total` (search path skips the 12-entry per-term
+  vector when the identity weights are active; `breakdown`/`term_vector` unchanged for the tuner);
+  precomputed pawn geometry tables (`ADJACENT_FILES`, `AHEAD_RANKS`, `PASSED_SPAN`, all built from
+  the scalar formulas and pinned by exhaustive tests); one shared `keeps_legal` + `LegalCtx` for
+  both legal generators; single-checker evasion prefilter (`check_ray`).
+- **Bug caught by the value-identity gate, not by review:** the first version of the evasion
+  prefilter changed the depth-10 bench to 28,293,184 nodes (−27). Root cause: an en-passant capture
+  removes the checker from the square *beside* the destination, so `f5g6` resolving a check from a
+  pawn on `g5` lands off the ray. Fixed with an explicit `ep_capture` exception (documented in the
+  code) and pinned by a python-chess-verified fixture. Value identity restored exactly.
+- **Measured:** interleaved `taskset`-pinned bench A/B vs the `b4ca652` binary (8 pairs, order
+  alternated): baseline mean 776,950 nps vs candidate mean 900,060 nps = **+15.49% (median +15.87%),
+  8/8 pairwise wins** (min +5.98%, max +25.62%), value identity in all 16 outputs. Evidence:
+  `benches/nps-ab-2026-12-10-3/` (raw outputs, `results.tsv`, `run_ab.sh`, SUMMARY.md, both binary
+  digests). Not pooled with the earlier 2026-12-10 measurements (+18.50%, +28.08%): different
+  baseline, different tree.
+- **Attribution measurement (reported, not hidden):** an eval-only binary in the same protocol gave
+  median +9.96% (6/6); full tree vs eval-only was median −1.22% (2/6). The move-generation half is
+  therefore **value-identical but not separately shown to be faster** on this bench, and it is
+  claimed only as a work reduction.
+- **Correctness batteries on the final tree:** Rust suite **408/0** (5 session tests added); fmt
+  clean; clippy `--release --all-targets --all-features -D warnings` clean; diftest 2321 positions /
+  0 mismatches; fuzz-legal 8351/8351 (3 justified by the material bound); perft-random 20 games /
+  906 checks / 0 failures; UCI protocol probe 12/12; UCI malformed probe 37/37; fuzz-uci-grammar 100
+  sessions / 0 failures; perft(5) 4,865,609 and perft(6) 119,060,324 exact; all 42 Python harness
+  suites pass.
+- **Status:** branch green locally; PR/CI follow in this session.

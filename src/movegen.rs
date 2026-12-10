@@ -254,8 +254,45 @@ pub fn pinned_pieces(pos: &Position, us: usize, ksq: Square) -> u64 {
 /// other move (king moves, pinned pieces, en passant, and everything while in check) still gets
 /// the make/unmake test, so the result is the same set as filtering every pseudo-legal move.
 pub fn generate_legal(pos: &mut Position) -> MoveList {
-    let mut legal = MoveList::new();
-    let pseudo = generate_pseudo_legal(pos);
+    // One MoveList, not two: the historical version built a pseudo list and pushed the legal
+    // survivors into a second fresh list. The stable in-place compaction below keeps the exact
+    // generation order (and therefore the exact move-ordering scores), while dropping the
+    // second ~3.6 KiB `MoveList::new()` zeroing per call.
+    let (mut legal, ctx) = build_legal(pos);
+    let mut j = 0;
+    for i in 0..legal.len {
+        let m = legal.moves[i];
+        if keeps_legal(pos, m, &ctx) {
+            legal.moves[j] = m;
+            j += 1;
+        }
+    }
+    legal.len = j;
+    legal
+}
+
+/// Legality context of one side-to-move position: the facts every candidate test needs.
+///
+/// `pinned` is the set of own pieces that stand on a single-blocker line between their king and
+/// an enemy slider. It is only meaningful when `check_all` is false; with `check_all` set every
+/// candidate takes the post-move king test, so the mask is all-ones and the fast path never
+/// applies — which is exactly the historical behaviour.
+struct LegalCtx {
+    us: usize,
+    them: usize,
+    ksq: Square,
+    check_all: bool,
+    pinned: u64,
+    ep: i8,
+    /// While in check by exactly one piece: the squares that resolve the check without moving
+    /// the king — the checker itself plus the squares between it and the king. Zero otherwise
+    /// (no check, or a double check where only king moves can help).
+    check_ray: u64,
+}
+
+/// Generate the pseudo-legal list and the legality context in one pass.
+fn build_legal(pos: &Position) -> (MoveList, LegalCtx) {
+    let legal = generate_pseudo_legal(pos);
     let us = pos.side;
     let them = 1 - us;
     let ksq = pos.king_sq(us);
@@ -266,22 +303,76 @@ pub fn generate_legal(pos: &mut Position) -> MoveList {
     } else {
         pinned_pieces(pos, us, ksq)
     };
-    for &m in pseudo.iter() {
-        let needs_test = check_all
-            || m.from == ksq
-            || (pinned >> m.from) & 1 != 0
-            || (pos.ep >= 0 && m.to as i8 == pos.ep);
-        if !needs_test {
-            legal.push(m);
-            continue;
-        }
-        let undo = pos.make_move(m);
-        if !pos.is_attacked(pos.king_sq(us), them) {
-            legal.push(m);
-        }
-        pos.unmake_move(m, &undo);
+    (
+        legal,
+        LegalCtx {
+            us,
+            them,
+            ksq,
+            check_all,
+            pinned,
+            ep: pos.ep,
+            check_ray: single_check_ray(pos, them, ksq, check_all),
+        },
+    )
+}
+
+/// The capture-or-block mask for a single check, or 0 when there is no check or it is double.
+fn single_check_ray(pos: &Position, them: usize, ksq: Square, check_all: bool) -> u64 {
+    if !check_all || ksq as usize >= 64 {
+        return 0;
     }
-    legal
+    let checkers = pos.attackers_to(ksq, pos.occ_all, them);
+    if checkers.count_ones() != 1 {
+        return 0;
+    }
+    let checker = checkers.trailing_zeros() as Square;
+    between_mask(ksq, checker) | (1u64 << checker)
+}
+
+/// Does pseudo-legal move `m` leave the mover's king safe? The rule `generate_legal` has always
+/// used, factored out so the tactical generator can share it.
+///
+/// Fast path: a move by a non-king piece that is not pinned and is not an en-passant capture,
+/// made while the king is not in check, cannot expose the king — removing the mover from `from`
+/// can only open a slider line when the piece is pinned, and the destination square stays occupied
+/// (an enemy piece replaced by ours). Everything else takes the real test.
+#[inline]
+fn keeps_legal(pos: &mut Position, m: Move, ctx: &LegalCtx) -> bool {
+    // Single-check evasion prefilter. While exactly one enemy piece checks the king, every legal
+    // reply is a king move, a capture of the checker, or a block on a square between the checker
+    // and the king — those are the only moves that can leave the king safe, because the checker's
+    // line is the only attack that the check consists of and any other move leaves it intact.
+    // En passant on the ray is included, which is why the ray test only skips the post-move
+    // king-attack test below (the move-specific legality of en passant is still exact there).
+    //
+    // In this branch `needs_test` is always true (check_all), so a capture of the checker can
+    // never open a line onto the king: the capturing piece was not between the checker and the
+    // king (it is not the king, and the king was in check, so no own piece stood on the ray), so
+    // removing it from its origin reveals nothing, and its destination is the checker's square,
+    // which the moving piece now occupies. Any move whose destination is outside the ray
+    // therefore leaves the king in check (or exposes an unpinned piece — which the pinned path
+    // already covers), so testing it can only ever return false.
+    // The en-passant exception is load-bearing: an ep capture removes the pawn on the square
+    // *beside* its destination, so the checker (e.g. a pawn that just double-pushed into
+    // checking the king) can leave the board even though `m.to` is outside the ray. The
+    // post-move test below then decides it exactly. (Caught by the bench value-identity gate:
+    // without this clause 27 nodes changed in the depth-10 bench.)
+    let ep_capture = ctx.ep >= 0 && m.to as i8 == ctx.ep;
+    if ctx.check_ray != 0 && m.from != ctx.ksq && (ctx.check_ray >> m.to) & 1 == 0 && !ep_capture {
+        return false;
+    }
+    let needs_test = ctx.check_all
+        || m.from == ctx.ksq
+        || (ctx.pinned >> m.from) & 1 != 0
+        || (ctx.ep >= 0 && m.to as i8 == ctx.ep);
+    if !needs_test {
+        return true;
+    }
+    let undo = pos.make_move(m);
+    let ok = !pos.is_attacked(pos.king_sq(ctx.us), ctx.them);
+    pos.unmake_move(m, &undo);
+    ok
 }
 
 /// True if `side` (to move) has at least one legal move.
@@ -750,8 +841,24 @@ pub fn generate_pseudo_tactical(pos: &Position) -> MoveList {
 /// This is quiescence's dominant generator, so the fast path removes most make/unmake work
 /// of the leaf search without changing the generated set.
 pub fn generate_legal_tactical(pos: &mut Position) -> MoveList {
-    let mut legal = MoveList::new();
-    let pseudo = generate_pseudo_tactical(pos);
+    // One MoveList, not two (same stable in-place compaction as `generate_legal`;
+    // the historical two-list version is the reference the fast-path tests pin against).
+    let (mut legal, ctx) = build_legal_tactical(pos);
+    let mut j = 0;
+    for i in 0..legal.len {
+        let m = legal.moves[i];
+        if keeps_legal(pos, m, &ctx) {
+            legal.moves[j] = m;
+            j += 1;
+        }
+    }
+    legal.len = j;
+    legal
+}
+
+/// Tactical twin of [`build_legal`]: the pseudo-tactical list plus the same legality context.
+fn build_legal_tactical(pos: &Position) -> (MoveList, LegalCtx) {
+    let legal = generate_pseudo_tactical(pos);
     let us = pos.side;
     let them = 1 - us;
     let ksq = pos.king_sq(us);
@@ -762,22 +869,18 @@ pub fn generate_legal_tactical(pos: &mut Position) -> MoveList {
     } else {
         pinned_pieces(pos, us, ksq)
     };
-    for &m in pseudo.iter() {
-        let needs_test = check_all
-            || m.from == ksq
-            || (pinned >> m.from) & 1 != 0
-            || (pos.ep >= 0 && m.to as i8 == pos.ep);
-        if !needs_test {
-            legal.push(m);
-            continue;
-        }
-        let undo = pos.make_move(m);
-        if !pos.is_attacked(pos.king_sq(us), them) {
-            legal.push(m);
-        }
-        pos.unmake_move(m, &undo);
-    }
-    legal
+    (
+        legal,
+        LegalCtx {
+            us,
+            them,
+            ksq,
+            check_all,
+            pinned,
+            ep: pos.ep,
+            check_ray: single_check_ray(pos, them, ksq, check_all),
+        },
+    )
 }
 
 #[cfg(test)]
@@ -879,6 +982,110 @@ mod legal_fast_path_tests {
                     between_mask_scalar(a as Square, b as Square),
                     "table mismatch at ({a},{b})"
                 );
+            }
+        }
+    }
+
+    /// Single-check evasions, verified against python-chess (`chess==1.11.2`) before being
+    /// pinned here. The list is the ground truth in the assertion messages.
+    ///
+    /// The first entry is the regression for the evasion prefilter in `keeps_legal`: the en
+    /// passant capture `f5g6` is legal although g6 is **not** on the checker's ray, because the ep
+    /// capture removes the checking pawn on g5. Without the `ep_capture` exception the prefilter
+    /// drops it (and the depth-10 bench node count changes).
+    #[test]
+    fn single_check_evasions_match_python_chess() {
+        let cases: [(&str, &[&str]); 6] = [
+            // f5g6 resolves the check because the checking pawn on g5 leaves the board, although
+            // the destination g6 is not on the checker's ray (the checker itself is). The king
+            // must not be able to take g5 directly (f4 attacks g5), so g4 takes it first.
+            (
+                "4k3/8/8/5Pp1/5K2/8/8/8 w - g6 0 1",
+                &[
+                    "f4e3", "f4e4", "f4e5", "f4f3", "f4g3", "f4g4", "f4g5", "f5g6",
+                ],
+            ),
+            // A pawn check from d4: some ep target is set, but the only ep capture (e4xd3) takes
+            // the wrong pawn, so it does not resolve the check and only king moves are legal.
+            (
+                "4k3/8/8/8/3pP3/4K3/8/8 w - d3 0 1",
+                &["e3d2", "e3d3", "e3d4", "e3e2", "e3f2", "e3f3", "e3f4"],
+            ),
+            // Bishop check on e1's diagonal: block on f2 (the only square between) or move.
+            (
+                "4k3/8/8/8/8/b7/8/4K3 w - - 0 1",
+                &["e1d1", "e1d2", "e1e2", "e1f1", "e1f2"],
+            ),
+            // Knight check: no block, no capture, so every reply is a king move.
+            ("8/8/8/1b6/8/8/2k5/4K3 w - - 0 1", &["e1f2"]),
+            // Rook check from e5: block on e2 (the only square between) or move the king.
+            (
+                "4k3/8/8/4r3/8/8/3R4/4K3 w - - 0 1",
+                &["d2e2", "e1d1", "e1f1", "e1f2"],
+            ),
+            // Double check (knight on d3 and rook on a1, both hitting e1's area): only king moves
+            // survive -- the classic "double check, the king must move".
+            ("4k3/8/8/8/8/3n4/8/r3K3 w - - 0 1", &["e1d2", "e1e2"]),
+        ];
+        for (fen, want) in cases {
+            // `4k3/8/8/8/3pP3/4K3/8/8 w - d3 0 1` carries ep metadata the FEN parser rejects (the
+            // d3 ep square does not belong to a legal double push in this position), so that one
+            // case is built from a legal base position and then given the ep square.
+            let mut pos = if fen.contains("w - d3 0 1") {
+                let mut p =
+                    Position::from_fen("4k3/8/8/8/3pP3/4K3/8/8 w - - 0 1").expect("base fen");
+                p.ep = make_square(3, 2) as i8;
+                p
+            } else {
+                Position::from_fen(fen).expect("valid fen")
+            };
+            let mut got: Vec<String> = generate_legal(&mut pos)
+                .iter()
+                .map(|m| m.to_uci())
+                .collect();
+            got.sort();
+            let mut want: Vec<String> = want.iter().map(|s| s.to_string()).collect();
+            want.sort();
+            assert_eq!(got, want, "legal set mismatch for {fen}");
+            // The prefilter must agree with the make/unmake reference for the same position too.
+            let mut reference_pos = pos.clone();
+            let mut want_ref = reference_legal(&mut reference_pos);
+            let mut got_ref: Vec<Move> = generate_legal(&mut pos).iter().copied().collect();
+            want_ref.sort();
+            got_ref.sort();
+            assert_eq!(got_ref, want_ref, "reference mismatch for {fen}");
+        }
+    }
+
+    /// The evasion prefilter is a *prefilter*, so it must never change the generated set: compare
+    /// `generate_legal` against the make/unmake reference over seeded random walks that pass
+    /// through many checks, including en passant available while in check.
+    #[test]
+    fn evasion_prefilter_matches_reference_on_random_walks() {
+        let mut seed: u64 = 0x0DEADBEEFCAFEF00;
+        let mut rng = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as u32
+        };
+        let bases = [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
+        ];
+        for fen in bases {
+            for _ in 0..40 {
+                let mut pos = Position::from_fen(fen).expect("fen");
+                for _ in 0..(rng() % 40) {
+                    let legal = generate_legal(&mut pos);
+                    if legal.len == 0 {
+                        break;
+                    }
+                    let m = legal.moves[rng() as usize % legal.len];
+                    pos.make_move(m);
+                }
+                assert_fast_equals_reference(&pos.to_fen());
             }
         }
     }
