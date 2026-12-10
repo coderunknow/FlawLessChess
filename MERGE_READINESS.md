@@ -729,9 +729,7 @@ Verdict at this checkpoint: **NOT MERGE-READY**. Full record: `docs/PR10_MERGE_R
 
 ## 2026-12-10 — PR #22 checkpoint (branch `arena/3f17ca39-flawlesschess`, head `13cd566`)
 
-Verdict at this checkpoint: **MERGE-READY pending the final CI run on `13cd566`** (the previous
-head `b9ccd00` already showed all four jobs success; `027151e`/`13cd566` carry only a review-fix
-test and the banner regeneration that the banner design mandates for any `src/` touch).
+Verdict at this checkpoint: **MERGE-READY — CI verified on the exact head.**
 
 - [x] Value identity — bench signature `a5705924fdd4b5d1` / 28,293,211 nodes unchanged in all
       20 A/B outputs of each run; session total **40/40 value-identical runs**.
@@ -755,5 +753,9 @@ test and the banner regeneration that the banner design mandates for any `src/` 
       billing/usage/quota-blocked with no findings.
 - [x] Docs synchronized — PLAN.md, DESIGN_LOG.md (2026-12-10 (3)), CHANGELOG.md (Fixed),
       STATUS.md (integrity addendum), AGENTS_LOG.md, this file.
-- [ ] Final CI on the exact merge head (`13cd566`) — record the run id + all-four-green before
-      merging; then merge and re-verify post-merge.
+- [x] Final CI on the exact merge head (`e7fa5b0`) — hosted run **48531235044: completed
+      success, all four jobs** (ubuntu-latest, windows-latest, msrv rust 1.80, windows x64
+      release artifact). Local gates at `e7fa5b0` re-verified before merging: fmt + clippy
+      `-D warnings` clean, cargo tests 403/0, all 42 Python harness suites pass (test_run_table
+      135/135, test_refresh_run_table 32/32). Next: merge, then re-verify post-merge (CI on the
+      merge commit on `main`, fresh-clone gates, docs final).
