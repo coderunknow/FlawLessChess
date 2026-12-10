@@ -34,6 +34,22 @@ lines below are historical checkpoints, preserved.
 > branch-history fetch). Perft gates: perft(5) 4,865,609, perft(6) 119,060,324, Kiwipete
 > perft(4) 4,085,603. eval (12.8% instrumented) and make/unmake (24.4%) are the known
 > remaining headroom, documented for future gated work.
+>
+> **CI/run-table integrity addendum (2026-12-10, commits `b9ccd00`/`027151e`/`13cd566`).**
+> The ubuntu `test_run_table.py` failure was root-caused to **clone depth**, not git version:
+> the sandbox clone was shallow (merge base `f2e2fe0` grafted away) while CI's
+> `fetch-depth: 0` clone is full, and the tip-rooted `git log --full-history` walks were
+> environment-sensitive twice over (grafts truncate the lineage that holds the primary
+> group's introducer `98e5cd9`; ref set/merge shape — the 2026-12-01 flip). Fix: the boundary
+> is now searched over the primary group's OWN commit lineages (the seeds, fixed by the
+> runs' SHAs) with the newest match picked by (committer UNIX time, SHA); a shallow clone is
+> refused loudly (`_ensure_full_history`). The regenerated table at the branch head is
+> byte-identical to what CI generates at `refs/pull/22/merge` (verified by regenerating at
+> the exact merge ref in a separate worktree). `test_refresh_run_table.py` grew to 32 checks:
+> the seed-lineage search and the shallow refusal are pinned. The banner tracks the branch's
+> last `src/` change by design — a test-only `src/` touch (`027151e`, CodeRabbit review fix)
+> moves it, so the table was regenerated (`13cd566`). CI: all four jobs green on `b9ccd00`;
+> `13cd566` re-verified after the banner regen.
 
 > **Prior session (2026-12-09 (3), branch `arena/bd4f1316-flawlesschess`, based on `main` = `3836743`
 > = PR #18 merge; merged as PR #19 = `ab446ba`, 2026-12-10T01:17:47Z).** Environment rebuilt after

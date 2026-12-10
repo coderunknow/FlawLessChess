@@ -33,6 +33,21 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
   (make+unmake 22.8%, has_legal_move 18.8%, eval 11.6%) and stay available for the next
   milestone.
 
+### Fixed
+- **Run-table boundary is checkout- and clone-invariant (CI).** The hosted quick-run table's
+  engine-change boundary was resolved by walking from the checkout tip, which flipped with the
+  clone's depth (a shallow clone grafts the lineage of a measured branch away — the PR #22
+  ubuntu failure) and with the tip's merge shape (the 2026-12-01 flip). The boundary is now
+  searched over the measured runs' own commit lineages (fixed by their SHAs), the newest match
+  is picked by (committer UNIX time, SHA) — walk order and committer timezones can no longer
+  change the answer — and the tool refuses to run on a shallow clone instead of silently
+  producing a different table than CI. `test_refresh_run_table.py` pins both invariants (32
+  checks).
+- **Lazy-probe capture-promotion coverage (CodeRabbit review).** The capture-promotion test
+  fixture also allowed the quiet push promotion, so `has_legal_move` never exercised the
+  capture-promotion branch; the new fixture's legal set is exactly the four b7xa8 promotion
+  captures (python-chess-verified).
+
 ## [Unreleased] — quiescence fast-leaf restructure, tactical/has-legal/perft fast paths, between-table, IIR measured and reverted (2026-12-09)
 
 ### Performance

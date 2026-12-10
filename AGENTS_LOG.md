@@ -3048,3 +3048,15 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   value identity in all 20 runs — `benches/nps-ab-2026-12-10-2/` (SUMMARY.md, results.tsv,
   raw outputs, both binary digests). Session total: value identity 40/40 runs.
 - Doc sync: PLAN.md, DESIGN_LOG.md (2 entries), CHANGELOG.md, STATUS.md, this log.
+
+- **2026-12-10 (4) — CI root cause + review fix + docs sync (head `13cd566`).** Proven the PR #22
+  ubuntu failure to be clone depth (shallow sandbox vs CI full clone) by unshallowing: the
+  unchanged old tool then reproduced CI's byte-for-byte output; git version ruled out. Landed
+  the seed-lineage boundary search + deterministic (committer time, SHA) ordering + shallow-clone
+  refusal (`b9ccd00`; CI all four jobs green), the CodeRabbit capture-promotion fixture fix
+  (`027151e`, test-only; python-chess-verified legal set bxa8=Q/R/B/N), and the mandated banner
+  regen (`13cd566`). Re-provisioned the sandbox after a mid-session restore (npm toolchain pins
+  + venv + unshallow); the guard caught the re-shallowed clone during reprovisioning. Gates:
+  suite 403/0, fmt/clippy clean, 42 python suites pass, test_run_table 135/135,
+  test_refresh_run_table 32/32. Docs: DESIGN_LOG 2026-12-10 (3), CHANGELOG Fixed, STATUS
+  integrity addendum, MERGE_READINESS PR #22 checkpoint.

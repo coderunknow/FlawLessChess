@@ -1157,3 +1157,40 @@ unchanged (signature identical in every run).
 - The largest measured single-session speedup of the project so far. eval (12.8% instrumented)
   and make/unmake (24.4% instrumented) remain the known headroom; both are documented in
   `benches/nps-ab-2026-12-10/SUMMARY.md` and reserved for future gated work.
+
+## 2026-12-10 (3) — run-table boundary resolved over the runs' own lineage (CI green)
+
+- **Root cause of the PR #22 ubuntu failure (runs 48500045421 / 48500918315), finally proven:**
+  the sandbox clone was **shallow** — `git rev-parse --is-shallow-repository` = true, merge base
+  `f2e2fe0`'s parents grafted away — while CI's `fetch-depth: 0` clone is full. The old
+  tip-rooted `git log --full-history <tip> -- src/` walks are environment-sensitive twice over:
+  (a) clone depth — the grafts truncate the ancestry that holds the primary run group's
+  introducer `98e5cd9` (2026-11-25, an arena branch the tip does not contain), so the sandbox
+  returned None and labelled the row "**no engine change**" while CI's full clone saw the commit
+  and labelled it "**last `src/` change**"; (b) ref set / merge shape — the 2026-12-01 flip.
+  Every local "fix" (regenerating the table) shipped CI's own answer back to a shallow sandbox,
+  which regenerated the shallow answer again — the loop that made the failure look
+  un-reproducible. Proof: after `git fetch --unshallow`, the UNCHANGED old tool reproduced CI's
+  output byte-for-byte; git version (2.39.5 vs 2.43) was ruled out by the same experiment.
+- **Fix (`b9ccd00`).** `boundary_for_tree(tree, seeds)` searches the union of the primary
+  group's own commit lineages — the seeds are the runs' own SHAs, content-addressed, identical
+  in every clone — still `--full-history`, with the newest match picked by (committer UNIX
+  time, SHA) instead of walk order (committer timezone `+07:00` in `f2e2fe0` sorted wrong
+  lexicographically as ISO). `last_src_change()` gets the same deterministic ordering.
+  `_ensure_full_history()` refuses to run on a shallow clone — fail loudly instead of silently
+  drifting (it caught the sandbox re-shallowing during this session's restore).
+- **Verification.** Regenerated block at the branch head is byte-identical to regenerating at
+  GitHub's actual PR merge ref (`7ef04b5`) in a separate worktree; `test_run_table.py` 135/135;
+  `test_refresh_run_table.py` 32/32 (two new tests: the seed-lineage search with a tip that
+  does not contain the introducer; the shallow-clone refusal, via `file://` clone — local-path
+  clones ignore `--depth`); all 42 harness suites pass; CI **all four jobs green on `b9ccd00`**.
+- **Review finding (CodeRabbit, the only substantive one across all reviewers).** The lazy-probe
+  capture-promotion test fixture (`1n4k1/.../K6R`) also allowed the quiet push a7-a8, so
+  `has_legal_move` accepted before testing the capture-promotion branch. Replaced with
+  `r6k/1P6/8/8/8/8/1r6/K1b5 w - - 0 1` (python-chess-verified: in check from Ra8, legal set is
+  exactly bxa8=Q/R/B/N) so the probe must take the branch (`027151e`, test-only). qodo and the
+  two Codex reviews were billing/usage-blocked with no findings; copilot was quota-blocked.
+- **Treadmill documented.** The banner names the branch's last `src/` change by design, and a
+  test-only `src/` touch is still a `src/` change, so `027151e` moved it; regenerated in
+  `13cd566`. No hosted quick runs exist on any of these heads (they are not benchmarks); the
+  measured candidate and the +28.08% A/B are unchanged (`04699ec` tree).
