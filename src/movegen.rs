@@ -1070,29 +1070,27 @@ mod legal_fast_path_tests {
         assert!(reference_has_legal_move(&mut pos));
     }
 
-    /// The lazy probe must agree with the reference on a promotion position where the
-    /// single push is illegal (pinned along the rank) while the capture-promotion is legal.
+    /// The lazy probe must reach the CAPTURE-promotion branch: the only legal moves here
+    /// are the four b7xa8 promotion captures (the king is checked along the a-file by the
+    /// rook on a8; the push b7-b8 does not parry the check and every king move is covered),
+    /// so a probe that stops at the first push-promotion or king move would wrongly... here
+    /// it would find no move at all and report checkmate. Fixture and finding: CodeRabbit
+    /// review of this PR (the earlier fixture `1n4k1/.../K6R` also allowed the quiet push
+    /// a7-a8, so the probe accepted before ever testing a capture promotion).
     #[test]
     fn has_legal_move_capture_promotion_only() {
-        // White pawn a7, black knight b8: axb8=Q is a legal capture-promotion (a8 push
-        // ... wait — a8 is empty; push would be legal. Put a black bishop attacking a8 so
-        // the push promotion lands attacked... push legality never depends on the landing
-        // square for non-king moves, so instead pin the pawn horizontally: Ka1, Ra6... use
-        // the classic: pawn a7 pinned along the a-file by a rook, king a1 — the push along
-        // the pin line is legal, so instead occupy a8 with an own rook (push blocked) and
-        // leave b8 empty: axb8=Q is the only legal move.
-        let mut pos = Position::from_fen("1n4k1/P7/8/8/8/8/8/K6R w - - 0 1").expect("fen");
+        // White Ka1, Pb7; black Ra8 (checking along the a-file), Rb2, Bc1, Kh8.
+        // The legal set is exactly bxa8=Q/R/B/N (verified against python-chess 1.11.2).
+        let mut pos = Position::from_fen("r6k/1P6/8/8/8/8/1r6/K1b5 w - - 0 1").expect("fen");
         let legal: Vec<Move> = generate_legal(&mut pos).iter().copied().collect();
         assert!(
-            legal
-                .iter()
-                .any(|m| m.from == 48 && m.to == 57 && m.promo != PROMO_NONE),
-            "capture promotion must be legal here: {legal:?}"
+            !legal.is_empty()
+                && legal
+                    .iter()
+                    .all(|m| m.from == 49 && m.to == A8 && m.promo != PROMO_NONE),
+            "capture promotion must be the only escape here: {legal:?}"
         );
         assert!(has_legal_move(&mut pos));
         assert!(reference_has_legal_move(&mut pos));
-        // (The push a7-a8 is also legal here, so this is not an only-move case; the
-        // existence-equivalence of the promotion representative across all four variants is
-        // pinned by the promotion-only test above and by the differential random walk.)
     }
 }
