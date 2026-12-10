@@ -2,6 +2,52 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — lazy has_legal_move, mailbox make/unmake, order-key precompute (2026-12-10)
+
+### Performance
+- **Lazy `has_legal_move` (value-identical).** The legality probe (19.79M calls per bench run)
+  materialised the full pseudo-legal move list before its early-exit filter; it now probes
+  candidates as they are enumerated and returns at the first legal move, with the same
+  `generate_legal` rule (fast-path predicate + make/unmake for king/pinned/ep/in-check). One
+  promotion representative suffices for the existence question (occupancy-identical variants).
+  Instrumented cost fell from 1012 ns/call to near the probe floor.
+- **Position mailbox `board: [u8; 64]` (value-identical).** `make_move` identified the moving
+  and the captured piece by scanning up to six piece bitboards each (367.0M makes per bench
+  run); with the mailbox mirror (maintained exclusively by `add_piece`/`remove_piece`) both are
+  O(1) lookups, and `piece_on`/`captured_piece` (unmake, move ordering, delta pruning) follow.
+  Mailbox-vs-bitboard consistency is asserted by `debug_check_invariants`.
+- **Precomputed colour-relative tie keys in `order_and_score` (value-identical).** The insertion
+  sort recomputed both relative keys on every score-tied comparison; the keys are now computed
+  once per move. Same score, same tie rule, byte-identical order. The quiescence enemy-queen
+  square scan is skipped when the flight budget is exhausted (all consumers inert).
+- **`MOVE_LIST_CAPACITY` 512 → 336 (value-identical).** Every `MoveList::new()` zero-fills the
+  stack list; the generator bound for accepted positions is ≤ 323 pseudo-legal moves (mobility-
+  maximal feasible split: 9 queens + 2R/2B/2N + king), so 336 cuts ~34% of the per-list
+  zero-fill (~14M+ lists per bench run) with the hard overflow assert unchanged.
+- **Measured (interleaved `taskset`-pinned A/B, 10 pairs, identical config):** intermediate tree
+  vs the frozen baseline `f2e2fe0` (SHA-256 `68beb576…`) = +18.50% mean nps (`benches/nps-ab-
+  2026-12-10/`); **final tree = +28.08% mean nps, +28.35% median, 10/10 pairwise wins** (min
+  +25.32%, max +29.51%), value identity (bench signature `a5705924fdd4b5d1` + 28,293,211 nodes)
+  in all 40 runs. Evidence: `benches/nps-ab-2026-12-10-2/` (SUMMARY.md, results.tsv, raw
+  outputs, both binary digests). New `profile-search` timers attribute the pre-change hot path
+  (make+unmake 22.8%, has_legal_move 18.8%, eval 11.6%) and stay available for the next
+  milestone.
+
+### Fixed
+- **Run-table boundary is checkout- and clone-invariant (CI).** The hosted quick-run table's
+  engine-change boundary was resolved by walking from the checkout tip, which flipped with the
+  clone's depth (a shallow clone grafts the lineage of a measured branch away — the PR #22
+  ubuntu failure) and with the tip's merge shape (the 2026-12-01 flip). The boundary is now
+  searched over the measured runs' own commit lineages (fixed by their SHAs), the newest match
+  is picked by (committer UNIX time, SHA) — walk order and committer timezones can no longer
+  change the answer — and the tool refuses to run on a shallow clone instead of silently
+  producing a different table than CI. `test_refresh_run_table.py` pins both invariants (32
+  checks).
+- **Lazy-probe capture-promotion coverage (CodeRabbit review).** The capture-promotion test
+  fixture also allowed the quiet push promotion, so `has_legal_move` never exercised the
+  capture-promotion branch; the new fixture's legal set is exactly the four b7xa8 promotion
+  captures (python-chess-verified).
+
 ## [Unreleased] — quiescence fast-leaf restructure, tactical/has-legal/perft fast paths, between-table, IIR measured and reverted (2026-12-09)
 
 ### Performance

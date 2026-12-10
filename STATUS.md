@@ -2,13 +2,56 @@
 
 **Project state: `ACTIVE / INCOMPLETE`** (V1 NOT complete; absolute rating is UNKNOWN / NOT MEASURED and the strict 2,000 Elo gate is NOT MET. SCREEN-3 run 43820645420 ended with resolver + 60/60 shard jobs successful, but its aggregate-and-commit-evidence job was skipped. CTRL-2-R run 43820392119 ended with resolver + 120/120 shard jobs successful, but its aggregate-and-commit-evidence job was also skipped. These shard artifacts are not canonical committed gate evidence. The RATING-100 amendment is implemented as a candidate design but its prospective power report remains BLOCKED; no confirmatory batch or gate plan has been dispatched. The SEE ordering candidate and new tooling await CI and fresh review.)
 
-**Current branch:** `arena/a3e3704b-flawlesschess` (based on `main` = `c10379d`, verified 2026-12-08;
-PR #15 open). The `arena/247fe7df-flawlesschess` line below is a historical checkpoint, preserved.
+**Current branch:** `arena/3f17ca39-flawlesschess` (based on `main` = `f2e2fe0` = PR #20 merge,
+verified 2026-12-10). The `arena/bd4f1316-flawlesschess` and `arena/a3e3704b-flawlesschess`
+lines below are historical checkpoints, preserved.
 **Starting commit (verified 2026-11-14):** `98b1a00203183d9c7ccb175f7d6eb8f5ef5eb429` (only an Apache-2.0 `LICENSE` present).
 **Engine identity (UCI):** `Flawless`
 **License:** Apache-2.0 (preserved)
 
-> **Current session (2026-12-09 (3), branch `arena/bd4f1316-flawlesschess`, based on `main` = `3836743`
+> **Current session (2026-12-10, branch `arena/3f17ca39-flawlesschess`, based on `main` = `f2e2fe0`
+> = PR #20 merge).** Environment rebuilt after sandbox restore with component-hash verification
+> (see AGENTS_LOG). Frozen verified baseline `f2e2fe0`: bench signature `a5705924fdd4b5d1`, nodes
+> 28,293,211, tests 401/0, fmt+clippy clean; baseline binary preserved for A/B (SHA-256
+> `68beb576…`). New `profile-search` timers attribute the hot path: make+unmake 22.8%,
+> `has_legal_move` 18.8% (1012 ns/call — full pseudo-legal list before the early-exit filter),
+> eval 11.6%. Landed, **value-identical** (signature + node count unchanged in all 20 A/B runs):
+> the **lazy `has_legal_move`** (candidates probed as enumerated, first legal move wins — same
+> `generate_legal` rule, one promotion representative for existence), the **`Position` mailbox**
+> `board: [u8; 64]` (O(1) moving/captured-piece identification in make/unmake and O(1)
+> `piece_on`/`captured_piece`; mirror checked by `debug_check_invariants`), **precomputed
+> colour-relative order keys** in `order_and_score` (byte-identical order), and the enemy-queen
+> scan gated on the flight budget, and **`MOVE_LIST_CAPACITY` 512 → 336** (smallest provably
+> sufficient capacity — generator bound ≤ 323 for accepted positions, ~34% less stack zero-fill
+> per `MoveList::new()`, hard overflow assert unchanged). Interleaved taskset-pinned A/B vs the
+> frozen baseline binary: intermediate tree **+18.50% mean nps** (10 pairs,
+> `benches/nps-ab-2026-12-10/`), final tree **+28.08% mean nps, +28.35% median, 10/10 pairwise
+> wins** (min +25.32%, max +29.51%) (`benches/nps-ab-2026-12-10-2/`) — value identity in all
+> 40 runs. Suite **403/0** (2 new tests); fmt + clippy
+> (`--all-targets`, `--all-features`) clean. Differential batteries: diftest 2321/0, perft-random
+> 1044/0, fuzz-legal 8351/8351, UCI protocol 12/12, fuzz-uci 100/0, fen-extremes 200/0; all 42
+> Python harness suites pass (135/135 checks; quick-run table regenerated after the standard
+> branch-history fetch). Perft gates: perft(5) 4,865,609, perft(6) 119,060,324, Kiwipete
+> perft(4) 4,085,603. eval (12.8% instrumented) and make/unmake (24.4%) are the known
+> remaining headroom, documented for future gated work.
+>
+> **CI/run-table integrity addendum (2026-12-10, commits `b9ccd00`/`027151e`/`13cd566`).**
+> The ubuntu `test_run_table.py` failure was root-caused to **clone depth**, not git version:
+> the sandbox clone was shallow (merge base `f2e2fe0` grafted away) while CI's
+> `fetch-depth: 0` clone is full, and the tip-rooted `git log --full-history` walks were
+> environment-sensitive twice over (grafts truncate the lineage that holds the primary
+> group's introducer `98e5cd9`; ref set/merge shape — the 2026-12-01 flip). Fix: the boundary
+> is now searched over the primary group's OWN commit lineages (the seeds, fixed by the
+> runs' SHAs) with the newest match picked by (committer UNIX time, SHA); a shallow clone is
+> refused loudly (`_ensure_full_history`). The regenerated table at the branch head is
+> byte-identical to what CI generates at `refs/pull/22/merge` (verified by regenerating at
+> the exact merge ref in a separate worktree). `test_refresh_run_table.py` grew to 32 checks:
+> the seed-lineage search and the shallow refusal are pinned. The banner tracks the branch's
+> last `src/` change by design — a test-only `src/` touch (`027151e`, CodeRabbit review fix)
+> moves it, so the table was regenerated (`13cd566`). CI: all four jobs green on `b9ccd00`;
+> `13cd566` re-verified after the banner regen.
+
+> **Prior session (2026-12-09 (3), branch `arena/bd4f1316-flawlesschess`, based on `main` = `3836743`
 > = PR #18 merge; merged as PR #19 = `ab446ba`, 2026-12-10T01:17:47Z).** Environment rebuilt after
 > sandbox restore with hash verification (see
 > AGENTS_LOG). Frozen verified baseline `3836743`: bench signature `a5705924fdd4b5d1`, nodes_total
@@ -662,7 +705,7 @@ summary is published to a pull request comment.
   **On the identical earlier binary the profile ranges from 38.8% to 67.5%** (27 runs, listed above, all on the identical release binary), and the same binary produced the label `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` in 3 runs and `INCONCLUSIVE` in the other 24. The two extremes are 28.7 points apart on code that did not change.
   The 3 runs below the engine-change boundary (40.0%, 42.5%, 36.2%) are on a *different* engine and are not part of that range. The overall observed range across all heads is 36.2%–67.5%, but it spans two different engines; the same-binary range is 38.8%–67.5%.
   The engine-change boundary is `98e5cd9`, the last commit that produced that binary's `src/` tree.
-  No hosted quick runs are on the current candidate engine yet: the last `src/` change on this branch is `3c17178` (+4.98% nps, value-identical). Every row above predates it.
+  No hosted quick runs are on the current candidate engine yet: the last `src/` change on this branch is `027151e` (make the lazy-probe capture-promotion test require the br...). Every row above predates it.
   Every row above was transcribed from the published hosted summary and re-checked against the scoring formula `(wins + draws / 2) / games`; the counts and the scores agree in all of them. The block is generated by `scripts/refresh_run_table.py` from the committed fixture `benches/quick-run-summaries.json`, and `scripts/test_run_table.py` fails if it drifts from the published summaries.
 
 <!-- END GENERATED: hosted quick-run table -->

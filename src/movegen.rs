@@ -294,28 +294,251 @@ pub fn generate_legal(pos: &mut Position) -> MoveList {
 /// repetition-mate check and every boundary-claim scan, so the saved make/unmake work
 /// compounds across the leaf search.
 pub fn has_legal_move(pos: &mut Position) -> bool {
-    let pseudo = generate_pseudo_legal(pos);
+    #[cfg(feature = "profile-search")]
+    {
+        crate::prof::timers::bump(&crate::prof::timers::HLM_CALLS);
+        crate::prof::timers::time(&crate::prof::timers::HLM_NS, || has_legal_move_inner(pos))
+    }
+    #[cfg(not(feature = "profile-search"))]
+    {
+        has_legal_move_inner(pos)
+    }
+}
+
+/// One candidate move of [`has_legal_move`], tested with the exact `generate_legal` rule:
+/// moves that cannot expose the king are legal without being made, everything else gets the
+/// make/unmake king-attack test. The existence answer does not depend on the enumeration
+/// order, so the candidates are probed lazily and the probe stops at the first legal move.
+#[inline]
+fn probe_legal_candidate(pos: &mut Position, m: Move, ctx: &HasLegalCtx) -> bool {
+    let needs_test = ctx.check_all
+        || m.from == ctx.ksq
+        || (ctx.pinned >> m.from) & 1 != 0
+        || (pos.ep >= 0 && m.to as i8 == pos.ep);
+    if !needs_test {
+        return true;
+    }
+    let undo = pos.make_move(m);
+    let ok = !pos.is_attacked(pos.king_sq(ctx.us), ctx.them);
+    pos.unmake_move(m, &undo);
+    ok
+}
+
+/// Precomputed legality context shared by all candidates of one `has_legal_move` call
+/// (mirrors the setup of `generate_legal`; see the fast-path rule documented there).
+struct HasLegalCtx {
+    us: usize,
+    them: usize,
+    ksq: Square,
+    check_all: bool,
+    pinned: u64,
+}
+
+fn has_legal_move_inner(pos: &mut Position) -> bool {
     let us = pos.side;
     let them = 1 - us;
     let ksq = pos.king_sq(us);
+    // A missing king (ksq out of range) takes the full test, as `generate_legal` does.
     let check_all = ksq as usize >= 64 || pos.is_attacked(ksq, them);
     let pinned = if check_all {
         u64::MAX
     } else {
         pinned_pieces(pos, us, ksq)
     };
-    for &m in pseudo.iter() {
-        let needs_test = check_all
-            || m.from == ksq
-            || (pinned >> m.from) & 1 != 0
-            || (pos.ep >= 0 && m.to as i8 == pos.ep);
-        if !needs_test {
+    let ctx = HasLegalCtx {
+        us,
+        them,
+        ksq,
+        check_all,
+        pinned,
+    };
+    let occ = pos.occ_all;
+    let own_occ = pos.occ[us];
+    let enemy_occ = pos.occ[them];
+    let white = us == WHITE;
+    let (push, start_rank, promo_rank): (i32, u8, u8) = if white { (8, 1, 7) } else { (-8, 6, 0) };
+
+    // ---------- pawns (pushes, then captures) ----------
+    let mut pawns = pos.pieces[us * 6 + PAWN];
+    while pawns != 0 {
+        let from = lsb(pawns);
+        pawns &= pawns - 1;
+        let to_i = from as i32 + push;
+        if (0..64).contains(&to_i) {
+            let to = to_i as Square;
+            if occ & (1u64 << to) == 0 {
+                // One promotion representative suffices for the EXISTENCE question: all four
+                // promotion variants have identical occupancy before and after the move, so
+                // the fast-path predicate and the make/unmake king-attack test return the
+                // same verdict for every variant (pinned in `m.from`, tested exhaustively
+                // against the full generator by the differential tests below).
+                let to2 = if rank_of(from) == start_rank {
+                    let t2 = (from as i32 + 2 * push) as Square;
+                    if occ & (1u64 << t2) == 0 {
+                        Some(t2)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                let promo = rank_of(to) == promo_rank;
+                let m = if promo {
+                    Move::with_promo(from, to, PROMO_QUEEN)
+                } else {
+                    Move::new(from, to)
+                };
+                if probe_legal_candidate(pos, m, &ctx) {
+                    return true;
+                }
+                if let Some(to2) = to2 {
+                    if probe_legal_candidate(pos, Move::new(from, to2), &ctx) {
+                        return true;
+                    }
+                }
+            }
+        }
+        let targets = attack::pawn_attacks_lookup(us, from)
+            & (enemy_occ
+                | if pos.ep >= 0 {
+                    1u64 << pos.ep as Square
+                } else {
+                    0
+                });
+        let mut t = targets;
+        while t != 0 {
+            let cap_to = lsb(t);
+            t &= t - 1;
+            let m = if rank_of(cap_to) == promo_rank {
+                Move::with_promo(from, cap_to, PROMO_QUEEN)
+            } else {
+                Move::new(from, cap_to)
+            };
+            if probe_legal_candidate(pos, m, &ctx) {
+                return true;
+            }
+        }
+    }
+
+    // ---------- knights ----------
+    let mut knights = pos.pieces[us * 6 + KNIGHT];
+    while knights != 0 {
+        let from = lsb(knights);
+        knights &= knights - 1;
+        let mut att = attack::KNIGHT_ATTACKS[from as usize] & !own_occ;
+        while att != 0 {
+            let m = Move::new(from, lsb(att));
+            att &= att - 1;
+            if probe_legal_candidate(pos, m, &ctx) {
+                return true;
+            }
+        }
+    }
+
+    // ---------- bishops / rooks / queens ----------
+    let mut sliders = pos.pieces[us * 6 + BISHOP];
+    while sliders != 0 {
+        let from = lsb(sliders);
+        sliders &= sliders - 1;
+        let mut att = attack::bishop_attacks(from, occ) & !own_occ;
+        while att != 0 {
+            let m = Move::new(from, lsb(att));
+            att &= att - 1;
+            if probe_legal_candidate(pos, m, &ctx) {
+                return true;
+            }
+        }
+    }
+    let mut sliders = pos.pieces[us * 6 + ROOK];
+    while sliders != 0 {
+        let from = lsb(sliders);
+        sliders &= sliders - 1;
+        let mut att = attack::rook_attacks(from, occ) & !own_occ;
+        while att != 0 {
+            let m = Move::new(from, lsb(att));
+            att &= att - 1;
+            if probe_legal_candidate(pos, m, &ctx) {
+                return true;
+            }
+        }
+    }
+    let mut sliders = pos.pieces[us * 6 + QUEEN];
+    while sliders != 0 {
+        let from = lsb(sliders);
+        sliders &= sliders - 1;
+        let mut att = attack::queen_attacks(from, occ) & !own_occ;
+        while att != 0 {
+            let m = Move::new(from, lsb(att));
+            att &= att - 1;
+            if probe_legal_candidate(pos, m, &ctx) {
+                return true;
+            }
+        }
+    }
+
+    // ---------- king (non-castling) ----------
+    let mut kings = pos.pieces[us * 6 + KING];
+    while kings != 0 {
+        let from = lsb(kings);
+        kings &= kings - 1;
+        let mut att = attack::KING_ATTACKS[from as usize] & !own_occ;
+        while att != 0 {
+            let m = Move::new(from, lsb(att));
+            att &= att - 1;
+            if probe_legal_candidate(pos, m, &ctx) {
+                return true;
+            }
+        }
+    }
+
+    // ---------- castling (same preconditions as `generate_pseudo_legal`) ----------
+    // The precondition block must precede the probe: `probe_legal_candidate` makes the move
+    // (king moves are always in the test group), so it must only run for candidates the
+    // full generator would actually have produced.
+    if white {
+        if pos.castling & CASTLE_WK != 0
+            && pos.pieces[us * 6 + KING] & bb(E1) != 0
+            && occ & (bb(F1) | bb(G1)) == 0
+            && pos.pieces[us * 6 + ROOK] & bb(H1) != 0
+            && !pos.is_attacked(E1, them)
+            && !pos.is_attacked(F1, them)
+            && !pos.is_attacked(G1, them)
+            && probe_legal_candidate(pos, Move::new(E1, G1), &ctx)
+        {
             return true;
         }
-        let undo = pos.make_move(m);
-        let ok = !pos.is_attacked(pos.king_sq(us), them);
-        pos.unmake_move(m, &undo);
-        if ok {
+        if pos.castling & CASTLE_WQ != 0
+            && pos.pieces[us * 6 + KING] & bb(E1) != 0
+            && occ & (bb(D1) | bb(C1) | bb(B1)) == 0
+            && pos.pieces[us * 6 + ROOK] & bb(A1) != 0
+            && !pos.is_attacked(E1, them)
+            && !pos.is_attacked(D1, them)
+            && !pos.is_attacked(C1, them)
+            && probe_legal_candidate(pos, Move::new(E1, C1), &ctx)
+        {
+            return true;
+        }
+    } else {
+        if pos.castling & CASTLE_BK != 0
+            && pos.pieces[us * 6 + KING] & bb(E8) != 0
+            && occ & (bb(F8) | bb(G8)) == 0
+            && pos.pieces[us * 6 + ROOK] & bb(H8) != 0
+            && !pos.is_attacked(E8, them)
+            && !pos.is_attacked(F8, them)
+            && !pos.is_attacked(G8, them)
+            && probe_legal_candidate(pos, Move::new(E8, G8), &ctx)
+        {
+            return true;
+        }
+        if pos.castling & CASTLE_BQ != 0
+            && pos.pieces[us * 6 + KING] & bb(E8) != 0
+            && occ & (bb(D8) | bb(C8) | bb(B8)) == 0
+            && pos.pieces[us * 6 + ROOK] & bb(A8) != 0
+            && !pos.is_attacked(E8, them)
+            && !pos.is_attacked(D8, them)
+            && !pos.is_attacked(C8, them)
+            && probe_legal_candidate(pos, Move::new(E8, C8), &ctx)
+        {
             return true;
         }
     }
@@ -810,6 +1033,63 @@ mod legal_fast_path_tests {
         let mut pos = Position::from_fen("7k/8/8/8/8/8/1q6/K7 w - - 0 1").expect("fen");
         // In check; the only legal reply is Kxc2 — a king capture, which always takes the
         // tested path — and it exists.
+        assert!(has_legal_move(&mut pos));
+        assert!(reference_has_legal_move(&mut pos));
+    }
+
+    /// Lazy-path polarity: a position whose ONLY legal move is a promotion (so the lazy
+    /// probe must accept the single promotion representative; the white king is boxed by
+    /// the defended rook and the bishop, and the pawn's a8 push is the a7 pawn's push).
+    #[test]
+    fn has_legal_move_promotion_only_and_castling_only() {
+        // White Ka1, Pa7; black Rb2 (covers a2, b1; defended by Bc1), Bc1 (defends b2).
+        // King a1: a2 attacked, b2 occupied+defended, b1 attacked. Pawn a7: a8=Q/N/B/R all
+        // legal. The legal set is exactly the four promotion variants.
+        let mut pos = Position::from_fen("7k/P7/8/8/8/8/1r6/K1b5 w - - 0 1").expect("fen");
+        assert!(reference_has_legal_move(&mut pos));
+        assert!(has_legal_move(&mut pos));
+        // The reference set must be exactly the promotion (existence equivalence for the
+        // representative): every legal move is a pawn promotion.
+        let legal: Vec<Move> = generate_legal(&mut pos).iter().copied().collect();
+        assert!(
+            legal
+                .iter()
+                .all(|m| m.from == 48 && m.to == A8 && m.promo != PROMO_NONE),
+            "expected promotion-only legal set, got {legal:?}"
+        );
+        assert!(!legal.is_empty());
+        // A castling position: the lazy probe must reach the castling preconditions and the
+        // make/unmake probe must agree with the reference that a legal move exists.
+        let mut pos = Position::from_fen("7k/8/8/3b4/8/8/5PPP/4K2R w K - 0 1").expect("fen");
+        let legal: Vec<Move> = generate_legal(&mut pos).iter().copied().collect();
+        assert!(
+            legal.iter().any(|m| m.from == E1 && m.to == 6),
+            "castling must be legal here: {legal:?}"
+        );
+        assert!(has_legal_move(&mut pos));
+        assert!(reference_has_legal_move(&mut pos));
+    }
+
+    /// The lazy probe must reach the CAPTURE-promotion branch: the only legal moves here
+    /// are the four b7xa8 promotion captures (the king is checked along the a-file by the
+    /// rook on a8; the push b7-b8 does not parry the check and every king move is covered),
+    /// so a probe that stops at the first push-promotion or king move would wrongly... here
+    /// it would find no move at all and report checkmate. Fixture and finding: CodeRabbit
+    /// review of this PR (the earlier fixture `1n4k1/.../K6R` also allowed the quiet push
+    /// a7-a8, so the probe accepted before ever testing a capture promotion).
+    #[test]
+    fn has_legal_move_capture_promotion_only() {
+        // White Ka1, Pb7; black Ra8 (checking along the a-file), Rb2, Bc1, Kh8.
+        // The legal set is exactly bxa8=Q/R/B/N (verified against python-chess 1.11.2).
+        let mut pos = Position::from_fen("r6k/1P6/8/8/8/8/1r6/K1b5 w - - 0 1").expect("fen");
+        let legal: Vec<Move> = generate_legal(&mut pos).iter().copied().collect();
+        assert!(
+            !legal.is_empty()
+                && legal
+                    .iter()
+                    .all(|m| m.from == 49 && m.to == A8 && m.promo != PROMO_NONE),
+            "capture promotion must be the only escape here: {legal:?}"
+        );
         assert!(has_legal_move(&mut pos));
         assert!(reference_has_legal_move(&mut pos));
     }

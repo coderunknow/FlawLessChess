@@ -196,7 +196,9 @@ def test_last_src_change_is_merge_shape_stable() -> None:
             check(got == right,
                   f"last_src_change() finds the newest src/ commit ({name}): "
                   f"got {got and got[:8]} want {right[:8]}")
-            got_b = mod.boundary_for_tree(git("rev-parse", f"{right}^{{tree}}:src"))
+            got_b = mod.boundary_for_tree(
+                git("rev-parse", f"{right}^{{tree}}:src"), [left, right]
+            )
             check(got_b == right,
                   f"boundary_for_tree() agrees under merge parent order ({name})")
 
@@ -271,14 +273,149 @@ def test_merge_importing_existing_src_is_not_a_src_change() -> None:
         check(got == side,
               f"last_src_change() skips the tree-importing merge: "
               f"got {got and got[:8]} want {side[:8]}")
-        got_b = mod.boundary_for_tree(git("rev-parse", f"{side}^{{tree}}:src"))
+        got_b = mod.boundary_for_tree(
+            git("rev-parse", f"{side}^{{tree}}:src"), [side, tip]
+        )
         check(got_b == side,
               f"boundary_for_tree() skips the tree-importing merge: "
               f"got {got_b and got_b[:8]} want {side[:8]}")
-        got_r = mod.boundary_for_tree(git("rev-parse", f"{root}^{{tree}}:src"))
+        got_r = mod.boundary_for_tree(
+            git("rev-parse", f"{root}^{{tree}}:src"), [root, tip]
+        )
         check(got_r == root,
               f"boundary_for_tree() still finds the original introducer: "
               f"got {got_r and got_r[:8]} want {root[:8]}")
+
+
+def test_boundary_is_found_through_seed_lineage_not_the_tip() -> None:
+    """The boundary search must follow the run's lineage, not the checkout tip's.
+
+    Live symptom (2026-12-10, PR #22 CI): the primary group's introducer
+    (`98e5cd9`, 2026-11-25) sat on an arena branch that the tested tip did not
+    contain, and the sandbox clone was SHALLOW on top of that (the merge base
+    grafted away), so a tip-rooted walk saw no such commit at all and produced a
+    different row than CI's full clone. The seeds (the runs' own SHAs) fix the
+    search set by content, so the answer is the same in every clone and at every
+    tip. Pinned here with a tip whose ancestry does NOT contain the introducer.
+    """
+
+    def git(*args: str, env: dict | None = None) -> str:
+        merged = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull,
+                  "GIT_CONFIG_SYSTEM": os.devnull,
+                  "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+                  "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+        if env:
+            merged.update(env)
+        out = subprocess.run(["git", *args], cwd=td, capture_output=True,
+                             text=True, check=True, env=merged)
+        return out.stdout.strip()
+
+    mod = load_tool()
+    with tempfile.TemporaryDirectory() as tmp:
+        td = tmp
+        git("init", "-q", "-b", "main")
+        (Path(td) / "src").mkdir()
+        (Path(td) / "src" / "lib.rs").write_text("v1\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "root",
+            env={"GIT_AUTHOR_DATE": "2026-11-20T10:00:00Z",
+                 "GIT_COMMITTER_DATE": "2026-11-20T10:00:00Z"})
+        root = git("rev-parse", "HEAD")
+        # The measured lineage: introduces v2 five days before the tip exists.
+        git("checkout", "-q", "-b", "arena", root)
+        (Path(td) / "src" / "lib.rs").write_text("v2\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "engine change",
+            env={"GIT_AUTHOR_DATE": "2026-11-25T10:00:00Z",
+                 "GIT_COMMITTER_DATE": "2026-11-25T10:00:00Z"})
+        introducer = git("rev-parse", "HEAD")
+        # The checked-out tip diverges and never merges the measured lineage.
+        git("checkout", "-q", "-B", "main", root)
+        (Path(td) / "src" / "lib.rs").write_text("v3\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "unrelated tip change",
+            env={"GIT_AUTHOR_DATE": "2026-12-10T10:00:00Z",
+                 "GIT_COMMITTER_DATE": "2026-12-10T10:00:00Z"})
+        tip = git("rev-parse", "HEAD")
+        mod.REPO_ROOT = Path(td)
+        mod.BRANCH_REF = tip
+        v2_tree = git("rev-parse", f"{introducer}^{{tree}}:src")
+        got = mod.boundary_for_tree(v2_tree, [introducer])
+        check(got == introducer,
+              f"boundary_for_tree() resolves through the seed's lineage: "
+              f"got {got and got[:8]} want {introducer[:8]}")
+        # The old tip-rooted walk would have returned nothing here; the new one
+        # still returns None when NO seed's lineage holds the tree.
+        got_none = mod.boundary_for_tree(git("rev-parse", f"{tip}^{{tree}}:src"),
+                                         [introducer])
+        check(got_none is None,
+              f"boundary_for_tree() returns None for a tree outside every seed: "
+              f"got {got_none}")
+
+
+def test_shallow_clone_is_refused_loudly() -> None:
+    """A shallow clone must fail loudly, not silently drift (2026-12-10 CI split).
+
+    The sandbox clone had grafted the merge base away; the same fixture produced a
+    different table than CI's full clone. `_ensure_full_history()` is the tripwire.
+    """
+
+    def git(*args: str, env: dict | None = None) -> str:
+        merged = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull,
+                  "GIT_CONFIG_SYSTEM": os.devnull,
+                  "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+                  "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+        if env:
+            merged.update(env)
+        out = subprocess.run(["git", *args], cwd=td, capture_output=True,
+                             text=True, check=True, env=merged)
+        return out.stdout.strip()
+
+    mod = load_tool()
+    with tempfile.TemporaryDirectory() as tmp:
+        td = tmp
+        git("init", "-q", "-b", "main")
+        (Path(td) / "src").mkdir()
+        (Path(td) / "src" / "lib.rs").write_text("v1\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "root",
+            env={"GIT_AUTHOR_DATE": "2026-12-10T10:00:00Z",
+                 "GIT_COMMITTER_DATE": "2026-12-10T10:00:00Z"})
+        source = git("rev-parse", "HEAD")
+        mod.REPO_ROOT = Path(td)
+        check(mod._ensure_full_history() is None,
+              "_ensure_full_history() passes on a full clone")
+        # A second commit, then a depth-1 clone of the tip (the sandbox shape).
+        (Path(td) / "src" / "lib.rs").write_text("v2\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "second",
+            env={"GIT_AUTHOR_DATE": "2026-12-10T11:00:00Z",
+                 "GIT_COMMITTER_DATE": "2026-12-10T11:00:00Z"})
+        with tempfile.TemporaryDirectory() as shallow_dir:
+            # `--depth` is ignored for local-path clones; file:// forces the
+            # transport that actually grafts history (the sandbox-clone shape).
+            subprocess.run(
+                ["git", "clone", "-q", "--depth", "1", Path(td).as_uri(), shallow_dir],
+                capture_output=True, text=True, check=True,
+                env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull,
+                     "GIT_CONFIG_SYSTEM": os.devnull},
+            )
+            mod.REPO_ROOT = Path(shallow_dir)
+            is_shallow = subprocess.run(
+                ["git", "rev-parse", "--is-shallow-repository"],
+                cwd=shallow_dir, capture_output=True, text=True, check=True,
+            ).stdout.strip()
+            check(is_shallow == "true",
+                  "the file:// depth-1 clone is really shallow (guard precondition)")
+            raised = None
+            try:
+                mod._ensure_full_history()
+            except RuntimeError as exc:
+                raised = str(exc)
+            check(raised is not None and "shallow" in raised,
+                  f"_ensure_full_history() refuses a shallow clone: {raised and raised[:60]}")
+        mod.REPO_ROOT = Path(td)
+        _ = source
 
 
 def main() -> int:
@@ -289,6 +426,8 @@ def main() -> int:
     test_fetch_writes_only_the_selected_fixture()
     test_last_src_change_is_merge_shape_stable()
     test_merge_importing_existing_src_is_not_a_src_change()
+    test_boundary_is_found_through_seed_lineage_not_the_tip()
+    test_shallow_clone_is_refused_loudly()
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
 

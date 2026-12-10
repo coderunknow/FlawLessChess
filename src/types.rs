@@ -199,11 +199,15 @@ impl Ord for Move {
 ///
 /// Positions are only accepted by `Position::from_fen` when they respect the material limits of a
 /// real game (at most 16 pieces per side, at most 8 pawns, and no more promoted pieces than missing
-/// pawns; see `position.rs`). Under those limits a side has at most 9 queens and 15 non-king pieces,
-/// so the pseudo-legal move count is bounded by 9*27 + 6*14 + 8 = 335 < 512 (queen, rook and king
-/// maximum mobility on an empty board). 512 therefore holds every move list the generator can
-/// produce for an accepted position.
-pub const MOVE_LIST_CAPACITY: usize = 512;
+/// pawns; see `position.rs`). The pseudo-legal move count is maximised over the feasible material
+/// configurations: with 15 non-king pieces the best split is 9 queens (≤ 27 moves each on an empty
+/// board = 243) plus 2 rooks + 2 bishops + 2 knights (≤ 70) plus the king (≤ 10 incl. castling) and
+/// no pawns = **≤ 323**; trading a queen for a promoting pawn (≤ 12 moves) only lowers the total,
+/// because a promoted queen costs one. Every feasible configuration stays under 336, and
+/// `MoveList::push` hard-asserts the bound, so an overflow fails loudly rather than corrupting
+/// state. The capacity also sizes the stack zero-fill of every `MoveList::new()` (~7 B/entry), so
+/// it is kept at the smallest provably sufficient value instead of a round power of two.
+pub const MOVE_LIST_CAPACITY: usize = 336;
 
 /// Fixed-capacity move list (see [`MOVE_LIST_CAPACITY`] for the sizing argument).
 pub struct MoveList {

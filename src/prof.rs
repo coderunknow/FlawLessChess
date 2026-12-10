@@ -17,6 +17,38 @@ pub const DEPTH_BUCKETS: usize = 13;
 /// Maximum move-index bucket index (later moves fold into this bucket).
 pub const IDX_BUCKETS: usize = 17;
 
+/// Cumulative wall-clock timers for hot-path components, used by `search-profile` to
+/// attribute run time to eval / legality probing / make-unmake. Atomic relaxed adds so
+/// the instrumentation stays correct if a future multi-thread run shares the module;
+/// the production build (feature off) compiles none of this.
+#[cfg(feature = "profile-search")]
+pub mod timers {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    pub static EVAL_CALLS: AtomicU64 = AtomicU64::new(0);
+    pub static EVAL_NS: AtomicU64 = AtomicU64::new(0);
+    pub static HLM_CALLS: AtomicU64 = AtomicU64::new(0);
+    pub static HLM_NS: AtomicU64 = AtomicU64::new(0);
+    pub static MAKE_CALLS: AtomicU64 = AtomicU64::new(0);
+    pub static MAKE_NS: AtomicU64 = AtomicU64::new(0);
+    pub static UNMAKE_NS: AtomicU64 = AtomicU64::new(0);
+
+    /// Time one closure, adding its duration to `counter` and returning its value.
+    #[inline]
+    pub fn time<T>(counter: &AtomicU64, f: impl FnOnce() -> T) -> T {
+        let t0 = std::time::Instant::now();
+        let v = f();
+        counter.fetch_add(t0.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        v
+    }
+
+    /// Bump a call counter only.
+    #[inline]
+    pub fn bump(counter: &AtomicU64) {
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// Counters collected over one `search-profile` run. Plain `u64`/`i64` adds on fields of
 /// the `Searcher` — never shared, never atomic.
 #[derive(Default)]

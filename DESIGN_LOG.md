@@ -1089,3 +1089,108 @@ unchanged (signature identical in every run).
 - **Why this and not a search-strength change.** The frozen policy of the 2026-12-09 (2) session
   stands: strength candidates must survive a pre-registered match screen; this milestone removes
   provably dead work instead, which cannot change strength by construction (identical tree).
+
+## 2026-12-10 — lazy has_legal_move + mailbox + order-key precompute (branch `arena/3f17ca39-flawlesschess`)
+
+- **Attribution first.** New cumulative wall-clock timers under `profile-search`
+  (`prof::timers`: eval / has_legal_move / make+unmake, relaxed atomics, compiled out of the
+  production build) measured the baseline hot path directly: make+unmake 22.8% of the
+  instrumented run (366,959,319 makes at 66 ns/pair), `has_legal_move` 18.8% (19,793,008 calls
+  at 1012 ns/call), eval 11.6% (19,779,394 calls at 625 ns/call). The 1012 ns legality probe
+  cost is dominated by materialising the ENTIRE pseudo-legal list before the early-exit filter.
+- **Lazy `has_legal_move` (value-identical).** Candidates are probed as they are enumerated
+  (pawns → knights → bishops → rooks → queens → king moves → castling) and the probe returns at
+  the first legal move; the full pseudo-legal list is never materialised. The legality rule is
+  exactly `generate_legal`'s (fast-path predicate + make/unmake for king moves, pinned pieces,
+  en passant and in-check nodes; `check_all`/`pinned` computed once per call as before).
+  Existence is order-independent, so the enumeration order may differ from the generator's. One
+  promotion representative (queen) suffices: all four variants are occupancy-identical before
+  and after the move, so both the fast-path predicate and the make/unmake king-attack test give
+  the same verdict for every variant. Castling preconditions (copied verbatim from
+  `generate_pseudo_legal`) precede the probe — the probe makes the move, so it must only run for
+  candidates the full generator would have produced.
+- **Position mailbox (value-identical).** `board: [u8; 64]` mirrors the bitboards
+  (`NO_PIECE = 255`), maintained exclusively by `add_piece`/`remove_piece` (the only mutation
+  paths: FEN setup, make/unmake, castling). `make_move`'s moving-piece and captured-piece
+  identification and `piece_on`/`captured_piece` (unmake, move ordering, delta pruning) become
+  O(1) lookups. `debug_check_invariants` now verifies the mirror against the bitboards square by
+  square; debug builds additionally assert piece-ownership at the identification sites.
+- **Ordering (value-identical).** `order_and_score` precomputes the colour-relative tie key per
+  move (the insertion sort previously recomputed BOTH keys on every score-tied comparison; quiet
+  histories tie heavily at 0, per the profiler's correlation buckets i≥5). Same primary score,
+  same tie rule — byte-identical final order. The quiescence enemy-queen square scan is gated on
+  `flights_left > 0`: every consumer (`threat_mode`, quiet layers, flight budget) is
+  conjunctively inert with no budget left.
+- **Identity evidence.** Bench signature `a5705924fdd4b5d1` and 28,293,211 nodes in every one of
+  20 A/B runs; perft(5) 4,865,609, perft(6) 119,060,324, Kiwipete perft(4) 4,085,603; the
+  existing random-walk differential (24 games × 120 steps, every node) now exercises the lazy
+  probe against the make/unmake reference; two new tests pin promotion-only and
+  capture-promotion/castling polarity. Suite 403/0.
+- **Measurement.** Interleaved taskset-pinned 10-pair A/B vs the frozen baseline binary
+  (`f2e2fe0`, SHA-256 `68beb576…`): **+18.50% mean nps, +17.49% median, 10/10 pairwise wins**
+  (min +12.99%, max +29.07%), value identity in all 20 outputs (`benches/nps-ab-2026-12-10/`).
+  The largest measured single-session speedup of the project so far; eval (11.6% instrumented)
+  is untouched and remains the largest known headroom.
+- **Why this and not a search-strength change.** The frozen policy stands: strength candidates
+  must survive a pre-registered match screen; this milestone removes provably dead work and
+  caches provably invariant lookups, which cannot change strength by construction (identical
+  tree, identical best moves).
+
+## 2026-12-10 (2) — MOVE_LIST_CAPACITY 512 → 336 and the final A/B (branch `arena/3f17ca39-flawlesschess`)
+
+- **Capacity derivation tightened.** The pseudo-legal move count is maximised over the material
+  configurations `from_fen` accepts (≤ 16 pieces/side, promoted ≤ missing pawns): 9 queens +
+  2R/2B/2N + king is the mobility-maximal split (243 + 70 + 10 = ≤ 323); trading a queen for a
+  promoting pawn (≤ 12 moves) strictly lowers the total, because the promoted queen costs one.
+  512 was 54% above the bound; every `MoveList::new()` zero-fills ~7 B/entry on the stack
+  (~3.6 KB per list, ≥ 14M lists per bench run — measured 195–250 ns per fresh list when the
+  list escapes, which generator callees do). 336 is the smallest provably sufficient capacity;
+  `push` keeps the hard overflow assert as the fail-loud guard, and the existing
+  maximum-mobility regression test (211 pseudo-legal moves, 9-queen fixture) pins the bound.
+  Interim 4-pair pinned probe vs the 512 build: +7.4% mean nps, 4/4 pairwise wins.
+- **Final merge-gating A/B** (10 pairs, protocol identical to `benches/nps-ab-2026-12-10/`):
+  final tree `04699ec` (all five optimizations) vs frozen `f2e2fe0` = **+28.08% mean nps,
+  +28.35% median, 10/10 pairwise wins** (min +25.32%, max +29.51%), value identity in all 20
+  runs (`benches/nps-ab-2026-12-10-2/`). Combined with the first 10-pair run on the
+  intermediate tree (+18.50%, also 10/10, value identity in all 20), the session holds
+  value identity in 40/40 runs.
+- The largest measured single-session speedup of the project so far. eval (12.8% instrumented)
+  and make/unmake (24.4% instrumented) remain the known headroom; both are documented in
+  `benches/nps-ab-2026-12-10/SUMMARY.md` and reserved for future gated work.
+
+## 2026-12-10 (3) — run-table boundary resolved over the runs' own lineage (CI green)
+
+- **Root cause of the PR #22 ubuntu failure (runs 48500045421 / 48500918315), finally proven:**
+  the sandbox clone was **shallow** — `git rev-parse --is-shallow-repository` = true, merge base
+  `f2e2fe0`'s parents grafted away — while CI's `fetch-depth: 0` clone is full. The old
+  tip-rooted `git log --full-history <tip> -- src/` walks are environment-sensitive twice over:
+  (a) clone depth — the grafts truncate the ancestry that holds the primary run group's
+  introducer `98e5cd9` (2026-11-25, an arena branch the tip does not contain), so the sandbox
+  returned None and labelled the row "**no engine change**" while CI's full clone saw the commit
+  and labelled it "**last `src/` change**"; (b) ref set / merge shape — the 2026-12-01 flip.
+  Every local "fix" (regenerating the table) shipped CI's own answer back to a shallow sandbox,
+  which regenerated the shallow answer again — the loop that made the failure look
+  un-reproducible. Proof: after `git fetch --unshallow`, the UNCHANGED old tool reproduced CI's
+  output byte-for-byte; git version (2.39.5 vs 2.43) was ruled out by the same experiment.
+- **Fix (`b9ccd00`).** `boundary_for_tree(tree, seeds)` searches the union of the primary
+  group's own commit lineages — the seeds are the runs' own SHAs, content-addressed, identical
+  in every clone — still `--full-history`, with the newest match picked by (committer UNIX
+  time, SHA) instead of walk order (committer timezone `+07:00` in `f2e2fe0` sorted wrong
+  lexicographically as ISO). `last_src_change()` gets the same deterministic ordering.
+  `_ensure_full_history()` refuses to run on a shallow clone — fail loudly instead of silently
+  drifting (it caught the sandbox re-shallowing during this session's restore).
+- **Verification.** Regenerated block at the branch head is byte-identical to regenerating at
+  GitHub's actual PR merge ref (`7ef04b5`) in a separate worktree; `test_run_table.py` 135/135;
+  `test_refresh_run_table.py` 32/32 (two new tests: the seed-lineage search with a tip that
+  does not contain the introducer; the shallow-clone refusal, via `file://` clone — local-path
+  clones ignore `--depth`); all 42 harness suites pass; CI **all four jobs green on `b9ccd00`**.
+- **Review finding (CodeRabbit, the only substantive one across all reviewers).** The lazy-probe
+  capture-promotion test fixture (`1n4k1/.../K6R`) also allowed the quiet push a7-a8, so
+  `has_legal_move` accepted before testing the capture-promotion branch. Replaced with
+  `r6k/1P6/8/8/8/8/1r6/K1b5 w - - 0 1` (python-chess-verified: in check from Ra8, legal set is
+  exactly bxa8=Q/R/B/N) so the probe must take the branch (`027151e`, test-only). qodo and the
+  two Codex reviews were billing/usage-blocked with no findings; copilot was quota-blocked.
+- **Treadmill documented.** The banner names the branch's last `src/` change by design, and a
+  test-only `src/` touch is still a `src/` change, so `027151e` moved it; regenerated in
+  `13cd566`. No hosted quick runs exist on any of these heads (they are not benchmarks); the
+  measured candidate and the +28.08% A/B are unchanged (`04699ec` tree).

@@ -726,3 +726,36 @@ Verdict at this checkpoint: **NOT MERGE-READY**. Full record: `docs/PR10_MERGE_R
   owner action (docs/PR10_MERGE_READINESS_2026-12-02.md §6); legacy PR closure after verification; the PR #9 outpost
   revert decision (owner).
 - Final hosted CI on the verified head: recorded in the PR #10 description, which is the verdict record.
+
+## 2026-12-10 — PR #22 checkpoint (branch `arena/3f17ca39-flawlesschess`, head `13cd566`)
+
+Verdict at this checkpoint: **MERGE-READY — CI verified on the exact head.**
+
+- [x] Value identity — bench signature `a5705924fdd4b5d1` / 28,293,211 nodes unchanged in all
+      20 A/B outputs of each run; session total **40/40 value-identical runs**.
+- [x] Measurable improvement with reliable evidence — **+28.08% mean nps, +28.35% median,
+      10/10 pairwise wins** (min +25.32%, max +29.51%) vs the frozen verified baseline `f2e2fe0`
+      (binary SHA-256 `68beb576…`), identical pinned protocol (`benches/nps-ab-2026-12-10-2/`).
+- [x] Correctness batteries at the final engine tree `04699ec` — suite 403/0; perft(5)
+      4,865,609, perft(6) 119,060,324, Kiwipete perft(4) 4,085,603; diftest 2321/0;
+      fuzz-legal 8351/8351; UCI 12/12; fuzz-uci 100/0; fen-extremes 200/0; perft-random 1044/0;
+      fmt + clippy `-D warnings` clean.
+- [x] Python harness — all 42 suites pass (135/135 checks in the run-table suite;
+      32/32 in the tool suite).
+- [x] CI root-cause fix verified — the ubuntu `test_run_table.py` failure was the sandbox's
+      SHALLOW clone vs CI's full clone (grafted merge base hid the primary group's introducer
+      `98e5cd9`); boundary resolution now runs over the measured runs' own lineages with
+      deterministic (committer time, SHA) ordering and refuses shallow clones; regenerated
+      output proven byte-identical to CI's at the real PR merge ref; **CI all four jobs green
+      on `b9ccd00`**.
+- [x] Reviews addressed — CodeRabbit's single actionable finding (lazy-probe capture-promotion
+      fixture) fixed in `027151e` with a python-chess-verified fixture; qodo/Codex/Copilot were
+      billing/usage/quota-blocked with no findings.
+- [x] Docs synchronized — PLAN.md, DESIGN_LOG.md (2026-12-10 (3)), CHANGELOG.md (Fixed),
+      STATUS.md (integrity addendum), AGENTS_LOG.md, this file.
+- [x] Final CI on the exact merge head (`e7fa5b0`) — hosted run **48531235044: completed
+      success, all four jobs** (ubuntu-latest, windows-latest, msrv rust 1.80, windows x64
+      release artifact). Local gates at `e7fa5b0` re-verified before merging: fmt + clippy
+      `-D warnings` clean, cargo tests 403/0, all 42 Python harness suites pass (test_run_table
+      135/135, test_refresh_run_table 32/32). Next: merge, then re-verify post-merge (CI on the
+      merge commit on `main`, fresh-clone gates, docs final).

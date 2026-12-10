@@ -134,7 +134,16 @@ pub struct Position {
     /// Cached FIDE "same position" ep-hash decision for the current position.
     /// Kept in sync with `hash` incrementally; `zobrist_full` recomputes it.
     pub ep_included: bool,
+    /// Mailbox mirror of the bitboards: `board[sq]` is the piece index (color*6 + piece,
+    /// 0..=11) of the piece standing on `sq`, or [`NO_PIECE`] when the square is empty.
+    /// Maintained exclusively by [`add_piece`] / [`remove_piece`], so every mutation path
+    /// (FEN setup, make/unmake, castling) keeps it in sync; `debug_check_invariants`
+    /// verifies the mirror against the bitboards.
+    pub board: [u8; 64],
 }
+
+/// `board[sq]` value for an empty square (never a valid piece index 0..=11).
+pub const NO_PIECE: u8 = 255;
 
 impl Position {
     pub fn startpos() -> Position {
@@ -155,26 +164,22 @@ impl Position {
             hash: 0,
             history: Vec::new(),
             ep_included: false,
+            board: [NO_PIECE; 64],
         }
     }
 
     #[inline]
     pub fn piece_on(&self, sq: Square) -> Option<(usize, usize)> {
-        let b = 1u64 << sq;
-        if self.occ_all & b == 0 {
+        let pidx = self.board[sq as usize];
+        if pidx == NO_PIECE {
+            debug_assert!(self.occ_all & (1u64 << sq) == 0, "mailbox/bitboard desync");
             return None;
         }
-        let color = if self.occ[WHITE] & b != 0 {
-            WHITE
-        } else {
-            BLACK
-        };
-        for p in 0..6 {
-            if self.pieces[color * 6 + p] & b != 0 {
-                return Some((color, p));
-            }
-        }
-        unreachable!("occupancy out of sync")
+        debug_assert!(
+            self.occ_all & (1u64 << sq) != 0 && self.pieces[pidx as usize] & (1u64 << sq) != 0,
+            "mailbox/bitboard desync"
+        );
+        Some(((pidx / 6) as usize, (pidx % 6) as usize))
     }
 
     #[inline]
@@ -183,6 +188,7 @@ impl Position {
         self.pieces[pidx] |= b;
         self.occ[pidx / 6] |= b;
         self.occ_all |= b;
+        self.board[sq as usize] = pidx as u8;
     }
 
     #[inline]
@@ -191,6 +197,7 @@ impl Position {
         self.pieces[pidx] &= b;
         self.occ[pidx / 6] &= b;
         self.occ_all &= b;
+        self.board[sq as usize] = NO_PIECE;
     }
 
     /// Full Zobrist recomputation from scratch (used by tests to verify incremental hash).
@@ -529,6 +536,18 @@ impl Position {
     /// Apply a legal move, returning the undo record. The move MUST be legal (pseudo-legal or castle);
     /// legality is verified by callers via make + own-king check.
     pub fn make_move(&mut self, m: Move) -> Undo {
+        #[cfg(feature = "profile-search")]
+        {
+            crate::prof::timers::bump(&crate::prof::timers::MAKE_CALLS);
+            crate::prof::timers::time(&crate::prof::timers::MAKE_NS, || self.make_move_inner(m))
+        }
+        #[cfg(not(feature = "profile-search"))]
+        {
+            self.make_move_inner(m)
+        }
+    }
+
+    fn make_move_inner(&mut self, m: Move) -> Undo {
         let mut undo = Undo {
             captured: -1,
             ep_captured: false,
@@ -544,18 +563,14 @@ impl Position {
         let from_b = bb(m.from);
         let to_b = bb(m.to);
 
-        // Identify the moving piece.
-        let mut moved: usize = PAWN;
-        let mut found = false;
-        for p in 0..6 {
-            if self.pieces[us * 6 + p] & from_b != 0 {
-                moved = p;
-                found = true;
-                break;
-            }
-        }
-        debug_assert!(found, "make_move: no piece on from-square");
-        let pidx = us * 6 + moved;
+        // Identify the moving piece (mailbox: O(1); debug builds re-check against bitboards).
+        // `board` holds the full piece index (color*6 + piece), so no color offset is added.
+        let pidx = self.board[m.from as usize] as usize;
+        debug_assert!(
+            pidx != NO_PIECE as usize && pidx / 6 == us && self.pieces[pidx] & from_b != 0,
+            "make_move: no piece on from-square"
+        );
+        let moved = pidx % 6;
 
         // En passant capture?
         let is_ep = moved == PAWN
@@ -569,16 +584,15 @@ impl Position {
         // Capture (normal or ep)?
         undo.ep_captured = is_ep;
         if is_ep || self.occ_all & to_b != 0 {
-            let mut cap = PAWN;
-            for p in 0..6 {
-                if self.pieces[them * 6 + p] & cap_b != 0 {
-                    cap = p;
-                    break;
-                }
-            }
-            self.remove_piece(them * 6 + cap, cap_sq);
-            self.hash ^= zob_piece(them * 6 + cap, cap_sq);
-            undo.captured = cap as i8;
+            // `board` holds the full piece index; the captured piece must belong to `them`.
+            let cap = self.board[cap_sq as usize] as usize;
+            debug_assert!(
+                cap != NO_PIECE as usize && cap / 6 == them && self.pieces[cap] & cap_b != 0,
+                "make_move: no piece on capture square"
+            );
+            self.remove_piece(cap, cap_sq);
+            self.hash ^= zob_piece(cap, cap_sq);
+            undo.captured = (cap % 6) as i8;
         }
 
         // Remove the moving piece from `from`.
@@ -678,6 +692,15 @@ impl Position {
 
     /// Undo a move previously applied by [`Position::make_move`].
     pub fn unmake_move(&mut self, m: Move, undo: &Undo) {
+        #[cfg(feature = "profile-search")]
+        crate::prof::timers::time(&crate::prof::timers::UNMAKE_NS, || {
+            self.unmake_move_inner(m, undo)
+        });
+        #[cfg(not(feature = "profile-search"))]
+        self.unmake_move_inner(m, undo);
+    }
+
+    fn unmake_move_inner(&mut self, m: Move, undo: &Undo) {
         self.history.pop();
         let them = self.side;
         let us = 1 - them; // the mover
@@ -754,6 +777,22 @@ impl Position {
                     "overlapping piece bitboards {i} {j}"
                 );
             }
+        }
+        // The mailbox must mirror the bitboards exactly.
+        for (sq, entry) in self.board.iter().enumerate() {
+            let b = 1u64 << sq;
+            let expect = if self.occ_all & b == 0 {
+                NO_PIECE
+            } else {
+                let found = self
+                    .pieces
+                    .iter()
+                    .position(|&bb| bb & b != 0)
+                    .map(|p| p as u8);
+                debug_assert!(found.is_some(), "occupied square with no piece");
+                found.unwrap_or(NO_PIECE)
+            };
+            assert_eq!(entry, &expect, "mailbox mismatch on square {sq}");
         }
         assert_eq!(self.hash, self.zobrist_full(), "hash mismatch");
     }
