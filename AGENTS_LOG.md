@@ -2961,3 +2961,17 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   `refresh_run_table.py --write` remedy for the merge-history table drift — the same documented
   remedy as 2026-12-09 (2)).
 - **STATUS.md quick-run table regenerated** (30 rows, `refresh_run_table.py --check` ok).
+- **CI root causes found and fixed (PR #19, commit `537601a`).** First CI run on the PR head had
+  two failures: (1) ubuntu-latest `test_run_table.py` — the quick-run table's "last `src/`
+  change" claim is history-dependent; the table had been regenerated BEFORE the source commit
+  existed (claim named `16ae96f`) while CI regenerates against the pushed history (claim
+  `3c17178`). Fixed by regenerating after the commit (the fix commit touches no `src/` file, so
+  the claim stays valid); 135/135 + `--check` green. (2) windows-latest `Tests (release)` —
+  the failing line was unidentifiable: GitHub caps stored annotations per step and the step's
+  grep emitted in file order, so ten "test result: ok" summaries buried the single failure
+  (in one of the three process/timing binaries, which emit last). The step now emits failure
+  lines FIRST and `test-output.txt` is uploaded as evidence, so no future failure can be
+  undiagnosable. Re-run on the fixed head: ubuntu-latest PASS, windows-latest PASS (the
+  original windows failure was runner-noise flake in a timing suite — recorded here as a
+  negative signal, not silently dropped; any recurrence will now be nameable from the
+  annotations or the artifact).
