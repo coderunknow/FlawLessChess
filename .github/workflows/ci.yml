@@ -236,8 +236,14 @@ jobs:
           "$PY" -m pip install --user chess==1.11.2 pyyaml >/dev/null 2>&1 || "$PY" -m pip install chess==1.11.2 pyyaml
           "$PY" scripts/uci_protocol_probe.py "$exe" || { echo "::error::uci_protocol_probe failed"; exit 1; }
           "$PY" scripts/uci_malformed_probe.py "$exe" || { echo "::error::uci_malformed_probe failed"; exit 1; }
-          "$PY" scripts/selfplay_games.py "$exe" "${RUNNER_TEMP:-/tmp}/selfplay" --tc 3000+50 \
-            || { echo "::error::selfplay_games failed"; exit 1; }
+          # Surface the per-game summary through annotations on failure: run 48447179572
+          # failed with only "selfplay_games failed" visible and the Actions log host was
+          # unreachable, so the failing mode (timeout vs flag-fall vs illegal) was lost.
+          if ! "$PY" scripts/selfplay_games.py "$exe" "${RUNNER_TEMP:-/tmp}/selfplay" --tc 3000+50 > selfplay-out.txt 2>&1; then
+            echo "::error::selfplay_games failed"
+            sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' selfplay-out.txt | tail -n 40 | sed 's/^/::error::selfplay: /'
+            exit 1
+          fi
           "$PY" scripts/fullgame_en_passant_probe.py "$exe" \
             || { echo "::error::fullgame_en_passant_probe failed"; exit 1; }
 

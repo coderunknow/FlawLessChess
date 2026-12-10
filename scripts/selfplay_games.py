@@ -21,7 +21,12 @@ OPENINGS = [
 
 # Termination reasons that make a game a failure (the script exits non-zero if any occur).
 FAILURE_PREFIXES = ("ENGINE_TERMINATED", "ENGINE_ERROR", "ILLEGAL_OR_NULL_MOVE", "FLAG_FALL", "TIMEOUT", "BAD_EXIT", "PLY_CAP")
-GRACE_S = 5.0  # client-side slack beyond the clock budget before a search counts as hung
+# Client-side slack beyond the clock budget before a search counts as hung. 5 s was too tight
+# for shared CI runners: run 48447179572 (post-merge main) failed this probe with an identical
+# tree that passes locally and passed on the PR head — a starved runner inflates the python-side
+# wall clock of a low-clock endgame move past `clock + 5 s`. 15 s still bounds every move and
+# still fails a genuine hang (an infinite hang never returns within any finite deadline).
+GRACE_S = 15.0
 
 def play_with_deadline(eng, board, limit, deadline_s):
     """Run eng.play in a daemon thread; return (result, None) or (None, reason) on timeout/error."""

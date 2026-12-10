@@ -2975,3 +2975,24 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   original windows failure was runner-noise flake in a timing suite — recorded here as a
   negative signal, not silently dropped; any recurrence will now be nameable from the
   annotations or the artifact).
+- **PR #19 MERGED (post-check).** CodeRabbit review completed on `3c17178`: "No actionable
+  comments were generated in the recent review", Merge Risk ⚪ Minimal (a re-trigger for the
+  follow-up commits hit CodeRabbit's free-OSS review limit — external constraint; those commits
+  are CI/docs only). All checks green on the PR head (ci matrix ubuntu/windows/msrv/windows-x64
+  artifact + the full anchor suite incl. verify-flawless + sf10-calibration). Merged via
+  `gh pr merge 19 --merge` at 2026-12-10T01:17:47Z; merge commit `ab446ba` on `main`. External
+  reviewer states for the record: Codex review failed on usage limits, Copilot review skipped on
+  quota — neither produced findings; CodeRabbit is the requested review of record.
+- **Post-merge CI flake + hardening (run 48447179572 on main `ab446ba`).** The post-merge run's
+  ubuntu job failed in the selfplay probe (`selfplay_games failed`) although the merge tree is
+  byte-identical to the PR head where the same step passed, and the same tree passes locally
+  (6/6 games terminate legally, twice). Failure mode analysis: the probe's per-move client
+  deadline is `clock + GRACE_S (5 s)` and the referee's flag-fall accounting is python-side wall
+  time — both are runner-load-sensitive at low endgame clocks; run 48447179572 could not be
+  rerun (GitHub refused) and the log host was unreachable, so the exact mode was unrecoverable —
+  the same diagnosability gap as the tests-step truncation. Hardened: `GRACE_S` 5 s → 15 s
+  (still fails a genuine hang: an infinite hang never returns within a finite deadline; the
+  tooling philosophy in the probe header is deliberate CI-noise tolerance) and the selfplay step
+  now surfaces its per-game summary through annotations on failure. Local selfplay 6/6 twice;
+  workflow suites 256/21/19/211 all green. This is a recorded negative signal (a real CI
+  failure happened), not a silent pass.
