@@ -39,6 +39,9 @@ pseudo-legal list was materialised before the early-exit filter), eval 11.6% (19
   order, same primary score, same tie rule.
 - [x] **Enemy-queen scan gated on `flights_left > 0`** in `quiesce_core` (every consumer is
   conjunctively inert with no budget left).
+- [x] **`MOVE_LIST_CAPACITY` 512 → 336** (smallest provably sufficient capacity: generator bound
+  ≤ 323 for accepted positions; ~34% less stack zero-fill per `MoveList::new()`, ~14M+ lists per
+  bench run; hard overflow assert unchanged as the fail-loud guard).
 - [x] Instrumentation (feature `profile-search` only): cumulative ns timers — evidence for the
   attribution, zero production cost.
 - [x] New tests pinning the restructured precedence (promotion-only legal set, capture-promotion
@@ -46,9 +49,11 @@ pseudo-legal list was materialised before the early-exit filter), eval 11.6% (19
 - [x] Batteries: diftest 2321/0, perft-random 1044/0, fuzz-legal 8351/8351 (3 justified), UCI
   protocol 12/12, fuzz-uci 100/0, fen-extremes 200/0, python 42/42 (135/135 checks; the
   quick-run table regenerated with the documented branch-history-fetch remedy).
-- [x] Pinned interleaved taskset A/B vs frozen baseline binary (10 pairs): **+18.50% mean nps,
-  +17.49% median, 10/10 wins**, value identity (signature `a5705924fdd4b5d1` + nodes
-  28,293,211) in all 20 runs — `benches/nps-ab-2026-12-10/SUMMARY.md`.
+- [x] Pinned interleaved taskset A/B vs frozen baseline binary: intermediate tree (10 pairs)
+  **+18.50% mean nps, +17.49% median, 10/10 wins** — `benches/nps-ab-2026-12-10/SUMMARY.md`;
+  FINAL candidate with `MOVE_LIST_CAPACITY` 336 (10 pairs) **+28.08% mean nps, +28.35% median,
+  10/10 wins** (min +25.32%, max +29.51%) — `benches/nps-ab-2026-12-10-2/SUMMARY.md`; value
+  identity (signature `a5705924fdd4b5d1` + nodes 28,293,211) in all 40 runs.
 - [x] Docs sync (PLAN.md, AGENTS_LOG.md, DESIGN_LOG.md, CHANGELOG.md, STATUS.md + run table).
 - [x] Commit + push + PR + CodeRabbit review + merge + post-check.
 

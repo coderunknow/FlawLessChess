@@ -20,13 +20,18 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
   sort recomputed both relative keys on every score-tied comparison; the keys are now computed
   once per move. Same score, same tie rule, byte-identical order. The quiescence enemy-queen
   square scan is skipped when the flight budget is exhausted (all consumers inert).
-- **Measured (interleaved `taskset`-pinned A/B, 10 pairs, identical config):** candidate vs the
-  frozen baseline `f2e2fe0` (SHA-256 `68beb576…`) = **+18.50% mean nps, +17.49% median, 10/10
-  pairwise wins** (min +12.99%, max +29.07%), value identity (bench signature `a5705924fdd4b5d1`
-  + 28,293,211 nodes) in all 20 runs. Evidence: `benches/nps-ab-2026-12-10/` (SUMMARY.md,
-  results.tsv, raw outputs, both binary digests). New `profile-search` timers attribute the
-  pre-change hot path (make+unmake 22.8%, has_legal_move 18.8%, eval 11.6%) and stay available
-  for the next milestone.
+- **`MOVE_LIST_CAPACITY` 512 → 336 (value-identical).** Every `MoveList::new()` zero-fills the
+  stack list; the generator bound for accepted positions is ≤ 323 pseudo-legal moves (mobility-
+  maximal feasible split: 9 queens + 2R/2B/2N + king), so 336 cuts ~34% of the per-list
+  zero-fill (~14M+ lists per bench run) with the hard overflow assert unchanged.
+- **Measured (interleaved `taskset`-pinned A/B, 10 pairs, identical config):** intermediate tree
+  vs the frozen baseline `f2e2fe0` (SHA-256 `68beb576…`) = +18.50% mean nps (`benches/nps-ab-
+  2026-12-10/`); **final tree = +28.08% mean nps, +28.35% median, 10/10 pairwise wins** (min
+  +25.32%, max +29.51%), value identity (bench signature `a5705924fdd4b5d1` + 28,293,211 nodes)
+  in all 40 runs. Evidence: `benches/nps-ab-2026-12-10-2/` (SUMMARY.md, results.tsv, raw
+  outputs, both binary digests). New `profile-search` timers attribute the pre-change hot path
+  (make+unmake 22.8%, has_legal_move 18.8%, eval 11.6%) and stay available for the next
+  milestone.
 
 ## [Unreleased] — quiescence fast-leaf restructure, tactical/has-legal/perft fast paths, between-table, IIR measured and reverted (2026-12-09)
 

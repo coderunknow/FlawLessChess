@@ -21,14 +21,19 @@ lines below are historical checkpoints, preserved.
 > `board: [u8; 64]` (O(1) moving/captured-piece identification in make/unmake and O(1)
 > `piece_on`/`captured_piece`; mirror checked by `debug_check_invariants`), **precomputed
 > colour-relative order keys** in `order_and_score` (byte-identical order), and the enemy-queen
-> scan gated on the flight budget. Interleaved taskset-pinned 10-pair A/B vs the frozen baseline
-> binary: **+18.50% mean nps, +17.49% median, 10/10 pairwise wins** (min +12.99%, max +29.07%)
-> (`benches/nps-ab-2026-12-10/`). Suite **403/0** (2 new tests); fmt + clippy
+> scan gated on the flight budget, and **`MOVE_LIST_CAPACITY` 512 → 336** (smallest provably
+> sufficient capacity — generator bound ≤ 323 for accepted positions, ~34% less stack zero-fill
+> per `MoveList::new()`, hard overflow assert unchanged). Interleaved taskset-pinned A/B vs the
+> frozen baseline binary: intermediate tree **+18.50% mean nps** (10 pairs,
+> `benches/nps-ab-2026-12-10/`), final tree **+28.08% mean nps, +28.35% median, 10/10 pairwise
+> wins** (min +25.32%, max +29.51%) (`benches/nps-ab-2026-12-10-2/`) — value identity in all
+> 40 runs. Suite **403/0** (2 new tests); fmt + clippy
 > (`--all-targets`, `--all-features`) clean. Differential batteries: diftest 2321/0, perft-random
 > 1044/0, fuzz-legal 8351/8351, UCI protocol 12/12, fuzz-uci 100/0, fen-extremes 200/0; all 42
 > Python harness suites pass (135/135 checks; quick-run table regenerated after the standard
 > branch-history fetch). Perft gates: perft(5) 4,865,609, perft(6) 119,060,324, Kiwipete
-> perft(4) 4,085,603. eval (11.6% instrumented) is untouched and is the largest known headroom.
+> perft(4) 4,085,603. eval (12.8% instrumented) and make/unmake (24.4%) are the known
+> remaining headroom, documented for future gated work.
 
 > **Prior session (2026-12-09 (3), branch `arena/bd4f1316-flawlesschess`, based on `main` = `3836743`
 > = PR #18 merge; merged as PR #19 = `ab446ba`, 2026-12-10T01:17:47Z).** Environment rebuilt after

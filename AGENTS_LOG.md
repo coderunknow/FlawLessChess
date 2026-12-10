@@ -3032,3 +3032,19 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   documented remedy for table drift).
 - **Status:** branch is green locally (fmt, clippy `--all-targets --all-features -D warnings`,
   403/0, perft gates, bench anchor preserved). CI and review follow on the PR.
+
+## 2026-12-10 08:15+ UTC — MOVE_LIST_CAPACITY 336 + final A/B (same branch)
+
+- **Capacity 512 → 336 (commit `04699ec`):** the pseudo-legal generator bound for accepted
+  positions is ≤ 323 (mobility-maximal feasible split 9Q+2R/2B/2N+K), so 512 carried 54% slack
+  while every `MoveList::new()` zero-fills ~3.6 KB of stack (≥ 14M lists per bench run; measured
+  195–250 ns per escaping list). 336 is the smallest provably sufficient value; the hard
+  `push` assert and the 211-move maximum-mobility regression test remain the guards. Interim
+  4-pair probe vs the 512 build: +7.4% mean nps, 4/4 wins. Value identity re-verified (bench
+  `a5705924fdd4b5d1` / 28,293,211; perft(5) 4,865,609; diftest 2321/0; fuzz-legal 8351/8351;
+  suite 403/0).
+- **Final merge-gating A/B** (10 pairs vs frozen `f2e2fe0`, same min-noise protocol):
+  **+28.08% mean nps, +28.35% median, 10/10 pairwise wins** (min +25.32%, max +29.51%),
+  value identity in all 20 runs — `benches/nps-ab-2026-12-10-2/` (SUMMARY.md, results.tsv,
+  raw outputs, both binary digests). Session total: value identity 40/40 runs.
+- Doc sync: PLAN.md, DESIGN_LOG.md (2 entries), CHANGELOG.md, STATUS.md, this log.

@@ -1135,3 +1135,25 @@ unchanged (signature identical in every run).
   must survive a pre-registered match screen; this milestone removes provably dead work and
   caches provably invariant lookups, which cannot change strength by construction (identical
   tree, identical best moves).
+
+## 2026-12-10 (2) — MOVE_LIST_CAPACITY 512 → 336 and the final A/B (branch `arena/3f17ca39-flawlesschess`)
+
+- **Capacity derivation tightened.** The pseudo-legal move count is maximised over the material
+  configurations `from_fen` accepts (≤ 16 pieces/side, promoted ≤ missing pawns): 9 queens +
+  2R/2B/2N + king is the mobility-maximal split (243 + 70 + 10 = ≤ 323); trading a queen for a
+  promoting pawn (≤ 12 moves) strictly lowers the total, because the promoted queen costs one.
+  512 was 54% above the bound; every `MoveList::new()` zero-fills ~7 B/entry on the stack
+  (~3.6 KB per list, ≥ 14M lists per bench run — measured 195–250 ns per fresh list when the
+  list escapes, which generator callees do). 336 is the smallest provably sufficient capacity;
+  `push` keeps the hard overflow assert as the fail-loud guard, and the existing
+  maximum-mobility regression test (211 pseudo-legal moves, 9-queen fixture) pins the bound.
+  Interim 4-pair pinned probe vs the 512 build: +7.4% mean nps, 4/4 pairwise wins.
+- **Final merge-gating A/B** (10 pairs, protocol identical to `benches/nps-ab-2026-12-10/`):
+  final tree `04699ec` (all five optimizations) vs frozen `f2e2fe0` = **+28.08% mean nps,
+  +28.35% median, 10/10 pairwise wins** (min +25.32%, max +29.51%), value identity in all 20
+  runs (`benches/nps-ab-2026-12-10-2/`). Combined with the first 10-pair run on the
+  intermediate tree (+18.50%, also 10/10, value identity in all 20), the session holds
+  value identity in 40/40 runs.
+- The largest measured single-session speedup of the project so far. eval (12.8% instrumented)
+  and make/unmake (24.4% instrumented) remain the known headroom; both are documented in
+  `benches/nps-ab-2026-12-10/SUMMARY.md` and reserved for future gated work.
