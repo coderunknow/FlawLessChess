@@ -70,13 +70,18 @@ jobs:
         run: |
           # Same test set and gate as before. On failure the failing test names and panic lines
           # are surfaced as annotations (the Actions log host is not reachable from every
-          # sandbox). --no-fail-fast reports every failing test binary in one run; it runs the
-          # same tests and does not weaken the gate, which still fails on any failure.
+          # sandbox). GitHub caps the annotations it stores per step, so the emission ORDER is
+          # load-bearing: failure lines first, per-binary summaries last. Run 48441461509
+          # buried the single failing line behind ten "test result: ok" summaries because the
+          # old grep emitted in file order, and the failure became unidentifiable.
+          # --no-fail-fast reports every failing test binary in one run; it runs the same tests
+          # and does not weaken the gate, which still fails on any failure.
           if ! cargo test --release --locked --no-fail-fast > test-output.txt 2>&1; then
-            grep -E "panicked|FAILED|^test result|^error" test-output.txt \
-              | cut -c1-400 | head -n 80 | sed 's/^/::error::test: /'
-            sed -n '/^failures:$/,$p' test-output.txt | cut -c1-400 | head -n 80 \
-              | sed 's/^/::error::test-failures: /'
+            {
+              grep -E "panicked|FAILED|^error" test-output.txt || true
+              sed -n '/^failures:$/,$p' test-output.txt
+              grep -E "^test result" test-output.txt || true
+            } | cut -c1-400 | head -n 80 | sed 's/^/::error::test: /'
             exit 1
           fi
           tail -n 3 test-output.txt
@@ -195,6 +200,7 @@ jobs:
             bench-signature-${{ matrix.os }}.txt
             release-binary-${{ matrix.os }}.sha256
             release-manifest-${{ matrix.os }}.txt
+            test-output.txt
           if-no-files-found: error
           retention-days: 90
 
