@@ -9,7 +9,8 @@ PR #15 open). The `arena/247fe7df-flawlesschess` line below is a historical chec
 **License:** Apache-2.0 (preserved)
 
 > **Current session (2026-12-09 (3), branch `arena/bd4f1316-flawlesschess`, based on `main` = `3836743`
-> = PR #18 merge).** Environment rebuilt after sandbox restore with hash verification (see
+> = PR #18 merge; merged as PR #19 = `ab446ba`, 2026-12-10T01:17:47Z).** Environment rebuilt after
+> sandbox restore with hash verification (see
 > AGENTS_LOG). Frozen verified baseline `3836743`: bench signature `a5705924fdd4b5d1`, nodes_total
 > 28,293,211, tests 397/0, fmt+clippy clean; baseline binary preserved for A/B (SHA-256 `7aeb239f…`).
 > Landed, **value-identical** (signature + node count unchanged in all 20 A/B runs): the

@@ -50,5 +50,7 @@ per-node time (DESIGN_LOG 2026-12-09); movegen/legality is the lever. Structural
 - [x] Commit + push + PR + CodeRabbit review + merge + post-check.
 
 ## Result
-**MERGE-READY.** Value identity proven (identical tree), speed +4.98% mean nps vs the frozen
-`3836743` baseline under the min-noise protocol. No known blockers.
+**MERGED** — PR #19 merged into `main` as `ab446ba` at 2026-12-10T01:17:47Z, post-merge CI on
+`main` green. Value identity proven (identical tree), speed +4.98% mean nps vs the frozen
+`3836743` baseline under the min-noise protocol. CodeRabbit review completed: no actionable
+comments, Merge Risk Minimal. No known blockers.
