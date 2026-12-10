@@ -2927,3 +2927,37 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   history moving the src-tree boundary, not by any engine change).
 - **Commits this session:** `9f41c33` (fast paths + tests), `efa4aaf` (preregistration),
   `c922026` (IIR), `25d613d` (revert), `16ae96f` (between table + persisted evidence).
+
+## 2026-12-09 (3) — session log, branch `arena/bd4f1316-flawlesschess` (base `3836743` = `main` after PR #18)
+
+- **Environment rebuild after sandbox restore.** Toolchain/venv/opponents wiped again; rebuilt per
+  docs/ENVIRONMENT.md: `@ihason/rust-portable-linux-x64@1.100.1` (bundle SHA-256 verified
+  `e9a61b5a…`, `linux/install.sh --prefix /home/user/.toolchain/sysroot-1.100.1 --no-path`, bin +
+  rustlib bins chmod 755; self-check compiled a probe project), venv (python-chess 1.11.2 +
+  pyyaml), pinned opponent `stockfish@19.0.1` (all four SF19 digests match BENCHMARKING.md).
+  Pitfall re-confirmed: the bash tool needs the cwd to EXIST at call time (a `cwd` inside a
+  command that creates it fails with a bare shell_error), and `/tmp` is not writable.
+- **Baseline frozen at `3836743` (pre-change):** fmt clean, clippy clean, 397/0 tests, bench
+  signature `a5705924fdd4b5d1` / 28,293,211 nodes (matches the historical anchor exactly);
+  baseline binary copied to `/home/user/baseline/flawless-3836743` (SHA-256 `7aeb239f…`).
+- **Audit → root cause → fix.** Hot path re-audited (quiescence = 89.8% of nodes). Found and
+  removed dead work in `quiesce_core`'s default node (moves were generated before the stand-pat
+  cutoff, and capture-free leaves ran the FULL legal generator just for terminal detection).
+  New fast-leaf path: draws → `has_legal_move` → stand-pat → tactical search; queen-evasion
+  scan gated on the flight budget; `is_repetition` early-exits at the second hash match. All
+  value-identical by construction (same tree), proven by identity in all 20 A/B runs + a
+  fast-vs-historical pipeline equivalence test + two draw-precedence tests. 4 new tests
+  (401/0 total).
+- **Measurement (reproducible, min-noise):** `benches/nps-ab-2026-12-09-2/run_ab.sh` —
+  10 interleaved taskset-pinned pairs vs the frozen baseline binary: **+4.98% mean nps,
+  +5.88% median, 10/10 wins** (min +2.16%, max +6.98%), signature `a5705924fdd4b5d1` +
+  28,293,211 nodes in all 20 runs. Instrumented counters (search-profile reproduces the exact
+  node count): 62.7% of qnodes take the fast path; 11,380,254 nodes/run return at stand-pat
+  with zero generation.
+- **Correctness batteries on the final tree:** 401/0 Rust, fmt/clippy
+  (`--all-targets --all-features -D warnings`) clean, diftest 2321/0, perft-random 906/0,
+  fuzz-legal 8351/8351 (3 rejections justified), UCI protocol 12/12, malformed 37/37, Python
+  42/42 suites (135/135 after the standard `git fetch origin arena/247fe7df-flawlesschess` +
+  `refresh_run_table.py --write` remedy for the merge-history table drift — the same documented
+  remedy as 2026-12-09 (2)).
+- **STATUS.md quick-run table regenerated** (30 rows, `refresh_run_table.py --check` ok).

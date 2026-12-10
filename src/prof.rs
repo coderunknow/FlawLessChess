@@ -23,6 +23,13 @@ pub const IDX_BUCKETS: usize = 17;
 pub struct Prof {
     pub nodes: u64,
     pub qnodes: u64,
+    /// Quiescence nodes handled by the fast-leaf path (no queen layers, not in check,
+    /// no inherited move list): draws → `has_legal_move` → stand-pat → tactical search.
+    pub q_fast_leaf: u64,
+    /// Fast-leaf nodes that returned at the stand-pat beta cutoff without any generation.
+    pub q_standpat_cutoff: u64,
+    /// Fast-leaf nodes that searched the tactical list (below the stand-pat margin).
+    pub q_fast_search: u64,
     pub tt_probes: u64,
     pub tt_cutoffs: u64,
     pub nmp_tries: u64,
@@ -103,6 +110,9 @@ impl Prof {
     pub fn add_from(&mut self, o: &Prof) {
         self.nodes += o.nodes;
         self.qnodes += o.qnodes;
+        self.q_fast_leaf += o.q_fast_leaf;
+        self.q_standpat_cutoff += o.q_standpat_cutoff;
+        self.q_fast_search += o.q_fast_search;
         self.tt_probes += o.tt_probes;
         self.tt_cutoffs += o.tt_cutoffs;
         self.nmp_tries += o.nmp_tries;
@@ -157,6 +167,14 @@ pub fn report(p: &Prof, positions: usize, depth: i32, nodes_total: u64, nps: u64
         p.tt_probes,
         p.tt_cutoffs,
         100.0 * p.tt_cutoffs as f64 / p.tt_probes.max(1) as f64
+    );
+    println!(
+        "prof: q_fast_leaf={} ({}% of qnodes) q_standpat_cutoff={} ({}% of fast leaf) q_fast_search={}",
+        p.q_fast_leaf,
+        100.0 * p.q_fast_leaf as f64 / p.qnodes.max(1) as f64,
+        p.q_standpat_cutoff,
+        100.0 * p.q_standpat_cutoff as f64 / p.q_fast_leaf.max(1) as f64,
+        p.q_fast_search
     );
     println!(
         "prof: nmp_tries={} nmp_cutoffs={} futility_prunes={} rfp_prunes={} check_ext={}",

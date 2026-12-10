@@ -2,9 +2,25 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
-## [Unreleased] — tactical/has-legal/perft fast paths, between-table, IIR measured and reverted (2026-12-09)
+## [Unreleased] — quiescence fast-leaf restructure, tactical/has-legal/perft fast paths, between-table, IIR measured and reverted (2026-12-09)
 
 ### Performance
+- **Quiescence fast-leaf restructure (value-identical).** `quiesce_core`'s default node (not in
+  check, no queen-trap layer open, no inherited move list) generated its moves BEFORE the
+  stand-pat beta cutoff and fell back to the FULL legal generator whenever no capture existed
+  (purely to tell "no captures" from "terminal"). The new fast-leaf path answers the cheap
+  questions first — draw rules, `has_legal_move` (early-exit) for mate/stalemate, stand-pat —
+  and runs the tactical generator only for nodes that actually search captures. The queen-evasion
+  scan is skipped with the flight budget exhausted (its consumers are inert at 0) and
+  `Position::is_repetition` early-exits at the second hash match. Bench signature
+  `a5705924fdd4b5d1` and 28,293,211 nodes unchanged; a fast-vs-historical pipeline equivalence
+  test and two draw-precedence tests pin the semantics (401/0 suite).
+- **Measured (interleaved `taskset`-pinned A/B, 10 pairs, identical config):** candidate vs the
+  frozen baseline `3836743` (SHA-256 `7aeb239f…`) = **+4.98% mean nps, +5.88% median, 10/10
+  pairwise wins** (min +2.16%, max +6.98%), value identity in all 20 runs. Evidence:
+  `benches/nps-ab-2026-12-09-2/` (SUMMARY.md, results.tsv, raw outputs, both binary digests).
+  Instrumented counters (`profile-search`, zero production cost): 62.7% of qsearch nodes take
+  the fast path and 11,380,254 nodes per bench run return at stand-pat with zero generation.
 - **Legality fast path extended to the quiescence hot path.** `generate_legal_tactical`
   (quiescence's dominant generator; 89.8% of bench nodes) made and unmade every pseudo-tactical
   move to filter legality. It now uses the same pinned-piece rule as `generate_legal` (a move by

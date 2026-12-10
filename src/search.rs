@@ -1573,8 +1573,12 @@ impl<'a> Searcher<'a> {
         // movegen), so they are computed first to choose the generator without generating moves.
         let us = pos.side;
         let opp = us ^ 1;
+        // The queen-evasion mask feeds only budget consumers: `queen_flight_mode` requires
+        // `flights_left > 0`, and the flight-budget step with the budget exhausted is
+        // `0.saturating_sub(1) == 0 == flights_left` either way. With no budget left the
+        // mask is inert, so skip the per-queen attack scan there (value-identical).
         let mut queen_evasion = 0u64;
-        {
+        if flights_left > 0 {
             let mut queens = pos.pieces[us * 6 + QUEEN];
             while queens != 0 {
                 let sq = queens.trailing_zeros() as Square;
@@ -1608,6 +1612,91 @@ impl<'a> Searcher<'a> {
         // When the tactical list is empty we still fall back to the full legal list, so the
         // mate/stalemate terminal detection below is exact.
         let quiet_possible = (queen_evasion != 0 && flights_left > 0) || threat_mode;
+
+        // ---- fast leaf path (value-identical restructure of the default node) ----
+        //
+        // The default quiescence node: not in check, no queen-trap layer open, and no move
+        // list inherited from the main search. The historical order of operations generated
+        // moves FIRST (falling back to the FULL legal generator when the tactical list was
+        // empty, purely to tell "no captures" from "terminal"), then checked draws, then
+        // stood pat — so every stand-pat beta cutoff paid for a move generation it threw
+        // away, and every capture-free leaf paid for the full legal generator. Both are
+        // avoidable without changing any value:
+        //   * draws (insufficient material / in-tree repetition) precede stand-pat and the
+        //     stalemate score; a bare stalemate returns DRAW_SCORE from all three paths, so
+        //     checking draws first is order-independent;
+        //   * `has_legal_move` (early-exit legality probe) answers the terminal question
+        //     exactly, without materialising the move list;
+        //   * stand-pat then decides without any generation;
+        //   * only when the node actually searches moves does the tactical generator run —
+        //     its list is exactly the set the historical filter kept here (captures and
+        //     promotions; queen flights, quiet threats and quiet mates are all inactive
+        //     because `quiet_possible == false` and `in_chk == false`).
+        // In this path `child_flights == flights_left` for every move: if `flights_left > 0`
+        // then `queen_evasion == 0` (else `quiet_possible` would be true), and with the
+        // budget exhausted the historical step was `saturating_sub(1) == 0` either way.
+        // The in-check, queen-layer and inherited-list cases stay on the historical path
+        // below, unchanged. Bench value-identity (same signature and node count) and the
+        // fast-vs-historical path equivalence tests pin the equivalence.
+        if initial_moves.is_none() && !in_chk && !quiet_possible {
+            #[cfg(feature = "profile-search")]
+            {
+                self.prof.q_fast_leaf += 1;
+            }
+            if pos.insufficient_material() || self.is_repetition(pos, ply) {
+                return DRAW_SCORE;
+            }
+            if !crate::movegen::has_legal_move(pos) {
+                // Not in check and no legal move: stalemate.
+                return DRAW_SCORE;
+            }
+            let sp = self.static_eval(pos);
+            if sp >= beta {
+                #[cfg(feature = "profile-search")]
+                {
+                    self.prof.q_standpat_cutoff += 1;
+                }
+                return beta;
+            }
+            if sp > alpha {
+                alpha = sp;
+            }
+            let mut moves = crate::movegen::generate_legal_tactical(pos);
+            #[cfg(feature = "profile-search")]
+            {
+                self.prof.q_fast_search += 1;
+            }
+            self.order_and_score(pos, &mut moves, None, ply as usize, None);
+            for &m in &moves.moves[..moves.len] {
+                let capture_gain = captured_piece(pos, m)
+                    .map(|p| PIECE_VALUE_MG[p])
+                    .unwrap_or(0);
+                let promo_gain = if m.promo != PROMO_NONE {
+                    PIECE_VALUE_MG[promo_piece_type(m.promo)].saturating_sub(PIECE_VALUE_MG[PAWN])
+                } else {
+                    0
+                };
+                // Not while alpha is a mate score (F-42): a capture that mates is worth MATE,
+                // and the margin test would prune it against a mate-in-N alpha.
+                if alpha.abs() < MATE_BOUND && sp + capture_gain + promo_gain + 200 < alpha {
+                    continue;
+                }
+                let undo = pos.make_move(m);
+                let score =
+                    -self.quiesce_with_moves(pos, -beta, -alpha, ply + 1, None, flights_left);
+                pos.unmake_move(m, &undo);
+                if self.stop.load(Ordering::Relaxed) {
+                    return alpha;
+                }
+                if score >= beta {
+                    return beta;
+                }
+                if score > alpha {
+                    alpha = score;
+                }
+            }
+            return alpha;
+        }
 
         // Terminal BEFORE the stand-pat cutoffs: stand-pat is only valid when the side
         // to move has at least one legal move. Stalemate is a draw; mate is scored.
@@ -2366,6 +2455,99 @@ mod draw_rule_tests {
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
         let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
         assert_eq!(s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0), -MATE_SCORE);
+    }
+
+    /// Fast-leaf vs historical pipeline on identical nodes (quiesce_core restructure): a node
+    /// that is not in check, has no open queen-trap layer and no inherited move list is handled
+    /// by the fast-leaf path when called with `None`, and by the historical pipeline
+    /// (terminal check → draws → stand-pat → filter → search) when called with the full legal
+    /// list. The two must score identically on every such node.
+    #[test]
+    fn fast_leaf_matches_the_historical_pipeline_on_identical_nodes() {
+        let fens = [
+            // Quiet leaf, strong eval: pure stand-pat.
+            "k7/8/8/8/8/8/8/K1Q5 w - - 0 1",
+            // Hanging rook capture with a recapture chain (searches children).
+            "4k3/8/8/8/8/8/4r3/4K2R w - - 0 1",
+            // Mutual hanging rooks: capture chains both ways.
+            "r3k3/8/8/8/8/8/8/R3K3 w - - 0 1",
+            // Own queen present but unattacked: queen-evasion scan runs and finds nothing.
+            "4k3/8/8/8/8/8/8/4KQ2 w - - 0 1",
+            // Enemy queen present but neither attacked nor trapped: threat layer stays closed.
+            "4k3/8/8/8/8/8/8/4K2q w - - 0 1",
+            // Stalemate: terminal.
+            "k7/2Q5/1K6/8/8/8/8/8 b - - 0 1",
+            // Insufficient material with material on the board (K+N vs K): draw by rule.
+            "8/8/8/8/8/8/8/K1k1N3 w - - 0 1",
+        ];
+        for fen in fens {
+            let mut pos = Position::from_fen(fen).expect("fen");
+            let mut tt = TranspositionTable::new(4);
+            let stop = AtomicBool::new(false);
+            let limits = Arc::new(Mutex::new(SearchLimits::default()));
+            let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+            let fast = s.quiesce_with_moves(&mut pos, -INF_SCORE, INF_SCORE, 0, None, 2);
+
+            let mut pos2 = Position::from_fen(fen).expect("fen");
+            let list = generate_legal(&mut pos2);
+            let mut tt2 = TranspositionTable::new(4);
+            let stop2 = AtomicBool::new(false);
+            let limits2 = Arc::new(Mutex::new(SearchLimits::default()));
+            let mut s2 = Searcher::new(&mut tt2, &stop2, limits2, leaked_hist());
+            let historical =
+                s2.quiesce_with_moves(&mut pos2, -INF_SCORE, INF_SCORE, 0, Some(list), 2);
+
+            assert_eq!(
+                fast, historical,
+                "fast-leaf and historical pipeline disagree on {fen}: {fast} vs {historical}"
+            );
+            // The positions must be left exactly as they arrived (make/unmake discipline).
+            assert_eq!(pos.to_fen(), Position::from_fen(fen).unwrap().to_fen());
+            assert_eq!(pos2.to_fen(), Position::from_fen(fen).unwrap().to_fen());
+        }
+    }
+
+    /// Draw precedence on the fast-leaf path: insufficient material is scored as a draw BEFORE
+    /// stand-pat, so a positive static score cannot leak through a low beta window.
+    #[test]
+    fn fast_leaf_insufficient_material_draw_precedes_stand_pat() {
+        // K+N vs K is a FIDE dead position, yet the evaluator scores the knight well above 0.
+        // With beta = -50, a stand-pat-first bug would return -50 instead of the draw score.
+        let mut pos = Position::from_fen("8/8/8/8/8/8/8/K1k1N3 w - - 0 1").expect("fen");
+        assert!(pos.insufficient_material(), "setup: dead position");
+        let mut tt = TranspositionTable::new(4);
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let score = s.quiesce_with_moves(&mut pos, -INF_SCORE, -50, 0, None, 2);
+        assert_eq!(
+            score, DRAW_SCORE,
+            "the draw rule must be read before stand-pat (got {score})"
+        );
+    }
+
+    /// Draw precedence on the fast-leaf path: an in-tree repetition is scored as a draw BEFORE
+    /// stand-pat, exactly as the historical pipeline orders the checks.
+    #[test]
+    fn fast_leaf_repetition_draw_precedes_stand_pat() {
+        let mut pos = Position::startpos();
+        for m in [
+            "b1c3", "b8c6", "c3b1", "c6b8", "g1f3", "g8f6", "f3g1", "f6g8",
+        ] {
+            play(&mut pos, m);
+        }
+        assert!(pos.is_repetition(), "setup: position has repeated");
+        let mut tt = TranspositionTable::new(4);
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        // The startpos evaluator reads 0; with beta = -30 a stand-pat-first bug would
+        // return -30 (beta) instead of the draw score.
+        let score = s.quiesce_with_moves(&mut pos, -INF_SCORE, -30, 4, None, 2);
+        assert_eq!(
+            score, DRAW_SCORE,
+            "the repetition draw must be read before stand-pat (got {score})"
+        );
     }
 
     /// R-02a: a repeated ROOT must still be searched (not scored as an instant draw).
