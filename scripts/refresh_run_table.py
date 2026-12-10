@@ -252,23 +252,29 @@ def src_tree(commit: str) -> str | None:
     return proc.stdout.strip()
 
 
-def src_touching_commits() -> list[str]:
-    # `--full-history` is load-bearing: with a path-limited log, git's default
-    # history simplification keeps only one TREESAME parent of a merge whose
-    # parents share the same `src/` tree, so a newer `src/` commit that landed
-    # through the *other* parent becomes invisible and the answer flips
-    # depending on the tip's merge shape (seen live on 2026-12-01: the same
-    # history reported `389f199` from one tip and `fb52308` from another).
+def _ensure_full_history() -> None:
+    """Refuse to run on a shallow clone (grafted history).
+
+    The boundary claims are resolved over commit ancestry. In a shallow clone the
+    ancestry below the graft points is missing, so the same committed fixture can
+    produce a different table than a full clone produces — the sandbox-vs-CI split
+    behind the 2026-12-10 CI failure (the sandbox clone was shallow and had grafted
+    `f2e2fe0` away; CI's `fetch-depth: 0` clone is full). Fail loudly instead of
+    silently drifting.
+    """
     proc = subprocess.run(
-        ["git", "log", "--full-history", "--format=%H", BRANCH_REF, "--", "src/"],
+        ["git", "rev-parse", "--is-shallow-repository"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         timeout=120,
     )
-    if proc.returncode != 0:
-        return []
-    return proc.stdout.split()
+    if proc.returncode == 0 and proc.stdout.strip() == "true":
+        raise RuntimeError(
+            "this clone is shallow: the run-table boundary is resolved over the full "
+            "commit graph, so run `git fetch --unshallow origin` (or re-clone without "
+            "--depth) before regenerating or checking the table"
+        )
 
 
 def commit_parents(commit: str) -> list[str]:
@@ -305,24 +311,80 @@ def is_src_change(commit: str) -> bool:
 
 
 def last_src_change() -> str | None:
-    for commit in src_touching_commits():
+    """The newest `src/` change on the checked-out branch (banner claim).
+
+    Enumerated over the branch tip's own ancestry with the newest match picked by
+    (committer UNIX time, SHA), so the answer cannot depend on the local git's walk order (same
+    rationale as `boundary_for_tree`).
+    """
+    proc = subprocess.run(
+        ["git", "log", "--full-history", "--format=%H %ct", BRANCH_REF, "--", "src/"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if proc.returncode != 0:
+        return None
+    best: tuple[int, str] | None = None
+    for line in proc.stdout.split("\n"):
+        line = line.strip()
+        if not line:
+            continue
+        commit, _, ts = line.partition(" ")
         if is_src_change(commit):
-            return commit
-    return None
+            key = (int(ts), commit)
+            if best is None or key > best:
+                best = key
+    return best[1] if best else None
 
 
-def boundary_for_tree(tree: str) -> str | None:
+def boundary_for_tree(tree: str, seeds: list[str]) -> str | None:
     """The newest commit that changed `src/` into exactly this tree.
 
     Every same-tree group of runs runs the binary built from one `src/` tree; that tree's
     boundary commit is the `src/` change that introduced it (the newest, when the tree was
     introduced more than once). A merge that merely re-imports the tree is not
     a `src/` change and never names the boundary.
+
+    The search set is the union of the SEED commits' own ancestries — the lineage the
+    measured runs actually came from — not the checkout tip's. The old single-tip
+    `git log --full-history` walk was sensitive to its environment in two observed ways:
+    clone depth (2026-12-10: a shallow sandbox clone had grafted the merge base away, so
+    this group's lineage was invisible there while CI's full clone saw it, flipping the
+    row to a different label) and the tip's merge shape (2026-12-01: default history
+    simplification hid a `src/` commit that landed through the non-simplified parent).
+    The seeds are fixed by their SHAs (content-addressed), `--full-history` disables
+    simplification, and the newest match is picked by (committer UNIX time, SHA) rather
+    than walk order, so the result cannot depend on the checkout, the ref set, the local
+    git's traversal, or the committer timezones in the history (ISO strings with non-UTC
+    offsets sort wrong).
     """
-    for commit in src_touching_commits():
+    if tree is None:
+        return None
+    unique = sorted(set(seeds))
+    if not unique:
+        return None
+    proc = subprocess.run(
+        ["git", "log", "--full-history", "--format=%H %ct", *unique, "--", "src/"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if proc.returncode != 0:
+        return None
+    best: tuple[int, str] | None = None
+    for line in proc.stdout.split("\n"):
+        line = line.strip()
+        if not line:
+            continue
+        commit, _, ts = line.partition(" ")
         if is_src_change(commit) and src_tree(commit) == tree:
-            return commit
-    return None
+            key = (int(ts), commit)
+            if best is None or key > best:
+                best = key
+    return best[1] if best else None
 
 
 def subject_of(commit: str) -> str:
@@ -374,6 +436,7 @@ def build_rows(fixture: dict) -> tuple[list[dict], dict]:
         raise RuntimeError(f"cannot read the `src/` tree of {BRANCH}")
 
     resolved = []
+    _ensure_full_history()
     for run in quick_runs(fixture):
         commit = resolve_candidate(run["candidate"])
         if commit is None:
@@ -400,7 +463,13 @@ def build_rows(fixture: dict) -> tuple[list[dict], dict]:
     else:
         # Largest same-tree group; ties break deterministically on the tree hash.
         primary_tree = max(groups, key=lambda tree: (groups[tree], tree))
-    boundary = boundary_for_tree(primary_tree)
+    # The boundary is searched over the primary group's own lineage (the seeds), which is
+    # fixed by the runs' SHAs — see `boundary_for_tree` for why the checkout tip's ancestry
+    # is the wrong, environment-sensitive search set for a group that sits on another line.
+    primary_seeds = [
+        commit for _index, _run, commit in resolved if src_tree(commit) == primary_tree
+    ]
+    boundary = boundary_for_tree(primary_tree, primary_seeds)
 
     def comparison(run: dict) -> tuple:
         return (run.get("baseline_mode"), run.get("baseline_reference"))
