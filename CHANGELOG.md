@@ -2,6 +2,32 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — lazy has_legal_move, mailbox make/unmake, order-key precompute (2026-12-10)
+
+### Performance
+- **Lazy `has_legal_move` (value-identical).** The legality probe (19.79M calls per bench run)
+  materialised the full pseudo-legal move list before its early-exit filter; it now probes
+  candidates as they are enumerated and returns at the first legal move, with the same
+  `generate_legal` rule (fast-path predicate + make/unmake for king/pinned/ep/in-check). One
+  promotion representative suffices for the existence question (occupancy-identical variants).
+  Instrumented cost fell from 1012 ns/call to near the probe floor.
+- **Position mailbox `board: [u8; 64]` (value-identical).** `make_move` identified the moving
+  and the captured piece by scanning up to six piece bitboards each (367.0M makes per bench
+  run); with the mailbox mirror (maintained exclusively by `add_piece`/`remove_piece`) both are
+  O(1) lookups, and `piece_on`/`captured_piece` (unmake, move ordering, delta pruning) follow.
+  Mailbox-vs-bitboard consistency is asserted by `debug_check_invariants`.
+- **Precomputed colour-relative tie keys in `order_and_score` (value-identical).** The insertion
+  sort recomputed both relative keys on every score-tied comparison; the keys are now computed
+  once per move. Same score, same tie rule, byte-identical order. The quiescence enemy-queen
+  square scan is skipped when the flight budget is exhausted (all consumers inert).
+- **Measured (interleaved `taskset`-pinned A/B, 10 pairs, identical config):** candidate vs the
+  frozen baseline `f2e2fe0` (SHA-256 `68beb576…`) = **+18.50% mean nps, +17.49% median, 10/10
+  pairwise wins** (min +12.99%, max +29.07%), value identity (bench signature `a5705924fdd4b5d1`
+  + 28,293,211 nodes) in all 20 runs. Evidence: `benches/nps-ab-2026-12-10/` (SUMMARY.md,
+  results.tsv, raw outputs, both binary digests). New `profile-search` timers attribute the
+  pre-change hot path (make+unmake 22.8%, has_legal_move 18.8%, eval 11.6%) and stay available
+  for the next milestone.
+
 ## [Unreleased] — quiescence fast-leaf restructure, tactical/has-legal/perft fast paths, between-table, IIR measured and reverted (2026-12-09)
 
 ### Performance

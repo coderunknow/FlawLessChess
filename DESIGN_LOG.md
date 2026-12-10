@@ -1089,3 +1089,49 @@ unchanged (signature identical in every run).
 - **Why this and not a search-strength change.** The frozen policy of the 2026-12-09 (2) session
   stands: strength candidates must survive a pre-registered match screen; this milestone removes
   provably dead work instead, which cannot change strength by construction (identical tree).
+
+## 2026-12-10 — lazy has_legal_move + mailbox + order-key precompute (branch `arena/3f17ca39-flawlesschess`)
+
+- **Attribution first.** New cumulative wall-clock timers under `profile-search`
+  (`prof::timers`: eval / has_legal_move / make+unmake, relaxed atomics, compiled out of the
+  production build) measured the baseline hot path directly: make+unmake 22.8% of the
+  instrumented run (366,959,319 makes at 66 ns/pair), `has_legal_move` 18.8% (19,793,008 calls
+  at 1012 ns/call), eval 11.6% (19,779,394 calls at 625 ns/call). The 1012 ns legality probe
+  cost is dominated by materialising the ENTIRE pseudo-legal list before the early-exit filter.
+- **Lazy `has_legal_move` (value-identical).** Candidates are probed as they are enumerated
+  (pawns → knights → bishops → rooks → queens → king moves → castling) and the probe returns at
+  the first legal move; the full pseudo-legal list is never materialised. The legality rule is
+  exactly `generate_legal`'s (fast-path predicate + make/unmake for king moves, pinned pieces,
+  en passant and in-check nodes; `check_all`/`pinned` computed once per call as before).
+  Existence is order-independent, so the enumeration order may differ from the generator's. One
+  promotion representative (queen) suffices: all four variants are occupancy-identical before
+  and after the move, so both the fast-path predicate and the make/unmake king-attack test give
+  the same verdict for every variant. Castling preconditions (copied verbatim from
+  `generate_pseudo_legal`) precede the probe — the probe makes the move, so it must only run for
+  candidates the full generator would have produced.
+- **Position mailbox (value-identical).** `board: [u8; 64]` mirrors the bitboards
+  (`NO_PIECE = 255`), maintained exclusively by `add_piece`/`remove_piece` (the only mutation
+  paths: FEN setup, make/unmake, castling). `make_move`'s moving-piece and captured-piece
+  identification and `piece_on`/`captured_piece` (unmake, move ordering, delta pruning) become
+  O(1) lookups. `debug_check_invariants` now verifies the mirror against the bitboards square by
+  square; debug builds additionally assert piece-ownership at the identification sites.
+- **Ordering (value-identical).** `order_and_score` precomputes the colour-relative tie key per
+  move (the insertion sort previously recomputed BOTH keys on every score-tied comparison; quiet
+  histories tie heavily at 0, per the profiler's correlation buckets i≥5). Same primary score,
+  same tie rule — byte-identical final order. The quiescence enemy-queen square scan is gated on
+  `flights_left > 0`: every consumer (`threat_mode`, quiet layers, flight budget) is
+  conjunctively inert with no budget left.
+- **Identity evidence.** Bench signature `a5705924fdd4b5d1` and 28,293,211 nodes in every one of
+  20 A/B runs; perft(5) 4,865,609, perft(6) 119,060,324, Kiwipete perft(4) 4,085,603; the
+  existing random-walk differential (24 games × 120 steps, every node) now exercises the lazy
+  probe against the make/unmake reference; two new tests pin promotion-only and
+  capture-promotion/castling polarity. Suite 403/0.
+- **Measurement.** Interleaved taskset-pinned 10-pair A/B vs the frozen baseline binary
+  (`f2e2fe0`, SHA-256 `68beb576…`): **+18.50% mean nps, +17.49% median, 10/10 pairwise wins**
+  (min +12.99%, max +29.07%), value identity in all 20 outputs (`benches/nps-ab-2026-12-10/`).
+  The largest measured single-session speedup of the project so far; eval (11.6% instrumented)
+  is untouched and remains the largest known headroom.
+- **Why this and not a search-strength change.** The frozen policy stands: strength candidates
+  must survive a pre-registered match screen; this milestone removes provably dead work and
+  caches provably invariant lookups, which cannot change strength by construction (identical
+  tree, identical best moves).

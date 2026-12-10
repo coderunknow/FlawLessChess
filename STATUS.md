@@ -2,13 +2,35 @@
 
 **Project state: `ACTIVE / INCOMPLETE`** (V1 NOT complete; absolute rating is UNKNOWN / NOT MEASURED and the strict 2,000 Elo gate is NOT MET. SCREEN-3 run 43820645420 ended with resolver + 60/60 shard jobs successful, but its aggregate-and-commit-evidence job was skipped. CTRL-2-R run 43820392119 ended with resolver + 120/120 shard jobs successful, but its aggregate-and-commit-evidence job was also skipped. These shard artifacts are not canonical committed gate evidence. The RATING-100 amendment is implemented as a candidate design but its prospective power report remains BLOCKED; no confirmatory batch or gate plan has been dispatched. The SEE ordering candidate and new tooling await CI and fresh review.)
 
-**Current branch:** `arena/a3e3704b-flawlesschess` (based on `main` = `c10379d`, verified 2026-12-08;
-PR #15 open). The `arena/247fe7df-flawlesschess` line below is a historical checkpoint, preserved.
+**Current branch:** `arena/3f17ca39-flawlesschess` (based on `main` = `f2e2fe0` = PR #20 merge,
+verified 2026-12-10). The `arena/bd4f1316-flawlesschess` and `arena/a3e3704b-flawlesschess`
+lines below are historical checkpoints, preserved.
 **Starting commit (verified 2026-11-14):** `98b1a00203183d9c7ccb175f7d6eb8f5ef5eb429` (only an Apache-2.0 `LICENSE` present).
 **Engine identity (UCI):** `Flawless`
 **License:** Apache-2.0 (preserved)
 
-> **Current session (2026-12-09 (3), branch `arena/bd4f1316-flawlesschess`, based on `main` = `3836743`
+> **Current session (2026-12-10, branch `arena/3f17ca39-flawlesschess`, based on `main` = `f2e2fe0`
+> = PR #20 merge).** Environment rebuilt after sandbox restore with component-hash verification
+> (see AGENTS_LOG). Frozen verified baseline `f2e2fe0`: bench signature `a5705924fdd4b5d1`, nodes
+> 28,293,211, tests 401/0, fmt+clippy clean; baseline binary preserved for A/B (SHA-256
+> `68beb576…`). New `profile-search` timers attribute the hot path: make+unmake 22.8%,
+> `has_legal_move` 18.8% (1012 ns/call — full pseudo-legal list before the early-exit filter),
+> eval 11.6%. Landed, **value-identical** (signature + node count unchanged in all 20 A/B runs):
+> the **lazy `has_legal_move`** (candidates probed as enumerated, first legal move wins — same
+> `generate_legal` rule, one promotion representative for existence), the **`Position` mailbox**
+> `board: [u8; 64]` (O(1) moving/captured-piece identification in make/unmake and O(1)
+> `piece_on`/`captured_piece`; mirror checked by `debug_check_invariants`), **precomputed
+> colour-relative order keys** in `order_and_score` (byte-identical order), and the enemy-queen
+> scan gated on the flight budget. Interleaved taskset-pinned 10-pair A/B vs the frozen baseline
+> binary: **+18.50% mean nps, +17.49% median, 10/10 pairwise wins** (min +12.99%, max +29.07%)
+> (`benches/nps-ab-2026-12-10/`). Suite **403/0** (2 new tests); fmt + clippy
+> (`--all-targets`, `--all-features`) clean. Differential batteries: diftest 2321/0, perft-random
+> 1044/0, fuzz-legal 8351/8351, UCI protocol 12/12, fuzz-uci 100/0, fen-extremes 200/0; all 42
+> Python harness suites pass (135/135 checks; quick-run table regenerated after the standard
+> branch-history fetch). Perft gates: perft(5) 4,865,609, perft(6) 119,060,324, Kiwipete
+> perft(4) 4,085,603. eval (11.6% instrumented) is untouched and is the largest known headroom.
+
+> **Prior session (2026-12-09 (3), branch `arena/bd4f1316-flawlesschess`, based on `main` = `3836743`
 > = PR #18 merge; merged as PR #19 = `ab446ba`, 2026-12-10T01:17:47Z).** Environment rebuilt after
 > sandbox restore with hash verification (see
 > AGENTS_LOG). Frozen verified baseline `3836743`: bench signature `a5705924fdd4b5d1`, nodes_total

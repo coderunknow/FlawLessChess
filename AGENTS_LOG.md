@@ -2996,3 +2996,39 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   now surfaces its per-game summary through annotations on failure. Local selfplay 6/6 twice;
   workflow suites 256/21/19/211 all green. This is a recorded negative signal (a real CI
   failure happened), not a silent pass.
+
+## 2026-12-10 06:50+ UTC — lazy has_legal_move + mailbox + order-key precompute (branch `arena/3f17ca39-flawlesschess`)
+
+- **Environment rebuilt after sandbox restore** (toolchain/venv/opponents gone): Rust 1.100.1
+  reinstalled from `@ihason/rust-portable-linux-x64@1.100.1` (`linux/install.sh --prefix`, all
+  component SHA-256SUMS verified against the bundle manifest), python-chess 1.11.2 venv, pinned
+  SF 19 WASM lite-single from npm `stockfish@19.0.1` (both artifact SHA-256 verified against
+  BENCHMARKING.md pins: `ccb130d7…` js / `ee4f115b…` wasm). See docs/ENVIRONMENT.md.
+- **Baseline frozen at `f2e2fe0`** (== `main` = PR #20 merge): fmt/clippy clean, 401/0,
+  perft(5) 4,865,609, bench `a5705924fdd4b5d1` / 28,293,211 nodes (matches the immediately
+  preceding session record). Baseline binary preserved (`68beb576…`) for A/B.
+- **Attribution (new tooling, committed).** `prof::timers` under `profile-search` added
+  cumulative wall-clock timers (eval / has_legal_move / make+unmake; relaxed atomics; compiled
+  out of production). Baseline attribution: make+unmake 22.8% (367.0M makes, 66 ns/pair),
+  has_legal_move 18.8% (19.79M calls, 1012 ns/call), eval 11.6% (19.78M calls, 625 ns/call).
+- **Landed (value-identical), commit `78888ec`:** lazy `has_legal_move` (early-exit candidate
+  probing, same `generate_legal` rule, one promotion representative for existence, castling
+  preconditions before the probe); `Position` mailbox `board: [u8; 64]` maintained by
+  add_piece/remove_piece (O(1) make/unmake piece identification + piece_on/captured_piece;
+  mirror verified in `debug_check_invariants`); precomputed colour-relative order keys in
+  `order_and_score`; quiescence enemy-queen scan gated on `flights_left > 0`. Search output
+  unchanged everywhere: signature `a5705924fdd4b5d1`, 28,293,211 nodes in every run.
+- **Measured:** interleaved taskset-pinned bench A/B vs the `f2e2fe0` binary (10 pairs):
+  baseline mean 458,846 nps vs candidate mean 543,237 nps = **+18.50% (median +17.49%), 10/10
+  pairwise wins** (min +12.99%, max +29.07%), value identity in all 20 outputs. Evidence:
+  `benches/nps-ab-2026-12-10/` (raw outputs + both binary SHA-256 digests + SUMMARY.md).
+- **Correctness batteries on the final tree:** Rust suite 403/0 (2 new tests); diftest 2321
+  positions / 0 mismatches; perft-random differential 20 games / 1044 checks / 0 failures;
+  fuzz-legal differential 8351 FENs / 8351 agree / 0 unexplained rejections; UCI protocol probe
+  12/12; fuzz-uci-grammar 100 sessions / 0 failures; fen-extremes 200 / 0; perft(5) 4,865,609,
+  perft(6) 119,060,324, Kiwipete perft(4) 4,085,603; all 42 Python harness suites pass
+  (135/135 checks; `test_run_table.py` fixed by fetching the referenced branch history and
+  regenerating the quick-run table with `refresh_run_table.py --write` — the tool's own
+  documented remedy for table drift).
+- **Status:** branch is green locally (fmt, clippy `--all-targets --all-features -D warnings`,
+  403/0, perft gates, bench anchor preserved). CI and review follow on the PR.
