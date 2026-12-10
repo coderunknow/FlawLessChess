@@ -1089,3 +1089,28 @@ unchanged (signature identical in every run).
 - **Why this and not a search-strength change.** The frozen policy of the 2026-12-09 (2) session
   stands: strength candidates must survive a pre-registered match screen; this milestone removes
   provably dead work instead, which cannot change strength by construction (identical tree).
+
+## 2026-12-09 (5) — one-List move generation (branch `arena/bd4f1316-flawlesschess`, after PR #19/#20)
+
+- **Cost model.** `MoveList` is 512 moves (3 B each) + 512 scores (4 B each) ≈ 3.6 KiB, and
+  `MoveList::new()` zero-fills it. The legal generators built TWO lists per call: `generate_pseudo_*`
+  filled one, then the legality filter pushed survivors into a second. Both lists paid the zeroing;
+  the survivors then paid a bounds-checked `push` each.
+- **Change.** Generate the pseudo list once and run the identical legality rule as a **stable
+  in-place compaction** (`legal.moves[j] = legal.moves[i]` for survivors, `j <= i`). Generation
+  order is preserved exactly, so move-ordering scores — and therefore every search decision —
+  are unchanged. The second list, its zeroing and the per-survivor `push` bookkeeping are gone.
+- **Identity evidence.** Bench signature `a5705924fdd4b5d1` + 28,293,211 nodes unchanged; perft
+  gates exact (startpos d5 4,865,609; Kiwipete d5 193,690,690); the fast-path fixture tests and a
+  NEW seeded random-walk equivalence fuzz (48 deterministic positions × 4 alpha/beta windows,
+  fixed LCG seed so a failure names the exact FEN and window) pin the generated sets and the
+  quiescence values; suite 402/0.
+- **Measurement.** Interleaved taskset-pinned 10-pair A/B vs the frozen immediately-preceding
+  baseline (merged main `f2e2fe0`, binary SHA-256 `9dfa3bb8…`): **+8.62% mean nps, +8.36%
+  median, 10/10 pairwise wins** (min +7.49%, max +10.74%), value identity in all 20 runs
+  (`benches/nps-ab-2026-12-09-3/`). The magnitude is consistent with the removed work:
+  ~3.6 KiB fewer zero-filled per generation call (~8% of a ~2 µs node at bench rates) plus the
+  compaction write replacing push bookkeeping. This A/B is separate from the +4.98% session
+  earlier (`benches/nps-ab-2026-12-09-2/`); the two are never pooled, and the cumulative
+  +~14% vs `3836743` is stated as an inference from two multiplicative value-identical wins,
+  not as a third measurement.

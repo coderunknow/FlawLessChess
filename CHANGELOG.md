@@ -5,6 +5,19 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
 ## [Unreleased] — quiescence fast-leaf restructure, tactical/has-legal/perft fast paths, between-table, IIR measured and reverted (2026-12-09)
 
 ### Performance
+- **One-List move generation (value-identical).** `generate_legal` / `generate_legal_tactical`
+  built two `MoveList`s per call (pseudo list + survivor list, ~3.6 KiB zero-init each, then a
+  bounds-checked `push` per survivor). The legality filter is now a stable in-place compaction of
+  the pseudo list: generation order preserved exactly (identical move-ordering scores and search
+  behaviour), one zero-init instead of two. Bench signature `a5705924fdd4b5d1` and 28,293,211
+  nodes unchanged; perft gates exact; new seeded random-walk equivalence fuzz (48 positions ×
+  4 windows) pins the quiescence values; suite 402/0.
+- **Measured (interleaved `taskset`-pinned A/B, 10 pairs, identical config):** candidate vs the
+  frozen immediately-preceding baseline (merged main `f2e2fe0`, binary SHA-256 `9dfa3bb8…`) =
+  **+8.62% mean nps, +8.36% median, 10/10 pairwise wins** (min +7.49%, max +10.74%), value
+  identity in all 20 runs. Evidence: `benches/nps-ab-2026-12-09-3/`. Separate from the +4.98%
+  measurement below; the two are never pooled (the cumulative +~14% vs `3836743` is an inference
+  from two multiplicative value-identical wins, not a third measured A/B).
 - **Quiescence fast-leaf restructure (value-identical).** `quiesce_core`'s default node (not in
   check, no queen-trap layer open, no inherited move list) generated its moves BEFORE the
   stand-pat beta cutoff and fell back to the FULL legal generator whenever no capture existed

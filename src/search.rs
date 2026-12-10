@@ -2550,6 +2550,76 @@ mod draw_rule_tests {
         );
     }
 
+    /// Seeded random-walk equivalence: over deterministic pseudo-random positions (fixed LCG
+    /// seed, random legal walks from startpos and from material-heavy FENs), every node that
+    /// can take either pipeline must score identically through the fast-leaf path and the
+    /// historical path. Windows vary per position so alpha/beta-boundary behaviour is covered
+    /// too, not just the infinite-window value.
+    #[test]
+    fn fast_leaf_matches_historical_on_random_walks() {
+        // Small deterministic LCG (same recipe as scripts/fuzz_*): reproducible across runs
+        // and platforms, so a failure names the exact position and window.
+        let mut seed: u64 = 0x243F6A8885A308D3;
+        let mut rng = move || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as u32
+        };
+        let bases = [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+            "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
+        ];
+        for fen in bases {
+            for _ in 0..12 {
+                let mut pos = Position::from_fen(fen).expect("fen");
+                // Random legal walk of 0..=24 plies: mixes quiet middlegames, captures,
+                // checks, promotions and endgame leaf shapes.
+                let walk = (rng() % 25) as usize;
+                for _ in 0..walk {
+                    let legal = generate_legal(&mut pos);
+                    if legal.len == 0 {
+                        break;
+                    }
+                    let m = legal.moves[rng() as usize % legal.len];
+                    pos.make_move(m);
+                }
+                // Windows: full, plus asymmetric ones that can sit on either side of the
+                // stand-pat margin.
+                let windows = [
+                    (-INF_SCORE, INF_SCORE),
+                    (-500, 400),
+                    (100, INF_SCORE),
+                    (-INF_SCORE, -50),
+                ];
+                for (lo, hi) in windows {
+                    let mut p1 = Position::from_fen(&pos.to_fen()).expect("fen");
+                    let mut tt = TranspositionTable::new(4);
+                    let stop = AtomicBool::new(false);
+                    let limits = Arc::new(Mutex::new(SearchLimits::default()));
+                    let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+                    let fast = s.quiesce_with_moves(&mut p1, lo, hi, 3, None, 2);
+
+                    let mut p2 = Position::from_fen(&pos.to_fen()).expect("fen");
+                    let list = generate_legal(&mut p2);
+                    let mut tt2 = TranspositionTable::new(4);
+                    let stop2 = AtomicBool::new(false);
+                    let limits2 = Arc::new(Mutex::new(SearchLimits::default()));
+                    let mut s2 = Searcher::new(&mut tt2, &stop2, limits2, leaked_hist());
+                    let historical = s2.quiesce_with_moves(&mut p2, lo, hi, 3, Some(list), 2);
+
+                    assert_eq!(
+                        fast, historical,
+                        "path mismatch at {} (window [{lo},{hi}]): fast {fast} vs historical {historical}",
+                        pos.to_fen()
+                    );
+                }
+            }
+        }
+    }
+
     /// R-02a: a repeated ROOT must still be searched (not scored as an instant draw).
     #[test]
     fn root_repetition_is_searched() {

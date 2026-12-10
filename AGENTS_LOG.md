@@ -2996,3 +2996,18 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   now surfaces its per-game summary through annotations on failure. Local selfplay 6/6 twice;
   workflow suites 256/21/19/211 all green. This is a recorded negative signal (a real CI
   failure happened), not a silent pass.
+
+## 2026-12-09 (4) — one-List move generation + random-walk equivalence fuzz (post-merge continuation)
+
+- **`f2e2fe0` baseline frozen** (tree-identical to `eb7e091`, binary SHA-256 `9dfa3bb8…`) before
+  the change, per the freeze-first rule. Change: `generate_legal` / `generate_legal_tactical` now
+  compact the pseudo list in place (stable order) instead of pushing survivors into a second
+  ~3.6 KiB `MoveList`. Value identity: bench `a5705924fdd4b5d1` / 28,293,211 nodes; perft gates
+  exact; instrumented profile reproduces the exact node count; suite 402/0 (new seeded
+  random-walk fast-vs-historical equivalence fuzz: 48 positions × 4 windows).
+- **A/B vs the frozen `f2e2fe0` baseline** (`benches/nps-ab-2026-12-09-3/`, 10 interleaved
+  taskset-pinned pairs): **+8.62% mean nps, +8.36% median, 10/10 wins** (min +7.49%, max
+  +10.74%), value identity in all 20 runs. Separate from the earlier +4.98% A/B; never pooled.
+- **Batteries on the final tree:** 402/0 Rust, fmt/clippy clean, perft startpos d5 4,865,609 +
+  Kiwipete d5 193,690,690, diftest 2321/0, perft-random 906/0, fuzz-legal 8351/8351 (3
+  justified), UCI 12/12 + 37/37, selfplay 6/6, Python 42/42.

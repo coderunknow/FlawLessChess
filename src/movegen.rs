@@ -254,8 +254,11 @@ pub fn pinned_pieces(pos: &Position, us: usize, ksq: Square) -> u64 {
 /// other move (king moves, pinned pieces, en passant, and everything while in check) still gets
 /// the make/unmake test, so the result is the same set as filtering every pseudo-legal move.
 pub fn generate_legal(pos: &mut Position) -> MoveList {
-    let mut legal = MoveList::new();
-    let pseudo = generate_pseudo_legal(pos);
+    // One MoveList, not two: the historical version built a pseudo list and pushed the legal
+    // survivors into a second fresh list. The stable in-place compaction below keeps the exact
+    // generation order (and therefore the exact move-ordering scores), while dropping the
+    // second ~3.6 KiB `MoveList::new()` zeroing per call.
+    let mut legal = generate_pseudo_legal(pos);
     let us = pos.side;
     let them = 1 - us;
     let ksq = pos.king_sq(us);
@@ -266,21 +269,26 @@ pub fn generate_legal(pos: &mut Position) -> MoveList {
     } else {
         pinned_pieces(pos, us, ksq)
     };
-    for &m in pseudo.iter() {
+    let mut j = 0;
+    for i in 0..legal.len {
+        let m = legal.moves[i];
         let needs_test = check_all
             || m.from == ksq
             || (pinned >> m.from) & 1 != 0
             || (pos.ep >= 0 && m.to as i8 == pos.ep);
         if !needs_test {
-            legal.push(m);
+            legal.moves[j] = m;
+            j += 1;
             continue;
         }
         let undo = pos.make_move(m);
         if !pos.is_attacked(pos.king_sq(us), them) {
-            legal.push(m);
+            legal.moves[j] = m;
+            j += 1;
         }
         pos.unmake_move(m, &undo);
     }
+    legal.len = j;
     legal
 }
 
@@ -527,8 +535,9 @@ pub fn generate_pseudo_tactical(pos: &Position) -> MoveList {
 /// This is quiescence's dominant generator, so the fast path removes most make/unmake work
 /// of the leaf search without changing the generated set.
 pub fn generate_legal_tactical(pos: &mut Position) -> MoveList {
-    let mut legal = MoveList::new();
-    let pseudo = generate_pseudo_tactical(pos);
+    // One MoveList, not two (same stable in-place compaction as `generate_legal`; the
+    // historical two-list version is the reference the fast-path tests pin against).
+    let mut legal = generate_pseudo_tactical(pos);
     let us = pos.side;
     let them = 1 - us;
     let ksq = pos.king_sq(us);
@@ -539,21 +548,26 @@ pub fn generate_legal_tactical(pos: &mut Position) -> MoveList {
     } else {
         pinned_pieces(pos, us, ksq)
     };
-    for &m in pseudo.iter() {
+    let mut j = 0;
+    for i in 0..legal.len {
+        let m = legal.moves[i];
         let needs_test = check_all
             || m.from == ksq
             || (pinned >> m.from) & 1 != 0
             || (pos.ep >= 0 && m.to as i8 == pos.ep);
         if !needs_test {
-            legal.push(m);
+            legal.moves[j] = m;
+            j += 1;
             continue;
         }
         let undo = pos.make_move(m);
         if !pos.is_attacked(pos.king_sq(us), them) {
-            legal.push(m);
+            legal.moves[j] = m;
+            j += 1;
         }
         pos.unmake_move(m, &undo);
     }
+    legal.len = j;
     legal
 }
 
