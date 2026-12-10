@@ -1,5 +1,10 @@
 # FlawLessChess — Session Plan (2026-12-09, branch `arena/bd4f1316-flawlesschess`)
 
+> **Continuation (post-merge):** PR #19 merged (`ab446ba`), PR #20 merged (`f2e2fe0`). Second
+> optimization landed on the same branch: one-List move generation (+8.62% mean nps vs the
+> frozen `f2e2fe0` baseline, `benches/nps-ab-2026-12-09-3/`) + random-walk equivalence fuzz.
+> Batteries and value identity re-verified on the final tree (402/0).
+
 ## Context
 - Branch: `arena/bd4f1316-flawlesschess`, base commit `3836743404b67cfe4044346692e1f7419ee175a9` (main tip = PR #18 merge).
 - Environment rebuilt after sandbox restore (docs/ENVIRONMENT.md): Rust 1.100.1 at
