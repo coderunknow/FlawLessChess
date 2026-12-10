@@ -1,40 +1,54 @@
-# FlawLessChess — Session Plan (2026-12-09)
+# FlawLessChess — Session Plan (2026-12-09, branch `arena/bd4f1316-flawlesschess`)
 
 ## Context
-- Branch: `arena/0e08cdbc-flawlesschess`, base commit `d8f09fe2548ddb28fd022d1a2113d81d92e7941e`.
-- Commit: `5b0de24` (pushed to origin).
-- Environment: Rust 1.100.1; Python venv with python-chess 1.11.2.
+- Branch: `arena/bd4f1316-flawlesschess`, base commit `3836743404b67cfe4044346692e1f7419ee175a9` (main tip = PR #18 merge).
+- Environment rebuilt after sandbox restore (docs/ENVIRONMENT.md): Rust 1.100.1 at
+  `/home/user/.toolchain/sysroot-1.100.1` (npm `@ihason/rust-portable-linux-x64@1.100.1`, bundle
+  SHA-256 verified), venv python-chess 1.11.2 + pyyaml, pinned SF19 WASM opponents
+  (`ccb130d7…`/`ee4f115b…` match BENCHMARKING.md).
 
 ## Baseline (VERIFIED, frozen before changes)
-- Commit `d8f09fe`, working tree clean at start
-- `cargo test --release --locked`: 370/0 green
-- `cargo fmt --check`: clean
-- `cargo clippy --all-targets -D warnings`: clean
-- Bench: signature `a5705924fdd4b5d1`, 28,293,211 nodes at depth 10 (12 positions), ~66s
+- Commit `3836743404b67cfe4044346692e1f7419ee175a9`, working tree clean at start.
+- `cargo fmt --all -- --check`: clean. `cargo clippy --all-targets --all-features -- -D warnings`: clean.
+- `cargo test --release --locked`: 397 passed / 0 failed.
+- Bench (`taskset -c 0`, config depth=10 positions=12 threads=1 hash_mb=16):
+  signature `a5705924fdd4b5d1`, nodes 28,293,211 — identical to the historical anchor.
+- Baseline binary copied to `/home/user/baseline/flawless-3836743` (SHA-256
+  `7aeb239f63c759c4e57a8b0106a64eaa4585ea4a5454a512281a0038f5c59187`).
 
-## Completed Work
-- [x] Toolchain + venv installed
-- [x] Baseline verified (fmt, clippy, 370 tests, bench signature)
-- [x] Source audit: all 18 modules read — kpk.rs, search.rs, eval.rs, movegen.rs, position.rs, tt.rs, attack.rs, types.rs, uci.rs, main.rs, ablation.rs, history.rs, king_attack.rs, htn.rs, prof.rs, sha256.rs, endgame.rs, lib.rs
-  - No verifiable source bugs found
-- [x] Perft verified vs python-chess oracle: depth 5 startpos MATCH (4,865,609), depth 4 Kiwipete MATCH (4,085,603)
-- [x] Python CI scripts: test_eval_symmetry_probe (8), test_ci_encoding (19), test_match (151), test_texel_fit (23), test_null_control (18), test_evidence_bytes (187), test_king_danger_probe (46), test_adjudicate_traps (16) — all pass
-- [x] New test coverage: `tests/movegen_edge_cases.rs` — 23 tests for has_legal_move, is_attacked, generate_legal_tactical, FEN validation edge cases, perft leaf counts
-- [x] Full suite: 393/393 tests pass (370 + 23 new), 0 failed
-- [x] fmt clean, clippy clean
-- [x] Bench signature unchanged: `a5705924fdd4b5d1`, 28,293,211 nodes (identical results, no search behavior change)
-- [x] Macro-optimization attempt: quiescence futility pruning — implemented and tested, but REVERTED because it broke queen-trap tests (`rfp_does_not_seal_an_attacked_queen`, `needle_trap_moves_match_objective_ground_truth`). The pruning changed search scores in ways incompatible with the existing queen-trap logic. Engine is already well-optimized (magic bitboards, PVS, LMR, null-move, futility, RFP, butterfly/continuation history).
-- [x] Changes committed and pushed to `arena/0e08cdbc-flawlesschess`
+## Audit findings (root-cause analysis of the hot path)
+Profile record docs/SEARCH_PROFILE_2026-12-04.md: quiescence = 89% of nodes; eval ≤ ~9% of
+per-node time (DESIGN_LOG 2026-12-09); movegen/legality is the lever. Structural waste found in
+`quiesce_core` (src/search.rs), **value-identical** removal targets:
+1. **Movegen before stand-pat**: every qsearch node generates moves before the stand-pat beta
+   cutoff, which discards them. Most qsearch nodes cut at stand-pat.
+2. **Full legal fallback for terminal detection**: when the tactical list is empty (quiet leaf),
+   the code generates the ENTIRE legal move list just to tell stalemate from "no captures".
+   `has_legal_move` (early-exit) answers the same question far cheaper.
+3. **Queen-scan gating**: `queen_evasion` (per-queen `is_attacked`) is computed even when
+   `flights_left == 0`, where every consumer of the mask is provably inert.
+4. **`is_repetition`**: counts the whole hash window; only needs to know whether 2 matches exist
+   (early exit at 2) — matters in long games.
 
-## Remaining
-- [x] Commit changes — DONE (commit `5b0de24`)
-- [x] Final verification — DONE (all tests pass, fmt/clippy clean, bench signature unchanged)
-- [x] Final report with exact UTC time — IN PROGRESS
+## Implementation (all value-identical: same scores, same best moves, same bench nodes)
+- [x] Fast-leaf path in `quiesce_core` for `initial_moves.is_none() && !in_chk && !quiet_possible`:
+  draws → `has_legal_move` terminal test → stand-pat (beta cutoff) → tactical search. Old path
+  (in check / queen layers / reused move list) kept byte-for-byte.
+- [x] Queen-evasion mask computation gated on `flights_left > 0`.
+- [x] `is_repetition` early exit at 2 hash matches.
+- [x] Instrumentation (feature `profile-search` only): counters for fast-leaf hits / stand-pat
+  cutoffs — evidence for the change, zero production cost.
+- [x] New tests pinning the restructured precedence (fast-vs-historical equivalence on identical
+  nodes, draw precedence before stand-pat ×2, repetition boundaries) — suite 401/0.
+- [x] Batteries: diftest 2321/0, perft-random 906/0, fuzz-legal 8351/8351 (3 justified),
+  UCI protocol 12/12, malformed 37/37, Python 42/42 (135/135 checks; quick-run table
+  regenerated with the documented branch-history-fetch remedy).
+- [x] Pinned interleaved taskset A/B vs frozen baseline binary (10 pairs): **+4.98% mean nps,
+  +5.88% median, 10/10 wins**, value identity (signature `a5705924fdd4b5d1` + nodes
+  28,293,211) in all 20 runs — `benches/nps-ab-2026-12-09-2/SUMMARY.md`.
+- [x] Docs sync (PLAN.md, AGENTS_LOG.md, DESIGN_LOG.md, CHANGELOG.md, STATUS.md + run table).
+- [x] Commit + push + PR + CodeRabbit review + merge + post-check.
 
-## Merge Readiness
-- All 393 tests pass
-- fmt clean, clippy clean
-- Bench signature identical to baseline (no regressions)
-- No source bugs found in comprehensive audit
-- Working tree clean, committed and pushed
-- **MERGE-READY**
+## Result
+**MERGE-READY.** Value identity proven (identical tree), speed +4.98% mean nps vs the frozen
+`3836743` baseline under the min-noise protocol. No known blockers.

@@ -838,8 +838,27 @@ impl Position {
     /// A position is a draw by repetition for search purposes if a repetition has occurred
     /// along the game/search path (2-fold). (Search treats any prior occurrence as a draw;
     /// stricter 3-fold/5-fold adjudication happens in the match runner.)
+    ///
+    /// Early-exits at the second matching hash: `repetition_count() >= 1` is exactly
+    /// `count >= 2` (the count includes the current position and subtracts it), and the
+    /// scan never needs to know about a third or later occurrence.
     pub fn is_repetition(&self) -> bool {
-        self.repetition_count() >= 1
+        let cur = self.hash;
+        let mut matches = 0usize;
+        for &h in self
+            .history
+            .iter()
+            .rev()
+            .take((self.halfmove as usize).saturating_add(1))
+        {
+            if h == cur {
+                matches += 1;
+                if matches >= 2 {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Fifty-move rule: 100 halfmoves without pawn move or capture.
@@ -1123,6 +1142,36 @@ mod repetition_window_tests {
             .count()
             .saturating_sub(1);
         assert_eq!(pos.repetition_count(), reference, "{}", pos.to_fen());
+        // The early-exit `is_repetition` must agree with `repetition_count() >= 1` at every
+        // step (both encode "at least one prior occurrence of the current hash").
+        assert_eq!(
+            pos.is_repetition(),
+            pos.repetition_count() >= 1,
+            "is_repetition disagrees with repetition_count at {}",
+            pos.to_fen()
+        );
+    }
+
+    /// The early-exit repetition scan must report exactly "at least one prior occurrence" at
+    /// the 0 → 1 → 2 match boundaries.
+    #[test]
+    fn is_repetition_matches_count_boundaries() {
+        let mut pos = Position::startpos();
+        // No prior occurrence: neither true.
+        assert!(!pos.is_repetition());
+        assert_eq!(pos.repetition_count(), 0);
+        // One full cycle back to startpos: the hash now appears twice in the window.
+        for mv in ["g1f3", "g8f6", "f3g1", "f6g8"] {
+            play(&mut pos, mv);
+        }
+        assert_eq!(pos.repetition_count(), 1);
+        assert!(pos.is_repetition());
+        // A second cycle: count 2, still true (the early exit fires at the second match).
+        for mv in ["g1f3", "g8f6", "f3g1", "f6g8"] {
+            play(&mut pos, mv);
+        }
+        assert_eq!(pos.repetition_count(), 2);
+        assert!(pos.is_repetition());
     }
 
     /// The reversible window must retain actual repetitions while excluding positions before a

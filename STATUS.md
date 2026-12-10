@@ -8,21 +8,32 @@ PR #15 open). The `arena/247fe7df-flawlesschess` line below is a historical chec
 **Engine identity (UCI):** `Flawless`
 **License:** Apache-2.0 (preserved)
 
-> **Current session (2026-12-09, branch `arena/b1609190-flawlesschess`, based on `main` = `960829e`).**
-> Frozen verified baseline: `960829e` (== `main`), bench signature `a5705924fdd4b5d1`, nodes_total
-> 28,293,211, tests 393/0, perft(5) 4,865,609, fmt+clippy clean — reproduced in the restored sandbox
-> (toolchain + venv + pinned SF 19 WASM opponent reinstalled with hash verification, see AGENTS_LOG).
-> Landed, value-identical (signature + node count unchanged in every run): **legality fast path for
-> `generate_legal_tactical` (89.8% of bench nodes), `has_legal_move` and `perft`** and a **precomputed
-> 64x64 between-squares table** for `pinned_pieces`. Interleaved taskset-pinned A/B, 10 pairs vs the
-> pre-change binary: **+3.96% mean nps, 10/10 pairwise wins**, signature/nodes identical in all 20
-> runs (`benches/nps-ab-2026-12-09/`). Suite 397/0 (4 new differential/polarity tests); fmt + clippy
-> (`--all-targets`, `--all-features`) clean. An IIR strength candidate (fixed-depth nodes −48.1%) was
-> implemented, measured in a pre-registered 80-game screen vs the pinned baseline, found INCONCLUSIVE,
-> and reverted per the frozen rule; evidence kept in `benches/iir-*-2026-12-09/`.
-> Differential batteries on the final tree: diftest 2321/0, perft-random 906/0, fuzz-legal 8351/8351,
-> UCI protocol 12/12, malformed 37/37; all 42 Python harness suites pass (135/135 checks after
-> `refresh_run_table.py --write` regeneration).
+> **Current session (2026-12-09 (3), branch `arena/bd4f1316-flawlesschess`, based on `main` = `3836743`
+> = PR #18 merge).** Environment rebuilt after sandbox restore with hash verification (see
+> AGENTS_LOG). Frozen verified baseline `3836743`: bench signature `a5705924fdd4b5d1`, nodes_total
+> 28,293,211, tests 397/0, fmt+clippy clean; baseline binary preserved for A/B (SHA-256 `7aeb239f…`).
+> Landed, **value-identical** (signature + node count unchanged in all 20 A/B runs): the
+> **quiescence fast-leaf restructure** — draws → `has_legal_move` (early-exit terminal probe) →
+> stand-pat → tactical search on the default qsearch node (62.7% of qnodes; 11,380,254 nodes per
+> bench run now return at stand-pat with zero generation), queen-evasion scan gated on the flight
+> budget, `is_repetition` early-exit at the second hash match. Interleaved taskset-pinned 10-pair
+> A/B vs the frozen baseline binary: **+4.98% mean nps, +5.88% median, 10/10 pairwise wins**
+> (`benches/nps-ab-2026-12-09-2/`). Suite **401/0** (4 new tests incl. a fast-vs-historical
+> pipeline equivalence test and two draw-precedence tests); fmt + clippy
+> (`--all-targets`, `--all-features`) clean. Differential batteries: diftest 2321/0, perft-random
+> 906/0, fuzz-legal 8351/8351, UCI protocol 12/12, malformed 37/37; all 42 Python harness suites
+> pass (135/135 checks; quick-run table regenerated after the standard branch-history fetch).
+
+> **Prior session (2026-12-09 (2), branch `arena/b1609190-flawlesschess`, based on `main` = `960829e`,
+> merged as PR #18).** Frozen verified baseline `960829e`: bench signature `a5705924fdd4b5d1`,
+> nodes_total 28,293,211, tests 393/0. Landed, value-identical: **legality fast path for
+> `generate_legal_tactical` (89.8% of bench nodes), `has_legal_move` and `perft`** and a
+> **precomputed 64x64 between-squares table** for `pinned_pieces`. Interleaved taskset-pinned
+> A/B, 10 pairs vs the pre-change binary: **+3.96% mean nps, 10/10 pairwise wins**
+> (`benches/nps-ab-2026-12-09/`). Suite 397/0 (4 new differential/polarity tests). An IIR
+> strength candidate (fixed-depth nodes −48.1%) was implemented, measured in a pre-registered
+> 80-game screen vs the pinned baseline, found INCONCLUSIVE, and reverted per the frozen rule;
+> evidence kept in `benches/iir-*-2026-12-09/`.
 
 > **Repository-state reconciliation (2026-11-24).** The entries above and much of the checklist and
 > review history in this file were written during the development of PR #1 (branch
@@ -650,7 +661,7 @@ summary is published to a pull request comment.
   **On the identical earlier binary the profile ranges from 38.8% to 67.5%** (27 runs, listed above, all on the identical release binary), and the same binary produced the label `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` in 3 runs and `INCONCLUSIVE` in the other 24. The two extremes are 28.7 points apart on code that did not change.
   The 3 runs below the engine-change boundary (40.0%, 42.5%, 36.2%) are on a *different* engine and are not part of that range. The overall observed range across all heads is 36.2%–67.5%, but it spans two different engines; the same-binary range is 38.8%–67.5%.
   The engine-change boundary is `98e5cd9`, the last commit that produced that binary's `src/` tree.
-  No hosted quick runs are on the current candidate engine yet: the last `src/` change on this branch is `16ae96f` (precomputed between-squares table for pinned-piece detection). Every row above predates it.
+  No hosted quick runs are on the current candidate engine yet: the last `src/` change on this branch is `3c17178` (+4.98% nps, value-identical). Every row above predates it.
   Every row above was transcribed from the published hosted summary and re-checked against the scoring formula `(wins + draws / 2) / games`; the counts and the scores agree in all of them. The block is generated by `scripts/refresh_run_table.py` from the committed fixture `benches/quick-run-summaries.json`, and `scripts/test_run_table.py` fails if it drifts from the published summaries.
 
 <!-- END GENERATED: hosted quick-run table -->

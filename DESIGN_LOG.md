@@ -1048,3 +1048,44 @@ unchanged (signature identical in every run).
   are shared with the other generators, the code gets simpler to reason about (one rule, four
   users), and the aggregate 10-pair pinned A/B covers it. No standalone strength/efficiency claim
   is made for that piece in isolation.
+
+## 2026-12-09 (4) — quiescence fast-leaf restructure (branch `arena/bd4f1316-flawlesschess`, base `3836743`)
+
+- **Root-cause analysis of the dominant node class.** Quiescence is 89.8% of bench nodes
+  (25,439,199 / 28,293,211; profile reproduces the exact count). The default node (not in check,
+  no queen-trap layer open, no inherited move list) historically (1) generated its moves BEFORE
+  the stand-pat beta cutoff — so every cutoff threw a generation away — and (2) fell back to the
+  FULL legal generator whenever the tactical list was empty, purely to distinguish "no captures"
+  from "terminal". Both are dead work: the only questions that must be answered first are the
+  draw rules, terminality and stand-pat, and each has a cheaper exact answer.
+- **The restructured order is provably value-identical on this node class:**
+  1. insufficient material / in-tree repetition → `DRAW_SCORE` (unchanged precedence over
+     stand-pat; a bare stalemate returns `DRAW_SCORE` from the terminal and draw paths alike,
+     so draw-first is order-independent);
+  2. `has_legal_move` (early-exit legality probe) answers mate/stalemate exactly;
+  3. stand-pat beta cutoff — now zero generation cost;
+  4. the tactical generator runs only for nodes that actually search captures; its list is
+     exactly the set the historical filter kept in this case (captures + promotions; queen
+     flights, quiet threats and quiet mates are all inactive when `quiet_possible == false`).
+  `child_flights == flights_left` throughout this path: with budget left, `queen_evasion == 0`
+  (else `quiet_possible` would be true), and at budget 0 the historical step is
+  `0.saturating_sub(1) == 0` either way. The in-check / queen-layer / inherited-list nodes keep
+  the historical pipeline byte-for-byte (their `None` arm even keeps the old full-gen fallback
+  as a defensive net, unreachable given the gate).
+- **Supporting changes.** The queen-evasion scan (`is_attacked` per own queen) is skipped when
+  `flights_left == 0` (all its consumers are budget-gated or inert at 0). `Position::is_repetition`
+  early-exits at the second hash match (`repetition_count() >= 1` ≡ `count >= 2` in the window);
+  an equivalence assertion is now part of every repetition-window test step.
+- **Identity evidence.** Bench signature `a5705924fdd4b5d1` and 28,293,211 nodes in every one of
+  20 A/B runs; new `fast_leaf_matches_the_historical_pipeline_on_identical_nodes` scores the same
+  nodes through both pipelines (7 fixtures); two draw-precedence tests pin the check order; suite
+  401/0.
+- **Measurement.** Interleaved taskset-pinned 10-pair A/B vs the frozen baseline binary
+  (`3836743`, SHA-256 `7aeb239f…`): **+4.98% mean nps, +5.88% median, 10/10 pairwise wins**
+  (min +2.16%, max +6.98%), value identity in all 20 outputs (`benches/nps-ab-2026-12-09-2/`).
+  Instrumentation (feature `profile-search`, zero production cost): 62.7% of qsearch nodes take
+  the fast path; 71.4% of those (11,380,254 nodes per bench run) now return at stand-pat with no
+  generation at all.
+- **Why this and not a search-strength change.** The frozen policy of the 2026-12-09 (2) session
+  stands: strength candidates must survive a pre-registered match screen; this milestone removes
+  provably dead work instead, which cannot change strength by construction (identical tree).
