@@ -351,6 +351,35 @@ fn cmd_search_profile(args: &[String]) {
         total.add_from(&searcher.prof);
     }
     let dt = t.elapsed().as_secs_f64();
+    #[cfg(feature = "profile-search")]
+    {
+        use flawless::prof::timers::*;
+        use std::sync::atomic::Ordering;
+        let eval_c = EVAL_CALLS.load(Ordering::Relaxed);
+        let eval_ns = EVAL_NS.load(Ordering::Relaxed);
+        let hlm_c = HLM_CALLS.load(Ordering::Relaxed);
+        let hlm_ns = HLM_NS.load(Ordering::Relaxed);
+        let mk_c = MAKE_CALLS.load(Ordering::Relaxed);
+        let mk_ns = MAKE_NS.load(Ordering::Relaxed);
+        let um_ns = UNMAKE_NS.load(Ordering::Relaxed);
+        let run_ns = (dt * 1e9) as u64;
+        let pct = |ns: u64| {
+            if run_ns > 0 {
+                100.0 * ns as f64 / run_ns as f64
+            } else {
+                0.0
+            }
+        };
+        flawless::out_line!(
+            "prof: timers: run_ns={run_ns} eval_calls={eval_c} eval_ns={eval_ns} ({:.1}%, {:.0} ns/call) hlm_calls={hlm_c} hlm_ns={hlm_ns} ({:.1}%, {:.0} ns/call) make_calls={mk_c} make_ns={mk_ns} unmake_ns={um_ns} ({:.1}% combined, {:.0} ns/make)",
+            pct(eval_ns),
+            if eval_c > 0 { eval_ns as f64 / eval_c as f64 } else { 0.0 },
+            pct(hlm_ns),
+            if hlm_c > 0 { hlm_ns as f64 / hlm_c as f64 } else { 0.0 },
+            pct(mk_ns + um_ns),
+            if mk_c > 0 { (mk_ns + um_ns) as f64 / mk_c as f64 } else { 0.0 },
+        );
+    }
     flawless::prof::report(
         &total,
         BENCH_POSITIONS.len(),

@@ -433,7 +433,21 @@ impl<'a> Searcher<'a> {
 
     #[inline]
     fn static_eval(&mut self, pos: &Position) -> i32 {
-        self.eval.evaluate(pos)
+        #[cfg(feature = "profile-search")]
+        {
+            let t0 = std::time::Instant::now();
+            let v = self.eval.evaluate(pos);
+            crate::prof::timers::EVAL_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            crate::prof::timers::EVAL_NS.fetch_add(
+                t0.elapsed().as_nanos() as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            v
+        }
+        #[cfg(not(feature = "profile-search"))]
+        {
+            self.eval.evaluate(pos)
+        }
     }
 
     fn move_order_score(
@@ -559,8 +573,18 @@ impl<'a> Searcher<'a> {
         ply: usize,
         prev_move: Option<Move>,
     ) {
+        // Colour-relative tie keys are precomputed once per move: the insertion sort below
+        // compares many pairs, and the previous implementation recomputed the key on both
+        // sides of every score-tied comparison (quiet histories tie heavily at 0). The
+        // precomputed keys produce byte-identical order: same primary score, same tie rule.
+        let mirror = pos.side != WHITE;
+        let mut keys = [0u32; crate::types::MOVE_LIST_CAPACITY];
         for i in 0..moves.len {
             moves.scores[i] = self.move_order_score(pos, moves.moves[i], tt_move, ply, prev_move);
+            let (f, t) = (moves.moves[i].from, moves.moves[i].to);
+            let f = if mirror { f ^ 56 } else { f } as u32;
+            let t = if mirror { t ^ 56 } else { t } as u32;
+            keys[i] = (f << 6) | t;
         }
         // Stable insertion sort by descending score (lists are short; branch-friendly). Equal
         // scores are ordered by a colour-relative key (S-14), not by generation order: generation
@@ -569,19 +593,19 @@ impl<'a> Searcher<'a> {
         for i in 1..moves.len {
             let s = moves.scores[i];
             let m = moves.moves[i];
+            let k = keys[i];
             let mut j = i;
             while j > 0
-                && (moves.scores[j - 1] < s
-                    || (moves.scores[j - 1] == s
-                        && relative_move_key(pos.side, moves.moves[j - 1])
-                            > relative_move_key(pos.side, m)))
+                && (moves.scores[j - 1] < s || (moves.scores[j - 1] == s && keys[j - 1] > k))
             {
                 moves.scores[j] = moves.scores[j - 1];
                 moves.moves[j] = moves.moves[j - 1];
+                keys[j] = keys[j - 1];
                 j -= 1;
             }
             moves.scores[j] = s;
             moves.moves[j] = m;
+            keys[j] = k;
         }
     }
 
@@ -1592,7 +1616,12 @@ impl<'a> Searcher<'a> {
         // the buffer is sized for 16 (ENGINE-8 review: the previous limit of two missed the rest).
         let mut enemy_queen_squares = [255u8; 16];
         let mut n_enemy_queens = 0usize;
-        {
+        // Every consumer of the enemy-queen square list requires `flights_left > 0`:
+        // `threat_mode` is conjunctively gated on it, and the quiet layers it feeds
+        // (quiet-mate scan, threat filter, flight budget) all read `threat_mode` or
+        // `queen_evasion`, which is itself zero when the budget is exhausted. With no
+        // budget left the scan is provably inert, so it is skipped (value-identical).
+        if flights_left > 0 {
             let mut eq = pos.pieces[opp * 6 + QUEEN];
             while eq != 0 && n_enemy_queens < enemy_queen_squares.len() {
                 enemy_queen_squares[n_enemy_queens] = eq.trailing_zeros() as u8;
