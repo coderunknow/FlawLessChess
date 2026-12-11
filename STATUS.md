@@ -976,3 +976,15 @@ UCI/search/fuzz/perft probes). No merge, tag, or release performed.
   perft-random, fuzz-legal (5 seeds), fuzz-uci, fuzz-interleave, fuzz-fen-extremes, UCI probes all
   PASS; 43/43 Python suites.
 - **Status:** branch green locally; PR #23 carries both increments.
+
+## 2026-12-10 (7) — CodeRabbit review of PR #23
+
+- Three findings, all fixed: the passer test placed friendly and enemy pawns on the same ranks, so
+  it could not distinguish a real passer (repaired and verified by mutation); the fuzz corpus
+  generator's turn-flip "repair" was unreachable and would have created illegal positions
+  (deleted, `STATUS_VALID` is the single rule); the corpus self-test validated a transcription
+  instead of the harness, so the harness gained `--dump-corpus` and the suite now validates the
+  emitted corpus.
+- Gates after the fixes: Rust 410/0, fmt/clippy clean, bench anchor `a5705924fdd4b5d1` /
+  28,293,211 nodes, perft(5) 4,865,609, perft(6) 119,060,324, 43/43 Python suites, fuzz-legal
+  5 seeds PASS with `oracle_invalid=0`.

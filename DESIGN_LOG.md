@@ -1271,3 +1271,30 @@ immediately preceding run, not `b4ca652` — because (5) had already landed.
   (−1.89%) in a pair where *both* arms were the slowest of the run (620k / 636k nps against a ~710k
   median): the machine stalled for both, and within-pair ordering is sequential, so the arm measured
   second eats the drift. The second pass (`…-5`) had no negative pair. Both are reported.
+
+## 2026-12-10 (7) — a test that could not fail, a repair that could not run
+
+CodeRabbit review of PR #23, three findings, all real.
+
+- **The passer test was vacuous.** It claimed to prove `passed_pawn_bits` over all 2^16 (own,
+  enemy) placements, but it placed both sets on the *same ranks*: for a friendly pawn on its own
+  rank, no enemy pawn can be "ahead" of it, so every span was enemy-free by construction and the
+  expected value was always "all friendly pawns". The test would have passed for any implementation
+  that returned its input. Repaired by moving the enemy set ahead of the friendly one (rank 4 for
+  White, rank 0 for Black), and the fixture now asserts that at least one placement puts an enemy
+  pawn ahead, so the exhaustive loop cannot silently become vacuous again. Verified by mutation:
+  replacing the span test with "return every friendly pawn" now fails two tests.
+  This is the second time this branch has caught a test that measured nothing (the first was the
+  ep-only evasion fixture, which does not exist in the natural corpus) — both were caught by asking
+  what the failure would look like, not by reading the assertion.
+- **The generator's repair was unreachable and wrong.** The earlier fix filtered `STATUS_VALID`
+  first and then had a `board.turn = not board.turn` branch "repairing" an idle king in check. The
+  filter had already removed exactly those positions, so the branch was dead; and had it been
+  reachable it would have turned a legal in-check position into an illegal one (the reviewer's
+  `k3r3/8/8/8/8/8/8/4K3 w` example is valid, and flipping it is not). Deleted. `STATUS_VALID` is
+  the only rule, which is also what makes `oracle_invalid=0` achievable.
+- **The self-test validated a copy.** `test_fuzz_legal_corpus.py` reproduced the generator in its own
+  file, so it asserted things about a transcription. The harness now supports `--dump-corpus` (the
+  same generation path, printing the FENs it would send, then exiting) and the suite validates the
+  emitted corpus line by line, including one `--dump-corpus` run per check. Both the static guards
+  and the emitted corpus are checked, so neither a source edit nor a behaviour change can slip past.

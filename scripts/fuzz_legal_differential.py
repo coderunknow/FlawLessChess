@@ -14,8 +14,13 @@ import sys
 import chess
 
 E = os.environ.get("FLAWLESS_ENGINE", "./target/release/flawless")
-seed = int(sys.argv[1]) if len(sys.argv) > 1 else 1
-games = int(sys.argv[2]) if len(sys.argv) > 2 else 40
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+# `--dump-corpus` prints the FEN corpus the generator actually emits and exits, so
+# scripts/test_fuzz_legal_corpus.py can validate the real corpus instead of a transcription of the
+# generator (a transcription is free to drift from the code it claims to describe).
+DUMP_CORPUS = "--dump-corpus" in sys.argv
+seed = int(args[0]) if args else 1
+games = int(args[1]) if len(args) > 1 else 40
 rnd = random.Random(seed)
 
 fens = []
@@ -63,26 +68,21 @@ for _ in range(max(1, games * 20)):
     board.turn = rnd.choice([chess.WHITE, chess.BLACK])
     board.castling_rights = chess.BB_EMPTY
     board.ep_square = None
-    # A legal position never has the side NOT to move in check: the previous move would have
-    # left its own king attacked. python-chess flags such placements (random material regularly
-    # does this) as IMPOSSIBLE_CHECK, and the engine accepts them anyway -- that is not a defect
-    # on either side, it is a position that cannot arise. Repair it by flipping the side to move,
-    # which is the legal reading of the same placement.
     if board.king(chess.WHITE) is None or board.king(chess.BLACK) is None:
         continue  # the black-king placement can collide with the white king
-    # The fixture corpus is for legal positions, so do not emit placements no legal game can
-    # reach (material or check shape). python-chess's status() is the oracle for "reachable".
+    # The corpus is for positions, so a placement no legal game can reach is not a fixture: random
+    # material regularly puts the side NOT to move in check (IMPOSSIBLE_CHECK / OPPOSITE_CHECK) or
+    # more material on the board than the pawn count allows (TOO_MUCH_MATERIAL). STATUS_VALID is
+    # the oracle's own answer to "can this be reached", so it decides. Do not "repair" the turn
+    # here: the side to move standing in check is legal and common, and flipping it would create
+    # exactly the impossible position this filter exists to exclude.
     if board.status() != chess.STATUS_VALID:
         continue
-    if board.is_attacked_by(not board.turn, board.king(board.turn)):
-        # The side to move is also attacked: flipping does not help, so the placement is
-        # genuinely impossible (two kings in check, or a king under attack with no reply).
-        # Keep it in the corpus only as an "impossible check" case, which the reference cannot
-        # compare anyway -- so instead skip a placement where the idle king is attacked.
-        if board.is_attacked_by(board.turn, board.king(not board.turn)):
-            continue
-        board.turn = not board.turn
     fens.append(board.fen())
+
+if DUMP_CORPUS:
+    print("\n".join(fens))
+    sys.exit(0)
 
 inp = "\n".join(fens) + "\n"
 p = subprocess.run([E, "moves"], input=inp, capture_output=True, text=True, timeout=1800)

@@ -3137,3 +3137,23 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   perft-random PASS, fuzz-legal 5 seeds PASS (8272–8939 positions each, 0 mismatches), fuzz-uci
   100/0, fuzz-interleave 0/0, fuzz-fen-extremes 200/0, UCI protocol 12/12, malformed 37/37, extreme
   args 0 failures, **43/43 Python suites**.
+
+## 2026-12-10 (7) — CodeRabbit review of PR #23: three findings, all addressed
+
+- **Passer tests were vacuous.** `passed_span_table_matches_scalar_reference` built friendly and
+  enemy pawns on the *same* rank, so every span was enemy-free by construction and the loop could
+  not tell a real passer from a blocked one — it would pass even if `passed_pawn_bits` returned all
+  friendly pawns. Fixed by putting the sets on different ranks (the enemy ahead of the friendly for
+  White and behind for Black) plus a fixture predicate asserting an enemy pawn really is ahead, and
+  verified by **mutation**: making `passed_pawn_bits` return every friendly pawn now fails the test
+  (two tests fail; restored code passes).
+- **The corpus generator's "repair" was wrong, and dead.** `fuzz_legal_differential.py` filtered
+  `STATUS_VALID` *before* a turn-flip branch, so the branch never ran — and had it run, flipping a
+  legal in-check position would have created the impossible position the filter exists to exclude
+  (CodeRabbit's `k3r3/.../4K3 w` example). The branch is deleted; `STATUS_VALID` is the single rule.
+- **The self-test graded a transcription, not the harness.** `test_fuzz_legal_corpus.py` rebuilt
+  the generator itself, so it could drift from the code it claimed to describe. The harness gained
+  `--dump-corpus` (same code path, prints the emitted FENs, exits) and the suite now validates the
+  corpus the harness ACTUALLY emits. Re-verified that the suite fails on the unfixed generator.
+- After the fixes: Rust 410/0, fmt/clippy clean, bench anchor `a5705924fdd4b5d1` / 28,293,211,
+  perft(5)/(6) exact, 43/43 Python suites, fuzz-legal 5 seeds PASS with `oracle_invalid=0`.

@@ -1373,18 +1373,26 @@ mod tests {
                 );
             }
         }
+        // The enemy pawns must be able to stand AHEAD of the friendly ones, so the two sets are
+        // built on different ranks: friendly pawns on rank 2, enemy pawns on rank 5 (above them
+        // for White) and rank 1 (below them for Black). Building both on the same rank -- the
+        // earlier version did -- makes every span enemy-free by construction, so the test could
+        // never distinguish a real passer from a blocked or doubled pawn and would pass even if
+        // `passed_pawn_bits` returned "all friendly pawns".
         for white in [false, true] {
             for own in 0..256u64 {
                 for enemy in 0..256u64 {
                     let mut own_bb = 0u64;
                     let mut enemy_bb = 0u64;
+                    let own_rank = 1u8;
+                    let enemy_rank = if white { 4u8 } else { 0u8 };
                     for i in 0..8 {
-                        let sq = 8 + i as u8;
+                        let i = i as u8;
                         if own & (1 << i) != 0 {
-                            own_bb |= 1u64 << sq;
+                            own_bb |= 1u64 << (own_rank * 8 + i);
                         }
                         if enemy & (1 << i) != 0 {
-                            enemy_bb |= 1u64 << sq;
+                            enemy_bb |= 1u64 << (enemy_rank * 8 + i);
                         }
                     }
                     let mut want = 0u64;
@@ -1399,11 +1407,36 @@ mod tests {
                     assert_eq!(
                         passed_pawn_bits(own_bb, enemy_bb, white),
                         want,
-                        "white={white} own={own} enemy={enemy}"
+                        "white={white} own={own:#010b} enemy={enemy:#010b} (enemy rank {enemy_rank})"
                     );
                 }
             }
         }
+        // Sanity check on the fixture itself: with the ranks of the test above, at least one
+        // (own, enemy) pair must place an enemy pawn ahead of a friendly one, otherwise the
+        // exhaustive loop above is vacuous again.
+        let mut any_enemy_ahead = false;
+        for own in 0..256u64 {
+            for enemy in 0..256u64 {
+                let mut own_bb = 0u64;
+                let mut enemy_bb = 0u64;
+                for i in 0..8u8 {
+                    if own & (1 << i) != 0 {
+                        own_bb |= 1u64 << (8 + i);
+                    }
+                    if enemy & (1 << i) != 0 {
+                        enemy_bb |= 1u64 << (32 + i);
+                    }
+                }
+                if own_bb != 0 && enemy_bb & ahead_ranks_mask(true, 1) != 0 {
+                    any_enemy_ahead = true;
+                }
+            }
+        }
+        assert!(
+            any_enemy_ahead,
+            "the passer fixture must place enemy pawns ahead of friendly ones"
+        );
     }
 
     /// The three precomputed mask tables must equal the scalar formulas they replaced
@@ -1439,18 +1472,26 @@ mod tests {
     /// still calls: a passer found by the scalar walk must have an entirely enemy-pawn-free span.
     #[test]
     fn passed_span_agrees_with_passed_pawn_bits() {
+        // The enemy pawns must be able to stand AHEAD of the friendly ones, so the two sets are
+        // built on different ranks: friendly pawns on rank 2, enemy pawns on rank 5 (above them
+        // for White) and rank 1 (below them for Black). Building both on the same rank -- the
+        // earlier version did -- makes every span enemy-free by construction, so the test could
+        // never distinguish a real passer from a blocked or doubled pawn and would pass even if
+        // `passed_pawn_bits` returned "all friendly pawns".
         for white in [false, true] {
             for own in 0..256u64 {
                 for enemy in 0..256u64 {
                     let mut own_bb = 0u64;
                     let mut enemy_bb = 0u64;
+                    let own_rank = 1u8;
+                    let enemy_rank = if white { 4u8 } else { 0u8 };
                     for i in 0..8 {
-                        let sq = 8 + i as u8;
+                        let i = i as u8;
                         if own & (1 << i) != 0 {
-                            own_bb |= 1u64 << sq;
+                            own_bb |= 1u64 << (own_rank * 8 + i);
                         }
                         if enemy & (1 << i) != 0 {
-                            enemy_bb |= 1u64 << sq;
+                            enemy_bb |= 1u64 << (enemy_rank * 8 + i);
                         }
                     }
                     let scalar = passed_pawn_bits(own_bb, enemy_bb, white);
