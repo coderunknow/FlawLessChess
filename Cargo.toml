@@ -17,6 +17,11 @@ publish = false
 # `cargo build --release --features profile-search` for `flawless search-profile`.
 profile-search = []
 
+# Allocation-audit instrumentation (tests/alloc_count.rs): a drop-guard in the search
+# bodies accumulates the heap traffic that occurs inside `search`/`quiesce_core` so the
+# audit can localise allocation sources. Off by default; the shipped binary pays nothing.
+alloc-probe = []
+
 [profile.release]
 lto = "fat"
 codegen-units = 1

@@ -28,6 +28,13 @@ macro_rules! err_line {
     }};
 }
 
+/// Shared heap-allocation counter for the allocation audit (tests/alloc_count.rs).
+/// The test binary installs a counting global allocator that increments this on every
+/// allocation, so engine code can read the cumulative count at probe points to localise
+/// where heap traffic originates. Production builds never touch it (zero cost: no global
+/// allocator is installed by the shipped binary).
+pub static ALLOC_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 pub mod ablation;
 pub mod attack;
 pub mod endgame;

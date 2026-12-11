@@ -16,6 +16,44 @@ use crate::eval::{
 };
 use crate::movegen::{generate_legal, in_check};
 
+/// Allocation-audit instrumentation (feature `alloc-probe`, see tests/alloc_count.rs).
+/// Point accumulators split the heap traffic of one `search_root` call by site: the roots
+/// setup, each recursive `search` call, `extract_pv`, and the progress callback. (A drop-guard
+/// inside `search` would nest and re-count child allocations at every recursion level, so the
+/// sites are measured explicitly at the call points in `search_root` instead.) Production
+/// builds compile none of this.
+#[cfg(feature = "alloc-probe")]
+pub mod alloc_probe {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    pub static ROOTS: AtomicUsize = AtomicUsize::new(0);
+    pub static SEARCH_CALL: AtomicUsize = AtomicUsize::new(0);
+    pub static MAKE: AtomicUsize = AtomicUsize::new(0);
+    pub static MAKE_ALL: AtomicUsize = AtomicUsize::new(0);
+    pub static GEN_LEGAL: AtomicUsize = AtomicUsize::new(0);
+    pub static GEN_TACT: AtomicUsize = AtomicUsize::new(0);
+    pub static EVAL: AtomicUsize = AtomicUsize::new(0);
+    pub static TT_PROBE: AtomicUsize = AtomicUsize::new(0);
+    pub static TT_STORE: AtomicUsize = AtomicUsize::new(0);
+    pub static ORDER: AtomicUsize = AtomicUsize::new(0);
+    pub static SEE: AtomicUsize = AtomicUsize::new(0);
+    pub static REP: AtomicUsize = AtomicUsize::new(0);
+    pub static QUSER: AtomicUsize = AtomicUsize::new(0);
+    pub static QMATE: AtomicUsize = AtomicUsize::new(0);
+    pub static EXTRACT_PV: AtomicUsize = AtomicUsize::new(0);
+    pub static CALLBACK: AtomicUsize = AtomicUsize::new(0);
+    pub static OTHER: AtomicUsize = AtomicUsize::new(0);
+    #[inline]
+    pub fn sample() -> usize {
+        crate::ALLOC_COUNT.load(Ordering::Relaxed)
+    }
+    #[inline]
+    pub fn delta(from: usize) -> usize {
+        crate::ALLOC_COUNT
+            .load(Ordering::Relaxed)
+            .saturating_sub(from)
+    }
+}
+
 /// Maximum check extensions granted along one search line. Check evasions extend the horizon by
 /// one ply so forcing defence lines cannot hide at the tree edge; without a bound, a perpetual
 /// check chain extends on every evasion and the tree grows at its full branching factor instead
@@ -433,8 +471,10 @@ impl<'a> Searcher<'a> {
 
     #[inline]
     fn static_eval(&mut self, pos: &Position) -> i32 {
+        #[cfg(feature = "alloc-probe")]
+        let ev0 = alloc_probe::sample();
         #[cfg(feature = "profile-search")]
-        {
+        let v = {
             let t0 = std::time::Instant::now();
             let v = self.eval.evaluate(pos);
             crate::prof::timers::EVAL_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -443,11 +483,15 @@ impl<'a> Searcher<'a> {
                 std::sync::atomic::Ordering::Relaxed,
             );
             v
-        }
+        };
         #[cfg(not(feature = "profile-search"))]
-        {
-            self.eval.evaluate(pos)
-        }
+        let v = self.eval.evaluate(pos);
+        #[cfg(feature = "alloc-probe")]
+        alloc_probe::EVAL.fetch_add(
+            alloc_probe::delta(ev0),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        v
     }
 
     fn move_order_score(
@@ -473,7 +517,14 @@ impl<'a> Searcher<'a> {
         if is_capture(pos, m) {
             #[cfg(feature = "profile-search")]
             let t0_see = std::time::Instant::now();
+            #[cfg(feature = "alloc-probe")]
+            let _see0 = alloc_probe::sample();
             let see = static_exchange_eval(pos, m);
+            #[cfg(feature = "alloc-probe")]
+            alloc_probe::SEE.fetch_add(
+                alloc_probe::delta(_see0),
+                std::sync::atomic::Ordering::Relaxed,
+            );
             #[cfg(feature = "profile-search")]
             crate::prof::timers::SEE_NS.fetch_add(
                 t0_see.elapsed().as_nanos() as u64,
@@ -711,6 +762,8 @@ impl<'a> Searcher<'a> {
         let legal = generate_legal(pos);
         let root_fifty_claim = legal.len > 0
             && (pos.is_fifty_move() || (pos.halfmove == 99 && has_claiming_move(pos, &legal)));
+        #[cfg(feature = "alloc-probe")]
+        let rp0 = alloc_probe::sample();
         let mut roots: Vec<Move> = legal.iter().copied().collect();
         // Root order is the tie-break order for equal scores (S-14): use the colour-relative key.
         roots.sort_by_key(|&m| relative_move_key(pos.side, m));
@@ -740,6 +793,11 @@ impl<'a> Searcher<'a> {
                 pv: vec![],
             };
         }
+        #[cfg(feature = "alloc-probe")]
+        alloc_probe::ROOTS.fetch_add(
+            alloc_probe::delta(rp0),
+            std::sync::atomic::Ordering::Relaxed,
+        );
 
         let mut best = SearchResult {
             best_move: roots[0],
@@ -792,7 +850,14 @@ impl<'a> Searcher<'a> {
                 completed = true;
             } else {
                 loop {
+                    #[cfg(feature = "alloc-probe")]
+                    let sc0 = alloc_probe::sample();
                     let score = self.search(pos, depth, alpha, beta, 0, None);
+                    #[cfg(feature = "alloc-probe")]
+                    alloc_probe::SEARCH_CALL.fetch_add(
+                        alloc_probe::delta(sc0),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
                     if self.stop.load(Ordering::Relaxed) {
                         break;
                     }
@@ -812,7 +877,14 @@ impl<'a> Searcher<'a> {
                         beta = (beta + (beta - alpha) * 3 + 20).min(INF_SCORE);
                         continue;
                     }
+                    #[cfg(feature = "alloc-probe")]
+                    let ep0 = alloc_probe::sample();
                     let pv = self.extract_pv(pos, depth, true);
+                    #[cfg(feature = "alloc-probe")]
+                    alloc_probe::EXTRACT_PV.fetch_add(
+                        alloc_probe::delta(ep0),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
                     let best_move = pv.first().copied().unwrap_or(roots[0]);
                     let ponder_move = pv.get(1).copied();
                     best = SearchResult {
@@ -825,6 +897,8 @@ impl<'a> Searcher<'a> {
                         pv,
                     };
                     prev_score = score;
+                    #[cfg(feature = "alloc-probe")]
+                    let cb0 = alloc_probe::sample();
                     cb(&SearchProgress {
                         depth,
                         multipv: 1,
@@ -833,6 +907,11 @@ impl<'a> Searcher<'a> {
                         seldepth: self.seldepth,
                         pv: best.pv.clone(),
                     });
+                    #[cfg(feature = "alloc-probe")]
+                    alloc_probe::CALLBACK.fetch_add(
+                        alloc_probe::delta(cb0),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
                     completed = true;
                     break;
                 }
@@ -1032,7 +1111,15 @@ impl<'a> Searcher<'a> {
         if ply > 0 && pos.insufficient_material() {
             return DRAW_SCORE;
         }
-        if self.is_repetition(pos, ply) {
+        #[cfg(feature = "alloc-probe")]
+        let _rep0 = alloc_probe::sample();
+        let is_rep = self.is_repetition(pos, ply);
+        #[cfg(feature = "alloc-probe")]
+        alloc_probe::REP.fetch_add(
+            alloc_probe::delta(_rep0),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        if is_rep {
             if in_chk && generate_legal(pos).len == 0 {
                 return -MATE_SCORE + ply;
             }
@@ -1063,7 +1150,14 @@ impl<'a> Searcher<'a> {
         // reusing it in a node with a different remaining budget returns a value from a different
         // policy. See the module docs in `tt.rs` and docs/Search_Correctness_2026-12-03.md.
         let ext_remaining = (EXT_BUDGET - ext_used).clamp(0, 3) as u8;
+        #[cfg(feature = "alloc-probe")]
+        let _tp0 = alloc_probe::sample();
         let probe = self.tt.probe(key, ply, pos.halfmove, ext_remaining);
+        #[cfg(feature = "alloc-probe")]
+        alloc_probe::TT_PROBE.fetch_add(
+            alloc_probe::delta(_tp0),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         #[cfg(feature = "profile-search")]
         {
             self.prof.tt_probes += 1;
@@ -1111,14 +1205,16 @@ impl<'a> Searcher<'a> {
             };
         }
         if depth <= 0 {
-            return self.quiesce_with_moves(
-                pos,
-                alpha,
-                beta,
-                ply,
-                Some(moves),
-                QUEEN_FLIGHT_BUDGET,
+            #[cfg(feature = "alloc-probe")]
+            let _q0 = alloc_probe::sample();
+            let qv =
+                self.quiesce_with_moves(pos, alpha, beta, ply, Some(moves), QUEEN_FLIGHT_BUDGET);
+            #[cfg(feature = "alloc-probe")]
+            alloc_probe::QUSER.fetch_add(
+                alloc_probe::delta(_q0),
+                std::sync::atomic::Ordering::Relaxed,
             );
+            return qv;
         }
 
         // Null-move pruning (not in check, not PV, non-trivial material). Skip it in positions
@@ -1222,7 +1318,14 @@ impl<'a> Searcher<'a> {
             }
         }
 
+        #[cfg(feature = "alloc-probe")]
+        let _ord0 = alloc_probe::sample();
         self.order_and_score(pos, &mut moves, tt_move, ply as usize, prev_move);
+        #[cfg(feature = "alloc-probe")]
+        alloc_probe::ORDER.fetch_add(
+            alloc_probe::delta(_ord0),
+            std::sync::atomic::Ordering::Relaxed,
+        );
 
         let mut best_score = -INF_SCORE;
         let mut best_move: Option<Move> = None;
@@ -1287,7 +1390,14 @@ impl<'a> Searcher<'a> {
                 }
                 None
             };
+            #[cfg(feature = "alloc-probe")]
+            let mk0 = alloc_probe::sample();
             let undo = pos.make_move(m);
+            #[cfg(feature = "alloc-probe")]
+            alloc_probe::MAKE.fetch_add(
+                alloc_probe::delta(mk0),
+                std::sync::atomic::Ordering::Relaxed,
+            );
             #[cfg(feature = "profile-search")]
             crate::prof::timers::bump(&crate::prof::timers::MAKE_SEARCH);
 
@@ -1450,6 +1560,8 @@ impl<'a> Searcher<'a> {
         // restriction — never store them as unrestricted bounds. The TT move itself may
         // still be recorded for ordering, but extract_pv bypasses it at ply 0.
         if !(ply == 0 && self.root_moves.is_some()) {
+            #[cfg(feature = "alloc-probe")]
+            let _ts0 = alloc_probe::sample();
             self.tt.store(crate::tt::StoreRequest {
                 key,
                 best_move,
@@ -1460,6 +1572,11 @@ impl<'a> Searcher<'a> {
                 halfmove: pos.halfmove,
                 ext_remaining,
             });
+            #[cfg(feature = "alloc-probe")]
+            alloc_probe::TT_STORE.fetch_add(
+                alloc_probe::delta(_ts0),
+                std::sync::atomic::Ordering::Relaxed,
+            );
         }
         best_score
     }
@@ -1917,7 +2034,16 @@ impl<'a> Searcher<'a> {
         // Restricted to the queen-trap layers this milestone touches, where a quiet layer is
         // already being searched, so ordinary capture-only quiescence keeps its exact tree.
         let quiet_layers_active = queen_flight_mode || threat_mode;
-        let mut quiet_mates: Vec<Move> = Vec::new();
+        // Quiet mates are collected into a fixed stack array, not a `Vec`: they are a subset of
+        // `moves` (bounded by `MOVE_LIST_CAPACITY`), so a stack array of that capacity is provably
+        // sufficient and eliminates a heap allocation on every quiescence node that opens a quiet
+        // layer. Membership is by value (`.contains`), so it is robust to the re-sort that
+        // `order_and_score` performs below. Value-identical to the `Vec` form.
+        #[cfg(feature = "alloc-probe")]
+        let _qm0 = alloc_probe::sample();
+        let mut quiet_mates: [Move; crate::types::MOVE_LIST_CAPACITY] =
+            [Move::NULL; crate::types::MOVE_LIST_CAPACITY];
+        let mut quiet_mates_len: usize = 0;
         if !in_chk && quiet_layers_active {
             for &m in &moves.moves[..moves.len] {
                 if is_capture(pos, m) || m.promo != PROMO_NONE {
@@ -1934,11 +2060,17 @@ impl<'a> Searcher<'a> {
                 {
                     continue;
                 }
-                if Self::quiet_move_delivers_mate(pos, m) {
-                    quiet_mates.push(m);
+                if Self::quiet_move_delivers_mate(pos, m) && quiet_mates_len < quiet_mates.len() {
+                    quiet_mates[quiet_mates_len] = m;
+                    quiet_mates_len += 1;
                 }
             }
         }
+        #[cfg(feature = "alloc-probe")]
+        alloc_probe::QMATE.fetch_add(
+            alloc_probe::delta(_qm0),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         if !in_chk {
             let mut j = 0;
             for i in 0..moves.len {
@@ -1948,7 +2080,7 @@ impl<'a> Searcher<'a> {
                     && !is_capture(pos, m)
                     && m.promo == PROMO_NONE
                     && quiet_move_attacks_queen(pos, us, m, &enemy_queen_squares[..n_enemy_queens]);
-                let is_quiet_mate = quiet_mates.contains(&m);
+                let is_quiet_mate = quiet_mates[..quiet_mates_len].contains(&m);
                 if is_capture(pos, m)
                     || m.promo != PROMO_NONE
                     || is_queen_flight
@@ -1974,7 +2106,7 @@ impl<'a> Searcher<'a> {
                 && quiet_move_attacks_queen(pos, us, m, &enemy_queen_squares[..n_enemy_queens]);
             // A proven quiet mate must not be delta-pruned either: its material gain is zero by
             // definition, so the margin test would compare a mate against an ordinary score.
-            let is_quiet_mate = quiet_mates.contains(&m);
+            let is_quiet_mate = quiet_mates[..quiet_mates_len].contains(&m);
             if let Some(sp) = stand_pat.filter(|_| !kept_quiet_threat && !is_quiet_mate) {
                 let capture_gain = captured_piece(pos, m)
                     .map(|p| PIECE_VALUE_MG[p])

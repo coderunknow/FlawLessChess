@@ -258,6 +258,8 @@ pub fn generate_legal(pos: &mut Position) -> MoveList {
     // survivors into a second fresh list. The stable in-place compaction below keeps the exact
     // generation order (and therefore the exact move-ordering scores), while dropping the
     // second ~3.6 KiB `MoveList::new()` zeroing per call.
+    #[cfg(feature = "alloc-probe")]
+    let _gl0 = crate::ALLOC_COUNT.load(std::sync::atomic::Ordering::Relaxed);
     let (mut legal, ctx) = build_legal(pos);
     let mut j = 0;
     for i in 0..legal.len {
@@ -268,6 +270,13 @@ pub fn generate_legal(pos: &mut Position) -> MoveList {
         }
     }
     legal.len = j;
+    #[cfg(feature = "alloc-probe")]
+    crate::search::alloc_probe::GEN_LEGAL.fetch_add(
+        crate::ALLOC_COUNT
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .saturating_sub(_gl0),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     legal
 }
 
@@ -845,6 +854,8 @@ pub fn generate_pseudo_tactical(pos: &Position) -> MoveList {
 pub fn generate_legal_tactical(pos: &mut Position) -> MoveList {
     // One MoveList, not two (same stable in-place compaction as `generate_legal`;
     // the historical two-list version is the reference the fast-path tests pin against).
+    #[cfg(feature = "alloc-probe")]
+    let _gt0 = crate::ALLOC_COUNT.load(std::sync::atomic::Ordering::Relaxed);
     let (mut legal, ctx) = build_legal_tactical(pos);
     let mut j = 0;
     for i in 0..legal.len {
@@ -855,6 +866,13 @@ pub fn generate_legal_tactical(pos: &mut Position) -> MoveList {
         }
     }
     legal.len = j;
+    #[cfg(feature = "alloc-probe")]
+    crate::search::alloc_probe::GEN_TACT.fetch_add(
+        crate::ALLOC_COUNT
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .saturating_sub(_gt0),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     legal
 }
 

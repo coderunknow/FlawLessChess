@@ -690,7 +690,16 @@ impl Position {
         }
         self.ep_included = new_ep_included;
 
+        #[cfg(feature = "alloc-probe")]
+        let _mkp = crate::ALLOC_COUNT.load(std::sync::atomic::Ordering::Relaxed);
         self.history.push(self.hash);
+        #[cfg(feature = "alloc-probe")]
+        crate::search::alloc_probe::MAKE_ALL.fetch_add(
+            crate::ALLOC_COUNT
+                .load(std::sync::atomic::Ordering::Relaxed)
+                .saturating_sub(_mkp),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         undo
     }
 
