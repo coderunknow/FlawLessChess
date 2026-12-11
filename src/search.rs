@@ -471,7 +471,14 @@ impl<'a> Searcher<'a> {
         // capture history refines the order (see CAP_ORDER_CLAMP): it can never move a capture
         // across the winning/losing boundary or out of its band.
         if is_capture(pos, m) {
+            #[cfg(feature = "profile-search")]
+            let t0_see = std::time::Instant::now();
             let see = static_exchange_eval(pos, m);
+            #[cfg(feature = "profile-search")]
+            crate::prof::timers::SEE_NS.fetch_add(
+                t0_see.elapsed().as_nanos() as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
             let see_term = see.clamp(-SEE_ORDER_CLAMP_CP, SEE_ORDER_CLAMP_CP) * SEE_ORDER_UNIT;
             let mut hist_term = 0;
             if (self.ablate & crate::ablation::CAPTURE_HISTORY) == 0 {
@@ -579,9 +586,9 @@ impl<'a> Searcher<'a> {
         // precomputed keys produce byte-identical order: same primary score, same tie rule.
         let mirror = pos.side != WHITE;
         let mut keys = [0u32; crate::types::MOVE_LIST_CAPACITY];
-        for i in 0..moves.len {
-            moves.scores[i] = self.move_order_score(pos, moves.moves[i], tt_move, ply, prev_move);
-            let (f, t) = (moves.moves[i].from, moves.moves[i].to);
+        for (i, mv) in moves.moves.iter().copied().enumerate().take(moves.len) {
+            moves.scores[i] = self.move_order_score(pos, mv, tt_move, ply, prev_move);
+            let (f, t) = (mv.from, mv.to);
             let f = if mirror { f ^ 56 } else { f } as u32;
             let t = if mirror { t ^ 56 } else { t } as u32;
             keys[i] = (f << 6) | t;
@@ -2189,16 +2196,28 @@ fn see_least_attacker(
     side: usize,
     target: Square,
 ) -> Option<(usize, Square)> {
-    let reverse_pawns = attack::pawn_attacks_lookup(1 - side, target) & pieces[side * 6 + PAWN];
+    let sbase = side * 6;
+    let reverse_pawns = attack::pawn_attacks_lookup(1 - side, target) & pieces[sbase + PAWN];
+    // Skip a slider magic-lookup when the side has no bishop/queen or rook/queen: ANDing an
+    // attack set with an empty piece set is zero, so omitting the lookup is value-identical and
+    // avoids the magic index computation on empty sliders (common in endgames).
+    let diag_sliders = pieces[sbase + BISHOP] | pieces[sbase + QUEEN];
+    let orth_sliders = pieces[sbase + ROOK] | pieces[sbase + QUEEN];
     let attackers = reverse_pawns
-        | (attack::KNIGHT_ATTACKS[target as usize] & pieces[side * 6 + KNIGHT])
-        | (attack::bishop_attacks(target, occupied)
-            & (pieces[side * 6 + BISHOP] | pieces[side * 6 + QUEEN]))
-        | (attack::rook_attacks(target, occupied)
-            & (pieces[side * 6 + ROOK] | pieces[side * 6 + QUEEN]))
-        | (attack::KING_ATTACKS[target as usize] & pieces[side * 6 + KING]);
+        | (attack::KNIGHT_ATTACKS[target as usize] & pieces[sbase + KNIGHT])
+        | (if diag_sliders != 0 {
+            attack::bishop_attacks(target, occupied) & diag_sliders
+        } else {
+            0
+        })
+        | (if orth_sliders != 0 {
+            attack::rook_attacks(target, occupied) & orth_sliders
+        } else {
+            0
+        })
+        | (attack::KING_ATTACKS[target as usize] & pieces[sbase + KING]);
     for piece in [PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING] {
-        let candidates = attackers & pieces[side * 6 + piece];
+        let candidates = attackers & pieces[sbase + piece];
         if candidates != 0 {
             return Some((piece, candidates.trailing_zeros() as Square));
         }
