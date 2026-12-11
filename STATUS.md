@@ -42,16 +42,26 @@ The `arena/3f17ca39-flawlesschess`, `arena/bd4f1316-flawlesschess` and
 > (`/home/user/baseline/flawless-dc3fee40`). Landed, **value-identical** (signature + node count
 > unchanged in all 16 A/B runs): the **`quiet_move_gives_check` mate-gate prefilter** (a
 > virtual-occupancy attack scan rejects quiet moves that give no check before `quiet_move_delivers_mate`
-> makes/unmakes; `make_move` calls 211.98M → 90.58M, −57%; make+unmake 20.4% → 12.7%) and the
+> makes/unmakes; `make_move` calls 211.98M → 90.58M, −57%; make+unmake 20.4% → 12.7%), the
 > **space rank table** (per-rank 256-entry lookup replacing the per-square `lsb` space loop; eval
-> 21.1% → 17.9%). Interleaved taskset-pinned A/B vs the frozen baseline: **+13.99% mean nps,
-> +13.22% median, 8/8 pairwise wins** (`benches/nps-ab-2026-12-11-spacetable/`). Suite **412/0**
+> 21.1% → 17.9%), and the **`KING_ZONE_MASKS` precomputed 3×3 king-zone table** (the `king_safety`
+> term's per-leaf 9-iteration zone-mask loop replaced by a `[u64;64]` table load, value-identical).
+> Interleaved taskset-pinned A/B vs the frozen baseline: **+13.99% mean nps,
+> +13.22% median, 8/8 pairwise wins** (`benches/nps-ab-2026-12-11-spacetable/`), cumulative
+> **+13.95% mean, +14.04% median, 8/8 wins** after the king-zone table
+> (`benches/nps-ab-2026-12-11-kingzone/`). A further **SEE empty-slider skip** in `see_least_attacker`
+> (skip the bishop/rook magic lookup when the side has no diagonal/orthogonal sliders — value-
+> identical; helps endgame positions with no sliders, neutral on the middlegame benchmark:
+> isolated A/B vs the pre-SEE commit mean +1.0%, median +0.1%, within noise) plus a pre-existing
+> `clippy::needless_range_loop` fix in move ordering (value-identical iterator refactor; clippy
+> `--all-targets` now clean). Suite **412/0**
 > (2 new tests: `quiet_move_gives_check_matches_make_unmake_reference`,
 > `space_rank_table_matches_weight_reference`); fmt + clippy (`--all-targets`, `--all-features`)
 > clean. Differential batteries: diftest 2321/0, perft(5) 4,865,609, perft(6) 119,060,324 exact,
-> 40-position search-score differential vs baseline 0 mismatches. Re-profile after both changes:
-> eval 17.9% (top cost; mobility ~29% / king_attack ~23% / other ~48% of eval, all O(pieces)
-> bitboard scans near their floor), make+unmake 12.7%, `has_legal_move` 4.9%.
+> 40-position search-score differential vs baseline 0 mismatches. Re-profile after the changes:
+> eval 24.7% (top cost; sub-split mobility 5.8%, king_attack 4.4%, SEE 4.2%, material 3.4%,
+> positional 2.2%, pawn 2.0%, KPK 0.8% — all O(pieces) bitboard scans on magic tables near their
+> floor), make+unmake 12.7%, `has_legal_move` 4.6%.
 >
 > **CI/run-table integrity addendum (2026-12-10, commits `b9ccd00`/`027151e`/`13cd566`).**
 > The ubuntu `test_run_table.py` failure was root-caused to **clone depth**, not git version:

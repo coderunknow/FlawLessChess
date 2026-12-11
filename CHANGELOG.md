@@ -20,10 +20,24 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
   half) replaces the loop; integer addition is associative so the sum is exact. `SPACE_WEIGHT`'s
   vertical symmetry is pinned at compile time (the table is served to both colours by absolute
   square). Eval cost 21.1% → 17.9% of run time.
+- **`KING_ZONE_MASKS` precomputed king-zone table (value-identical).** The `king_safety` term built
+  its 3×3 attack-zone mask with a 9-iteration nested loop on every eval leaf (2× per leaf). The mask
+  depends only on the king's square, so all 64 are precomputed at compile time (same const-fn style
+  as the sphere/space tables) and the loop is a single `[u64;64]` table load. The mask is the same
+  set of squares, so the term is value-identical.
+- **SEE empty-slider skip (value-identical).** `see_least_attacker` now skips the bishop/rook
+  magic-attack lookup when the side has no diagonal/orthogonal sliders: ANDing an attack set with an
+  empty piece set is zero, so omitting the lookup is value-identical. Helps endgame positions with no
+  sliders; neutral on the middlegame benchmark (isolated A/B vs the pre-SEE commit mean +1.0%,
+  median +0.1%, within noise).
+- **Pre-existing `clippy::needless_range_loop` fix (value-identical).** Move ordering now iterates
+  `moves.moves` with `enumerate().take(len)` instead of indexing by `i`; same order, same keys.
+  `cargo clippy --all-targets` is clean.
 - **Measured (interleaved `taskset`-pinned A/B, 8 pairs, identical config):** candidate tree vs the
   frozen baseline `dc3fee40` (`/home/user/baseline/flawless-dc3fee40`) = **+13.99% mean nps,
   +13.22% median, 8/8 pairwise wins** (min +9.03%, max +21.44%), value identity in all 16 runs
-  (`benches/nps-ab-2026-12-11-spacetable/`).
+  (`benches/nps-ab-2026-12-11-spacetable/`); cumulative **+13.95% mean, +14.04% median, 8/8 wins**
+  after the king-zone table (`benches/nps-ab-2026-12-11-kingzone/`).
 
 ### Tests
 - `search::progress_tests::quiet_move_gives_check_matches_make_unmake_reference` — for every quiet

@@ -3175,3 +3175,32 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   `dc3fee40` baseline: **+13.99% mean nps, +13.22% median, 8/8 pairwise wins** (min +9.03%, max
   +21.44%), value identity in all 16 runs. Raw data: `benches/nps-ab-2026-12-11-spacetable/`.
 - Commits: `fb309ea` (the two optimizations + tests), `24e35b2` (eval sub-term profile timers).
+
+## 2026-12-11 (UTC ~09:10-12:30) — king-zone table + SEE skip + clippy fix; PR #24 CI green
+
+- **Reconciled the branch after a sandbox-wipe history reset.** The local branch had been reset to
+  `dc3fee4` (all optimizations swept into the working tree), with `df7d428` committed on top of the
+  base only. Reset local to the remote tip `6c9998c` (full history) and re-applied the king-zone
+  change cleanly on top as `e20fc46`. Push succeeded (fast-forward).
+- **`KING_ZONE_MASKS`** (`e20fc46`): precomputed 3x3 king-zone masks replace the per-leaf 9-iteration
+  loop in `king_safety`. Value-identical (signature `a5705924fdd4b5d1` / 28,293,211 unchanged).
+  Cumulative A/B vs frozen `dc3fee40`: +13.95% mean, +14.04% median, 8/8 wins.
+- **STATUS.md banner** was stale again after the `src/` change; regenerated with
+  `refresh_run_table.py --write` (commit `64bb2b2`). `test_run_table.py` 135/0.
+- **PR #24 CI run `48755901833`**: ubuntu-latest PASS (6m2s), windows-latest PASS (6m32s), msrv
+  (1.80) PASS, Deliberate-verify gate PASS. The earlier windows-latest failure was a flake; the
+  ubuntu Python-harness failure was the stale banner. All green.
+- **CodeRabbit review** (manually triggered): no code findings, all 4 pre-merge checks pass, merge
+  risk Moderate (summary-level walkthrough only).
+- **SEE empty-slider skip** (`3656830`): `see_least_attacker` skips the bishop/rook magic lookup when
+  the side has no sliders. Value-identical; isolated A/B vs pre-SEE commit inconclusive (mean +1.0%,
+  median +0.1%, within noise). Plus pre-existing `clippy::needless_range_loop` fix (value-identical
+  iterator refactor); clippy `--all-targets` now clean.
+- **Finer eval profile timers** (`63b51f5`): split the eval "other" bucket into material/pawn/pos/
+  KPK/phase/fortress and added a SEE timer (feature-gated, production build unaffected). Profile:
+  eval 24.7%; mobility 5.8%, king_attack 4.4%, SEE 4.2%, material 3.4%, pos 2.2%, pawn 2.0%, KPK 0.8%.
+- **Verified**: 412/0 Rust tests, fmt + clippy (`--all-targets`) clean, bench signature
+  `a5705924fdd4b5d1` / 28,293,211 unchanged, perft(5) 4,865,609 / perft(6) 119,060,324 exact, diftest
+  2321/0, 40-position search-score differential 0 mismatches.
+- **Commits**: `e20fc46` (king-zone), `64bb2b2` (banner), `3656830` (SEE + clippy), `63b51f5`
+  (profile timers), `0442733` (banner). PR #24 merge-ready: all CI green, CodeRabbit clean.

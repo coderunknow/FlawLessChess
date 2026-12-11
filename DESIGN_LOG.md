@@ -1336,3 +1336,36 @@ table-lookup attacks. (3) Further move-ordering additions — the ordering alrea
 banded captures, capture/continuation/butterfly history, killers, counters and progress; no clean
 value-identical addition was identified. The eval's remaining terms are O(pieces) bitboard scans at
 their floor.
+
+## 2026-12-11 — KING_ZONE_MASKS + SEE empty-slider skip (branch arena/eeb142c3-flawlesschess)
+
+### Decision: precompute the king_safety zone mask as a [u64;64] table
+The `king_safety` term built its 3x3 attack-zone mask with a 9-iteration nested `df`/`dr` loop on
+every eval leaf (2x per leaf, ~40M builds per bench run). The mask is a pure function of the king's
+square, so all 64 are precomputed at compile time with the same const-fn table style already used for
+the sphere and space tables (`build_king_zone_masks`). The loop becomes `KING_ZONE_MASKS[king_sq]`.
+The mask is the identical set of squares, so the term is value-identical. Verified: bench signature
+`a5705924fdd4b5d1` / 28,293,211 unchanged; cumulative A/B vs the frozen `dc3fee40` baseline +13.95%
+mean nps, 8/8 wins (`benches/nps-ab-2026-12-11-kingzone/`).
+
+### Decision: SEE empty-slider skip (value-identical, benchmark-neutral)
+`see_least_attacker` computes bishop and rook attack sets via magic tables every call. When the side
+has no diagonal/orthogonal sliders (endgame positions), the `& piece_set` is zero, so the lookup can
+be skipped. The common case (middlegame with sliders) always takes the lookup; the only added cost is
+two well-predicted branches. Value-identical (signature unchanged, 412/0 tests, 40/0 search-diff).
+Isolated A/B vs the pre-SEE commit: mean +1.0%, median +0.1%, within noise — the benchmark positions
+all have sliders, so the skip path is rarely exercised. Kept because it is value-identical and
+theoretically correct for endgames; no speed claim made for the middlegame benchmark.
+
+### Decision: clippy needless_range_loop fix in move ordering
+The pre-existing `for i in 0..moves.len` indexing `keys[i]`/`moves.*[i]` was flagged by local
+clippy 1.99.0 (CI's pinned 1.100.1 does not flag it). Refactored to
+`moves.moves.iter().copied().enumerate().take(moves.len)` — same order, same keys, value-identical.
+`cargo clippy --all-targets` is now clean on both toolchains.
+
+### Rejected alternatives (recorded, not pursued)
+- Geometric pre-filters in `king_attack::danger` for distant knights/pawns: the expensive part is
+  slider magic-bitboard generation, which cannot be geometrically pre-filtered (blockers matter).
+- Further eval term fusion: mobility/space/pawn/positional are already O(pieces) bitboard scans on
+  magic tables; the remaining "other" bucket is dominated by profiling-timer overhead and the
+  two-call `eval_color_mode` structure, neither of which is cleanly reducible without risk.
