@@ -1495,13 +1495,21 @@ pub fn search_total(pos: &Position) -> i32 {
     let mut w = eval_color_mode(pos, WHITE, true, false, white_sphere);
     let mut b = eval_color_mode(pos, BLACK, false, false, black_sphere);
     if ka_on {
-        // Danger to WHITE's king comes from BLACK's attackers, and the reverse.
+        // Danger to WHITE's king comes from BLACK's attackers, and the reverse. Only this pricing
+        // is timed as king attack; the attacker accumulation is inside the mobility timer.
+        #[cfg(feature = "profile-search")]
+        let t0_ka = std::time::Instant::now();
         let ka_white = king_attack::danger_from_units(b.ka_units);
         let ka_black = king_attack::danger_from_units(w.ka_units);
         w.mg += ka_white;
         w.eg += ka_white / 4;
         b.mg += ka_black;
         b.eg += ka_black / 4;
+        #[cfg(feature = "profile-search")]
+        crate::prof::timers::EVAL_KINGATTACK_NS.fetch_add(
+            t0_ka.elapsed().as_nanos() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
     }
     let tapered = ((w.mg - b.mg) * phase + (w.eg - b.eg) * (TOTAL_PHASE - phase)) / TOTAL_PHASE;
     let relative = if pos.side == WHITE { tapered } else { -tapered };
