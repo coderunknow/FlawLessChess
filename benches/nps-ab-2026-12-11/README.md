@@ -13,3 +13,10 @@
 - Caveats: 2 shared vCPUs in the sandbox, measured with timing noise of several percent between
   runs. Not measured on the Windows reference machine. The sandbox build did not use CPU-specific
   flags.
+
+## Search-level identity (base vs new, same positions)
+
+- `search_identity.py <new-binary> 200 6`: 200 seeded legal random-walk positions (python-chess,
+  seed 20261211), `go depth 6` on each binary over UCI. Compared: bestmove, the final `info depth 6`
+  score, and the node count.
+- Result: 200 positions, **0 mismatches** on bestmove, score and nodes (run in about 98 s).
