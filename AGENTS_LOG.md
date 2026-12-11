@@ -3060,3 +3060,100 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   suite 403/0, fmt/clippy clean, 42 python suites pass, test_run_table 135/135,
   test_refresh_run_table 32/32. Docs: DESIGN_LOG 2026-12-10 (3), CHANGELOG Fixed, STATUS
   integrity addendum, MERGE_READINESS PR #22 checkpoint.
+
+## 2026-12-10 (5) 16:30+ UTC — per-node search restructure (branch `arena/8916e2f0-flawlesschess`)
+
+- **Environment rebuilt after a sandbox restore** (toolchain, venv and opponents were gone; `cargo`
+  was not on PATH at session start): Rust 1.100.1 reinstalled from
+  `@ihason/rust-portable-linux-x64@1.100.1` (`linux/install.sh --prefix /home/user/.toolchain/sysroot-1.100.1
+  --no-path --non-interactive`, bundle SHA-256 `e9a61b5a…` verified by the installer's own doctor),
+  venv at `/home/user/.venv` with python-chess 1.11.2 + pyyaml, clone unshallowed
+  (`git fetch --unshallow`, needed for `test_run_table.py`). Pinned SF19 WASM opponents were **not**
+  re-provisioned: no match/strength run was part of this session.
+- **Baseline frozen at `b4ca652`** (== `origin/main` = PR #22 merge), working tree clean, fmt and
+  clippy `--all-targets --all-features -D warnings` clean, `cargo test --release --locked` 401/0 at
+  the baseline, `perft(5)` 4,865,609, bench `a5705924fdd4b5d1` / 28,293,211 nodes. Baseline binary
+  preserved at `/home/user/baseline/flawless-b4ca652` (`6f963f00…`).
+- **Attribution first, measured not assumed.** The existing `profile-search` wall-clock timers were
+  found to distort the components they measure (`Instant::now` per call: `evaluate` reads 436–492 ns
+  under the timer vs ~220–320 ns timed externally), so only the **call counts** were used from that
+  tool, and per-call costs came from separate pinned microbenchmarks. New record:
+  `docs/SEARCH_PROFILE_2026-12-10.md` (12.96 make/unmake pairs per node; legality filters are 215 M
+  of the 366 M pairs; 92.5 M of 149.8 M filtered candidates are single-check moves off the check
+  ray; `evaluate` ~0.7 calls/node at ~220–250 ns).
+- **Landed (all value-identical):** `eval::search_total` (search path skips the 12-entry per-term
+  vector when the identity weights are active; `breakdown`/`term_vector` unchanged for the tuner);
+  precomputed pawn geometry tables (`ADJACENT_FILES`, `AHEAD_RANKS`, `PASSED_SPAN`, all built from
+  the scalar formulas and pinned by exhaustive tests); one shared `keeps_legal` + `LegalCtx` for
+  both legal generators; single-checker evasion prefilter (`check_ray`).
+- **Bug caught by the value-identity gate, not by review:** the first version of the evasion
+  prefilter changed the depth-10 bench to 28,293,184 nodes (−27). Root cause: an en-passant capture
+  removes the checker from the square *beside* the destination, so `f5g6` resolving a check from a
+  pawn on `g5` lands off the ray. Fixed with an explicit `ep_capture` exception (documented in the
+  code) and pinned by a python-chess-verified fixture. Value identity restored exactly.
+- **Measured:** interleaved `taskset`-pinned bench A/B vs the `b4ca652` binary (8 pairs, order
+  alternated): baseline mean 776,950 nps vs candidate mean 900,060 nps = **+15.49% (median +15.87%),
+  8/8 pairwise wins** (min +5.98%, max +25.62%), value identity in all 16 outputs. Evidence:
+  `benches/nps-ab-2026-12-10-3/` (raw outputs, `results.tsv`, `run_ab.sh`, SUMMARY.md, both binary
+  digests). Not pooled with the earlier 2026-12-10 measurements (+18.50%, +28.08%): different
+  baseline, different tree.
+- **Attribution measurement (reported, not hidden):** an eval-only binary in the same protocol gave
+  median +9.96% (6/6); full tree vs eval-only was median −1.22% (2/6). The move-generation half is
+  therefore **value-identical but not separately shown to be faster** on this bench, and it is
+  claimed only as a work reduction.
+- **Correctness batteries on the final tree:** Rust suite **408/0** (5 session tests added); fmt
+  clean; clippy `--release --all-targets --all-features -D warnings` clean; diftest 2321 positions /
+  0 mismatches; fuzz-legal 8351/8351 (3 justified by the material bound); perft-random 20 games /
+  906 checks / 0 failures; UCI protocol probe 12/12; UCI malformed probe 37/37; fuzz-uci-grammar 100
+  sessions / 0 failures; perft(5) 4,865,609 and perft(6) 119,060,324 exact; all 42 Python harness
+  suites pass.
+- **Status:** branch green locally; PR/CI follow in this session.
+
+## 2026-12-10 (6) 00:xx UTC (11 Dec) — `has_legal_move` evasion prefilter + fuzz-corpus defect
+
+- **PR #23 opened** for the (5) tree; first CI run failed on `ubuntu-latest` and `windows-latest` in
+  the Python step only because the generated quick-run table banner names the branch's last `src/`
+  change and the perf commit moved it (`scripts/refresh_run_table.py --write`, `135/135` suite
+  checks after). Not an engine or test defect. The **same sandbox restore that ran between turns
+  reset the local branch pointer to `b4ca652`** and wiped `/home/user/baseline/`, the toolchain and
+  the venv; the commit was intact on `origin`, so the branch was `git reset --hard` onto it and the
+  toolchain was reinstalled (bundle SHA-256 verified) before any further work.
+- **Second increment, measured against the immediately preceding tree** (`e2af65b`), not against
+  `b4ca652`: `has_legal_move` had its own legality context without the evasion rule, so it still
+  made/unmade candidates that both legal generators had been proven to reject; it now shares
+  `keeps_legal` (67,230,060 probes per bench run). `HasLegalCtx` deleted. A double-check mask was
+  added from the same `attackers_to` scan. **+2.65% mean nps, +2.30% median, 8/8 pairs**, value
+  identity in all 16 runs (`benches/nps-ab-2026-12-10-5/`), reproduced at +2.90%/+3.05%/7-of-8
+  (`…-4/`). Compositional claim: +15.49% over `b4ca652`, then +2.65% over that.
+- **Found and fixed a real harness defect, and reported why it matters.** `fuzz_legal_differential.py`
+  emitted unreachable placements (idle side in check / too much material), so python-chess flagged
+  them `IMPOSSIBLE_CHECK` and the harness reported the engine's correct answer as a mismatch. It
+  failed on seeds 1–5 for reasons unrelated to the engine — including on binaries that predate this
+  branch. Generator now skips king collisions and filters with `STATUS_VALID`; new
+  `scripts/test_fuzz_legal_corpus.py` pins the guards and the end-to-end result on 3 seeds and
+  **fails on the old generator** (verified by reverting it and running the suite).
+- **Gates on the new tree:** Rust **410/0**, fmt clean, clippy `--release --all-targets
+  --all-features -D warnings` clean, perft(5) 4,865,609, perft(6) 119,060,324, diftest PASS,
+  perft-random PASS, fuzz-legal 5 seeds PASS (8272–8939 positions each, 0 mismatches), fuzz-uci
+  100/0, fuzz-interleave 0/0, fuzz-fen-extremes 200/0, UCI protocol 12/12, malformed 37/37, extreme
+  args 0 failures, **43/43 Python suites**.
+
+## 2026-12-10 (7) — CodeRabbit review of PR #23: three findings, all addressed
+
+- **Passer tests were vacuous.** `passed_span_table_matches_scalar_reference` built friendly and
+  enemy pawns on the *same* rank, so every span was enemy-free by construction and the loop could
+  not tell a real passer from a blocked one — it would pass even if `passed_pawn_bits` returned all
+  friendly pawns. Fixed by putting the sets on different ranks (the enemy ahead of the friendly for
+  White and behind for Black) plus a fixture predicate asserting an enemy pawn really is ahead, and
+  verified by **mutation**: making `passed_pawn_bits` return every friendly pawn now fails the test
+  (two tests fail; restored code passes).
+- **The corpus generator's "repair" was wrong, and dead.** `fuzz_legal_differential.py` filtered
+  `STATUS_VALID` *before* a turn-flip branch, so the branch never ran — and had it run, flipping a
+  legal in-check position would have created the impossible position the filter exists to exclude
+  (CodeRabbit's `k3r3/.../4K3 w` example). The branch is deleted; `STATUS_VALID` is the single rule.
+- **The self-test graded a transcription, not the harness.** `test_fuzz_legal_corpus.py` rebuilt
+  the generator itself, so it could drift from the code it claimed to describe. The harness gained
+  `--dump-corpus` (same code path, prints the emitted FENs, exits) and the suite now validates the
+  corpus the harness ACTUALLY emits. Re-verified that the suite fails on the unfixed generator.
+- After the fixes: Rust 410/0, fmt/clippy clean, bench anchor `a5705924fdd4b5d1` / 28,293,211,
+  perft(5)/(6) exact, 43/43 Python suites, fuzz-legal 5 seeds PASS with `oracle_invalid=0`.

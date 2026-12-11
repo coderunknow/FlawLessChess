@@ -1194,3 +1194,107 @@ unchanged (signature identical in every run).
   test-only `src/` touch is still a `src/` change, so `027151e` moved it; regenerated in
   `13cd566`. No hosted quick runs exist on any of these heads (they are not benchmarks); the
   measured candidate and the +28.08% A/B are unchanged (`04699ec` tree).
+
+## 2026-12-10 (5) — per-node search restructure: what the profile actually said
+
+Branch `arena/8916e2f0-flawlesschess`, baseline `b4ca652` (`main` tip). Full record:
+`docs/SEARCH_PROFILE_2026-12-10.md` (attribution), `benches/nps-ab-2026-12-10-3/SUMMARY.md`
+(measurement). Everything below is value-identical: bench signature `a5705924fdd4b5d1` and
+28,293,211 nodes before and after, verified in every A/B run.
+
+- **Instrumentation caveat first.** The `profile-search` timers wrap each call in
+  `Instant::now()`, which on this sandbox costs ~200 ns — the same order as the code being
+  measured. The timers therefore *overstate* small hot functions (`evaluate` reads 436–492 ns under
+  the timer against ~220–320 ns timed externally) and are unusable for per-call cost. Only the
+  call counts are used from that tool; per-call costs come from separate pinned microbenchmarks.
+  This is recorded because the 2026-12-04 profile's per-call ratios inherit the same bias.
+- **The shape of the work per node.** 12.96 make/unmake pairs per node. Of those, 215 M per bench
+  run are legality filtering: 147.7 M in the tactical generator's filter and 67.2 M in the
+  `has_legal_move` probes. `evaluate` runs 0.70 times per node at ~220–250 ns, i.e. it is the
+  largest single per-call cost even though its call count is small.
+- **In-check evasions are mostly provably illegal.** Of 149.8 M filtered candidates, 108.6 M are
+  under a single check, and 92.5 M of those (85.4%) are non-king moves that neither capture the
+  checker nor block it. Those moves cannot pass the test, so making and unmaking them is wasted
+  work by construction. `keeps_legal` now drops them before the position is touched.
+- **The en-passant exception is the subtle part.** The prefilter tests the destination square, but
+  an ep capture removes the captured pawn from the square *beside* the destination — so `f5g6` in
+  `4k3/8/8/5Pp1/5K2/8/8/8 w - g6 0 1` resolves a check from the pawn on g5 whose square is not the
+  destination. Skipping ep moves would be wrong, so `m.ep` destinations are exempt from the
+  prefilter and take the exact post-move test. The first implementation omitted this and the
+  depth-10 bench moved by 27 nodes; the value-identity gate caught it. The fixture is now pinned
+  with the legal set taken from python-chess 1.11.2.
+- **The eval's per-term vector is bookkeeping on the search path.** `eval_color` accumulates a
+  12-entry `(mg, eg)` term vector for every piece of every term. Under the shipped identity weights
+  each term is multiplied by 1000/1000 and summed, so the vector cannot influence the total; only
+  the tuner (`term_vector`) and the CLI (`breakdown`) need it. `search_total` computes the same
+  `mg`/`eg` totals without it and falls back to the full breakdown under any non-identity weight
+  set. The `ColorEval.track` flag keeps one implementation, so the two paths cannot drift.
+- **Geometry that is a function of a square is a table.** `file_mask`, `ahead_ranks_mask` and the
+  passed-pawn span are evaluated per pawn per side per node. They are pure functions of
+  (colour, square), so they are precomputed once from the same scalar formulas and pinned by
+  exhaustive equivalence tests. Notably the doubled-pawn test (`pawns & file_mask & ahead`) is
+  **not** redundant with the isolated test: an earlier attempt to drop it changed the
+  `pawn_structure_doubled_penalty` fixture from −18 to −8, which is exactly the negative signal
+  that fixture exists for; the branch was restored.
+- **Measurement honesty.** In the same protocol an eval-only binary measured median +9.96% (6/6)
+  over the baseline, while the full tree measured +9.78% over baseline and −1.22% over eval-only
+  (2/6). The move-generation changes are therefore shipped as a *work reduction with a correctness
+  proof*, not as a demonstrated speedup. The reported +15.49% (median +15.87%, 8/8) for the final tree comes from
+  the 8-pair run; both numbers are reported rather than the flattering one alone.
+
+## 2026-12-10 (6) — the evasion prefilter's second home, and a harness that graded itself
+
+Follow-up to (5) on the same branch. Baseline for this step is the (5) tree `e2af65b` — the
+immediately preceding run, not `b4ca652` — because (5) had already landed.
+
+- **Same rule, one place.** `has_legal_move` answers the existence question with its own lazy
+  enumeration and carried a private `HasLegalCtx` holding only the pin/king/en-passant rule. That
+  meant it re-tested 67,230,060 candidates per bench run that both legal generators had already
+  been proven to reject without touching the position — the evasion knowledge the prefilter encodes
+  was simply absent from the probe. It now shares `keeps_legal`, and `HasLegalCtx` is deleted, so
+  there is exactly one statement of the legality rule in the crate. +2.65% nps (8/8 pairs).
+- **Double check is the other side of the same coin.** With two independent attackers no single
+  capture or block answers both, so only the king can move. The fact is already available from the
+  `attackers_to` scan that computes the single-check ray, so it costs one `count_ones` per position
+  and rejects every non-king candidate in those nodes. Only 0.3M candidates per run — the honest
+  description is a work reduction with a test, not a speedup.
+- **The differential harness had a generator bug, not an engine bug.** `fuzz_legal_differential.py`
+  built random material and asked python-chess to adjudicate it; roughly 1 in 10 such placements has
+  the side *not* to move in check or more material than the pawns allow, which python-chess reports
+  as `IMPOSSIBLE_CHECK` / `TOO_MUCH_MATERIAL`. The harness counted the engine's correct answer as a
+  mismatch, so its verdict moved with the seed: the pre-branch binary failed the same way on the
+  same seeds, which is how the defect was identified as pre-existing rather than caused here. A
+  corpus filter (`STATUS_VALID`, after repairing the collided-king placement) makes the fixture set
+  mean what the test's name claims. `scripts/test_fuzz_legal_corpus.py` pins both the source guards
+  and the end-to-end result, and was verified to FAIL against the old generator.
+- **Measurement discipline note.** The first pass of this A/B (`…-4`) produced one negative pair
+  (−1.89%) in a pair where *both* arms were the slowest of the run (620k / 636k nps against a ~710k
+  median): the machine stalled for both, and within-pair ordering is sequential, so the arm measured
+  second eats the drift. The second pass (`…-5`) had no negative pair. Both are reported.
+
+## 2026-12-10 (7) — a test that could not fail, a repair that could not run
+
+CodeRabbit review of PR #23, three findings, all real.
+
+- **The passer test was vacuous.** It claimed to prove `passed_pawn_bits` over all 2^16 (own,
+  enemy) placements, but it placed both sets on the *same ranks*: for a friendly pawn on its own
+  rank, no enemy pawn can be "ahead" of it, so every span was enemy-free by construction and the
+  expected value was always "all friendly pawns". The test would have passed for any implementation
+  that returned its input. Repaired by moving the enemy set ahead of the friendly one (rank 4 for
+  White, rank 0 for Black), and the fixture now asserts that at least one placement puts an enemy
+  pawn ahead, so the exhaustive loop cannot silently become vacuous again. Verified by mutation:
+  replacing the span test with "return every friendly pawn" now fails two tests.
+  This is the second time this branch has caught a test that measured nothing (the first was the
+  ep-only evasion fixture, which does not exist in the natural corpus) — both were caught by asking
+  what the failure would look like, not by reading the assertion.
+- **The generator's repair was unreachable and wrong.** The earlier fix filtered `STATUS_VALID`
+  first and then had a `board.turn = not board.turn` branch "repairing" an idle king in check. The
+  filter had already removed exactly those positions, so the branch was dead; and had it been
+  reachable it would have turned a legal in-check position into an illegal one (the reviewer's
+  `k3r3/8/8/8/8/8/8/4K3 w` example is valid, and flipping it is not). Deleted. `STATUS_VALID` is
+  the only rule, which is also what makes `oracle_invalid=0` achievable.
+- **The self-test validated a copy.** `test_fuzz_legal_corpus.py` reproduced the generator in its own
+  file, so it asserted things about a transcription. The harness now supports `--dump-corpus` (the
+  same generation path, printing the FENs it would send, then exiting) and the suite validates the
+  emitted corpus line by line, including one `--dump-corpus` run per check. Both the static guards
+  and the emitted corpus are checked, so neither a source edit nor a behaviour change can slip past.

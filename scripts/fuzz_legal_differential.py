@@ -14,8 +14,13 @@ import sys
 import chess
 
 E = os.environ.get("FLAWLESS_ENGINE", "./target/release/flawless")
-seed = int(sys.argv[1]) if len(sys.argv) > 1 else 1
-games = int(sys.argv[2]) if len(sys.argv) > 2 else 40
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+# `--dump-corpus` prints the FEN corpus the generator actually emits and exits, so
+# scripts/test_fuzz_legal_corpus.py can validate the real corpus instead of a transcription of the
+# generator (a transcription is free to drift from the code it claims to describe).
+DUMP_CORPUS = "--dump-corpus" in sys.argv
+seed = int(args[0]) if args else 1
+games = int(args[1]) if len(args) > 1 else 40
 rnd = random.Random(seed)
 
 fens = []
@@ -63,7 +68,21 @@ for _ in range(max(1, games * 20)):
     board.turn = rnd.choice([chess.WHITE, chess.BLACK])
     board.castling_rights = chess.BB_EMPTY
     board.ep_square = None
+    if board.king(chess.WHITE) is None or board.king(chess.BLACK) is None:
+        continue  # the black-king placement can collide with the white king
+    # The corpus is for positions, so a placement no legal game can reach is not a fixture: random
+    # material regularly puts the side NOT to move in check (IMPOSSIBLE_CHECK / OPPOSITE_CHECK) or
+    # more material on the board than the pawn count allows (TOO_MUCH_MATERIAL). STATUS_VALID is
+    # the oracle's own answer to "can this be reached", so it decides. Do not "repair" the turn
+    # here: the side to move standing in check is legal and common, and flipping it would create
+    # exactly the impossible position this filter exists to exclude.
+    if board.status() != chess.STATUS_VALID:
+        continue
     fens.append(board.fen())
+
+if DUMP_CORPUS:
+    print("\n".join(fens))
+    sys.exit(0)
 
 inp = "\n".join(fens) + "\n"
 p = subprocess.run([E, "moves"], input=inp, capture_output=True, text=True, timeout=1800)
@@ -80,7 +99,8 @@ for fen, line in zip(fens, out):
     if board.status() != chess.STATUS_VALID:
         oracle_invalid += 1
         if line.startswith("ok"):
-            # Engine accepted a position python-chess rejects: record for review.
+            # The generator now refuses to emit an idle king in check, so this can only fire on
+            # a STATUS_* the generator does not construct (ep/castling/material). Record it.
             mismatches.append(("engine-accepts-oracle-invalid", fen, board.status()))
         continue
     if line.startswith("error"):
