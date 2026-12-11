@@ -39,7 +39,10 @@ pub mod timers {
     pub static MAKE_QUIESCE: AtomicU64 = AtomicU64::new(0);
     pub static MAKE_OTHER: AtomicU64 = AtomicU64::new(0);
     // Eval sub-term timers: split the eval cost into the mobility/space attack-generation block,
-    // the king_attack::danger term, and everything else, to locate the next optimisation target.
+    // the king-attack term, and everything else, to locate the next optimisation target. On the
+    // search path the king-attack units are accumulated inside the mobility timer, and only the
+    // final pricing (`king_attack::danger_from_units`) is timed here. The inline path
+    // (`king_attack::danger`) is timed here as before, so the two never overlap.
     pub static EVAL_MOBILITY_NS: AtomicU64 = AtomicU64::new(0);
     pub static EVAL_KINGATTACK_NS: AtomicU64 = AtomicU64::new(0);
     pub static EVAL_OTHER_NS: AtomicU64 = AtomicU64::new(0);

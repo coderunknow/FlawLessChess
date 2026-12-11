@@ -156,6 +156,18 @@ pub fn sphere_mask(king_sq: Square) -> u64 {
     SPHERE_MASKS[king_sq as usize]
 }
 
+/// The king's sphere for `color`, or `0` when that side has no king. Used by the fused search
+/// evaluation, which accumulates the enemy attackers' units against this sphere while it computes
+/// their mobility sets (see `eval::search_total`).
+pub fn king_sphere(pos: &Position, color: usize) -> u64 {
+    let king_sq = king_square(pos, color);
+    if king_sq == INVALID_SQUARE {
+        0
+    } else {
+        sphere_mask(king_sq)
+    }
+}
+
 /// The square of `color`'s king, or [`INVALID_SQUARE`] when the side has none.
 fn king_square(pos: &Position, color: usize) -> Square {
     let mut bits = pos.pieces[color * 6 + KING];
@@ -212,6 +224,12 @@ pub fn danger(pos: &Position, color: usize) -> i32 {
         }
     }
 
+    danger_from_units(units)
+}
+
+/// The quadratic danger response for a total of `units` (see [`danger`]). Shared with the fused
+/// search evaluation so both paths apply the identical formula.
+pub fn danger_from_units(units: i64) -> i32 {
     if units == 0 {
         return 0;
     }
@@ -219,6 +237,14 @@ pub fn danger(pos: &Position, color: usize) -> i32 {
     // positions may hold many queens) cannot overflow the centipawn score.
     let scaled = -((units * units) / DANGER_DIVISOR as i64);
     scaled.clamp(i32::MIN as i64, i32::MAX as i64) as i32
+}
+
+/// The attacker units one piece contributes against a king sphere: its material value times the
+/// number of sphere squares it attacks. Same term as the `hits * value` sum in [`danger`].
+#[inline]
+pub fn attacker_units(ptype: usize, attacked: u64, sphere: u64) -> i64 {
+    let value = PIECE_VALUE_MG[ptype] as i64;
+    value * popcount(attacked & sphere) as i64
 }
 
 #[cfg(test)]

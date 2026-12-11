@@ -350,9 +350,12 @@ pub fn magic_ready() -> bool {
 pub fn rook_attacks(sq: Square, occ: u64) -> u64 {
     let t = &*MAGIC_TABLES;
     if t.magic_ready() {
-        let idx = ((occ & t.rook_mask[sq as usize]).wrapping_mul(t.rook_magic[sq as usize])
-            >> (64 - ROOK_BITS)) as usize;
-        t.rook_attacks[sq as usize * ROOK_BLOCK + idx]
+        // `& 63` is the identity for every valid square (0..64). It lets the compiler prove the
+        // per-square index is in range, so the 64-entry mask/magic loads carry no bounds checks.
+        let s = sq as usize & 63;
+        let idx =
+            ((occ & t.rook_mask[s]).wrapping_mul(t.rook_magic[s]) >> (64 - ROOK_BITS)) as usize;
+        t.rook_attacks[s * ROOK_BLOCK + idx]
     } else {
         rook_attacks_walk(sq, occ)
     }
@@ -362,9 +365,11 @@ pub fn rook_attacks(sq: Square, occ: u64) -> u64 {
 pub fn bishop_attacks(sq: Square, occ: u64) -> u64 {
     let t = &*MAGIC_TABLES;
     if t.magic_ready() {
-        let idx = ((occ & t.bishop_mask[sq as usize]).wrapping_mul(t.bishop_magic[sq as usize])
-            >> (64 - BISHOP_BITS)) as usize;
-        t.bishop_attacks[sq as usize * BISHOP_BLOCK + idx]
+        // See `rook_attacks`: `& 63` is the identity for valid squares and removes the bounds checks.
+        let s = sq as usize & 63;
+        let idx = ((occ & t.bishop_mask[s]).wrapping_mul(t.bishop_magic[s]) >> (64 - BISHOP_BITS))
+            as usize;
+        t.bishop_attacks[s * BISHOP_BLOCK + idx]
     } else {
         bishop_attacks_walk(sq, occ)
     }

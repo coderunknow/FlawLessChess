@@ -1,0 +1,162 @@
+[
+ {
+  "rep": 0,
+  "bin": "base",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 34.698,
+  "nps": 815421
+ },
+ {
+  "rep": 0,
+  "bin": "new",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 33.306,
+  "nps": 849487
+ },
+ {
+  "rep": 1,
+  "bin": "new",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 33.226,
+  "nps": 851537
+ },
+ {
+  "rep": 1,
+  "bin": "base",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 34.626,
+  "nps": 817113
+ },
+ {
+  "rep": 2,
+  "bin": "base",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 34.893,
+  "nps": 810866
+ },
+ {
+  "rep": 2,
+  "bin": "new",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 33.254,
+  "nps": 850813
+ },
+ {
+  "rep": 3,
+  "bin": "new",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 33.484,
+  "nps": 844972
+ },
+ {
+  "rep": 3,
+  "bin": "base",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 34.428,
+  "nps": 821799
+ },
+ {
+  "rep": 4,
+  "bin": "base",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 35.869,
+  "nps": 788792
+ },
+ {
+  "rep": 4,
+  "bin": "new",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 34.343,
+  "nps": 823834
+ },
+ {
+  "rep": 5,
+  "bin": "new",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 33.794,
+  "nps": 837228
+ },
+ {
+  "rep": 5,
+  "bin": "base",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 34.411,
+  "nps": 822211
+ },
+ {
+  "rep": 6,
+  "bin": "base",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 34.889,
+  "nps": 810955
+ },
+ {
+  "rep": 6,
+  "bin": "new",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 33.621,
+  "nps": 841525
+ },
+ {
+  "rep": 7,
+  "bin": "new",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 32.81,
+  "nps": 862341
+ },
+ {
+  "rep": 7,
+  "bin": "base",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 34.345,
+  "nps": 823792
+ },
+ {
+  "rep": 8,
+  "bin": "base",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 34.12,
+  "nps": 829217
+ },
+ {
+  "rep": 8,
+  "bin": "new",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 32.639,
+  "nps": 866857
+ },
+ {
+  "rep": 9,
+  "bin": "new",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 33.278,
+  "nps": 850199
+ },
+ {
+  "rep": 9,
+  "bin": "base",
+  "nodes": 28293211,
+  "sig": "a5705924fdd4b5d1",
+  "secs": 34.419,
+  "nps": 822025
+ }
+]

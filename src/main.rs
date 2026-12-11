@@ -402,7 +402,7 @@ fn cmd_search_profile(args: &[String]) {
             .saturating_sub(phase_ns)
             .saturating_sub(fort_ns);
         flawless::out_line!(
-            "prof: eval_split: mobility={mob_ns} ({:.1}%) king_attack={ka_ns} ({:.1}%) material={mat_ns} ({:.1}%) pawn={pawn_ns} ({:.1}%) pos={pos_ns} ({:.1}%) see={see_ns} ({:.1}%) kpk={kpk_ns} ({:.1}%) phase={phase_ns} ({:.1}%) fort={fort_ns} ({:.1}%) other={other_ns} ({:.1}%) [of eval_ns={eval_ns}]",
+            "prof: eval_split: mobility={mob_ns} ({:.1}%; search path includes king-attack unit accumulation) king_attack={ka_ns} ({:.1}%; search path = final pricing only) material={mat_ns} ({:.1}%) pawn={pawn_ns} ({:.1}%) pos={pos_ns} ({:.1}%) see={see_ns} ({:.1}%) kpk={kpk_ns} ({:.1}%) phase={phase_ns} ({:.1}%) fort={fort_ns} ({:.1}%) other={other_ns} ({:.1}%) [of eval_ns={eval_ns}]",
             pct(mob_ns),
             pct(ka_ns),
             pct(mat_ns),
