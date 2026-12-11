@@ -496,6 +496,37 @@ const fn build_space_rank_tables() -> SpaceRankTables {
 
 static SPACE_RANK: SpaceRankTables = build_space_rank_tables();
 
+/// Precomputed 3×3 king-zone masks (Chebyshev radius 1) for the `king_safety` term. The zone is
+/// the same set of squares the per-eval nested loop built, so replacing the loop with a table load
+/// is value-identical; the mask depends only on the king's square, so all 64 are built once.
+const fn build_king_zone_masks() -> [u64; 64] {
+    let mut t = [0u64; 64];
+    let mut sq = 0usize;
+    while sq < 64 {
+        let kf = (sq & 7) as i32;
+        let kr = (sq >> 3) as i32;
+        let mut mask = 0u64;
+        let mut df = -1i32;
+        while df <= 1 {
+            let mut dr = -1i32;
+            while dr <= 1 {
+                let nf = kf + df;
+                let nr = kr + dr;
+                if nf >= 0 && nf < 8 && nr >= 0 && nr < 8 {
+                    mask |= 1u64 << make_square(nf as u8, nr as u8);
+                }
+                dr += 1;
+            }
+            df += 1;
+        }
+        t[sq] = mask;
+        sq += 1;
+    }
+    t
+}
+
+static KING_ZONE_MASKS: [u64; 64] = build_king_zone_masks();
+
 /// Classical king-attack unit weights for the `king_danger` module, indexed by
 /// piece type (pawn, knight, bishop, rook, queen, king). These are the
 /// long-standing classical king-attack units shared by classical engines
@@ -1036,16 +1067,7 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
             }
         }
         // enemy attack units near our king
-        let mut zone = 0u64;
-        for df in [-1, 0, 1] {
-            for dr in [-1, 0, 1] {
-                let nf = kf + df;
-                let nr = kr + dr;
-                if (0..8).contains(&nf) && (0..8).contains(&nr) {
-                    zone |= 1u64 << make_square(nf as u8, nr as u8);
-                }
-            }
-        }
+        let zone = KING_ZONE_MASKS[king_sq as usize];
         let ebase = them * 6;
         let mut units = 0i32;
         let mut e = pos.pieces[ebase + KNIGHT];
