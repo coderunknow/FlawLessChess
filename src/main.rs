@@ -383,6 +383,15 @@ fn cmd_search_profile(args: &[String]) {
             pct(mk_ns + um_ns),
             if mk_c > 0 { (mk_ns + um_ns) as f64 / mk_c as f64 } else { 0.0 },
         );
+        let mob_ns = EVAL_MOBILITY_NS.load(Ordering::Relaxed);
+        let ka_ns = EVAL_KINGATTACK_NS.load(Ordering::Relaxed);
+        let other_ns = eval_ns.saturating_sub(mob_ns).saturating_sub(ka_ns);
+        flawless::out_line!(
+            "prof: eval_split: mobility={mob_ns} ({:.1}%) king_attack={ka_ns} ({:.1}%) other={other_ns} ({:.1}%) [of eval_ns={eval_ns}]",
+            pct(mob_ns),
+            pct(ka_ns),
+            pct(other_ns),
+        );
     }
     flawless::prof::report(
         &total,

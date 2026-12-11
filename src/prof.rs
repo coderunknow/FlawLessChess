@@ -38,6 +38,11 @@ pub mod timers {
     pub static MAKE_SEARCH: AtomicU64 = AtomicU64::new(0);
     pub static MAKE_QUIESCE: AtomicU64 = AtomicU64::new(0);
     pub static MAKE_OTHER: AtomicU64 = AtomicU64::new(0);
+    // Eval sub-term timers: split the eval cost into the mobility/space attack-generation block,
+    // the king_attack::danger term, and everything else, to locate the next optimisation target.
+    pub static EVAL_MOBILITY_NS: AtomicU64 = AtomicU64::new(0);
+    pub static EVAL_KINGATTACK_NS: AtomicU64 = AtomicU64::new(0);
+    pub static EVAL_OTHER_NS: AtomicU64 = AtomicU64::new(0);
 
     /// Time one closure, adding its duration to `counter` and returning its value.
     #[inline]

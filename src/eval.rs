@@ -697,6 +697,8 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
     // is value-identical to the two-block form. Pawns and the king contribute to space only
     // (mobility counts pieces, not pawns/kings); their attack sets are generated only when the
     // space term is active, so disabling space leaves the mobility path byte-for-byte unchanged.
+    #[cfg(feature = "profile-search")]
+    let t0_mob = std::time::Instant::now();
     let own_occ = pos.occ[color];
     let occ = pos.occ_all;
     let space_on = (ablate & crate::ablation::SPACE) == 0;
@@ -792,6 +794,11 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
     if space_on {
         add_term(&mut out, T_SPACE, space_mg, space_eg);
     }
+    #[cfg(feature = "profile-search")]
+    crate::prof::timers::EVAL_MOBILITY_NS.fetch_add(
+        t0_mob.elapsed().as_nanos() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
 
     // pawn structure
     let pawns = pos.pieces[base + PAWN];
@@ -1194,7 +1201,14 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
     // 27,295,392 nodes at depth 10). Tapered like the other king terms (mg
     // full, eg quarter).
     if crate::ablation::module_active(crate::ablation::KING_ATTACK) {
+        #[cfg(feature = "profile-search")]
+        let t0_ka = std::time::Instant::now();
         let ka = crate::king_attack::danger(pos, color);
+        #[cfg(feature = "profile-search")]
+        crate::prof::timers::EVAL_KINGATTACK_NS.fetch_add(
+            t0_ka.elapsed().as_nanos() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         out.king_attack = ka;
         add_term(&mut out, T_KING_ATTACK, ka, ka / 4);
     }
