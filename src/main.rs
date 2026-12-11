@@ -362,6 +362,10 @@ fn cmd_search_profile(args: &[String]) {
         let mk_c = MAKE_CALLS.load(Ordering::Relaxed);
         let mk_ns = MAKE_NS.load(Ordering::Relaxed);
         let um_ns = UNMAKE_NS.load(Ordering::Relaxed);
+        let mk_legal = MAKE_LEGAL.load(Ordering::Relaxed);
+        let mk_search = MAKE_SEARCH.load(Ordering::Relaxed);
+        let mk_quiesce = MAKE_QUIESCE.load(Ordering::Relaxed);
+        let mk_other = MAKE_OTHER.load(Ordering::Relaxed);
         let run_ns = (dt * 1e9) as u64;
         let pct = |ns: u64| {
             if run_ns > 0 {
@@ -371,7 +375,7 @@ fn cmd_search_profile(args: &[String]) {
             }
         };
         flawless::out_line!(
-            "prof: timers: run_ns={run_ns} eval_calls={eval_c} eval_ns={eval_ns} ({:.1}%, {:.0} ns/call) hlm_calls={hlm_c} hlm_ns={hlm_ns} ({:.1}%, {:.0} ns/call) make_calls={mk_c} make_ns={mk_ns} unmake_ns={um_ns} ({:.1}% combined, {:.0} ns/make)",
+            "prof: timers: run_ns={run_ns} eval_calls={eval_c} eval_ns={eval_ns} ({:.1}%, {:.0} ns/call) hlm_calls={hlm_c} hlm_ns={hlm_ns} ({:.1}%, {:.0} ns/call) make_calls={mk_c} make_ns={mk_ns} unmake_ns={um_ns} ({:.1}% combined, {:.0} ns/make) | make_by_site: legal={mk_legal} search={mk_search} quiesce={mk_quiesce} other={mk_other}",
             pct(eval_ns),
             if eval_c > 0 { eval_ns as f64 / eval_c as f64 } else { 0.0 },
             pct(hlm_ns),

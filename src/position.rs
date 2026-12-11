@@ -182,20 +182,24 @@ impl Position {
         Some(((pidx / 6) as usize, (pidx % 6) as usize))
     }
 
+    // `color` and `piece` are passed separately instead of a packed `pidx = color*6 + piece`:
+    // the occupancy colour is `pidx / 6`, and an integer division by 6 ran on every make/unmake
+    // call (211M+ per bench run, the hottest mutation path). The caller always knows the colour,
+    // so indexing `occ[color]` directly is value-identical and removes the division.
     #[inline]
-    fn add_piece(&mut self, pidx: usize, sq: Square) {
+    fn add_piece(&mut self, color: usize, piece: usize, sq: Square) {
         let b = 1u64 << sq;
-        self.pieces[pidx] |= b;
-        self.occ[pidx / 6] |= b;
+        self.pieces[color * 6 + piece] |= b;
+        self.occ[color] |= b;
         self.occ_all |= b;
-        self.board[sq as usize] = pidx as u8;
+        self.board[sq as usize] = (color * 6 + piece) as u8;
     }
 
     #[inline]
-    fn remove_piece(&mut self, pidx: usize, sq: Square) {
+    fn remove_piece(&mut self, color: usize, piece: usize, sq: Square) {
         let b = !(1u64 << sq);
-        self.pieces[pidx] &= b;
-        self.occ[pidx / 6] &= b;
+        self.pieces[color * 6 + piece] &= b;
+        self.occ[color] &= b;
         self.occ_all &= b;
         self.board[sq as usize] = NO_PIECE;
     }
@@ -277,7 +281,7 @@ impl Position {
                     BLACK
                 };
                 let sq = make_square(file as u8, rank as u8);
-                pos.add_piece(color * 6 + piece, sq);
+                pos.add_piece(color, piece, sq);
                 file += 1;
             }
             if file != 8 {
@@ -590,22 +594,22 @@ impl Position {
                 cap != NO_PIECE as usize && cap / 6 == them && self.pieces[cap] & cap_b != 0,
                 "make_move: no piece on capture square"
             );
-            self.remove_piece(cap, cap_sq);
+            self.remove_piece(them, cap - 6 * them, cap_sq);
             self.hash ^= zob_piece(cap, cap_sq);
             undo.captured = (cap % 6) as i8;
         }
 
         // Remove the moving piece from `from`.
-        self.remove_piece(pidx, m.from);
+        self.remove_piece(us, moved, m.from);
         self.hash ^= zob_piece(pidx, m.from);
 
         // Place on `to` (promotion-aware).
         if m.promo != PROMO_NONE {
             let placed = promo_piece_type(m.promo);
-            self.add_piece(us * 6 + placed, m.to);
+            self.add_piece(us, placed, m.to);
             self.hash ^= zob_piece(us * 6 + placed, m.to);
         } else {
-            self.add_piece(pidx, m.to);
+            self.add_piece(us, moved, m.to);
             self.hash ^= zob_piece(pidx, m.to);
         }
 
@@ -617,8 +621,8 @@ impl Position {
                 (m.to - 2, m.to + 1) // queenside: a-file rook to d-file (to = c-file)
             };
             let ridx = us * 6 + ROOK;
-            self.remove_piece(ridx, rook_from);
-            self.add_piece(ridx, rook_to);
+            self.remove_piece(us, ROOK, rook_from);
+            self.add_piece(us, ROOK, rook_to);
             self.hash ^= zob_piece(ridx, rook_from) ^ zob_piece(ridx, rook_to);
         }
 
@@ -720,11 +724,11 @@ impl Position {
 
         if m.promo != PROMO_NONE {
             // remove promoted piece, restore pawn on `from`
-            self.remove_piece(us * 6 + placed_piece, m.to);
-            self.add_piece(us * 6 + PAWN, m.from);
+            self.remove_piece(us, placed_piece, m.to);
+            self.add_piece(us, PAWN, m.from);
         } else {
-            self.remove_piece(us * 6 + placed_piece, m.to);
-            self.add_piece(us * 6 + placed_piece, m.from);
+            self.remove_piece(us, placed_piece, m.to);
+            self.add_piece(us, placed_piece, m.from);
         }
 
         // Restore castle rook.
@@ -737,16 +741,15 @@ impl Position {
             } else {
                 (m.to - 2, m.to + 1)
             };
-            let ridx = us * 6 + ROOK;
-            self.remove_piece(ridx, rook_to);
-            self.add_piece(ridx, rook_from);
+            self.remove_piece(us, ROOK, rook_to);
+            self.add_piece(us, ROOK, rook_from);
         }
 
         // Restore the captured piece.
         if undo.captured >= 0 {
             let cap = undo.captured as usize;
             let cap_sq = if undo.ep_captured { m.to ^ 8 } else { m.to };
-            self.add_piece(them * 6 + cap, cap_sq);
+            self.add_piece(them, cap, cap_sq);
         }
 
         // Restore hash from the undo record (unconditionally correct).

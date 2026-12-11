@@ -387,6 +387,8 @@ fn keeps_legal(pos: &mut Position, m: Move, ctx: &LegalCtx) -> bool {
         return true;
     }
     let undo = pos.make_move(m);
+    #[cfg(feature = "profile-search")]
+    crate::prof::timers::bump(&crate::prof::timers::MAKE_LEGAL);
     let ok = !pos.is_attacked(pos.king_sq(ctx.us), ctx.them);
     pos.unmake_move(m, &undo);
     ok

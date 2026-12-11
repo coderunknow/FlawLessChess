@@ -32,6 +32,12 @@ pub mod timers {
     pub static MAKE_CALLS: AtomicU64 = AtomicU64::new(0);
     pub static MAKE_NS: AtomicU64 = AtomicU64::new(0);
     pub static UNMAKE_NS: AtomicU64 = AtomicU64::new(0);
+    // Temporary diagnostic: make_move calls broken down by caller category, to locate the
+    // dominant make/unmake source (legality-test vs internal-search vs quiescence).
+    pub static MAKE_LEGAL: AtomicU64 = AtomicU64::new(0);
+    pub static MAKE_SEARCH: AtomicU64 = AtomicU64::new(0);
+    pub static MAKE_QUIESCE: AtomicU64 = AtomicU64::new(0);
+    pub static MAKE_OTHER: AtomicU64 = AtomicU64::new(0);
 
     /// Time one closure, adding its duration to `counter` and returning its value.
     #[inline]

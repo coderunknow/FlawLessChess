@@ -440,6 +440,62 @@ const SPACE_WEIGHT: [i32; 64] = [
     1, 2, 3, 4, 4, 3, 2, 1, 0, 1, 2, 2, 2, 2, 1, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
+/// Compile-time guard: the space rank table (below) is built from [`SPACE_WEIGHT`] indexed by the
+/// absolute square and is served to both colours. The historical code read `SPACE_WEIGHT[asq ^ 56]`
+/// for Black; that equals `SPACE_WEIGHT[asq]` only because the table is vertically symmetric. If a
+/// future edit breaks that symmetry, the space term would silently diverge for Black, so the
+/// invariant is checked at compile time rather than left to a runtime test.
+const _SPACE_WEIGHT_VERTICAL_SYMMETRY: () = {
+    let mut i = 0usize;
+    while i < 64 {
+        if SPACE_WEIGHT[i] != SPACE_WEIGHT[i ^ 56] {
+            panic!("SPACE_WEIGHT must be vertically symmetric for the space rank table");
+        }
+        i += 1;
+    }
+};
+
+/// Per-rank lookup tables for the space term. `sum[r][mask]` is the sum of [`SPACE_WEIGHT`] over
+/// the set bits of an 8-bit rank mask; `half[r][mask]` is the sum of the per-square half-weights
+/// (`w / 2`, summed per square, not `sum / 2`). Summing per rank instead of iterating set bits is
+/// value-identical: integer addition is associative, so the reordered sum is exactly the same. The
+/// table replaces a per-square `lsb` loop that dominated the space term on dense slider attack
+/// sets (a queen's ~27 attacked squares were walked one at a time); it costs eight lookups per
+/// attack set regardless of density.
+struct SpaceRankTables {
+    sum: [[i32; 256]; 8],
+    half: [[i32; 256]; 8],
+}
+
+const fn build_space_rank_tables() -> SpaceRankTables {
+    let mut sum = [[0i32; 256]; 8];
+    let mut half = [[0i32; 256]; 8];
+    let mut r = 0usize;
+    while r < 8 {
+        let mut m = 0usize;
+        while m < 256 {
+            let mut s = 0i32;
+            let mut h = 0i32;
+            let mut f = 0usize;
+            while f < 8 {
+                if m & (1usize << f) != 0 {
+                    let sq = r * 8 + f;
+                    s += SPACE_WEIGHT[sq];
+                    h += SPACE_WEIGHT[sq] / 2;
+                }
+                f += 1;
+            }
+            sum[r][m] = s;
+            half[r][m] = h;
+            m += 1;
+        }
+        r += 1;
+    }
+    SpaceRankTables { sum, half }
+}
+
+static SPACE_RANK: SpaceRankTables = build_space_rank_tables();
+
 /// Classical king-attack unit weights for the `king_danger` module, indexed by
 /// piece type (pawn, knight, bishop, rook, queen, king). These are the
 /// long-standing classical king-attack units shared by classical engines
@@ -652,18 +708,26 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
         if !space_on {
             return;
         }
-        let mut a = att;
-        while a != 0 {
-            let asq = lsb(a);
-            a &= a - 1;
-            let w = if is_white {
-                SPACE_WEIGHT[asq as usize]
-            } else {
-                SPACE_WEIGHT[(asq ^ 56) as usize]
-            };
-            space_mg += w;
-            space_eg += w / 2;
-        }
+        // Per-rank table sum. Same total as the per-square `lsb` loop it replaces (integer
+        // addition is associative), so the space term is value-identical. The table is indexed by
+        // absolute square; `SPACE_WEIGHT`'s vertical symmetry (pinned at compile time above) makes
+        // it correct for both colours without the historical `asq ^ 56` mirror.
+        space_mg += SPACE_RANK.sum[0][(att & 0xFF) as usize]
+            + SPACE_RANK.sum[1][((att >> 8) & 0xFF) as usize]
+            + SPACE_RANK.sum[2][((att >> 16) & 0xFF) as usize]
+            + SPACE_RANK.sum[3][((att >> 24) & 0xFF) as usize]
+            + SPACE_RANK.sum[4][((att >> 32) & 0xFF) as usize]
+            + SPACE_RANK.sum[5][((att >> 40) & 0xFF) as usize]
+            + SPACE_RANK.sum[6][((att >> 48) & 0xFF) as usize]
+            + SPACE_RANK.sum[7][((att >> 56) & 0xFF) as usize];
+        space_eg += SPACE_RANK.half[0][(att & 0xFF) as usize]
+            + SPACE_RANK.half[1][((att >> 8) & 0xFF) as usize]
+            + SPACE_RANK.half[2][((att >> 16) & 0xFF) as usize]
+            + SPACE_RANK.half[3][((att >> 24) & 0xFF) as usize]
+            + SPACE_RANK.half[4][((att >> 32) & 0xFF) as usize]
+            + SPACE_RANK.half[5][((att >> 40) & 0xFF) as usize]
+            + SPACE_RANK.half[6][((att >> 48) & 0xFF) as usize]
+            + SPACE_RANK.half[7][((att >> 56) & 0xFF) as usize];
     };
     // Pawns: space only.
     if space_on {
@@ -2118,5 +2182,41 @@ mod tests {
             warm.evaluate(&pos),
             "the two frozen modes must disagree on a won KPK position"
         );
+    }
+
+    /// The space rank table must equal the per-square `SPACE_WEIGHT` sum it replaces, for every
+    /// rank mask and both the full and half (per-square `w / 2`) accumulations. This guards the
+    /// rank-table rewrite of the space term: the table is served to both colours and indexed by
+    /// absolute square, so it is only correct because `SPACE_WEIGHT` is vertically symmetric (the
+    /// compile-time invariant above). If that invariant ever breaks, this test fails too.
+    #[test]
+    fn space_rank_table_matches_weight_reference() {
+        for r in 0..8usize {
+            for m in 0..256usize {
+                let mut s = 0i32;
+                let mut h = 0i32;
+                for f in 0..8usize {
+                    if m & (1usize << f) != 0 {
+                        let sq = r * 8 + f;
+                        s += SPACE_WEIGHT[sq];
+                        h += SPACE_WEIGHT[sq] / 2;
+                    }
+                }
+                assert_eq!(SPACE_RANK.sum[r][m], s, "space sum rank={r} mask={m:#010x}");
+                assert_eq!(
+                    SPACE_RANK.half[r][m], h,
+                    "space half rank={r} mask={m:#010x}"
+                );
+            }
+        }
+        // The vertical symmetry the table relies on, checked at runtime too so a future edit that
+        // the compile-time check would catch still has an explicit test assertion.
+        for sq in 0..64usize {
+            assert_eq!(
+                SPACE_WEIGHT[sq],
+                SPACE_WEIGHT[sq ^ 56],
+                "SPACE_WEIGHT vertical symmetry broken at square {sq}"
+            );
+        }
     }
 }
