@@ -72,3 +72,26 @@ the search path, which is what `eval::search_total` now skips.
   order-alternated, CPU-pinned pairwise statistics (`benches/nps-ab-2026-12-10-3/`).
 - The move-generation work was **not** separately shown to be faster (median −1.2% in a 3-arm
   run, inside the noise band). It is kept as a provable work reduction, not as a measured speedup.
+
+## 5. Follow-up: the evasion prefilter inside `has_legal_move`
+
+`has_legal_move` is called 19,793,008 times per bench run and probes **67,230,060** candidates
+(2.38/node). Before this change it answered with a private legality context that had no evasion
+knowledge, so those probes made and unmade moves that `generate_legal` had already been proven to
+reject without touching the position. It now shares `keeps_legal`, so §2's 92.5M-candidate argument
+applies to it as well, and a double-check mask derived from the same `attackers_to` scan rejects
+every non-king candidate in those nodes.
+
+Measured against the immediately preceding tree: **+2.65% mean nps (median +2.30%, 8/8 pairs)**,
+`benches/nps-ab-2026-12-10-5/`; reproduced at +2.90%/+3.05% (7/8) in `…-4/`.
+
+**Why the gain is smaller than the 92.5M figure suggests.** Most `has_legal_move` calls happen at
+quiescence leaves where the side to move is *not* in check (the check share of probes is small), and
+in-check probes are dominated by king moves, which the prefilter must pass through by design. The
+92.5M count belongs to the tactical generator's filter, not to the probe.
+
+**Harness defect found while validating this.** `scripts/fuzz_legal_differential.py` placed random
+material and treated python-chess's `IMPOSSIBLE_CHECK` / `TOO_MUCH_MATERIAL` verdicts as engine
+mismatches, so its result tracked the seed, not the engine (the pre-branch binary failed identically
+on seeds 1–5). The corpus now filters through `STATUS_VALID`; `scripts/test_fuzz_legal_corpus.py`
+pins the behaviour and fails against the old generator.

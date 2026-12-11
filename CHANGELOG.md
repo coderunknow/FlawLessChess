@@ -2,6 +2,39 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — evasion prefilter reaches `has_legal_move`; fuzz-corpus repair (2026-12-10)
+
+### Performance
+- **`has_legal_move` now shares the evasion prefilter (value-identical).** The existence probe had
+  its own `HasLegalCtx` carrying only the pin/king/en-passant rule, so it still made and unmade the
+  candidates `generate_legal` had already been proven to reject without touching the position:
+  67,230,060 probes per bench run. It now calls the same `keeps_legal` as both legal generators and
+  `HasLegalCtx` is gone. **Measured +2.65% mean nps, +2.30% median, 8/8 pairwise wins** against the
+  immediately preceding tree in the same interleaved pinned protocol (`benches/nps-ab-2026-12-10-5/`),
+  reproduced by a second pass (+2.90% median +3.05%, 7/8), value identity in all 32 runs.
+- **Double check rejects every non-king candidate (value-identical).** Two independent attackers
+  cannot be answered by one capture or block. The check is derived from the single `attackers_to`
+  scan the single-check ray already performs, so it costs one `count_ones`. Worth 0.3M of 149.8M
+  candidates per run — kept as a work reduction pinned by tests, not claimed as a measured win.
+
+### Tests
+- `movegen::legal_fast_path_tests::has_legal_move_sees_the_only_evasion_is_en_passant` — two
+  positions (python-chess-verified) whose ONLY legal move is an en-passant capture off the check
+  ray. Without the ep exception the existence probe answers false in a position the engine must
+  move in, which the search would read as mate/stalemate.
+- `movegen::legal_fast_path_tests::double_check_prefilter_matches_reference` — double checks whose
+  only escapes are quiet king flights.
+- `scripts/test_fuzz_legal_corpus.py` — a harness self-test, see below.
+
+### Fixed
+- **`scripts/fuzz_legal_differential.py` was failing on its own fixtures.** Its placement generator
+  emitted boards python-chess calls `IMPOSSIBLE_CHECK` / `TOO_MUCH_MATERIAL` (the side *not* to move
+  standing in check, or more material than the pawn count allows) and then reported the engine's
+  correct answer as `engine-accepts-oracle-invalid`; the result depended on the random seed 1–5,
+  not on the engine. The generator now skips collided kings and filters through `STATUS_VALID`, and
+  `scripts/test_fuzz_legal_corpus.py` pins both the source guards and the end-to-end result on three
+  seeds (it fails on the old generator, by construction). 43/43 Python suites pass.
+
 ## [Unreleased] — per-node search restructure: eval bookkeeping bypass + evasion prefilter (2026-12-10)
 
 ### Performance

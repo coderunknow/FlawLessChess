@@ -288,6 +288,8 @@ struct LegalCtx {
     /// the king — the checker itself plus the squares between it and the king. Zero otherwise
     /// (no check, or a double check where only king moves can help).
     check_ray: u64,
+    /// In check by two or more pieces: only king moves can be legal.
+    double_check: bool,
 }
 
 /// Generate the pseudo-legal list and the legality context in one pass.
@@ -313,21 +315,30 @@ fn build_legal(pos: &Position) -> (MoveList, LegalCtx) {
             pinned,
             ep: pos.ep,
             check_ray: single_check_ray(pos, them, ksq, check_all),
+            double_check: attacker_set(pos, them, ksq, check_all).count_ones() > 1,
         },
     )
 }
 
 /// The capture-or-block mask for a single check, or 0 when there is no check or it is double.
+///
+/// Takes the attacker set as an argument so the two facts the prefilter needs (how many checkers,
+/// and where the single one is) come from ONE `attackers_to` scan per position.
 fn single_check_ray(pos: &Position, them: usize, ksq: Square, check_all: bool) -> u64 {
-    if !check_all || ksq as usize >= 64 {
-        return 0;
-    }
-    let checkers = pos.attackers_to(ksq, pos.occ_all, them);
+    let checkers = attacker_set(pos, them, ksq, check_all);
     if checkers.count_ones() != 1 {
         return 0;
     }
     let checker = checkers.trailing_zeros() as Square;
     between_mask(ksq, checker) | (1u64 << checker)
+}
+
+/// The enemy attacker set of the king square, or 0 when the king is missing or not in check.
+fn attacker_set(pos: &Position, them: usize, ksq: Square, check_all: bool) -> u64 {
+    if !check_all || ksq as usize >= 64 {
+        return 0;
+    }
+    pos.attackers_to(ksq, pos.occ_all, them)
 }
 
 /// Does pseudo-legal move `m` leave the mover's king safe? The rule `generate_legal` has always
@@ -360,6 +371,12 @@ fn keeps_legal(pos: &mut Position, m: Move, ctx: &LegalCtx) -> bool {
     // without this clause 27 nodes changed in the depth-10 bench.)
     let ep_capture = ctx.ep >= 0 && m.to as i8 == ctx.ep;
     if ctx.check_ray != 0 && m.from != ctx.ksq && (ctx.check_ray >> m.to) & 1 == 0 && !ep_capture {
+        return false;
+    }
+    // Double check needs no mask: with two independent attackers, a single capture or block
+    // answers at most one of them, so only the king can move. This is the same rule stated from
+    // the other side, and it also covers the "in check, mask came out empty" case.
+    if ctx.double_check && m.from != ctx.ksq {
         return false;
     }
     let needs_test = ctx.check_all
@@ -401,28 +418,8 @@ pub fn has_legal_move(pos: &mut Position) -> bool {
 /// make/unmake king-attack test. The existence answer does not depend on the enumeration
 /// order, so the candidates are probed lazily and the probe stops at the first legal move.
 #[inline]
-fn probe_legal_candidate(pos: &mut Position, m: Move, ctx: &HasLegalCtx) -> bool {
-    let needs_test = ctx.check_all
-        || m.from == ctx.ksq
-        || (ctx.pinned >> m.from) & 1 != 0
-        || (pos.ep >= 0 && m.to as i8 == pos.ep);
-    if !needs_test {
-        return true;
-    }
-    let undo = pos.make_move(m);
-    let ok = !pos.is_attacked(pos.king_sq(ctx.us), ctx.them);
-    pos.unmake_move(m, &undo);
-    ok
-}
-
-/// Precomputed legality context shared by all candidates of one `has_legal_move` call
-/// (mirrors the setup of `generate_legal`; see the fast-path rule documented there).
-struct HasLegalCtx {
-    us: usize,
-    them: usize,
-    ksq: Square,
-    check_all: bool,
-    pinned: u64,
+fn probe_legal_candidate(pos: &mut Position, m: Move, ctx: &LegalCtx) -> bool {
+    keeps_legal(pos, m, ctx)
 }
 
 fn has_legal_move_inner(pos: &mut Position) -> bool {
@@ -436,12 +433,15 @@ fn has_legal_move_inner(pos: &mut Position) -> bool {
     } else {
         pinned_pieces(pos, us, ksq)
     };
-    let ctx = HasLegalCtx {
+    let ctx = LegalCtx {
         us,
         them,
         ksq,
         check_all,
         pinned,
+        ep: pos.ep,
+        check_ray: single_check_ray(pos, them, ksq, check_all),
+        double_check: attacker_set(pos, them, ksq, check_all).count_ones() > 1,
     };
     let occ = pos.occ_all;
     let own_occ = pos.occ[us];
@@ -879,6 +879,7 @@ fn build_legal_tactical(pos: &Position) -> (MoveList, LegalCtx) {
             pinned,
             ep: pos.ep,
             check_ray: single_check_ray(pos, them, ksq, check_all),
+            double_check: attacker_set(pos, them, ksq, check_all).count_ones() > 1,
         },
     )
 }
@@ -1299,5 +1300,90 @@ mod legal_fast_path_tests {
         );
         assert!(has_legal_move(&mut pos));
         assert!(reference_has_legal_move(&mut pos));
+    }
+
+    /// The evasion prefilter inside `keeps_legal` is shared by `generate_legal`,
+    /// `generate_legal_tactical` and `has_legal_move`. These two positions are the reason its
+    /// en-passant exception is load-bearing for the *existence* question too: the ep capture is
+    /// the ONLY legal move, and its destination is off the check ray, so a prefilter without the
+    /// exception makes `has_legal_move` answer false in a position where the engine must move
+    /// (it would read as mate/stalemate to the search).
+    ///
+    /// Legal sets verified with python-chess 1.11.2 before being pinned.
+    #[test]
+    fn has_legal_move_sees_the_only_evasion_is_en_passant() {
+        for fen in [
+            "7k/8/8/3q1Pp1/5K2/8/8/6q1 w - g6 0 1",
+            "7k/8/4q3/5Pp1/5K2/8/b5q1/8 w - g6 0 1",
+        ] {
+            let mut pos = Position::from_fen(fen).expect("fen");
+            let legal: Vec<Move> = generate_legal(&mut pos).iter().copied().collect();
+            let f5 = make_square(5, 4);
+            let g6 = make_square(6, 5);
+            assert_eq!(legal, vec![Move::new(f5, g6)], "{fen}: expected f5g6 only");
+            assert!(
+                has_legal_move(&mut pos),
+                "{fen}: has_legal_move must see f5g6"
+            );
+            assert!(
+                reference_has_legal_move(&mut pos),
+                "{fen}: reference disagrees"
+            );
+            // The tactical generator holds the same filter, and an ep capture is a capture, so
+            // it must survive that filter as well.
+            let tactical: Vec<Move> = generate_legal_tactical(&mut pos).iter().copied().collect();
+            assert_eq!(tactical, vec![Move::new(f5, g6)], "{fen}: tactical set");
+        }
+    }
+
+    /// Double check: two independent attackers, so nothing but the king can move. The prefilter
+    /// rejects every non-king candidate on that fact alone.
+    ///
+    /// Legal sets verified with python-chess 1.11.2.
+    #[test]
+    fn double_check_prefilter_matches_reference() {
+        let e1 = make_square(4, 0);
+        let d2 = make_square(3, 1);
+        let e2 = make_square(4, 1);
+        let cases: [(&str, &[(Square, Square)]); 2] = [
+            // Knight on d3 and rook on a1 both hit the e1 area.
+            ("4k3/8/8/8/8/3n4/8/r3K3 w - - 0 1", &[(e1, d2), (e1, e2)]),
+            // Queen on f2 and rook on h1: check from f2 turns the king's own d1/f1 escape into
+            // a capture of a defended queen, so f1 falls to the queen's attack on f2-f1.
+            (
+                "4k3/8/8/8/8/8/5q2/4K2r w - - 0 1",
+                &[(e1, make_square(5, 1))],
+            ),
+        ];
+        for (fen, want) in cases {
+            let mut pos = Position::from_fen(fen).expect("fen");
+            let mut got: Vec<(Square, Square)> = generate_legal(&mut pos)
+                .iter()
+                .map(|m| (m.from, m.to))
+                .collect();
+            got.sort();
+            let mut want: Vec<(Square, Square)> = want.to_vec();
+            want.sort();
+            assert_eq!(got, want, "{fen}: legal set");
+            assert_eq!(want.iter().map(|(f, _)| *f).min(), Some(e1));
+            assert!(
+                got.iter().all(|(from, _)| *from == e1),
+                "{fen}: a non-king move survived a double check"
+            );
+            let mut tactical: Vec<(Square, Square)> = generate_legal_tactical(&mut pos)
+                .iter()
+                .map(|m| (m.from, m.to))
+                .collect();
+            tactical.sort();
+            // The tactical generator emits captures and queen promotions only, so a quiet king
+            // flight legitimately does not appear; what matters is that it can never emit a
+            // non-king move here.
+            assert!(
+                tactical.iter().all(|(from, _)| *from == e1),
+                "{fen}: tactical generator emitted a non-king move in double check: {tactical:?}"
+            );
+            assert!(has_legal_move(&mut pos), "{fen}: has_legal_move");
+            assert!(reference_has_legal_move(&mut pos), "{fen}: reference");
+        }
     }
 }

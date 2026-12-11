@@ -3108,3 +3108,32 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   sessions / 0 failures; perft(5) 4,865,609 and perft(6) 119,060,324 exact; all 42 Python harness
   suites pass.
 - **Status:** branch green locally; PR/CI follow in this session.
+
+## 2026-12-10 (6) 00:xx UTC (11 Dec) — `has_legal_move` evasion prefilter + fuzz-corpus defect
+
+- **PR #23 opened** for the (5) tree; first CI run failed on `ubuntu-latest` and `windows-latest` in
+  the Python step only because the generated quick-run table banner names the branch's last `src/`
+  change and the perf commit moved it (`scripts/refresh_run_table.py --write`, `135/135` suite
+  checks after). Not an engine or test defect. The **same sandbox restore that ran between turns
+  reset the local branch pointer to `b4ca652`** and wiped `/home/user/baseline/`, the toolchain and
+  the venv; the commit was intact on `origin`, so the branch was `git reset --hard` onto it and the
+  toolchain was reinstalled (bundle SHA-256 verified) before any further work.
+- **Second increment, measured against the immediately preceding tree** (`e2af65b`), not against
+  `b4ca652`: `has_legal_move` had its own legality context without the evasion rule, so it still
+  made/unmade candidates that both legal generators had been proven to reject; it now shares
+  `keeps_legal` (67,230,060 probes per bench run). `HasLegalCtx` deleted. A double-check mask was
+  added from the same `attackers_to` scan. **+2.65% mean nps, +2.30% median, 8/8 pairs**, value
+  identity in all 16 runs (`benches/nps-ab-2026-12-10-5/`), reproduced at +2.90%/+3.05%/7-of-8
+  (`…-4/`). Compositional claim: +15.49% over `b4ca652`, then +2.65% over that.
+- **Found and fixed a real harness defect, and reported why it matters.** `fuzz_legal_differential.py`
+  emitted unreachable placements (idle side in check / too much material), so python-chess flagged
+  them `IMPOSSIBLE_CHECK` and the harness reported the engine's correct answer as a mismatch. It
+  failed on seeds 1–5 for reasons unrelated to the engine — including on binaries that predate this
+  branch. Generator now skips king collisions and filters with `STATUS_VALID`; new
+  `scripts/test_fuzz_legal_corpus.py` pins the guards and the end-to-end result on 3 seeds and
+  **fails on the old generator** (verified by reverting it and running the suite).
+- **Gates on the new tree:** Rust **410/0**, fmt clean, clippy `--release --all-targets
+  --all-features -D warnings` clean, perft(5) 4,865,609, perft(6) 119,060,324, diftest PASS,
+  perft-random PASS, fuzz-legal 5 seeds PASS (8272–8939 positions each, 0 mismatches), fuzz-uci
+  100/0, fuzz-interleave 0/0, fuzz-fen-extremes 200/0, UCI protocol 12/12, malformed 37/37, extreme
+  args 0 failures, **43/43 Python suites**.

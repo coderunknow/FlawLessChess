@@ -1241,3 +1241,33 @@ Branch `arena/8916e2f0-flawlesschess`, baseline `b4ca652` (`main` tip). Full rec
   (2/6). The move-generation changes are therefore shipped as a *work reduction with a correctness
   proof*, not as a demonstrated speedup. The reported +15.49% (median +15.87%, 8/8) for the final tree comes from
   the 8-pair run; both numbers are reported rather than the flattering one alone.
+
+## 2026-12-10 (6) — the evasion prefilter's second home, and a harness that graded itself
+
+Follow-up to (5) on the same branch. Baseline for this step is the (5) tree `e2af65b` — the
+immediately preceding run, not `b4ca652` — because (5) had already landed.
+
+- **Same rule, one place.** `has_legal_move` answers the existence question with its own lazy
+  enumeration and carried a private `HasLegalCtx` holding only the pin/king/en-passant rule. That
+  meant it re-tested 67,230,060 candidates per bench run that both legal generators had already
+  been proven to reject without touching the position — the evasion knowledge the prefilter encodes
+  was simply absent from the probe. It now shares `keeps_legal`, and `HasLegalCtx` is deleted, so
+  there is exactly one statement of the legality rule in the crate. +2.65% nps (8/8 pairs).
+- **Double check is the other side of the same coin.** With two independent attackers no single
+  capture or block answers both, so only the king can move. The fact is already available from the
+  `attackers_to` scan that computes the single-check ray, so it costs one `count_ones` per position
+  and rejects every non-king candidate in those nodes. Only 0.3M candidates per run — the honest
+  description is a work reduction with a test, not a speedup.
+- **The differential harness had a generator bug, not an engine bug.** `fuzz_legal_differential.py`
+  built random material and asked python-chess to adjudicate it; roughly 1 in 10 such placements has
+  the side *not* to move in check or more material than the pawns allow, which python-chess reports
+  as `IMPOSSIBLE_CHECK` / `TOO_MUCH_MATERIAL`. The harness counted the engine's correct answer as a
+  mismatch, so its verdict moved with the seed: the pre-branch binary failed the same way on the
+  same seeds, which is how the defect was identified as pre-existing rather than caused here. A
+  corpus filter (`STATUS_VALID`, after repairing the collided-king placement) makes the fixture set
+  mean what the test's name claims. `scripts/test_fuzz_legal_corpus.py` pins both the source guards
+  and the end-to-end result, and was verified to FAIL against the old generator.
+- **Measurement discipline note.** The first pass of this A/B (`…-4`) produced one negative pair
+  (−1.89%) in a pair where *both* arms were the slowest of the run (620k / 636k nps against a ~710k
+  median): the machine stalled for both, and within-pair ordering is sequential, so the arm measured
+  second eats the drift. The second pass (`…-5`) had no negative pair. Both are reported.

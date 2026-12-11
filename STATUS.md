@@ -958,3 +958,21 @@ UCI/search/fuzz/perft probes). No merge, tag, or release performed.
   906/0; UCI 12/12; malformed 37/37; fuzz-uci 100/0; perft(5) 4,865,609; perft(6) 119,060,324;
   Python 42/42 suites. Bench anchor preserved exactly.
 - **Status:** branch green locally; PR and hosted CI follow.
+
+## 2026-12-10 (6) — `has_legal_move` shares the evasion prefilter (branch `arena/8916e2f0-flawlesschess`)
+
+- **Baseline for this step:** `e2af65b`, the immediately preceding landed tree (not `b4ca652`).
+- **Landed (value-identical):** `has_legal_move` uses `keeps_legal`/`LegalCtx` (its private
+  `HasLegalCtx` is deleted), so the single-check ray test now covers its 67.2M probes per bench run;
+  plus a double-check mask derived from the same `attackers_to` scan.
+- **Measured:** **+2.65% mean nps, +2.30% median, 8/8 pairs** (`benches/nps-ab-2026-12-10-5/`),
+  reproduced at +2.90%/+3.05% (7/8) in `…-4/`; value identity `a5705924fdd4b5d1` + 28,293,211 nodes
+  in all 32 runs. Compositional: +15.49% over `b4ca652`, then +2.65% over that.
+- **Fixed a pre-existing harness defect:** `fuzz_legal_differential.py` emitted unreachable
+  placements and counted python-chess's own `IMPOSSIBLE_CHECK` rejection as an engine mismatch, so
+  the suite's verdict depended on the seed (the pre-branch binary failed identically). Generator
+  repaired; new `scripts/test_fuzz_legal_corpus.py` pins it and fails on the old generator.
+- **Gates:** Rust 410/0; fmt clean; clippy clean; perft(5) 4,865,609; perft(6) 119,060,324; diftest,
+  perft-random, fuzz-legal (5 seeds), fuzz-uci, fuzz-interleave, fuzz-fen-extremes, UCI probes all
+  PASS; 43/43 Python suites.
+- **Status:** branch green locally; PR #23 carries both increments.
