@@ -385,11 +385,33 @@ fn cmd_search_profile(args: &[String]) {
         );
         let mob_ns = EVAL_MOBILITY_NS.load(Ordering::Relaxed);
         let ka_ns = EVAL_KINGATTACK_NS.load(Ordering::Relaxed);
-        let other_ns = eval_ns.saturating_sub(mob_ns).saturating_sub(ka_ns);
+        let mat_ns = EVAL_MATERIAL_NS.load(Ordering::Relaxed);
+        let pawn_ns = EVAL_PAWN_NS.load(Ordering::Relaxed);
+        let pos_ns = EVAL_POS_NS.load(Ordering::Relaxed);
+        let see_ns = SEE_NS.load(Ordering::Relaxed);
+        let kpk_ns = EVAL_KPK_NS.load(Ordering::Relaxed);
+        let phase_ns = EVAL_PHASE_NS.load(Ordering::Relaxed);
+        let fort_ns = EVAL_FORT_NS.load(Ordering::Relaxed);
+        let other_ns = eval_ns
+            .saturating_sub(mob_ns)
+            .saturating_sub(ka_ns)
+            .saturating_sub(mat_ns)
+            .saturating_sub(pawn_ns)
+            .saturating_sub(pos_ns)
+            .saturating_sub(kpk_ns)
+            .saturating_sub(phase_ns)
+            .saturating_sub(fort_ns);
         flawless::out_line!(
-            "prof: eval_split: mobility={mob_ns} ({:.1}%) king_attack={ka_ns} ({:.1}%) other={other_ns} ({:.1}%) [of eval_ns={eval_ns}]",
+            "prof: eval_split: mobility={mob_ns} ({:.1}%) king_attack={ka_ns} ({:.1}%) material={mat_ns} ({:.1}%) pawn={pawn_ns} ({:.1}%) pos={pos_ns} ({:.1}%) see={see_ns} ({:.1}%) kpk={kpk_ns} ({:.1}%) phase={phase_ns} ({:.1}%) fort={fort_ns} ({:.1}%) other={other_ns} ({:.1}%) [of eval_ns={eval_ns}]",
             pct(mob_ns),
             pct(ka_ns),
+            pct(mat_ns),
+            pct(pawn_ns),
+            pct(pos_ns),
+            pct(see_ns),
+            pct(kpk_ns),
+            pct(phase_ns),
+            pct(fort_ns),
             pct(other_ns),
         );
     }

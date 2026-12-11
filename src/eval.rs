@@ -422,9 +422,21 @@ impl Evaluator for ClassicalEvaluator {
         // this evaluator was frozen with it active (2026-12-05): an in-flight
         // search never changes evaluator semantics mid-search.
         if self.overlay {
+            #[cfg(feature = "profile-search")]
+            let t0_kpk = std::time::Instant::now();
             if let Some(score) = crate::kpk::search_score(pos) {
+                #[cfg(feature = "profile-search")]
+                crate::prof::timers::EVAL_KPK_NS.fetch_add(
+                    t0_kpk.elapsed().as_nanos() as u64,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
                 return score;
             }
+            #[cfg(feature = "profile-search")]
+            crate::prof::timers::EVAL_KPK_NS.fetch_add(
+                t0_kpk.elapsed().as_nanos() as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
         }
         search_total(pos)
     }
@@ -696,6 +708,8 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
     let mut bishops = 0u32;
 
     // material + PST
+    #[cfg(feature = "profile-search")]
+    let t0_mat = std::time::Instant::now();
     for piece in 0..6 {
         let mut bits = pos.pieces[base + piece];
         while bits != 0 {
@@ -728,6 +742,11 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
     // is value-identical to the two-block form. Pawns and the king contribute to space only
     // (mobility counts pieces, not pawns/kings); their attack sets are generated only when the
     // space term is active, so disabling space leaves the mobility path byte-for-byte unchanged.
+    #[cfg(feature = "profile-search")]
+    crate::prof::timers::EVAL_MATERIAL_NS.fetch_add(
+        t0_mat.elapsed().as_nanos() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
     #[cfg(feature = "profile-search")]
     let t0_mob = std::time::Instant::now();
     let own_occ = pos.occ[color];
@@ -832,6 +851,8 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
     );
 
     // pawn structure
+    #[cfg(feature = "profile-search")]
+    let t0_pawn = std::time::Instant::now();
     let pawns = pos.pieces[base + PAWN];
     let enemy_pawns = pos.pieces[them * 6 + PAWN];
     // Pawn-structure analysis (module: docs/ROADMAP_DESIGN_2026-11-30.md §2.1),
@@ -894,8 +915,15 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
     out.pawn_structure = struct_mg;
     add_term(&mut out, T_PASSED, pscore_mg, pscore_eg);
     add_term(&mut out, T_PAWN_STRUCTURE, struct_mg, struct_eg);
+    #[cfg(feature = "profile-search")]
+    crate::prof::timers::EVAL_PAWN_NS.fetch_add(
+        t0_pawn.elapsed().as_nanos() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
 
     // rooks: open/semi-open files, 7th rank
+    #[cfg(feature = "profile-search")]
+    let t0_pos = std::time::Instant::now();
     let mut rfile_mg = 0i32;
     let mut rfile_eg = 0i32;
     let mut rr = pos.pieces[base + ROOK];
@@ -1033,6 +1061,11 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
         out.outpost = outpost_mg;
         add_term(&mut out, T_OUTPOST, outpost_mg, outpost_eg);
     }
+    #[cfg(feature = "profile-search")]
+    crate::prof::timers::EVAL_POS_NS.fetch_add(
+        t0_pos.elapsed().as_nanos() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
 
     // bishop pair
     if bishops >= 2 {
@@ -1382,6 +1415,8 @@ pub fn search_total(pos: &Position) -> i32 {
     if !wt.is_identity() {
         return breakdown_with(pos, wt).total;
     }
+    #[cfg(feature = "profile-search")]
+    let t0_phase = std::time::Instant::now();
     let mut phase = 0i32;
     for color in 0..2 {
         for (piece, &pw) in PHASE_WEIGHT.iter().enumerate() {
@@ -1389,11 +1424,23 @@ pub fn search_total(pos: &Position) -> i32 {
         }
     }
     let phase = phase.min(TOTAL_PHASE);
+    #[cfg(feature = "profile-search")]
+    crate::prof::timers::EVAL_PHASE_NS.fetch_add(
+        t0_phase.elapsed().as_nanos() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let w = eval_color_mode(pos, WHITE, true, false);
     let b = eval_color_mode(pos, BLACK, false, false);
     let tapered = ((w.mg - b.mg) * phase + (w.eg - b.eg) * (TOTAL_PHASE - phase)) / TOTAL_PHASE;
     let relative = if pos.side == WHITE { tapered } else { -tapered };
+    #[cfg(feature = "profile-search")]
+    let t0_for = std::time::Instant::now();
     let (fortressed, _) = fortress_adjust(pos, relative);
+    #[cfg(feature = "profile-search")]
+    crate::prof::timers::EVAL_FORT_NS.fetch_add(
+        t0_for.elapsed().as_nanos() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
     fortressed + TEMPO
 }
 

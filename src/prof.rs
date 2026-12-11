@@ -43,6 +43,15 @@ pub mod timers {
     pub static EVAL_MOBILITY_NS: AtomicU64 = AtomicU64::new(0);
     pub static EVAL_KINGATTACK_NS: AtomicU64 = AtomicU64::new(0);
     pub static EVAL_OTHER_NS: AtomicU64 = AtomicU64::new(0);
+    // Finer split of the eval "other" bucket: material+PST scan, pawn structure, outpost/rook-file
+    // positional terms, and the SEE call inside move-ordering (per capture, every node).
+    pub static EVAL_MATERIAL_NS: AtomicU64 = AtomicU64::new(0);
+    pub static EVAL_PAWN_NS: AtomicU64 = AtomicU64::new(0);
+    pub static EVAL_POS_NS: AtomicU64 = AtomicU64::new(0);
+    pub static SEE_NS: AtomicU64 = AtomicU64::new(0);
+    pub static EVAL_KPK_NS: AtomicU64 = AtomicU64::new(0);
+    pub static EVAL_PHASE_NS: AtomicU64 = AtomicU64::new(0);
+    pub static EVAL_FORT_NS: AtomicU64 = AtomicU64::new(0);
 
     /// Time one closure, adding its duration to `counter` and returning its value.
     #[inline]
