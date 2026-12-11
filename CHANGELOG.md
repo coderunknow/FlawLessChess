@@ -5,6 +5,29 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
 ## [Unreleased] — mate-gate prefilter + space rank table (2026-12-11)
 
 ### Performance
+- **King-attack pricing fused into the mobility pass (value-identical).** `search_total` priced the
+  `king_attack` term by calling `king_attack::danger` once per side, which regenerated every enemy
+  attack set that the other side's mobility pass had just computed. The search path now accumulates
+  each side's attacker units against the enemy king sphere during that same pass
+  (`ColorEval::ka_units`), then applies the identical quadratic response
+  (`king_attack::danger_from_units`) and adds the term with the same `mg += ka`, `eg += ka / 4`
+  expressions the inline path uses. The breakdown and tuner path is unchanged.
+- **Packed space table (value-identical).** The per-rank space table stores the full sum (low 32
+  bits) and the half sum (high 32 bits) in one `u64`, halving the lookups per attack set (16 to 8).
+  All weights are non-negative and compile-time checked, so the fields never borrow from each other.
+- **Slider lookups without bounds checks (value-identical).** `rook_attacks` and `bishop_attacks`
+  mask the square index with `& 63`, the identity for every valid square, so the 64-entry per-square
+  loads carry no bounds checks. The magic-versus-walker exhaustive test still covers the tables.
+- **Measured (sandbox, 2 shared vCPU, pinned `taskset -c 0`):** `bench_eval` (300,000 evaluations
+  per position, three runs) about 13% lower ns per evaluation. Whole-engine `flawless bench`, three
+  interleaved base/new pairs: mean 821,179 to 876,248 nodes/s (+6.7%), new faster in 3 of 3 pairs.
+  Signature `a5705924fdd4b5d1` and 28,293,211 nodes are identical in every run. Not measured on the
+  Windows reference machine.
+- **New test `search_total_matches_breakdown_on_random_walks`** checks that the search-facing score
+  equals the breakdown total along deterministic legal random walks, under the default module set,
+  with every module on, and with every module off (so both the deferred and the inline king-attack
+  paths are exercised). Mutation checks confirmed it fails when the two sides are swapped or the term
+  is dropped.
 - **`quiet_move_gives_check` mate-gate prefilter (value-identical).** `quiet_move_delivers_mate`
   previously made/unmade every legal quiet move to test whether it delivers mate, and that site
   dominated all `make_move` calls (59% of the 211.98M makes per bench run). A virtual-occupancy

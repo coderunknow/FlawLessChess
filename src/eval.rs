@@ -7,6 +7,7 @@
 //! the default and not implemented in v1).
 
 use crate::attack;
+use crate::king_attack;
 use crate::position::Position;
 use crate::types::*;
 use std::sync::LazyLock;
@@ -467,21 +468,38 @@ const _SPACE_WEIGHT_VERTICAL_SYMMETRY: () = {
     }
 };
 
-/// Per-rank lookup tables for the space term. `sum[r][mask]` is the sum of [`SPACE_WEIGHT`] over
-/// the set bits of an 8-bit rank mask; `half[r][mask]` is the sum of the per-square half-weights
-/// (`w / 2`, summed per square, not `sum / 2`). Summing per rank instead of iterating set bits is
-/// value-identical: integer addition is associative, so the reordered sum is exactly the same. The
-/// table replaces a per-square `lsb` loop that dominated the space term on dense slider attack
-/// sets (a queen's ~27 attacked squares were walked one at a time); it costs eight lookups per
-/// attack set regardless of density.
+/// Per-rank lookup tables for the space term. `packed[r][mask]` is the sum of [`SPACE_WEIGHT`] over
+/// the set bits of an 8-bit rank mask, with the sum of the per-square half-weights (`w / 2`, summed
+/// per square, not `sum / 2`) packed alongside it: the full sum in the low 32 bits and the half sum
+/// in the high 32 bits. Summing per rank instead of iterating set bits is value-identical: integer
+/// addition is associative, so the reordered sum is exactly the same. The table replaces a
+/// per-square `lsb` loop that dominated the space term on dense slider attack sets (a queen's
+/// ~27 attacked squares were walked one at a time); it costs eight lookups per attack set regardless
+/// of density.
+///
+/// The two fields are non-negative (every weight is in 0..=4, checked at compile time below), and
+/// the totals over a whole position stay far below 2^31, so adding packed words never carries from
+/// the low field into the high one. The hot path therefore does eight lookups per attack set instead
+/// of sixteen and splits the two totals once at the end. This is exact integer arithmetic, not an
+/// approximation: `space_rank_table_matches_weight_reference` checks both fields for every mask.
 struct SpaceRankTables {
-    sum: [[i32; 256]; 8],
-    half: [[i32; 256]; 8],
+    packed: [[u64; 256]; 8],
 }
 
+/// Compile-time guard for the packed layout: every weight must be non-negative, or the low field
+/// would borrow from the high field.
+const _SPACE_WEIGHT_NON_NEGATIVE: () = {
+    let mut i = 0usize;
+    while i < 64 {
+        if SPACE_WEIGHT[i] < 0 {
+            panic!("SPACE_WEIGHT must be non-negative for the packed space table");
+        }
+        i += 1;
+    }
+};
+
 const fn build_space_rank_tables() -> SpaceRankTables {
-    let mut sum = [[0i32; 256]; 8];
-    let mut half = [[0i32; 256]; 8];
+    let mut packed = [[0u64; 256]; 8];
     let mut r = 0usize;
     while r < 8 {
         let mut m = 0usize;
@@ -497,13 +515,12 @@ const fn build_space_rank_tables() -> SpaceRankTables {
                 }
                 f += 1;
             }
-            sum[r][m] = s;
-            half[r][m] = h;
+            packed[r][m] = (s as u32 as u64) | ((h as u32 as u64) << 32);
             m += 1;
         }
         r += 1;
     }
-    SpaceRankTables { sum, half }
+    SpaceRankTables { packed }
 }
 
 static SPACE_RANK: SpaceRankTables = build_space_rank_tables();
@@ -674,15 +691,33 @@ struct ColorEval {
     rook_file: i32,
     space: i32,
     outpost: i32,
+    /// Attacker units this side's pieces bring against the enemy king's sphere. Filled only in the
+    /// deferred king-attack mode (`search_total`); the king-attack term is then applied by the caller.
+    ka_units: i64,
 }
 
 fn eval_color(pos: &Position, color: usize, is_white: bool) -> ColorEval {
-    eval_color_mode(pos, color, is_white, true)
+    eval_color_mode(pos, color, is_white, true, None)
 }
 
-fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) -> ColorEval {
+/// Evaluates one side. `deferred_ka_sphere` selects how the king-attack term is priced:
+///
+/// * `None`: the term is computed inline with `king_attack::danger` (the breakdown and tuner path).
+/// * `Some(sphere)`: the enemy king's sphere is supplied, and this side's attacker units against it
+///   are accumulated into `ka_units` while its attack sets are computed anyway. The caller then
+///   applies `king_attack::danger_from_units` to the other side's total. This removes a second
+///   generation of every enemy attack set; the sum is exact integer arithmetic over the same sets.
+fn eval_color_mode(
+    pos: &Position,
+    color: usize,
+    is_white: bool,
+    track: bool,
+    deferred_ka_sphere: Option<u64>,
+) -> ColorEval {
     let base = color * 6;
     let them = 1 - color;
+    let defer_ka = deferred_ka_sphere.is_some();
+    let ka_sphere = deferred_ka_sphere.unwrap_or(0);
     // Ablation mask, read once per side so the hot path costs one atomic load and a bit test.
     let ablate = crate::ablation::mask();
     let mut out = ColorEval {
@@ -702,6 +737,7 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
         rook_file: 0,
         space: 0,
         outpost: 0,
+        ka_units: 0,
     };
     let mut king_sq: Square = 0;
     let mut king_found = false;
@@ -754,8 +790,9 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
     let space_on = (ablate & crate::ablation::SPACE) == 0;
     let mut mob_mg = 0i32;
     let mut mob_eg = 0i32;
-    let mut space_mg = 0i32;
-    let mut space_eg = 0i32;
+    // Packed accumulator: low 32 bits = middlegame space sum, high 32 bits = endgame (see
+    // `SpaceRankTables`). Split once after the last attack set is added.
+    let mut space_acc = 0u64;
     let mut add_space = |att: u64| {
         if !space_on {
             return;
@@ -764,29 +801,27 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
         // addition is associative), so the space term is value-identical. The table is indexed by
         // absolute square; `SPACE_WEIGHT`'s vertical symmetry (pinned at compile time above) makes
         // it correct for both colours without the historical `asq ^ 56` mirror.
-        space_mg += SPACE_RANK.sum[0][(att & 0xFF) as usize]
-            + SPACE_RANK.sum[1][((att >> 8) & 0xFF) as usize]
-            + SPACE_RANK.sum[2][((att >> 16) & 0xFF) as usize]
-            + SPACE_RANK.sum[3][((att >> 24) & 0xFF) as usize]
-            + SPACE_RANK.sum[4][((att >> 32) & 0xFF) as usize]
-            + SPACE_RANK.sum[5][((att >> 40) & 0xFF) as usize]
-            + SPACE_RANK.sum[6][((att >> 48) & 0xFF) as usize]
-            + SPACE_RANK.sum[7][((att >> 56) & 0xFF) as usize];
-        space_eg += SPACE_RANK.half[0][(att & 0xFF) as usize]
-            + SPACE_RANK.half[1][((att >> 8) & 0xFF) as usize]
-            + SPACE_RANK.half[2][((att >> 16) & 0xFF) as usize]
-            + SPACE_RANK.half[3][((att >> 24) & 0xFF) as usize]
-            + SPACE_RANK.half[4][((att >> 32) & 0xFF) as usize]
-            + SPACE_RANK.half[5][((att >> 40) & 0xFF) as usize]
-            + SPACE_RANK.half[6][((att >> 48) & 0xFF) as usize]
-            + SPACE_RANK.half[7][((att >> 56) & 0xFF) as usize];
+        let p = &SPACE_RANK.packed;
+        space_acc += p[0][(att & 0xFF) as usize]
+            + p[1][((att >> 8) & 0xFF) as usize]
+            + p[2][((att >> 16) & 0xFF) as usize]
+            + p[3][((att >> 24) & 0xFF) as usize]
+            + p[4][((att >> 32) & 0xFF) as usize]
+            + p[5][((att >> 40) & 0xFF) as usize]
+            + p[6][((att >> 48) & 0xFF) as usize]
+            + p[7][((att >> 56) & 0xFF) as usize];
     };
-    // Pawns: space only.
-    if space_on {
+    // Pawns: space, and (deferred mode) king-attack units. Each pawn's attack set is generated once.
+    let mut ka_units = 0i64;
+    if space_on || defer_ka {
         let mut p = pos.pieces[base + PAWN];
         while p != 0 {
             let sq = lsb(p);
-            add_space(attack::pawn_attacks_lookup(color, sq));
+            let att = attack::pawn_attacks_lookup(color, sq);
+            add_space(att);
+            if defer_ka {
+                ka_units += king_attack::attacker_units(PAWN, att, ka_sphere);
+            }
             p &= p - 1;
         }
     }
@@ -800,6 +835,9 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
         mob_mg += n * 4;
         mob_eg += n * 4;
         add_space(att);
+        if defer_ka {
+            ka_units += king_attack::attacker_units(KNIGHT, att, ka_sphere);
+        }
     }
     // Bishops: mobility (per=3, baseline=3) + space.
     let mut bishops_b = pos.pieces[base + BISHOP];
@@ -811,6 +849,9 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
         mob_mg += n * 3;
         mob_eg += n * 3;
         add_space(att);
+        if defer_ka {
+            ka_units += king_attack::attacker_units(BISHOP, att, ka_sphere);
+        }
     }
     // Rooks: mobility (per=2, baseline=5) + space.
     let mut rooks_b = pos.pieces[base + ROOK];
@@ -822,6 +863,9 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
         mob_mg += n * 2;
         mob_eg += n * 2;
         add_space(att);
+        if defer_ka {
+            ka_units += king_attack::attacker_units(ROOK, att, ka_sphere);
+        }
     }
     // Queens: mobility (per=1, baseline=9) + space.
     let mut queens_b = pos.pieces[base + QUEEN];
@@ -833,6 +877,9 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
         mob_mg += n;
         mob_eg += n;
         add_space(att);
+        if defer_ka {
+            ka_units += king_attack::attacker_units(QUEEN, att, ka_sphere);
+        }
     }
     // King: space only.
     if space_on && king_found {
@@ -840,6 +887,8 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
     }
     out.mobility = mob_mg;
     add_term(&mut out, T_MOBILITY, mob_mg, mob_eg);
+    let space_mg = (space_acc & 0xFFFF_FFFF) as i32;
+    let space_eg = (space_acc >> 32) as i32;
     out.space = space_mg;
     if space_on {
         add_term(&mut out, T_SPACE, space_mg, space_eg);
@@ -1255,7 +1304,8 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
     // the pre-2026-12-06 eval byte-exactly (bench signature cb367fdefc74746e,
     // 27,295,392 nodes at depth 10). Tapered like the other king terms (mg
     // full, eg quarter).
-    if crate::ablation::module_active(crate::ablation::KING_ATTACK) {
+    out.ka_units = ka_units;
+    if !defer_ka && crate::ablation::module_active(crate::ablation::KING_ATTACK) {
         #[cfg(feature = "profile-search")]
         let t0_ka = std::time::Instant::now();
         let ka = crate::king_attack::danger(pos, color);
@@ -1429,8 +1479,30 @@ pub fn search_total(pos: &Position) -> i32 {
         t0_phase.elapsed().as_nanos() as u64,
         std::sync::atomic::Ordering::Relaxed,
     );
-    let w = eval_color_mode(pos, WHITE, true, false);
-    let b = eval_color_mode(pos, BLACK, false, false);
+    // King-attack term (module `king_attack`, on by default). Each side's attackers are priced
+    // against the OTHER side's king sphere while their attack sets are generated for mobility, so
+    // no set is generated twice. The term is then added exactly as `eval_color_mode` adds it inline
+    // (`mg += ka`, `eg += ka / 4`), so the totals are identical to `breakdown_with`.
+    let ka_on = crate::ablation::module_active(crate::ablation::KING_ATTACK);
+    let (white_sphere, black_sphere) = if ka_on {
+        (
+            Some(king_attack::king_sphere(pos, BLACK)),
+            Some(king_attack::king_sphere(pos, WHITE)),
+        )
+    } else {
+        (None, None)
+    };
+    let mut w = eval_color_mode(pos, WHITE, true, false, white_sphere);
+    let mut b = eval_color_mode(pos, BLACK, false, false, black_sphere);
+    if ka_on {
+        // Danger to WHITE's king comes from BLACK's attackers, and the reverse.
+        let ka_white = king_attack::danger_from_units(b.ka_units);
+        let ka_black = king_attack::danger_from_units(w.ka_units);
+        w.mg += ka_white;
+        w.eg += ka_white / 4;
+        b.mg += ka_black;
+        b.eg += ka_black / 4;
+    }
     let tapered = ((w.mg - b.mg) * phase + (w.eg - b.eg) * (TOTAL_PHASE - phase)) / TOTAL_PHASE;
     let relative = if pos.side == WHITE { tapered } else { -tapered };
     #[cfg(feature = "profile-search")]
@@ -2267,15 +2339,16 @@ mod tests {
         );
     }
 
-    /// The space rank table must equal the per-square `SPACE_WEIGHT` sum it replaces, for every
-    /// rank mask and both the full and half (per-square `w / 2`) accumulations. This guards the
-    /// rank-table rewrite of the space term: the table is served to both colours and indexed by
-    /// absolute square, so it is only correct because `SPACE_WEIGHT` is vertically symmetric (the
-    /// compile-time invariant above). If that invariant ever breaks, this test fails too.
+    /// The packed space rank table must equal the per-square `SPACE_WEIGHT` sum it replaces, for
+    /// every rank mask, in both fields: the full sum (low 32 bits) and the half (per-square `w / 2`)
+    /// accumulation (high 32 bits). This guards the rank-table rewrite of the space term: the table
+    /// is served to both colours and indexed by absolute square, so it is only correct because
+    /// `SPACE_WEIGHT` is vertically symmetric (the compile-time invariant above). If that invariant
+    /// ever breaks, this test fails too.
     #[test]
     fn space_rank_table_matches_weight_reference() {
-        for r in 0..8usize {
-            for m in 0..256usize {
+        for (r, rank_table) in SPACE_RANK.packed.iter().enumerate() {
+            for (m, &packed) in rank_table.iter().enumerate() {
                 let mut s = 0i32;
                 let mut h = 0i32;
                 for f in 0..8usize {
@@ -2285,10 +2358,10 @@ mod tests {
                         h += SPACE_WEIGHT[sq] / 2;
                     }
                 }
-                assert_eq!(SPACE_RANK.sum[r][m], s, "space sum rank={r} mask={m:#010x}");
                 assert_eq!(
-                    SPACE_RANK.half[r][m], h,
-                    "space half rank={r} mask={m:#010x}"
+                    packed,
+                    (s as u64) | ((h as u64) << 32),
+                    "space packed rank={r} mask={m:#010x}"
                 );
             }
         }
@@ -2301,5 +2374,56 @@ mod tests {
                 "SPACE_WEIGHT vertical symmetry broken at square {sq}"
             );
         }
+    }
+
+    /// The search-facing score (`search_total`, which defers the king-attack term and reuses the
+    /// enemy attack sets) must equal the breakdown total (which prices the term inline) on every
+    /// position. Checked on deterministic legal random walks from positions that stress the king
+    /// sphere: open files, batteries, queens near the king, pawn storms and endgames.
+    #[test]
+    fn search_total_matches_breakdown_on_random_walks() {
+        const STARTS: [&str; 8] = [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+            "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
+            "2kr3r/ppp2ppp/2n5/2bqp3/2B5/2N2Q2/PPP2PPP/R3R1K1 b - - 0 12",
+            "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
+            "4k3/8/8/3q4/8/2n5/3B4/4K2R w K - 0 1",
+            "3rk3/ppp2ppp/8/8/8/8/PPP2PPP/3RK3 b - - 0 1",
+        ];
+        let mut state: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        // Three module sets: the default mask, every module on (the king-attack term is then
+        // deferred and every extra term is live), and every module off (no king-attack term).
+        let module_sets: [Option<u32>; 3] = [None, Some(u32::MAX), Some(0)];
+        let mut checked = 0usize;
+        for modules in module_sets {
+            let _guard = modules.map(crate::ablation::ModuleTestGuard::enable);
+            for fen in STARTS {
+                let mut pos = Position::from_fen(fen).expect("fixture FEN");
+                for _ply in 0..40 {
+                    assert_eq!(
+                        search_total(&pos),
+                        breakdown(&pos).total,
+                        "search/breakdown divergence at {} (modules {modules:?})",
+                        pos.to_fen()
+                    );
+                    checked += 1;
+                    let moves = crate::movegen::generate_legal(&mut pos);
+                    if moves.len == 0 {
+                        break;
+                    }
+                    let m = moves.moves[(next() % moves.len as u64) as usize];
+                    pos.make_move(m);
+                }
+            }
+        }
+        assert!(checked > 600, "walk too short to be meaningful: {checked}");
     }
 }

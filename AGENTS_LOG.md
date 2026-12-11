@@ -3204,3 +3204,46 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   2321/0, 40-position search-score differential 0 mismatches.
 - **Commits**: `e20fc46` (king-zone), `64bb2b2` (banner), `3656830` (SEE + clippy), `63b51f5`
   (profile timers), `0442733` (banner). PR #24 merge-ready: all CI green, CodeRabbit clean.
+
+## 2026-12-11 (UTC 11:45-12:35) — audit + eval speed pass on `arena/e06f44c2-flawlesschess`
+
+- **Baseline frozen before any change** (base `ba93d66`, binary `/home/user/baseline/flawless-base`,
+  SHA-256 `5e67c981…`): fmt and clippy `--all-targets -D warnings` clean; `cargo test --release
+  --locked --no-fail-fast` 412/0; `flawless bench` (depth 10, 12 positions, 1 thread, 16 MB)
+  signature `a5705924fdd4b5d1`, 28,293,211 nodes, about 34 s on the pinned CPU.
+- **Toolchain rebuilt** (sandbox had no `/home/user/.toolchain`): Rust 1.100.1 from npm
+  `@ihason/rust-portable-linux-x64@1.100.1`, installed to `/home/user/.toolchain/sysroot-1.100.1`
+  (env file `/home/user/.toolchain/env`). Python venv `/home/user/.venv` recreated (`chess==1.11.2`,
+  `pyyaml`). The clone was shallow; `git fetch --unshallow origin` was needed for
+  `scripts/test_run_table.py`, as CI's `fetch-depth: 0` requires.
+- **Audit (phases in `FINAL_AUDIT_PROGRESS.md`):** the ledger's "OPEN" lines for F-20 (TT allocation
+  abort) and F-22 (spawn-failure bestmove hold) are superseded by the later FIXED entries. The fixes
+  are in the code (`zeroed_entries` returns `Result`; `pending_answer` holds the bestmove), and the
+  regression tests `hash_allocation_refusal_does_not_abort_the_engine` and
+  `refused_thread_holds_bestmove_for_go_infinite_until_stop` pass. No new engine defect was
+  reproduced in this pass. Still OPEN and owner-only (not changed): F-41 / LMR quiet-mate
+  options, and the `go ponder movetime` semantics.
+- **Where the time goes (measured, not guessed):** `FLAWLESS_ABLATE` attribution and an eval-stubbed
+  diagnostic build (scratch copy, not committed): evaluation is about 35-40% of search time (eval
+  stubbed to 0: 0.79 M to 1.32 M nodes/s, tree shape changes, so this is an estimate). Inside eval,
+  the space term costs about 120 ns per call and king attack about 75 ns (noisy, ablation runs).
+  `popcnt` made no difference (`count_ones` is not the bottleneck).
+- **Changes (all value-identical; signature `a5705924fdd4b5d1`, 28,293,211 nodes in every run):**
+  1. King-attack term fused into the mobility pass for the search path (`ColorEval::ka_units`,
+     `king_attack::{king_sphere, danger_from_units, attacker_units}`). Enemy attack sets are no
+     longer generated a second time. The breakdown/tuner path is unchanged.
+  2. Packed space rank table (sum in low 32 bits, half sum in high 32 bits): 8 lookups per attack
+     set instead of 16. Non-negativity of the weights is pinned at compile time.
+  3. `rook_attacks` / `bishop_attacks` mask the square index with `& 63` (bounds-check removal).
+  4. New test `search_total_matches_breakdown_on_random_walks`: legal random walks under the default
+     module set, all modules on, and all modules off. Mutation check: swapping the two king-attack
+     assignments, or dropping the term, makes the test fail.
+- **Measured:** `bench_eval` (300,000 evals per position, pinned, 3 runs): about 13% lower ns per eval
+  (for example 385/400/169/410 ns to 340/345/143/350 ns). Whole-engine `flawless bench`, 3
+  interleaved base/new pairs (`/tmp/ab.py`, raw in the session only): mean 821,179 to 876,248 nodes/s
+  (+6.7%), new faster in 3 of 3 pairs. Sandbox numbers on 2 shared vCPUs, not the Windows reference
+  machine.
+- **Verified on the final head:** fmt clean; clippy clean with default and `--all-features`
+  (`-D warnings`); `cargo test --release --locked --no-fail-fast` 413/0; the 42 CI Python suites
+  all PASS (`/home/user/.venv/bin/python`, `PYTHONUTF8=1`); `perft 5` = 4,865,609, `perft 4` =
+  197,281; release binary SHA-256 `1c336e77…` (the benchmarked binary).
