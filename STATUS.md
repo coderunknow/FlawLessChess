@@ -2,9 +2,9 @@
 
 **Project state: `ACTIVE / INCOMPLETE`** (V1 NOT complete; absolute rating is UNKNOWN / NOT MEASURED and the strict 2,000 Elo gate is NOT MET. SCREEN-3 run 43820645420 ended with resolver + 60/60 shard jobs successful, but its aggregate-and-commit-evidence job was skipped. CTRL-2-R run 43820392119 ended with resolver + 120/120 shard jobs successful, but its aggregate-and-commit-evidence job was also skipped. These shard artifacts are not canonical committed gate evidence. The RATING-100 amendment is implemented as a candidate design but its prospective power report remains BLOCKED; no confirmatory batch or gate plan has been dispatched. The SEE ordering candidate and new tooling await CI and fresh review.)
 
-**Current branch:** `arena/3f17ca39-flawlesschess` (based on `main` = `f2e2fe0` = PR #20 merge,
-verified 2026-12-10). The `arena/bd4f1316-flawlesschess` and `arena/a3e3704b-flawlesschess`
-lines below are historical checkpoints, preserved.
+**Current branch:** `arena/eeb142c3-flawlesschess` (based on `main` = `dc3fee4` = PR #23 merge).
+The `arena/3f17ca39-flawlesschess`, `arena/bd4f1316-flawlesschess` and
+`arena/a3e3704b-flawlesschess` lines below are historical checkpoints, preserved.
 **Starting commit (verified 2026-11-14):** `98b1a00203183d9c7ccb175f7d6eb8f5ef5eb429` (only an Apache-2.0 `LICENSE` present).
 **Engine identity (UCI):** `Flawless`
 **License:** Apache-2.0 (preserved)
@@ -34,6 +34,24 @@ lines below are historical checkpoints, preserved.
 > branch-history fetch). Perft gates: perft(5) 4,865,609, perft(6) 119,060,324, Kiwipete
 > perft(4) 4,085,603. eval (12.8% instrumented) and make/unmake (24.4%) are the known
 > remaining headroom, documented for future gated work.
+>
+> **Current session (2026-12-11, branch `arena/eeb142c3-flawlesschess`, based on `main` = `dc3fee4`
+> = PR #23 merge).** Continued hot-path optimisation on top of `dc3fee4`. Frozen verified baseline
+> `dc3fee40`: bench signature `a5705924fdd4b5d1`, nodes 28,293,211, ~723k nps (`taskset -c 0`,
+> depth 10, 12 positions, 1 thread, 16 MB TT); baseline binary preserved for A/B
+> (`/home/user/baseline/flawless-dc3fee40`). Landed, **value-identical** (signature + node count
+> unchanged in all 16 A/B runs): the **`quiet_move_gives_check` mate-gate prefilter** (a
+> virtual-occupancy attack scan rejects quiet moves that give no check before `quiet_move_delivers_mate`
+> makes/unmakes; `make_move` calls 211.98M → 90.58M, −57%; make+unmake 20.4% → 12.7%) and the
+> **space rank table** (per-rank 256-entry lookup replacing the per-square `lsb` space loop; eval
+> 21.1% → 17.9%). Interleaved taskset-pinned A/B vs the frozen baseline: **+13.99% mean nps,
+> +13.22% median, 8/8 pairwise wins** (`benches/nps-ab-2026-12-11-spacetable/`). Suite **412/0**
+> (2 new tests: `quiet_move_gives_check_matches_make_unmake_reference`,
+> `space_rank_table_matches_weight_reference`); fmt + clippy (`--all-targets`, `--all-features`)
+> clean. Differential batteries: diftest 2321/0, perft(5) 4,865,609, perft(6) 119,060,324 exact,
+> 40-position search-score differential vs baseline 0 mismatches. Re-profile after both changes:
+> eval 17.9% (top cost; mobility ~29% / king_attack ~23% / other ~48% of eval, all O(pieces)
+> bitboard scans near their floor), make+unmake 12.7%, `has_legal_move` 4.9%.
 >
 > **CI/run-table integrity addendum (2026-12-10, commits `b9ccd00`/`027151e`/`13cd566`).**
 > The ubuntu `test_run_table.py` failure was root-caused to **clone depth**, not git version:

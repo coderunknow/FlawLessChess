@@ -3157,3 +3157,21 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   corpus the harness ACTUALLY emits. Re-verified that the suite fails on the unfixed generator.
 - After the fixes: Rust 410/0, fmt/clippy clean, bench anchor `a5705924fdd4b5d1` / 28,293,211,
   perft(5)/(6) exact, 43/43 Python suites, fuzz-legal 5 seeds PASS with `oracle_invalid=0`.
+
+## 2026-12-11 — session: mate-gate prefilter + space rank table
+
+- Root-caused the dominant `make_move` cost to `quiet_move_delivers_mate` (59% of 211.98M makes) via
+  the `profile-search` make-by-site timers. Implemented `Searcher::quiet_move_gives_check` (virtual-
+  occupancy attack scan) as a mate-gate prefilter; fixed an E0425 (missing `Self::` qualifier on the
+  associated-function call) and two malformed test FENs during authoring.
+- Implemented the space rank table (`SPACE_RANK`) in eval.rs; pinned `SPACE_WEIGHT` vertical symmetry
+  at compile time and added `space_rank_table_matches_weight_reference`.
+- Added eval sub-term profile timers (mobility / king_attack split) gated behind `profile-search`;
+  production build unaffected (value-identical).
+- Verified: 412/0 Rust tests (2 new), fmt + clippy (`--all-targets --all-features -D warnings`)
+  clean, bench signature `a5705924fdd4b5d1` / 28,293,211 unchanged, perft(5) 4,865,609 / perft(6)
+  119,060,324 exact, diftest 2321/0, 40-position search-score differential vs baseline 0 mismatches.
+- A/B (8-pair interleaved, `taskset -c 0`, depth 10, 12 positions, 1 thread, 16 MB TT) vs the frozen
+  `dc3fee40` baseline: **+13.99% mean nps, +13.22% median, 8/8 pairwise wins** (min +9.03%, max
+  +21.44%), value identity in all 16 runs. Raw data: `benches/nps-ab-2026-12-11-spacetable/`.
+- Commits: `fb309ea` (the two optimizations + tests), `24e35b2` (eval sub-term profile timers).

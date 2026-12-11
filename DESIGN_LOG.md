@@ -1298,3 +1298,41 @@ CodeRabbit review of PR #23, three findings, all real.
   same generation path, printing the FENs it would send, then exiting) and the suite validates the
   emitted corpus line by line, including one `--dump-corpus` run per check. Both the static guards
   and the emitted corpus are checked, so neither a source edit nor a behaviour change can slip past.
+
+## 2026-12-11 — mate-gate prefilter + space rank table (value-identical hot-path work)
+
+**Goal.** After the 2026-12-10 per-node restructure, `make_move`/`unmake_move` (20.4%) and eval
+(21.1%) were the top costs. Two value-identical rewrites attack the dominant make site and the
+dominant eval sub-term.
+
+**`quiet_move_gives_check` mate-gate prefilter (search.rs).** `quiet_move_delivers_mate` made and
+unmade every legal quiet move to test whether the move delivers mate, and that one site was 59% of
+all `make_move` calls (125.2M of 211.98M per bench run). The prefilter relocates the moved piece in
+a *virtual* occupancy (`occ = (occ_all & !from) | to`) and runs the same attack scan
+`Position::is_attacked` uses (pawn/knight/king/bishop/rook-queen tables). A quiet move that gives no
+check cannot deliver mate, so it is rejected before the make/unmake. The scan handles king-move
+*discovered* checks correctly: the king is not special-cased out of the slider ray scan, so a slider
+whose ray to the king passed through the vacated `from` square now sees the king. Value identity is
+exact (same bestmove + score at fixed depth); the pin test
+`quiet_move_gives_check_matches_make_unmake_reference` covers king-discovered rook and bishop checks,
+startpos, rook+king, en-passant and knight-check positions. Result: make calls 211.98M → 90.58M
+(−57%); the `quiet_move_delivers_mate` site 125.2M → 3.8M; make+unmake 20.4% → 12.7%.
+
+**Space rank table (eval.rs).** The fused mobility/space block walked each attacked square through an
+`lsb` loop to accumulate `SPACE_WEIGHT`, which dominated the block on dense slider attack sets (a
+queen's ~27 attacked squares walked one at a time, twice — once for mg, once for eg half). A
+per-rank 256-entry lookup table (`sum[r][mask]` and `half[r][mask]`, the latter the sum of per-square
+`w/2`) replaces the loop; integer addition is associative, so the reordered sum is exactly the same.
+The table is served to both colours by absolute square, which is correct only because `SPACE_WEIGHT`
+is vertically symmetric — that invariant is pinned at compile time (`_SPACE_WEIGHT_VERTICAL_SYMMETRY`)
+and re-checked by `space_rank_table_matches_weight_reference` at runtime. Eval 21.1% → 17.9%.
+
+**Rejected / not taken.** (1) Skipping `& !own_occ` in the mobility popcount for sliders — rejected:
+the magic-bitboard attack set *includes* the first blocker (own or enemy), so the mask is load-bearing
+and removing it would change mobility. (2) Geometric pre-filters in `king_attack::danger` for distant
+knights/pawns — rejected: the expensive part is slider magic-bitboard generation, which cannot be
+geometrically pre-filtered (blockers matter), so the pre-filter would save only the cheap
+table-lookup attacks. (3) Further move-ordering additions — the ordering already carries TT, SEE-
+banded captures, capture/continuation/butterfly history, killers, counters and progress; no clean
+value-identical addition was identified. The eval's remaining terms are O(pieces) bitboard scans at
+their floor.
