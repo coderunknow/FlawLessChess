@@ -2,6 +2,52 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — mate-gate prefilter + space rank table (2026-12-11)
+
+### Performance
+- **`quiet_move_gives_check` mate-gate prefilter (value-identical).** `quiet_move_delivers_mate`
+  previously made/unmade every legal quiet move to test whether it delivers mate, and that site
+  dominated all `make_move` calls (59% of the 211.98M makes per bench run). A virtual-occupancy
+  attack scan (the same pawn/knight/king/bishop/rook-queen tables `Position::is_attacked` uses,
+  including king-move discovered checks via the slider ray scan) now rejects quiet moves that give
+  no check before the make/unmake. `make_move` calls **211.98M → 90.58M (−57%)**; the
+  `quiet_move_delivers_mate` site collapsed 125.2M → 3.8M; make+unmake fell 20.4% → 12.7% of run
+  time. Value identity: bench signature `a5705924fdd4b5d1`, 28,293,211 nodes unchanged; 40-position
+  search-score differential vs the frozen baseline 0 mismatches.
+- **Space rank table (value-identical).** The fused mobility/space block walked each attacked square
+  through an `lsb` loop to sum `SPACE_WEIGHT`, dominating the block on dense slider attack sets (a
+  queen's ~27 squares walked one at a time). A per-rank 256-entry lookup table (full sum + per-square
+  half) replaces the loop; integer addition is associative so the sum is exact. `SPACE_WEIGHT`'s
+  vertical symmetry is pinned at compile time (the table is served to both colours by absolute
+  square). Eval cost 21.1% → 17.9% of run time.
+- **`KING_ZONE_MASKS` precomputed king-zone table (value-identical).** The `king_safety` term built
+  its 3×3 attack-zone mask with a 9-iteration nested loop on every eval leaf (2× per leaf). The mask
+  depends only on the king's square, so all 64 are precomputed at compile time (same const-fn style
+  as the sphere/space tables) and the loop is a single `[u64;64]` table load. The mask is the same
+  set of squares, so the term is value-identical.
+- **SEE empty-slider skip (value-identical).** `see_least_attacker` now skips the bishop/rook
+  magic-attack lookup when the side has no diagonal/orthogonal sliders: ANDing an attack set with an
+  empty piece set is zero, so omitting the lookup is value-identical. Helps endgame positions with no
+  sliders; neutral on the middlegame benchmark (isolated A/B vs the pre-SEE commit mean +1.0%,
+  median +0.1%, within noise).
+- **Pre-existing `clippy::needless_range_loop` fix (value-identical).** Move ordering now iterates
+  `moves.moves` with `enumerate().take(len)` instead of indexing by `i`; same order, same keys.
+  `cargo clippy --all-targets` is clean.
+- **Measured (interleaved `taskset`-pinned A/B, 8 pairs, identical config):** candidate tree vs the
+  frozen baseline `dc3fee40` (`/home/user/baseline/flawless-dc3fee40`) = **+13.99% mean nps,
+  +13.22% median, 8/8 pairwise wins** (min +9.03%, max +21.44%), value identity in all 16 runs
+  (`benches/nps-ab-2026-12-11-spacetable/`); cumulative **+13.95% mean, +14.04% median, 8/8 wins**
+  after the king-zone table (`benches/nps-ab-2026-12-11-kingzone/`).
+
+### Tests
+- `search::progress_tests::quiet_move_gives_check_matches_make_unmake_reference` — for every quiet
+  move across six FENs (including king-discovered rook and bishop checks, startpos, rook+king,
+  en-passant, knight-check), `Searcher::quiet_move_gives_check` equals the `make_move` + `in_check`
+  + `unmake` reference.
+- `eval::tests::space_rank_table_matches_weight_reference` — the per-rank `SPACE_RANK` sum/half
+  tables equal the per-square `SPACE_WEIGHT` reference for all 8×256 rank masks, and the vertical-
+  symmetry invariant holds at runtime.
+
 ## [Unreleased] — evasion prefilter reaches `has_legal_move`; fuzz-corpus repair (2026-12-10)
 
 ### Performance

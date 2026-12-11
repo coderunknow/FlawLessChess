@@ -471,7 +471,14 @@ impl<'a> Searcher<'a> {
         // capture history refines the order (see CAP_ORDER_CLAMP): it can never move a capture
         // across the winning/losing boundary or out of its band.
         if is_capture(pos, m) {
+            #[cfg(feature = "profile-search")]
+            let t0_see = std::time::Instant::now();
             let see = static_exchange_eval(pos, m);
+            #[cfg(feature = "profile-search")]
+            crate::prof::timers::SEE_NS.fetch_add(
+                t0_see.elapsed().as_nanos() as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
             let see_term = see.clamp(-SEE_ORDER_CLAMP_CP, SEE_ORDER_CLAMP_CP) * SEE_ORDER_UNIT;
             let mut hist_term = 0;
             if (self.ablate & crate::ablation::CAPTURE_HISTORY) == 0 {
@@ -579,9 +586,9 @@ impl<'a> Searcher<'a> {
         // precomputed keys produce byte-identical order: same primary score, same tie rule.
         let mirror = pos.side != WHITE;
         let mut keys = [0u32; crate::types::MOVE_LIST_CAPACITY];
-        for i in 0..moves.len {
-            moves.scores[i] = self.move_order_score(pos, moves.moves[i], tt_move, ply, prev_move);
-            let (f, t) = (moves.moves[i].from, moves.moves[i].to);
+        for (i, mv) in moves.moves.iter().copied().enumerate().take(moves.len) {
+            moves.scores[i] = self.move_order_score(pos, mv, tt_move, ply, prev_move);
+            let (f, t) = (mv.from, mv.to);
             let f = if mirror { f ^ 56 } else { f } as u32;
             let t = if mirror { t ^ 56 } else { t } as u32;
             keys[i] = (f << 6) | t;
@@ -898,6 +905,8 @@ impl<'a> Searcher<'a> {
                 break;
             }
             let undo = pos.make_move(rm);
+            #[cfg(feature = "profile-search")]
+            crate::prof::timers::bump(&crate::prof::timers::MAKE_OTHER);
             self.ext_path[1] = 0;
             let mut score = -self.search(pos, depth - 1, -INF_SCORE, INF_SCORE, 1, Some(rm));
             pos.unmake_move(rm, &undo);
@@ -1279,6 +1288,8 @@ impl<'a> Searcher<'a> {
                 None
             };
             let undo = pos.make_move(m);
+            #[cfg(feature = "profile-search")]
+            crate::prof::timers::bump(&crate::prof::timers::MAKE_SEARCH);
 
             // Late move reductions (quiet moves, not in check, late in the list). Do not reduce a
             // quiet move that gives check: it is a forcing move, and a reduced child can stop
@@ -1495,16 +1506,111 @@ impl<'a> Searcher<'a> {
     ///   * after it, the enemy king is attacked by our side;
     ///   * the enemy king, already attacked, has no escape square that is safe after the move;
     ///   * and that verdict was reached **exactly**, by making the move and asking the real
-    ///     legality machinery rather than by geometry. One make/unmake per quiet move is spent
-    ///     only inside this check, and only when the two cheap preconditions already hold.
+    ///     legality machinery rather than by geometry.
+    ///
+    /// The make/unmake is gated by [`quiet_move_gives_check`]: a quiet move can only mate if it
+    /// gives check, and most quiet moves give none. The virtual test rejects them without touching
+    /// the position, so the make/unmake (the largest single make consumer in the search — 125M of
+    /// 212M make calls per bench run) is spent only on the rare quiet moves that actually check.
     fn quiet_move_delivers_mate(pos: &mut Position, m: Move) -> bool {
         if is_capture(pos, m) || m.promo != PROMO_NONE {
             return false;
         }
+        // A quiet move that gives no check cannot be mate: skip the make/unmake entirely.
+        if !Self::quiet_move_gives_check(pos, m) {
+            return false;
+        }
         let undo = pos.make_move(m);
+        #[cfg(feature = "profile-search")]
+        crate::prof::timers::bump(&crate::prof::timers::MAKE_OTHER);
         let mate = crate::movegen::in_check(pos) && !crate::movegen::has_legal_move(pos);
         pos.unmake_move(m, &undo);
         mate
+    }
+
+    /// Make-free "would this quiet move give check to the opponent?" test (see
+    /// [`quiet_move_delivers_mate`]).
+    ///
+    /// It relocates the moving piece in a *virtual* occupancy and runs the same attack scan
+    /// `Position::is_attacked` uses, without mutating the position, its hash or its history. The
+    /// verdict is exact: the post-move attack set on the opponent king is computed from the same
+    /// attack tables and the same occupancy `make_move` would leave, so it agrees with
+    /// `in_check` after `make_move` for every quiet move. A king move is handled too — it cannot
+    /// attack the enemy king at range (a legal king move is never adjacent to it), but it CAN
+    /// vacate a square on a slider's line to the enemy king, and the rook/queen scan below
+    /// detects that discovered check (so king moves are not special-cased out).
+    fn quiet_move_gives_check(pos: &Position, m: Move) -> bool {
+        let us = pos.side;
+        let them = 1 - us;
+        let Some((_c, moved)) = pos.piece_on(m.from) else {
+            return false;
+        };
+        let ksq = pos.king_sq(them);
+        if ksq as usize >= 64 {
+            return false; // no opponent king: nothing to check
+        }
+        // Virtual post-move occupancy: `from` vacated, `to` occupied. The move is quiet (the
+        // caller already rejected captures/ep/promos), so `to` was empty and this is exactly the
+        // occupancy `make_move` would produce.
+        let from_b = 1u64 << m.from;
+        let to_b = 1u64 << m.to;
+        let occ = (pos.occ_all & !from_b) | to_b;
+        let base = us * 6;
+        // The moving piece leaves `from` and stands on `to`; every other piece type is unchanged.
+        let moved_bb = (pos.pieces[base + moved] & !from_b) | to_b;
+        let pawns = if moved == PAWN {
+            moved_bb
+        } else {
+            pos.pieces[base + PAWN]
+        };
+        let knights = if moved == KNIGHT {
+            moved_bb
+        } else {
+            pos.pieces[base + KNIGHT]
+        };
+        let bishops = if moved == BISHOP {
+            moved_bb
+        } else {
+            pos.pieces[base + BISHOP]
+        };
+        let rooks = if moved == ROOK {
+            moved_bb
+        } else {
+            pos.pieces[base + ROOK]
+        };
+        let queens = if moved == QUEEN {
+            moved_bb
+        } else {
+            pos.pieces[base + QUEEN]
+        };
+        let kings = if moved == KING {
+            moved_bb
+        } else {
+            pos.pieces[base + KING]
+        };
+        // Same scan as `Position::is_attacked`, on the relocated bitboards. The moved piece
+        // contributes from `to`; a slider whose ray to `ksq` passed through the vacated `from`
+        // now sees `ksq` because `occ` has `from` cleared.
+        let pawn_attackers = if us == WHITE {
+            attack::PAWN_ATTACKS_BLACK[ksq as usize]
+        } else {
+            attack::PAWN_ATTACKS_WHITE[ksq as usize]
+        };
+        if pawn_attackers & pawns != 0 {
+            return true;
+        }
+        if attack::KNIGHT_ATTACKS[ksq as usize] & knights != 0 {
+            return true;
+        }
+        if attack::KING_ATTACKS[ksq as usize] & kings != 0 {
+            return true;
+        }
+        let diag = attack::bishop_attacks(ksq, occ);
+        if (bishops | queens) & diag != 0 {
+            return true;
+        }
+        let orth = attack::rook_attacks(ksq, occ);
+        (rooks | queens) & orth != 0
     }
 
     /// Test-only convenience wrapper (the search itself calls `quiesce_with_moves`).
@@ -1711,6 +1817,8 @@ impl<'a> Searcher<'a> {
                     continue;
                 }
                 let undo = pos.make_move(m);
+                #[cfg(feature = "profile-search")]
+                crate::prof::timers::bump(&crate::prof::timers::MAKE_QUIESCE);
                 let score =
                     -self.quiesce_with_moves(pos, -beta, -alpha, ply + 1, None, flights_left);
                 pos.unmake_move(m, &undo);
@@ -1892,6 +2000,8 @@ impl<'a> Searcher<'a> {
                 && m.promo == PROMO_NONE
                 && quiet_move_attacks_queen(pos, us, m, &enemy_queen_squares[..n_enemy_queens]);
             let undo = pos.make_move(m);
+            #[cfg(feature = "profile-search")]
+            crate::prof::timers::bump(&crate::prof::timers::MAKE_QUIESCE);
             let child_flights = if (queen_evasion & (1u64 << m.from)) != 0 || is_quiet_threat {
                 flights_left.saturating_sub(1)
             } else {
@@ -2086,16 +2196,28 @@ fn see_least_attacker(
     side: usize,
     target: Square,
 ) -> Option<(usize, Square)> {
-    let reverse_pawns = attack::pawn_attacks_lookup(1 - side, target) & pieces[side * 6 + PAWN];
+    let sbase = side * 6;
+    let reverse_pawns = attack::pawn_attacks_lookup(1 - side, target) & pieces[sbase + PAWN];
+    // Skip a slider magic-lookup when the side has no bishop/queen or rook/queen: ANDing an
+    // attack set with an empty piece set is zero, so omitting the lookup is value-identical and
+    // avoids the magic index computation on empty sliders (common in endgames).
+    let diag_sliders = pieces[sbase + BISHOP] | pieces[sbase + QUEEN];
+    let orth_sliders = pieces[sbase + ROOK] | pieces[sbase + QUEEN];
     let attackers = reverse_pawns
-        | (attack::KNIGHT_ATTACKS[target as usize] & pieces[side * 6 + KNIGHT])
-        | (attack::bishop_attacks(target, occupied)
-            & (pieces[side * 6 + BISHOP] | pieces[side * 6 + QUEEN]))
-        | (attack::rook_attacks(target, occupied)
-            & (pieces[side * 6 + ROOK] | pieces[side * 6 + QUEEN]))
-        | (attack::KING_ATTACKS[target as usize] & pieces[side * 6 + KING]);
+        | (attack::KNIGHT_ATTACKS[target as usize] & pieces[sbase + KNIGHT])
+        | (if diag_sliders != 0 {
+            attack::bishop_attacks(target, occupied) & diag_sliders
+        } else {
+            0
+        })
+        | (if orth_sliders != 0 {
+            attack::rook_attacks(target, occupied) & orth_sliders
+        } else {
+            0
+        })
+        | (attack::KING_ATTACKS[target as usize] & pieces[sbase + KING]);
     for piece in [PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING] {
-        let candidates = attackers & pieces[side * 6 + piece];
+        let candidates = attackers & pieces[sbase + piece];
         if candidates != 0 {
             return Some((piece, candidates.trailing_zeros() as Square));
         }
@@ -3399,6 +3521,51 @@ mod progress_tests {
             MATE_SCORE - 1,
             "the mirrored node must score the mate too, got {v}"
         );
+    }
+
+    /// `quiet_move_gives_check` must agree exactly with the make/unmake + `in_check` reference for
+    /// every quiet move, otherwise the mate gate would drop (false negative) or add (false
+    /// positive) moves and change the search. The set includes the load-bearing edge case: a KING
+    /// move that vacates a square on a slider's line to the enemy king (a discovered check the
+    /// virtual occupancy must still detect, since the king is not special-cased out), plus ordinary
+    /// slider/knight/pawn checks and many non-checking quiet moves.
+    #[test]
+    fn quiet_move_gives_check_matches_make_unmake_reference() {
+        let fens = [
+            // King discovers a rook check on the enemy king by leaving the a-file.
+            "k7/8/8/K7/8/8/8/R7 w - - 0 1",
+            // King discovers a bishop check: Kd4 blocks Ba1's diagonal to Kh8; leaving the
+            // diagonal (e.g. d4e4) uncovers the check.
+            "7k/8/8/4K3/8/8/8/B7 w - - 0 1",
+            // Ordinary checks and many quiet non-checking moves (startpos-like).
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            // A position with a rook/king that can give checks and quiet moves.
+            "4k3/8/8/8/8/8/8/R3K3 w K - 0 1",
+            // En passant available (ep captures are captures, so excluded; quiet pushes remain).
+            "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1",
+            // Knight check + quiet king moves.
+            "4k3/8/8/8/8/5N2/8/4K3 w - - 0 1",
+        ];
+        for fen in fens {
+            let mut pos = Position::from_fen(fen).expect("valid fen");
+            let us = pos.side;
+            for &m in crate::movegen::generate_pseudo_legal(&pos).iter() {
+                // Only quiet moves enter the gate (captures/ep/promos are rejected before it).
+                if crate::search::is_capture(&pos, m) || m.promo != PROMO_NONE {
+                    continue;
+                }
+                let virtual_check = Searcher::quiet_move_gives_check(&pos, m);
+                let undo = pos.make_move(m);
+                let reference = crate::movegen::in_check(&pos);
+                pos.unmake_move(m, &undo);
+                assert_eq!(
+                    virtual_check, reference,
+                    "quiet_move_gives_check disagrees with make+in_check for {m} in {fen} \
+                     (virtual={virtual_check}, reference={reference})"
+                );
+            }
+            let _ = us;
+        }
     }
 
     /// ENGINE-8 band regression: a winning capture must outrank a quiet move with maximal

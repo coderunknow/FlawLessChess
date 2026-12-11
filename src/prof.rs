@@ -32,6 +32,26 @@ pub mod timers {
     pub static MAKE_CALLS: AtomicU64 = AtomicU64::new(0);
     pub static MAKE_NS: AtomicU64 = AtomicU64::new(0);
     pub static UNMAKE_NS: AtomicU64 = AtomicU64::new(0);
+    // Temporary diagnostic: make_move calls broken down by caller category, to locate the
+    // dominant make/unmake source (legality-test vs internal-search vs quiescence).
+    pub static MAKE_LEGAL: AtomicU64 = AtomicU64::new(0);
+    pub static MAKE_SEARCH: AtomicU64 = AtomicU64::new(0);
+    pub static MAKE_QUIESCE: AtomicU64 = AtomicU64::new(0);
+    pub static MAKE_OTHER: AtomicU64 = AtomicU64::new(0);
+    // Eval sub-term timers: split the eval cost into the mobility/space attack-generation block,
+    // the king_attack::danger term, and everything else, to locate the next optimisation target.
+    pub static EVAL_MOBILITY_NS: AtomicU64 = AtomicU64::new(0);
+    pub static EVAL_KINGATTACK_NS: AtomicU64 = AtomicU64::new(0);
+    pub static EVAL_OTHER_NS: AtomicU64 = AtomicU64::new(0);
+    // Finer split of the eval "other" bucket: material+PST scan, pawn structure, outpost/rook-file
+    // positional terms, and the SEE call inside move-ordering (per capture, every node).
+    pub static EVAL_MATERIAL_NS: AtomicU64 = AtomicU64::new(0);
+    pub static EVAL_PAWN_NS: AtomicU64 = AtomicU64::new(0);
+    pub static EVAL_POS_NS: AtomicU64 = AtomicU64::new(0);
+    pub static SEE_NS: AtomicU64 = AtomicU64::new(0);
+    pub static EVAL_KPK_NS: AtomicU64 = AtomicU64::new(0);
+    pub static EVAL_PHASE_NS: AtomicU64 = AtomicU64::new(0);
+    pub static EVAL_FORT_NS: AtomicU64 = AtomicU64::new(0);
 
     /// Time one closure, adding its duration to `counter` and returning its value.
     #[inline]

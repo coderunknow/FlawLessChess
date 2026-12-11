@@ -422,9 +422,21 @@ impl Evaluator for ClassicalEvaluator {
         // this evaluator was frozen with it active (2026-12-05): an in-flight
         // search never changes evaluator semantics mid-search.
         if self.overlay {
+            #[cfg(feature = "profile-search")]
+            let t0_kpk = std::time::Instant::now();
             if let Some(score) = crate::kpk::search_score(pos) {
+                #[cfg(feature = "profile-search")]
+                crate::prof::timers::EVAL_KPK_NS.fetch_add(
+                    t0_kpk.elapsed().as_nanos() as u64,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
                 return score;
             }
+            #[cfg(feature = "profile-search")]
+            crate::prof::timers::EVAL_KPK_NS.fetch_add(
+                t0_kpk.elapsed().as_nanos() as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
         }
         search_total(pos)
     }
@@ -439,6 +451,93 @@ const SPACE_WEIGHT: [i32; 64] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 1, 2, 2, 2, 2, 1, 0, 1, 2, 3, 4, 4, 3, 2, 1,
     1, 2, 3, 4, 4, 3, 2, 1, 0, 1, 2, 2, 2, 2, 1, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
+
+/// Compile-time guard: the space rank table (below) is built from [`SPACE_WEIGHT`] indexed by the
+/// absolute square and is served to both colours. The historical code read `SPACE_WEIGHT[asq ^ 56]`
+/// for Black; that equals `SPACE_WEIGHT[asq]` only because the table is vertically symmetric. If a
+/// future edit breaks that symmetry, the space term would silently diverge for Black, so the
+/// invariant is checked at compile time rather than left to a runtime test.
+const _SPACE_WEIGHT_VERTICAL_SYMMETRY: () = {
+    let mut i = 0usize;
+    while i < 64 {
+        if SPACE_WEIGHT[i] != SPACE_WEIGHT[i ^ 56] {
+            panic!("SPACE_WEIGHT must be vertically symmetric for the space rank table");
+        }
+        i += 1;
+    }
+};
+
+/// Per-rank lookup tables for the space term. `sum[r][mask]` is the sum of [`SPACE_WEIGHT`] over
+/// the set bits of an 8-bit rank mask; `half[r][mask]` is the sum of the per-square half-weights
+/// (`w / 2`, summed per square, not `sum / 2`). Summing per rank instead of iterating set bits is
+/// value-identical: integer addition is associative, so the reordered sum is exactly the same. The
+/// table replaces a per-square `lsb` loop that dominated the space term on dense slider attack
+/// sets (a queen's ~27 attacked squares were walked one at a time); it costs eight lookups per
+/// attack set regardless of density.
+struct SpaceRankTables {
+    sum: [[i32; 256]; 8],
+    half: [[i32; 256]; 8],
+}
+
+const fn build_space_rank_tables() -> SpaceRankTables {
+    let mut sum = [[0i32; 256]; 8];
+    let mut half = [[0i32; 256]; 8];
+    let mut r = 0usize;
+    while r < 8 {
+        let mut m = 0usize;
+        while m < 256 {
+            let mut s = 0i32;
+            let mut h = 0i32;
+            let mut f = 0usize;
+            while f < 8 {
+                if m & (1usize << f) != 0 {
+                    let sq = r * 8 + f;
+                    s += SPACE_WEIGHT[sq];
+                    h += SPACE_WEIGHT[sq] / 2;
+                }
+                f += 1;
+            }
+            sum[r][m] = s;
+            half[r][m] = h;
+            m += 1;
+        }
+        r += 1;
+    }
+    SpaceRankTables { sum, half }
+}
+
+static SPACE_RANK: SpaceRankTables = build_space_rank_tables();
+
+/// Precomputed 3×3 king-zone masks (Chebyshev radius 1) for the `king_safety` term. The zone is
+/// the same set of squares the per-eval nested loop built, so replacing the loop with a table load
+/// is value-identical; the mask depends only on the king's square, so all 64 are built once.
+const fn build_king_zone_masks() -> [u64; 64] {
+    let mut t = [0u64; 64];
+    let mut sq = 0usize;
+    while sq < 64 {
+        let kf = (sq & 7) as i32;
+        let kr = (sq >> 3) as i32;
+        let mut mask = 0u64;
+        let mut df = -1i32;
+        while df <= 1 {
+            let mut dr = -1i32;
+            while dr <= 1 {
+                let nf = kf + df;
+                let nr = kr + dr;
+                if nf >= 0 && nf < 8 && nr >= 0 && nr < 8 {
+                    mask |= 1u64 << make_square(nf as u8, nr as u8);
+                }
+                dr += 1;
+            }
+            df += 1;
+        }
+        t[sq] = mask;
+        sq += 1;
+    }
+    t
+}
+
+static KING_ZONE_MASKS: [u64; 64] = build_king_zone_masks();
 
 /// Classical king-attack unit weights for the `king_danger` module, indexed by
 /// piece type (pawn, knight, bishop, rook, queen, king). These are the
@@ -609,6 +708,8 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
     let mut bishops = 0u32;
 
     // material + PST
+    #[cfg(feature = "profile-search")]
+    let t0_mat = std::time::Instant::now();
     for piece in 0..6 {
         let mut bits = pos.pieces[base + piece];
         while bits != 0 {
@@ -641,6 +742,13 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
     // is value-identical to the two-block form. Pawns and the king contribute to space only
     // (mobility counts pieces, not pawns/kings); their attack sets are generated only when the
     // space term is active, so disabling space leaves the mobility path byte-for-byte unchanged.
+    #[cfg(feature = "profile-search")]
+    crate::prof::timers::EVAL_MATERIAL_NS.fetch_add(
+        t0_mat.elapsed().as_nanos() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    #[cfg(feature = "profile-search")]
+    let t0_mob = std::time::Instant::now();
     let own_occ = pos.occ[color];
     let occ = pos.occ_all;
     let space_on = (ablate & crate::ablation::SPACE) == 0;
@@ -652,18 +760,26 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
         if !space_on {
             return;
         }
-        let mut a = att;
-        while a != 0 {
-            let asq = lsb(a);
-            a &= a - 1;
-            let w = if is_white {
-                SPACE_WEIGHT[asq as usize]
-            } else {
-                SPACE_WEIGHT[(asq ^ 56) as usize]
-            };
-            space_mg += w;
-            space_eg += w / 2;
-        }
+        // Per-rank table sum. Same total as the per-square `lsb` loop it replaces (integer
+        // addition is associative), so the space term is value-identical. The table is indexed by
+        // absolute square; `SPACE_WEIGHT`'s vertical symmetry (pinned at compile time above) makes
+        // it correct for both colours without the historical `asq ^ 56` mirror.
+        space_mg += SPACE_RANK.sum[0][(att & 0xFF) as usize]
+            + SPACE_RANK.sum[1][((att >> 8) & 0xFF) as usize]
+            + SPACE_RANK.sum[2][((att >> 16) & 0xFF) as usize]
+            + SPACE_RANK.sum[3][((att >> 24) & 0xFF) as usize]
+            + SPACE_RANK.sum[4][((att >> 32) & 0xFF) as usize]
+            + SPACE_RANK.sum[5][((att >> 40) & 0xFF) as usize]
+            + SPACE_RANK.sum[6][((att >> 48) & 0xFF) as usize]
+            + SPACE_RANK.sum[7][((att >> 56) & 0xFF) as usize];
+        space_eg += SPACE_RANK.half[0][(att & 0xFF) as usize]
+            + SPACE_RANK.half[1][((att >> 8) & 0xFF) as usize]
+            + SPACE_RANK.half[2][((att >> 16) & 0xFF) as usize]
+            + SPACE_RANK.half[3][((att >> 24) & 0xFF) as usize]
+            + SPACE_RANK.half[4][((att >> 32) & 0xFF) as usize]
+            + SPACE_RANK.half[5][((att >> 40) & 0xFF) as usize]
+            + SPACE_RANK.half[6][((att >> 48) & 0xFF) as usize]
+            + SPACE_RANK.half[7][((att >> 56) & 0xFF) as usize];
     };
     // Pawns: space only.
     if space_on {
@@ -728,8 +844,15 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
     if space_on {
         add_term(&mut out, T_SPACE, space_mg, space_eg);
     }
+    #[cfg(feature = "profile-search")]
+    crate::prof::timers::EVAL_MOBILITY_NS.fetch_add(
+        t0_mob.elapsed().as_nanos() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
 
     // pawn structure
+    #[cfg(feature = "profile-search")]
+    let t0_pawn = std::time::Instant::now();
     let pawns = pos.pieces[base + PAWN];
     let enemy_pawns = pos.pieces[them * 6 + PAWN];
     // Pawn-structure analysis (module: docs/ROADMAP_DESIGN_2026-11-30.md §2.1),
@@ -792,8 +915,15 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
     out.pawn_structure = struct_mg;
     add_term(&mut out, T_PASSED, pscore_mg, pscore_eg);
     add_term(&mut out, T_PAWN_STRUCTURE, struct_mg, struct_eg);
+    #[cfg(feature = "profile-search")]
+    crate::prof::timers::EVAL_PAWN_NS.fetch_add(
+        t0_pawn.elapsed().as_nanos() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
 
     // rooks: open/semi-open files, 7th rank
+    #[cfg(feature = "profile-search")]
+    let t0_pos = std::time::Instant::now();
     let mut rfile_mg = 0i32;
     let mut rfile_eg = 0i32;
     let mut rr = pos.pieces[base + ROOK];
@@ -931,6 +1061,11 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
         out.outpost = outpost_mg;
         add_term(&mut out, T_OUTPOST, outpost_mg, outpost_eg);
     }
+    #[cfg(feature = "profile-search")]
+    crate::prof::timers::EVAL_POS_NS.fetch_add(
+        t0_pos.elapsed().as_nanos() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
 
     // bishop pair
     if bishops >= 2 {
@@ -965,16 +1100,7 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
             }
         }
         // enemy attack units near our king
-        let mut zone = 0u64;
-        for df in [-1, 0, 1] {
-            for dr in [-1, 0, 1] {
-                let nf = kf + df;
-                let nr = kr + dr;
-                if (0..8).contains(&nf) && (0..8).contains(&nr) {
-                    zone |= 1u64 << make_square(nf as u8, nr as u8);
-                }
-            }
-        }
+        let zone = KING_ZONE_MASKS[king_sq as usize];
         let ebase = them * 6;
         let mut units = 0i32;
         let mut e = pos.pieces[ebase + KNIGHT];
@@ -1130,7 +1256,14 @@ fn eval_color_mode(pos: &Position, color: usize, is_white: bool, track: bool) ->
     // 27,295,392 nodes at depth 10). Tapered like the other king terms (mg
     // full, eg quarter).
     if crate::ablation::module_active(crate::ablation::KING_ATTACK) {
+        #[cfg(feature = "profile-search")]
+        let t0_ka = std::time::Instant::now();
         let ka = crate::king_attack::danger(pos, color);
+        #[cfg(feature = "profile-search")]
+        crate::prof::timers::EVAL_KINGATTACK_NS.fetch_add(
+            t0_ka.elapsed().as_nanos() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         out.king_attack = ka;
         add_term(&mut out, T_KING_ATTACK, ka, ka / 4);
     }
@@ -1282,6 +1415,8 @@ pub fn search_total(pos: &Position) -> i32 {
     if !wt.is_identity() {
         return breakdown_with(pos, wt).total;
     }
+    #[cfg(feature = "profile-search")]
+    let t0_phase = std::time::Instant::now();
     let mut phase = 0i32;
     for color in 0..2 {
         for (piece, &pw) in PHASE_WEIGHT.iter().enumerate() {
@@ -1289,11 +1424,23 @@ pub fn search_total(pos: &Position) -> i32 {
         }
     }
     let phase = phase.min(TOTAL_PHASE);
+    #[cfg(feature = "profile-search")]
+    crate::prof::timers::EVAL_PHASE_NS.fetch_add(
+        t0_phase.elapsed().as_nanos() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let w = eval_color_mode(pos, WHITE, true, false);
     let b = eval_color_mode(pos, BLACK, false, false);
     let tapered = ((w.mg - b.mg) * phase + (w.eg - b.eg) * (TOTAL_PHASE - phase)) / TOTAL_PHASE;
     let relative = if pos.side == WHITE { tapered } else { -tapered };
+    #[cfg(feature = "profile-search")]
+    let t0_for = std::time::Instant::now();
     let (fortressed, _) = fortress_adjust(pos, relative);
+    #[cfg(feature = "profile-search")]
+    crate::prof::timers::EVAL_FORT_NS.fetch_add(
+        t0_for.elapsed().as_nanos() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
     fortressed + TEMPO
 }
 
@@ -2118,5 +2265,41 @@ mod tests {
             warm.evaluate(&pos),
             "the two frozen modes must disagree on a won KPK position"
         );
+    }
+
+    /// The space rank table must equal the per-square `SPACE_WEIGHT` sum it replaces, for every
+    /// rank mask and both the full and half (per-square `w / 2`) accumulations. This guards the
+    /// rank-table rewrite of the space term: the table is served to both colours and indexed by
+    /// absolute square, so it is only correct because `SPACE_WEIGHT` is vertically symmetric (the
+    /// compile-time invariant above). If that invariant ever breaks, this test fails too.
+    #[test]
+    fn space_rank_table_matches_weight_reference() {
+        for r in 0..8usize {
+            for m in 0..256usize {
+                let mut s = 0i32;
+                let mut h = 0i32;
+                for f in 0..8usize {
+                    if m & (1usize << f) != 0 {
+                        let sq = r * 8 + f;
+                        s += SPACE_WEIGHT[sq];
+                        h += SPACE_WEIGHT[sq] / 2;
+                    }
+                }
+                assert_eq!(SPACE_RANK.sum[r][m], s, "space sum rank={r} mask={m:#010x}");
+                assert_eq!(
+                    SPACE_RANK.half[r][m], h,
+                    "space half rank={r} mask={m:#010x}"
+                );
+            }
+        }
+        // The vertical symmetry the table relies on, checked at runtime too so a future edit that
+        // the compile-time check would catch still has an explicit test assertion.
+        for sq in 0..64usize {
+            assert_eq!(
+                SPACE_WEIGHT[sq],
+                SPACE_WEIGHT[sq ^ 56],
+                "SPACE_WEIGHT vertical symmetry broken at square {sq}"
+            );
+        }
     }
 }

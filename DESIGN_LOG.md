@@ -1298,3 +1298,74 @@ CodeRabbit review of PR #23, three findings, all real.
   same generation path, printing the FENs it would send, then exiting) and the suite validates the
   emitted corpus line by line, including one `--dump-corpus` run per check. Both the static guards
   and the emitted corpus are checked, so neither a source edit nor a behaviour change can slip past.
+
+## 2026-12-11 — mate-gate prefilter + space rank table (value-identical hot-path work)
+
+**Goal.** After the 2026-12-10 per-node restructure, `make_move`/`unmake_move` (20.4%) and eval
+(21.1%) were the top costs. Two value-identical rewrites attack the dominant make site and the
+dominant eval sub-term.
+
+**`quiet_move_gives_check` mate-gate prefilter (search.rs).** `quiet_move_delivers_mate` made and
+unmade every legal quiet move to test whether the move delivers mate, and that one site was 59% of
+all `make_move` calls (125.2M of 211.98M per bench run). The prefilter relocates the moved piece in
+a *virtual* occupancy (`occ = (occ_all & !from) | to`) and runs the same attack scan
+`Position::is_attacked` uses (pawn/knight/king/bishop/rook-queen tables). A quiet move that gives no
+check cannot deliver mate, so it is rejected before the make/unmake. The scan handles king-move
+*discovered* checks correctly: the king is not special-cased out of the slider ray scan, so a slider
+whose ray to the king passed through the vacated `from` square now sees the king. Value identity is
+exact (same bestmove + score at fixed depth); the pin test
+`quiet_move_gives_check_matches_make_unmake_reference` covers king-discovered rook and bishop checks,
+startpos, rook+king, en-passant and knight-check positions. Result: make calls 211.98M → 90.58M
+(−57%); the `quiet_move_delivers_mate` site 125.2M → 3.8M; make+unmake 20.4% → 12.7%.
+
+**Space rank table (eval.rs).** The fused mobility/space block walked each attacked square through an
+`lsb` loop to accumulate `SPACE_WEIGHT`, which dominated the block on dense slider attack sets (a
+queen's ~27 attacked squares walked one at a time, twice — once for mg, once for eg half). A
+per-rank 256-entry lookup table (`sum[r][mask]` and `half[r][mask]`, the latter the sum of per-square
+`w/2`) replaces the loop; integer addition is associative, so the reordered sum is exactly the same.
+The table is served to both colours by absolute square, which is correct only because `SPACE_WEIGHT`
+is vertically symmetric — that invariant is pinned at compile time (`_SPACE_WEIGHT_VERTICAL_SYMMETRY`)
+and re-checked by `space_rank_table_matches_weight_reference` at runtime. Eval 21.1% → 17.9%.
+
+**Rejected / not taken.** (1) Skipping `& !own_occ` in the mobility popcount for sliders — rejected:
+the magic-bitboard attack set *includes* the first blocker (own or enemy), so the mask is load-bearing
+and removing it would change mobility. (2) Geometric pre-filters in `king_attack::danger` for distant
+knights/pawns — rejected: the expensive part is slider magic-bitboard generation, which cannot be
+geometrically pre-filtered (blockers matter), so the pre-filter would save only the cheap
+table-lookup attacks. (3) Further move-ordering additions — the ordering already carries TT, SEE-
+banded captures, capture/continuation/butterfly history, killers, counters and progress; no clean
+value-identical addition was identified. The eval's remaining terms are O(pieces) bitboard scans at
+their floor.
+
+## 2026-12-11 — KING_ZONE_MASKS + SEE empty-slider skip (branch arena/eeb142c3-flawlesschess)
+
+### Decision: precompute the king_safety zone mask as a [u64;64] table
+The `king_safety` term built its 3x3 attack-zone mask with a 9-iteration nested `df`/`dr` loop on
+every eval leaf (2x per leaf, ~40M builds per bench run). The mask is a pure function of the king's
+square, so all 64 are precomputed at compile time with the same const-fn table style already used for
+the sphere and space tables (`build_king_zone_masks`). The loop becomes `KING_ZONE_MASKS[king_sq]`.
+The mask is the identical set of squares, so the term is value-identical. Verified: bench signature
+`a5705924fdd4b5d1` / 28,293,211 unchanged; cumulative A/B vs the frozen `dc3fee40` baseline +13.95%
+mean nps, 8/8 wins (`benches/nps-ab-2026-12-11-kingzone/`).
+
+### Decision: SEE empty-slider skip (value-identical, benchmark-neutral)
+`see_least_attacker` computes bishop and rook attack sets via magic tables every call. When the side
+has no diagonal/orthogonal sliders (endgame positions), the `& piece_set` is zero, so the lookup can
+be skipped. The common case (middlegame with sliders) always takes the lookup; the only added cost is
+two well-predicted branches. Value-identical (signature unchanged, 412/0 tests, 40/0 search-diff).
+Isolated A/B vs the pre-SEE commit: mean +1.0%, median +0.1%, within noise — the benchmark positions
+all have sliders, so the skip path is rarely exercised. Kept because it is value-identical and
+theoretically correct for endgames; no speed claim made for the middlegame benchmark.
+
+### Decision: clippy needless_range_loop fix in move ordering
+The pre-existing `for i in 0..moves.len` indexing `keys[i]`/`moves.*[i]` was flagged by local
+clippy 1.99.0 (CI's pinned 1.100.1 does not flag it). Refactored to
+`moves.moves.iter().copied().enumerate().take(moves.len)` — same order, same keys, value-identical.
+`cargo clippy --all-targets` is now clean on both toolchains.
+
+### Rejected alternatives (recorded, not pursued)
+- Geometric pre-filters in `king_attack::danger` for distant knights/pawns: the expensive part is
+  slider magic-bitboard generation, which cannot be geometrically pre-filtered (blockers matter).
+- Further eval term fusion: mobility/space/pawn/positional are already O(pieces) bitboard scans on
+  magic tables; the remaining "other" bucket is dominated by profiling-timer overhead and the
+  two-call `eval_color_mode` structure, neither of which is cleanly reducible without risk.

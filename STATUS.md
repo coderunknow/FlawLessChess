@@ -2,9 +2,9 @@
 
 **Project state: `ACTIVE / INCOMPLETE`** (V1 NOT complete; absolute rating is UNKNOWN / NOT MEASURED and the strict 2,000 Elo gate is NOT MET. SCREEN-3 run 43820645420 ended with resolver + 60/60 shard jobs successful, but its aggregate-and-commit-evidence job was skipped. CTRL-2-R run 43820392119 ended with resolver + 120/120 shard jobs successful, but its aggregate-and-commit-evidence job was also skipped. These shard artifacts are not canonical committed gate evidence. The RATING-100 amendment is implemented as a candidate design but its prospective power report remains BLOCKED; no confirmatory batch or gate plan has been dispatched. The SEE ordering candidate and new tooling await CI and fresh review.)
 
-**Current branch:** `arena/3f17ca39-flawlesschess` (based on `main` = `f2e2fe0` = PR #20 merge,
-verified 2026-12-10). The `arena/bd4f1316-flawlesschess` and `arena/a3e3704b-flawlesschess`
-lines below are historical checkpoints, preserved.
+**Current branch:** `arena/eeb142c3-flawlesschess` (based on `main` = `dc3fee4` = PR #23 merge).
+The `arena/3f17ca39-flawlesschess`, `arena/bd4f1316-flawlesschess` and
+`arena/a3e3704b-flawlesschess` lines below are historical checkpoints, preserved.
 **Starting commit (verified 2026-11-14):** `98b1a00203183d9c7ccb175f7d6eb8f5ef5eb429` (only an Apache-2.0 `LICENSE` present).
 **Engine identity (UCI):** `Flawless`
 **License:** Apache-2.0 (preserved)
@@ -34,6 +34,34 @@ lines below are historical checkpoints, preserved.
 > branch-history fetch). Perft gates: perft(5) 4,865,609, perft(6) 119,060,324, Kiwipete
 > perft(4) 4,085,603. eval (12.8% instrumented) and make/unmake (24.4%) are the known
 > remaining headroom, documented for future gated work.
+>
+> **Current session (2026-12-11, branch `arena/eeb142c3-flawlesschess`, based on `main` = `dc3fee4`
+> = PR #23 merge).** Continued hot-path optimisation on top of `dc3fee4`. Frozen verified baseline
+> `dc3fee40`: bench signature `a5705924fdd4b5d1`, nodes 28,293,211, ~723k nps (`taskset -c 0`,
+> depth 10, 12 positions, 1 thread, 16 MB TT); baseline binary preserved for A/B
+> (`/home/user/baseline/flawless-dc3fee40`). Landed, **value-identical** (signature + node count
+> unchanged in all 16 A/B runs): the **`quiet_move_gives_check` mate-gate prefilter** (a
+> virtual-occupancy attack scan rejects quiet moves that give no check before `quiet_move_delivers_mate`
+> makes/unmakes; `make_move` calls 211.98M → 90.58M, −57%; make+unmake 20.4% → 12.7%), the
+> **space rank table** (per-rank 256-entry lookup replacing the per-square `lsb` space loop; eval
+> 21.1% → 17.9%), and the **`KING_ZONE_MASKS` precomputed 3×3 king-zone table** (the `king_safety`
+> term's per-leaf 9-iteration zone-mask loop replaced by a `[u64;64]` table load, value-identical).
+> Interleaved taskset-pinned A/B vs the frozen baseline: **+13.99% mean nps,
+> +13.22% median, 8/8 pairwise wins** (`benches/nps-ab-2026-12-11-spacetable/`), cumulative
+> **+13.95% mean, +14.04% median, 8/8 wins** after the king-zone table
+> (`benches/nps-ab-2026-12-11-kingzone/`). A further **SEE empty-slider skip** in `see_least_attacker`
+> (skip the bishop/rook magic lookup when the side has no diagonal/orthogonal sliders — value-
+> identical; helps endgame positions with no sliders, neutral on the middlegame benchmark:
+> isolated A/B vs the pre-SEE commit mean +1.0%, median +0.1%, within noise) plus a pre-existing
+> `clippy::needless_range_loop` fix in move ordering (value-identical iterator refactor; clippy
+> `--all-targets` now clean). Suite **412/0**
+> (2 new tests: `quiet_move_gives_check_matches_make_unmake_reference`,
+> `space_rank_table_matches_weight_reference`); fmt + clippy (`--all-targets`, `--all-features`)
+> clean. Differential batteries: diftest 2321/0, perft(5) 4,865,609, perft(6) 119,060,324 exact,
+> 40-position search-score differential vs baseline 0 mismatches. Re-profile after the changes:
+> eval 24.7% (top cost; sub-split mobility 5.8%, king_attack 4.4%, SEE 4.2%, material 3.4%,
+> positional 2.2%, pawn 2.0%, KPK 0.8% — all O(pieces) bitboard scans on magic tables near their
+> floor), make+unmake 12.7%, `has_legal_move` 4.6%.
 >
 > **CI/run-table integrity addendum (2026-12-10, commits `b9ccd00`/`027151e`/`13cd566`).**
 > The ubuntu `test_run_table.py` failure was root-caused to **clone depth**, not git version:
@@ -705,7 +733,7 @@ summary is published to a pull request comment.
   **On the identical earlier binary the profile ranges from 38.8% to 67.5%** (27 runs, listed above, all on the identical release binary), and the same binary produced the label `POSITIVE_RELATIVE_SIGNAL_SCREENING_ONLY` in 3 runs and `INCONCLUSIVE` in the other 24. The two extremes are 28.7 points apart on code that did not change.
   The 3 runs below the engine-change boundary (40.0%, 42.5%, 36.2%) are on a *different* engine and are not part of that range. The overall observed range across all heads is 36.2%–67.5%, but it spans two different engines; the same-binary range is 38.8%–67.5%.
   The engine-change boundary is `98e5cd9`, the last commit that produced that binary's `src/` tree.
-  No hosted quick runs are on the current candidate engine yet: the last `src/` change on this branch is `85921b2` (fix a vacuous passer test, an unreachable generator repai...). Every row above predates it.
+  No hosted quick runs are on the current candidate engine yet: the last `src/` change on this branch is `63b51f5` (finer eval sub-term profile timers). Every row above predates it.
   Every row above was transcribed from the published hosted summary and re-checked against the scoring formula `(wins + draws / 2) / games`; the counts and the scores agree in all of them. The block is generated by `scripts/refresh_run_table.py` from the committed fixture `benches/quick-run-summaries.json`, and `scripts/test_run_table.py` fails if it drifts from the published summaries.
 
 <!-- END GENERATED: hosted quick-run table -->

@@ -362,6 +362,10 @@ fn cmd_search_profile(args: &[String]) {
         let mk_c = MAKE_CALLS.load(Ordering::Relaxed);
         let mk_ns = MAKE_NS.load(Ordering::Relaxed);
         let um_ns = UNMAKE_NS.load(Ordering::Relaxed);
+        let mk_legal = MAKE_LEGAL.load(Ordering::Relaxed);
+        let mk_search = MAKE_SEARCH.load(Ordering::Relaxed);
+        let mk_quiesce = MAKE_QUIESCE.load(Ordering::Relaxed);
+        let mk_other = MAKE_OTHER.load(Ordering::Relaxed);
         let run_ns = (dt * 1e9) as u64;
         let pct = |ns: u64| {
             if run_ns > 0 {
@@ -371,13 +375,44 @@ fn cmd_search_profile(args: &[String]) {
             }
         };
         flawless::out_line!(
-            "prof: timers: run_ns={run_ns} eval_calls={eval_c} eval_ns={eval_ns} ({:.1}%, {:.0} ns/call) hlm_calls={hlm_c} hlm_ns={hlm_ns} ({:.1}%, {:.0} ns/call) make_calls={mk_c} make_ns={mk_ns} unmake_ns={um_ns} ({:.1}% combined, {:.0} ns/make)",
+            "prof: timers: run_ns={run_ns} eval_calls={eval_c} eval_ns={eval_ns} ({:.1}%, {:.0} ns/call) hlm_calls={hlm_c} hlm_ns={hlm_ns} ({:.1}%, {:.0} ns/call) make_calls={mk_c} make_ns={mk_ns} unmake_ns={um_ns} ({:.1}% combined, {:.0} ns/make) | make_by_site: legal={mk_legal} search={mk_search} quiesce={mk_quiesce} other={mk_other}",
             pct(eval_ns),
             if eval_c > 0 { eval_ns as f64 / eval_c as f64 } else { 0.0 },
             pct(hlm_ns),
             if hlm_c > 0 { hlm_ns as f64 / hlm_c as f64 } else { 0.0 },
             pct(mk_ns + um_ns),
             if mk_c > 0 { (mk_ns + um_ns) as f64 / mk_c as f64 } else { 0.0 },
+        );
+        let mob_ns = EVAL_MOBILITY_NS.load(Ordering::Relaxed);
+        let ka_ns = EVAL_KINGATTACK_NS.load(Ordering::Relaxed);
+        let mat_ns = EVAL_MATERIAL_NS.load(Ordering::Relaxed);
+        let pawn_ns = EVAL_PAWN_NS.load(Ordering::Relaxed);
+        let pos_ns = EVAL_POS_NS.load(Ordering::Relaxed);
+        let see_ns = SEE_NS.load(Ordering::Relaxed);
+        let kpk_ns = EVAL_KPK_NS.load(Ordering::Relaxed);
+        let phase_ns = EVAL_PHASE_NS.load(Ordering::Relaxed);
+        let fort_ns = EVAL_FORT_NS.load(Ordering::Relaxed);
+        let other_ns = eval_ns
+            .saturating_sub(mob_ns)
+            .saturating_sub(ka_ns)
+            .saturating_sub(mat_ns)
+            .saturating_sub(pawn_ns)
+            .saturating_sub(pos_ns)
+            .saturating_sub(kpk_ns)
+            .saturating_sub(phase_ns)
+            .saturating_sub(fort_ns);
+        flawless::out_line!(
+            "prof: eval_split: mobility={mob_ns} ({:.1}%) king_attack={ka_ns} ({:.1}%) material={mat_ns} ({:.1}%) pawn={pawn_ns} ({:.1}%) pos={pos_ns} ({:.1}%) see={see_ns} ({:.1}%) kpk={kpk_ns} ({:.1}%) phase={phase_ns} ({:.1}%) fort={fort_ns} ({:.1}%) other={other_ns} ({:.1}%) [of eval_ns={eval_ns}]",
+            pct(mob_ns),
+            pct(ka_ns),
+            pct(mat_ns),
+            pct(pawn_ns),
+            pct(pos_ns),
+            pct(see_ns),
+            pct(kpk_ns),
+            pct(phase_ns),
+            pct(fort_ns),
+            pct(other_ns),
         );
     }
     flawless::prof::report(

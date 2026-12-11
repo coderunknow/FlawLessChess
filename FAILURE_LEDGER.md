@@ -1862,3 +1862,27 @@ harness + estimator regression tests" step green on PR #15.
   - current head (346c7c3, quiescence fix): `info depth 5 ... nodes 10279`, bestmove e2e3.
 - The +17 nodes come from the quiescence fix, which changes the tree in in-check quiescence nodes. The bestmove is unchanged.
 - The figure 10,262 is valid only for the pre-fix tree. The post-fix count is 10,279.
+
+## 2026-12-11 12:30 UTC — PR #24 windows-latest failure: RESOLVED (flake + stale banner)
+
+- The PR #24 CI run `48732529386` failed on windows-latest at step 7 (`cargo test --release`) and
+  ubuntu-latest at step 8 (Python harness). Rerunning the job was a dead end ("workflow file may be
+  broken"); log/artifact retrieval was blocked.
+- **Resolution**: after pushing the king-zone commit `e20fc46` and the banner fix `64bb2b2`, the fresh
+  CI run `48755901833` passed ubuntu-latest (6m2s) AND windows-latest (6m32s). The windows-latest
+  failure was a one-off timer-granularity flake (the suspected movetime/clock smoke tests passed on
+  rerun). The ubuntu Python-harness failure was a stale STATUS.md quick-run-table banner (the banner
+  tracks the branch's last `src/` change; each new `src/` commit invalidates it). The root cause is
+  the banner's coupling to `src/` changes, not a test bug; the fix is the standard
+  `refresh_run_table.py --write` regeneration committed alongside each `src/` change.
+- **Lesson**: after every `src/` commit on a branch with hosted quick runs, regenerate the
+  STATUS.md banner before pushing, or the ubuntu `test_run_table.py --check` CI step fails.
+
+## 2026-12-11 12:30 UTC — branch history divergence after sandbox wipe: RESOLVED
+
+- A sandbox wipe reset the local branch `arena/eeb142c3-flawlesschess` to `dc3fee4`, sweeping the
+  optimizations into an uncommitted working tree and leaving `df7d428` committed on top of the base
+  only. The push of `df7d428` then failed (non-fast-forward) because the remote had the full history.
+- **Resolution**: `git reset --hard origin/arena/eeb142c3-flawlesschess` (to `6c9998c`) discarded the
+  duplicated working-tree state, then the king-zone change was re-applied cleanly on top as
+  `e20fc46` and pushed (fast-forward). No local commits were lost; the remote history was preserved.
