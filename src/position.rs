@@ -894,21 +894,44 @@ impl Position {
     /// `count >= 2` (the count includes the current position and subtracts it), and the
     /// scan never needs to know about a third or later occurrence.
     pub fn is_repetition(&self) -> bool {
-        let cur = self.hash;
-        let mut matches = 0usize;
-        for &h in self
-            .history
-            .iter()
-            .rev()
-            .take((self.halfmove as usize).saturating_add(1))
+        #[cfg(feature = "profile-search")]
+        let _t0 = std::time::Instant::now();
+        #[cfg(feature = "profile-search")]
         {
-            if h == cur {
+            crate::prof::timers::REP_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        let cur = self.hash;
+        // Scan the last `halfmove + 1` history entries, newest first, with direct indexing.
+        // Value-identical to the iterator form (`.iter().rev().take(n)`): the same entries in the
+        // same order, the same early exit at the second match. Direct indexing drops the
+        // iterator-adapter chain (`rev` + `take`) from this per-node scan, which the profile shows
+        // is on the hot path (a 12-position depth-10 bench makes ~22M calls). `n` is clamped to the
+        // actual history length so the loop never underflows `i` when the clock exceeds the history.
+        let hist = &self.history;
+        let n = (self.halfmove as usize).saturating_add(1).min(hist.len());
+        let mut matches = 0usize;
+        let mut i = hist.len();
+        let mut scanned = 0usize;
+        while scanned < n {
+            i -= 1;
+            if hist[i] == cur {
                 matches += 1;
                 if matches >= 2 {
+                    #[cfg(feature = "profile-search")]
+                    crate::prof::timers::REP_NS.fetch_add(
+                        _t0.elapsed().as_nanos() as u64,
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
                     return true;
                 }
             }
+            scanned += 1;
         }
+        #[cfg(feature = "profile-search")]
+        crate::prof::timers::REP_NS.fetch_add(
+            _t0.elapsed().as_nanos() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         false
     }
 
@@ -918,11 +941,22 @@ impl Position {
     }
 
     pub fn insufficient_material(&self) -> bool {
+        #[cfg(feature = "profile-search")]
+        let _t0 = std::time::Instant::now();
+        #[cfg(feature = "profile-search")]
+        {
+            crate::prof::timers::IM_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         let occ_all = self.occ_all;
         let base_pawns = self.pieces[PAWN] | self.pieces[6 + PAWN];
         let rooks = self.pieces[ROOK] | self.pieces[6 + ROOK];
         let queens = self.pieces[QUEEN] | self.pieces[6 + QUEEN];
         if (base_pawns | rooks | queens) != 0 {
+            #[cfg(feature = "profile-search")]
+            crate::prof::timers::IM_NS.fetch_add(
+                _t0.elapsed().as_nanos() as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
             return false;
         }
         let wn = popcount(self.pieces[WHITE * 6 + KNIGHT]);
@@ -932,12 +966,22 @@ impl Position {
         let minors = wn + bn + wb + bb_;
         // Exactly one minor piece on the board: K+minor v K can never mate (FIDE dead position).
         if minors == 1 {
+            #[cfg(feature = "profile-search")]
+            crate::prof::timers::IM_NS.fetch_add(
+                _t0.elapsed().as_nanos() as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
             return true;
         }
         // Only bishops (no knights) and every bishop on the same square color: dead.
         if wn == 0 && bn == 0 {
             let mut bishops = self.pieces[WHITE * 6 + BISHOP] | self.pieces[BLACK * 6 + BISHOP];
             if bishops == 0 {
+                #[cfg(feature = "profile-search")]
+                crate::prof::timers::IM_NS.fetch_add(
+                    _t0.elapsed().as_nanos() as u64,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
                 return true; // bare kings
             }
             let mut parity: u8 = 0;
@@ -947,10 +991,20 @@ impl Position {
                 bishops &= bishops - 1;
             }
             if parity.count_ones() == 1 {
+                #[cfg(feature = "profile-search")]
+                crate::prof::timers::IM_NS.fetch_add(
+                    _t0.elapsed().as_nanos() as u64,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
                 return true;
             }
         }
         let _ = occ_all;
+        #[cfg(feature = "profile-search")]
+        crate::prof::timers::IM_NS.fetch_add(
+            _t0.elapsed().as_nanos() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         false
     }
 

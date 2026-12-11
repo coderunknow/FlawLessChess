@@ -254,6 +254,8 @@ pub fn pinned_pieces(pos: &Position, us: usize, ksq: Square) -> u64 {
 /// other move (king moves, pinned pieces, en passant, and everything while in check) still gets
 /// the make/unmake test, so the result is the same set as filtering every pseudo-legal move.
 pub fn generate_legal(pos: &mut Position) -> MoveList {
+    #[cfg(feature = "profile-search")]
+    let _mg0 = std::time::Instant::now();
     // One MoveList, not two: the historical version built a pseudo list and pushed the legal
     // survivors into a second fresh list. The stable in-place compaction below keeps the exact
     // generation order (and therefore the exact move-ordering scores), while dropping the
@@ -277,6 +279,14 @@ pub fn generate_legal(pos: &mut Position) -> MoveList {
             .saturating_sub(_gl0),
         std::sync::atomic::Ordering::Relaxed,
     );
+    #[cfg(feature = "profile-search")]
+    {
+        crate::prof::timers::MOVEGEN_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::prof::timers::MOVEGEN_NS.fetch_add(
+            _mg0.elapsed().as_nanos() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
     legal
 }
 

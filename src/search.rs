@@ -631,6 +631,8 @@ impl<'a> Searcher<'a> {
         ply: usize,
         prev_move: Option<Move>,
     ) {
+        #[cfg(feature = "profile-search")]
+        let _o0 = std::time::Instant::now();
         // Colour-relative tie keys are precomputed once per move: the insertion sort below
         // compares many pairs, and the previous implementation recomputed the key on both
         // sides of every score-tied comparison (quiet histories tie heavily at 0). The
@@ -665,6 +667,11 @@ impl<'a> Searcher<'a> {
             moves.moves[j] = m;
             keys[j] = k;
         }
+        #[cfg(feature = "profile-search")]
+        crate::prof::timers::ORDER_NS.fetch_add(
+            _o0.elapsed().as_nanos() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
     }
 
     /// History updates for a quiet cutoff move at `depth` (gravity-style, bounded):
@@ -1152,6 +1159,11 @@ impl<'a> Searcher<'a> {
         let ext_remaining = (EXT_BUDGET - ext_used).clamp(0, 3) as u8;
         #[cfg(feature = "alloc-probe")]
         let _tp0 = alloc_probe::sample();
+        #[cfg(feature = "profile-search")]
+        let probe = crate::prof::timers::time(&crate::prof::timers::TT_PROBE_NS, || {
+            self.tt.probe(key, ply, pos.halfmove, ext_remaining)
+        });
+        #[cfg(not(feature = "profile-search"))]
         let probe = self.tt.probe(key, ply, pos.halfmove, ext_remaining);
         #[cfg(feature = "alloc-probe")]
         alloc_probe::TT_PROBE.fetch_add(
@@ -1562,6 +1574,20 @@ impl<'a> Searcher<'a> {
         if !(ply == 0 && self.root_moves.is_some()) {
             #[cfg(feature = "alloc-probe")]
             let _ts0 = alloc_probe::sample();
+            #[cfg(feature = "profile-search")]
+            crate::prof::timers::time(&crate::prof::timers::TT_STORE_NS, || {
+                self.tt.store(crate::tt::StoreRequest {
+                    key,
+                    best_move,
+                    score: best_score,
+                    depth,
+                    bound: flag,
+                    ply,
+                    halfmove: pos.halfmove,
+                    ext_remaining,
+                });
+            });
+            #[cfg(not(feature = "profile-search"))]
             self.tt.store(crate::tt::StoreRequest {
                 key,
                 best_move,
