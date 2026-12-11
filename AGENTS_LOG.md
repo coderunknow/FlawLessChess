@@ -3247,3 +3247,16 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   (`-D warnings`); `cargo test --release --locked --no-fail-fast` 413/0; the 42 CI Python suites
   all PASS (`/home/user/.venv/bin/python`, `PYTHONUTF8=1`); `perft 5` = 4,865,609, `perft 4` =
   197,281; release binary SHA-256 `1c336e77…` (the benchmarked binary).
+
+## 2026-12-11 (UTC 12:45) — correction and follow-up to the entry above
+
+- The +6.7% whole-engine figure in the 11:45–12:35 entry came from only three interleaved pairs. A
+  longer run was done: ten interleaved pairs, `taskset -c 0`, binary `346031e` (SHA-256 prefix
+  `e150b8b7`), base `ba93d66` (`/home/user/baseline/flawless-base`). Result: base mean 816,219 nps,
+  new mean 847,879 nps, ratio of means 1.039, pair ratios 1.018–1.049, new faster in 10 of 10 pairs.
+  Ranges overlap. The ten-pair figure is the one to use. Raw data:
+  `benches/nps-ab-2026-12-11/ab_bench_pairs_10rep.json`.
+- Signature `a5705924fdd4b5d1` and 28,293,211 nodes in all 20 runs; `perft 5` = 4,865,609.
+- CodeRabbit finding on PR #25 (`src/eval.rs`, search-profile attribution) fixed in `346031e`:
+  `king_attack` in the profile now times only the final pricing, and the mobility label says it
+  includes attacker accumulation. Eval values unchanged.
