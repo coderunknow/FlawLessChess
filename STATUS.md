@@ -988,3 +988,19 @@ UCI/search/fuzz/perft probes). No merge, tag, or release performed.
 - Gates after the fixes: Rust 410/0, fmt/clippy clean, bench anchor `a5705924fdd4b5d1` /
   28,293,211 nodes, perft(5) 4,865,609, perft(6) 119,060,324, 43/43 Python suites, fuzz-legal
   5 seeds PASS with `oracle_invalid=0`.
+
+## 2026-12-10 (8) — PR #23 MERGED; `main` green
+
+- **PR #23 merged** as `dc3fee40c7add46e6e587a07000f8f240780315c` at 2026-12-11T01:26:40Z (merge
+  commit, no squash), after 18/18 checks passed on head `ac41dd5` and `mergeStateStatus` came back
+  `CLEAN` (no conflicts).
+- **CI on `main` at `dc3fee4`: all four jobs success** (`ubuntu-latest`, `windows-latest`, `msrv
+  (rust 1.80)`, `windows x64 release artifact`).
+- **Shipped, composed:** +15.49% mean nps (8/8 pairs, `benches/nps-ab-2026-12-10-3/`) then +2.65%
+  (8/8, `…-5/`; reproduced +2.90% in `…-4/`) — every step value-identical
+  (`a5705924fdd4b5d1` / 28,293,211 nodes).
+- **Also shipped:** the evasion-prefilter shares one implementation across `generate_legal`,
+  `generate_legal_tactical` and `has_legal_move`; precomputed pawn geometry; the search-path eval
+  bookkeeping bypass; and three test-integrity fixes (vacuous passer test, `has_legal_move` ep-only
+  evasion coverage, and a differential harness that was grading its own fixture generator rather
+  than the engine).

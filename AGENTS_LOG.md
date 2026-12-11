@@ -3157,3 +3157,19 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   corpus the harness ACTUALLY emits. Re-verified that the suite fails on the unfixed generator.
 - After the fixes: Rust 410/0, fmt/clippy clean, bench anchor `a5705924fdd4b5d1` / 28,293,211,
   perft(5)/(6) exact, 43/43 Python suites, fuzz-legal 5 seeds PASS with `oracle_invalid=0`.
+
+## 2026-12-10 (8) — merge and post-merge verification
+
+- **PR #23 merged** at 2026-12-11T01:26:40Z as `dc3fee4` (merge commit). Head `ac41dd5` had 18/18
+  checks passing and `mergeStateStatus=CLEAN`; no conflicts were open at merge time.
+- **`main` CI on `dc3fee4`: all four jobs success** (`ubuntu-latest`, `windows-latest`, `msrv
+  (rust 1.80)`, `windows x64 release artifact`). No release workflow is triggered by this workflow
+  set, so "CD" here is the release-artifact job, and it passed.
+- **Final claims, each with its own measured baseline:** +15.49% (8/8 pairs) over `b4ca652`, then
+  +2.65% (8/8) over `e2af65b`; value identity in all 32 A/B runs. Move-generation work is reported
+  as a provable work reduction, not a measured speedup (the 3-arm attribution put it inside noise).
+- **Review:** CodeRabbit produced 3 findings on PR #23; all three were real and are fixed in
+  `85921b2` (vacuous passer test → verified by mutation; unreachable-and-wrong turn flip in the
+  fuzz generator → deleted; self-test graded a transcription → harness gained `--dump-corpus`). The
+  bot then declined to re-review (`skipping`), so the fixes were verified locally instead:
+  43/43 Python suites, Rust 410/0, bench anchor unchanged.
