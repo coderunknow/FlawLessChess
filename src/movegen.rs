@@ -259,19 +259,19 @@ pub fn generate_legal(pos: &mut Position) -> MoveList {
     // One MoveList, not two: the historical version built a pseudo list and pushed the legal
     // survivors into a second fresh list. The stable in-place compaction below keeps the exact
     // generation order (and therefore the exact move-ordering scores), while dropping the
-    // second ~3.6 KiB `MoveList::new()` zeroing per call.
+    // second `MoveList::new()` per call.
     #[cfg(feature = "alloc-probe")]
     let _gl0 = crate::ALLOC_COUNT.load(std::sync::atomic::Ordering::Relaxed);
     let (mut legal, ctx) = build_legal(pos);
     let mut j = 0;
-    for i in 0..legal.len {
-        let m = legal.moves[i];
+    for i in 0..legal.len() {
+        let m = legal.move_at(i);
         if keeps_legal(pos, m, &ctx) {
-            legal.moves[j] = m;
+            legal.set_move(j, m);
             j += 1;
         }
     }
-    legal.len = j;
+    legal.truncate(j);
     #[cfg(feature = "alloc-probe")]
     crate::search::alloc_probe::GEN_LEGAL.fetch_add(
         crate::ALLOC_COUNT
@@ -311,14 +311,57 @@ struct LegalCtx {
     double_check: bool,
 }
 
+/// Everything about the side to move's king safety that the legality filter needs, computed
+/// with ONE enemy-attacker scan of the king square.
+///
+/// The historical code called `is_attacked` (a full pawn/knight/king/slider probe), then
+/// `single_check_ray` and `attacker_set`, each of which ran `attackers_to` — three separate
+/// geometries of the same question, two of them magic bitboard lookups of the same square with
+/// the same occupancy. `attackers_to` returns exactly the attacker SET, so "is the king
+/// attacked" is `set != 0` and "how many checkers" is `popcount(set)`: the three scans collapse
+/// into one, with no behavioural change (pinned below by the differential tests and the
+/// depth-10 bench value identity).
+struct KingCheckFacts {
+    /// The king is attacked (an empty set is exactly "not in check"; for a missing king the
+    /// verdict is `true`, which keeps the historical full-test path).
+    attacked: bool,
+    /// One or more enemy pieces attack the king square.
+    double_check: bool,
+    /// Capture-or-block mask for a SINGLE check; `0` when there is no check or it is double.
+    check_ray: u64,
+}
+
+fn king_check_facts(pos: &Position, them: usize, ksq: Square) -> KingCheckFacts {
+    if ksq as usize >= 64 {
+        // Missing king: historical behaviour is "treat as in check, test every move".
+        return KingCheckFacts {
+            attacked: true,
+            double_check: false,
+            check_ray: 0,
+        };
+    }
+    let checkers = pos.attackers_to(ksq, pos.occ_all, them);
+    let n = checkers.count_ones();
+    KingCheckFacts {
+        attacked: n != 0,
+        double_check: n > 1,
+        check_ray: if n == 1 {
+            let checker = checkers.trailing_zeros() as Square;
+            between_mask(ksq, checker) | (1u64 << checker)
+        } else {
+            0
+        },
+    }
+}
+
 /// Generate the pseudo-legal list and the legality context in one pass.
 fn build_legal(pos: &Position) -> (MoveList, LegalCtx) {
     let legal = generate_pseudo_legal(pos);
     let us = pos.side;
     let them = 1 - us;
     let ksq = pos.king_sq(us);
-    // A missing king (ksq out of range) takes the full test, as before this fast path existed.
-    let check_all = ksq as usize >= 64 || pos.is_attacked(ksq, them);
+    let facts = king_check_facts(pos, them, ksq);
+    let check_all = facts.attacked;
     let pinned = if check_all {
         u64::MAX
     } else {
@@ -333,31 +376,10 @@ fn build_legal(pos: &Position) -> (MoveList, LegalCtx) {
             check_all,
             pinned,
             ep: pos.ep,
-            check_ray: single_check_ray(pos, them, ksq, check_all),
-            double_check: attacker_set(pos, them, ksq, check_all).count_ones() > 1,
+            check_ray: facts.check_ray,
+            double_check: facts.double_check,
         },
     )
-}
-
-/// The capture-or-block mask for a single check, or 0 when there is no check or it is double.
-///
-/// Takes the attacker set as an argument so the two facts the prefilter needs (how many checkers,
-/// and where the single one is) come from ONE `attackers_to` scan per position.
-fn single_check_ray(pos: &Position, them: usize, ksq: Square, check_all: bool) -> u64 {
-    let checkers = attacker_set(pos, them, ksq, check_all);
-    if checkers.count_ones() != 1 {
-        return 0;
-    }
-    let checker = checkers.trailing_zeros() as Square;
-    between_mask(ksq, checker) | (1u64 << checker)
-}
-
-/// The enemy attacker set of the king square, or 0 when the king is missing or not in check.
-fn attacker_set(pos: &Position, them: usize, ksq: Square, check_all: bool) -> u64 {
-    if !check_all || ksq as usize >= 64 {
-        return 0;
-    }
-    pos.attackers_to(ksq, pos.occ_all, them)
 }
 
 /// Does pseudo-legal move `m` leave the mover's king safe? The rule `generate_legal` has always
@@ -447,8 +469,10 @@ fn has_legal_move_inner(pos: &mut Position) -> bool {
     let us = pos.side;
     let them = 1 - us;
     let ksq = pos.king_sq(us);
-    // A missing king (ksq out of range) takes the full test, as `generate_legal` does.
-    let check_all = ksq as usize >= 64 || pos.is_attacked(ksq, them);
+    // Same single-scan facts as `build_legal` (see `KingCheckFacts`). This predicate runs on
+    // every quiescence leaf, so the third redundant scan it used to pay for is worth removing.
+    let facts = king_check_facts(pos, them, ksq);
+    let check_all = facts.attacked;
     let pinned = if check_all {
         u64::MAX
     } else {
@@ -461,8 +485,8 @@ fn has_legal_move_inner(pos: &mut Position) -> bool {
         check_all,
         pinned,
         ep: pos.ep,
-        check_ray: single_check_ray(pos, them, ksq, check_all),
-        double_check: attacker_set(pos, them, ksq, check_all).count_ones() > 1,
+        check_ray: facts.check_ray,
+        double_check: facts.double_check,
     };
     let occ = pos.occ_all;
     let own_occ = pos.occ[us];
@@ -668,7 +692,7 @@ pub fn perft(pos: &mut Position, depth: u32) -> u64 {
         return 1;
     }
     if depth == 1 {
-        return generate_legal(pos).len as u64;
+        return generate_legal(pos).len() as u64;
     }
     let pseudo = generate_pseudo_legal(pos);
     let us = pos.side;
@@ -711,7 +735,7 @@ pub fn perft_divide(pos: &mut Position, depth: u32) -> Vec<(Move, u64)> {
     } else {
         pinned_pieces(pos, us, ksq)
     };
-    let mut out = Vec::with_capacity(pseudo.len);
+    let mut out = Vec::with_capacity(pseudo.len());
     for &m in pseudo.iter() {
         let needs_test = check_all
             || m.from == ksq
@@ -868,14 +892,14 @@ pub fn generate_legal_tactical(pos: &mut Position) -> MoveList {
     let _gt0 = crate::ALLOC_COUNT.load(std::sync::atomic::Ordering::Relaxed);
     let (mut legal, ctx) = build_legal_tactical(pos);
     let mut j = 0;
-    for i in 0..legal.len {
-        let m = legal.moves[i];
+    for i in 0..legal.len() {
+        let m = legal.move_at(i);
         if keeps_legal(pos, m, &ctx) {
-            legal.moves[j] = m;
+            legal.set_move(j, m);
             j += 1;
         }
     }
-    legal.len = j;
+    legal.truncate(j);
     #[cfg(feature = "alloc-probe")]
     crate::search::alloc_probe::GEN_TACT.fetch_add(
         crate::ALLOC_COUNT
@@ -892,8 +916,9 @@ fn build_legal_tactical(pos: &Position) -> (MoveList, LegalCtx) {
     let us = pos.side;
     let them = 1 - us;
     let ksq = pos.king_sq(us);
-    // A missing king (ksq out of range) takes the full test, as `generate_legal` does.
-    let check_all = ksq as usize >= 64 || pos.is_attacked(ksq, them);
+    // Same single-scan facts as `build_legal` (see `KingCheckFacts`).
+    let facts = king_check_facts(pos, them, ksq);
+    let check_all = facts.attacked;
     let pinned = if check_all {
         u64::MAX
     } else {
@@ -908,8 +933,8 @@ fn build_legal_tactical(pos: &Position) -> (MoveList, LegalCtx) {
             check_all,
             pinned,
             ep: pos.ep,
-            check_ray: single_check_ray(pos, them, ksq, check_all),
-            double_check: attacker_set(pos, them, ksq, check_all).count_ones() > 1,
+            check_ray: facts.check_ray,
+            double_check: facts.double_check,
         },
     )
 }
@@ -1110,10 +1135,10 @@ mod legal_fast_path_tests {
                 let mut pos = Position::from_fen(fen).expect("fen");
                 for _ in 0..(rng() % 40) {
                     let legal = generate_legal(&mut pos);
-                    if legal.len == 0 {
+                    if legal.is_empty() {
                         break;
                     }
-                    let m = legal.moves[rng() as usize % legal.len];
+                    let m = legal.move_at(rng() as usize % legal.len());
                     pos.make_move(m);
                 }
                 assert_fast_equals_reference(&pos.to_fen());

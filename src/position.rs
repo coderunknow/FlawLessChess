@@ -526,13 +526,19 @@ impl Position {
         if attack::KING_ATTACKS[sq as usize] & kings != 0 {
             return true;
         }
-        // sliders: what squares could attack `sq` along the lines
-        let diag = attack::bishop_attacks(sq, occ);
-        if (bishops | queens) & diag != 0 {
+        // Sliders: what squares could attack `sq` along the lines. The magic lookup is skipped
+        // when the side has no piece that moves along that geometry at all (an AND with an empty
+        // set is zero): endgames without bishops/queens on one side are common enough to matter,
+        // and this is value-identical because the skipped result could only ever be 0.
+        let diag_sliders = bishops | queens;
+        if diag_sliders != 0 && attack::bishop_attacks(sq, occ) & diag_sliders != 0 {
             return true;
         }
-        let orth = attack::rook_attacks(sq, occ);
-        (rooks | queens) & orth != 0
+        let orth_sliders = rooks | queens;
+        if orth_sliders == 0 {
+            return false;
+        }
+        attack::rook_attacks(sq, occ) & orth_sliders != 0
     }
 
     // ---------------- make / unmake ----------------
@@ -908,24 +914,28 @@ impl Position {
         // is on the hot path (a 12-position depth-10 bench makes ~22M calls). `n` is clamped to the
         // actual history length so the loop never underflows `i` when the clock exceeds the history.
         let hist = &self.history;
-        let n = (self.halfmove as usize).saturating_add(1).min(hist.len());
-        let mut matches = 0usize;
-        let mut i = hist.len();
-        let mut scanned = 0usize;
-        while scanned < n {
-            i -= 1;
-            if hist[i] == cur {
-                matches += 1;
-                if matches >= 2 {
-                    #[cfg(feature = "profile-search")]
-                    crate::prof::timers::REP_NS.fetch_add(
-                        _t0.elapsed().as_nanos() as u64,
-                        std::sync::atomic::Ordering::Relaxed,
-                    );
-                    return true;
-                }
+        let len = hist.len();
+        // Scan the newest `halfmove + 1` entries, i.e. distances 0 ..= halfmove back from the
+        // newest entry. `hist[len - 1]` IS the current position, so every match is a prior
+        // occurrence and the first one already answers the question (the historical loop counted
+        // matches and subtracted the current entry; that arithmetic is equivalent).
+        //
+        // Distances are NOT limited to even values: a search null move flips the side to move
+        // without pushing a history entry, so the entries around it are not strictly alternating
+        // and a repeat at an odd distance is reachable (pinned by
+        // `null_move_search_does_not_claim_game_history_repetition`).
+        let max_d = (self.halfmove as usize).min(len.saturating_sub(1));
+        let mut d = 1usize;
+        while d <= max_d {
+            if hist[len - 1 - d] == cur {
+                #[cfg(feature = "profile-search")]
+                crate::prof::timers::REP_NS.fetch_add(
+                    _t0.elapsed().as_nanos() as u64,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+                return true;
             }
-            scanned += 1;
+            d += 1;
         }
         #[cfg(feature = "profile-search")]
         crate::prof::timers::REP_NS.fetch_add(
@@ -1068,10 +1078,20 @@ impl Position {
         } & self.pieces[base + PAWN];
         att |= attack::KNIGHT_ATTACKS[sq as usize] & self.pieces[base + KNIGHT];
         att |= attack::KING_ATTACKS[sq as usize] & self.pieces[base + KING];
-        let diag = attack::bishop_attacks(sq, occ);
-        att |= (self.pieces[base + BISHOP] | self.pieces[base + QUEEN]) & diag;
-        let orth = attack::rook_attacks(sq, occ);
-        att |= (self.pieces[base + ROOK] | self.pieces[base + QUEEN]) & orth;
+        // The magic lookups are the expensive part of this scan, and a side with no bishop and no
+        // queen (or no rook and no queen) has an empty diagonal (orthogonal) attack set by
+        // definition. Skipping the lookup when the side owns no piece on that geometry is
+        // value-identical — the masked result could only ever be 0 — and saves a table probe in
+        // the many endgames where one geometry is empty. Runs once per node from
+        // `king_check_facts`, so it is on the hot path.
+        let diag_sliders = self.pieces[base + BISHOP] | self.pieces[base + QUEEN];
+        if diag_sliders != 0 {
+            att |= diag_sliders & attack::bishop_attacks(sq, occ);
+        }
+        let orth_sliders = self.pieces[base + ROOK] | self.pieces[base + QUEEN];
+        if orth_sliders != 0 {
+            att |= orth_sliders & attack::rook_attacks(sq, occ);
+        }
         att
     }
 }
@@ -1255,6 +1275,53 @@ mod repetition_window_tests {
             "is_repetition disagrees with repetition_count at {}",
             pos.to_fen()
         );
+    }
+
+    /// The window bound is the part of `is_repetition` that is easiest to get wrong: the scan must
+    /// cover distances `1 ..= min(halfmove, len - 1)` back from the newest entry, because the newest
+    /// entry IS the current position. This compares the shipped scan against a literal transcription
+    /// of the historical `rev().take(halfmove + 1).filter(..).count() >= 2` loop over randomized
+    /// histories, for every halfmove clock from 0 past the history length.
+    ///
+    /// The histories are synthesized directly (no legal game can produce arbitrary hash
+    /// sequences), which is the point: the bound arithmetic has to hold for any window the clock
+    /// can select, not just the windows reachable in a real game.
+    #[test]
+    fn repetition_scan_matches_the_historical_window_for_random_histories() {
+        // Deterministic xorshift so the case set is reproducible.
+        let mut state = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..20_000 {
+            let len = 1 + (next() % 14) as usize;
+            let mut pos = Position::startpos();
+            pos.history = (0..len).map(|_| next() % 4).collect();
+            let cur = pos.history[len - 1]; // invariant: the newest entry is the current hash
+            pos.hash = cur;
+            for halfmove in 0..20u16 {
+                pos.halfmove = halfmove;
+                // Historical form: take(halfmove + 1) newest entries, need TWO matches.
+                let n = ((halfmove as usize) + 1).min(pos.history.len());
+                let matches = pos
+                    .history
+                    .iter()
+                    .rev()
+                    .take(n)
+                    .filter(|&&h| h == cur)
+                    .count();
+                let expected = matches >= 2;
+                assert_eq!(
+                    pos.is_repetition(),
+                    expected,
+                    "len={len} halfmove={halfmove} history={:?}",
+                    pos.history
+                );
+            }
+        }
     }
 
     /// The early-exit repetition scan must report exactly "at least one prior occurrence" at

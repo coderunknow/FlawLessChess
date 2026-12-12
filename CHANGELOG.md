@@ -2,6 +2,60 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — allocation-free move lists, packed ordering, artifact selfcheck (2026-12-12)
+
+### Performance — +9.58% nodes/s (value-identical), 5/5 interleaved pairs
+Baseline frozen before any change: commit `9647542` (`origin/main`), binary sha256
+`20c95106006e4b14ede35b51b029c684bcbceca70f7739aac7382a26c5b2d156`, config `flawless bench`
+(12 fixed positions, depth 10, 28,293,211 nodes), `taskset -c 0`, alternating A/B order.
+Measured on the accumulated stack: mean **+9.58%**, median +10.48%, range +7.92%…+11.03%.
+Raw runs and per-pair table: `benches/nps-ab-2026-12-12/`.
+
+- **`MoveList` is lazily initialised (value-identical).** The backing arrays are `MaybeUninit` and
+  only `0..len` is ever read, through `from_raw_parts` slices bounded by a now-**private** `len`.
+  This removes a ~2.3 KiB `memset` from every `MoveList::new()`, and the search builds one per
+  generated node. `truncate` is the only way to shrink and cannot grow the initialised prefix.
+- **Move ordering sorts one packed `u64` per candidate (value-identical).** Score, complemented
+  colour-relative tie key and the move payload live in one self-describing word, so a single
+  unsigned comparison replaces a three-array comparison chain and the per-call key-array fill
+  disappears. The sort words are themselves filled through `MaybeUninit`, removing a further
+  2.7 KiB of zeroing per node. Order is byte-identical, including the S-14 tie rule.
+- **One king-attack scan per node instead of three (value-identical).** `build_legal`,
+  `build_legal_tactical` and `has_legal_move_inner` each ran `is_attacked` plus two `attackers_to`
+  scans of the same king square; `KingCheckFacts` derives attacked / double-check / single-check-ray
+  from one `attackers_to`.
+- **Fewer redundant searches and lookups (value-identical).** The repetition branch uses
+  `has_legal_move` instead of building the full legal list; `is_attacked`, `attackers_to` and
+  `see_square_attacked` skip the magic lookup when the side owns no piece on that geometry;
+  SEE's promotion ranks are hoisted out of its recapture loop.
+- **`is_repetition` scans the history directly (value-identical)** and stops at the first prior
+  occurrence, replacing a `rev`/`take`/`filter`/`count` chain on a ~22M-call path.
+
+### Added
+- **`flawless selfcheck`** — audits eval colour symmetry over the 302 mirror pairs, four literal
+  classical perft gates, and a `generate_legal` vs full make/unmake differential on all 302
+  positions, from data compiled into the binary. No harness, no fixture files on disk, no Python,
+  so it audits the artifact a release uploads. **CI runs it fail-closed** next to the bench.
+- **UCI `hashfull`** on every `info` line, sampled once per depth over the conventional 1000-entry
+  window and counting current-generation entries only.
+
+### Tests
+- Suite 415 → 425: `move_list_tests` (lazy-init prefix, `truncate` shrink-only, capacity bounds as
+  compile-time assertions), `ordering_word_tests` (the single-comparison sort depends on the score
+  half being monotone, the tie key being COMPLEMENTED, and the payload sitting strictly below the
+  comparison shift — each of those was violated at least once during this work),
+  `hashfull_counts_only_current_generation_entries`, `cli_selfcheck` (2 process tests) and
+  `hashfull_is_reported_on_every_iteration_line`.
+
+### Rejected (recorded in `FAILURE_LEDGER.md`)
+Four attempts were measured and reverted rather than merged: a pin-line fast path in `keeps_legal`
+(moved 162 nodes on bench position 0), a king-first material/PST scan (+0.13%, within noise), a
+branchy `sparse` pre-test (−0.48%, 1/4) and a corner-mask guard around the castling-rights loop
+(−0.29%, 2/5). The last three share one lesson: at `opt-level 3` with `codegen-units=1`, replacing
+an unconditional ALU op with a data-dependent branch loses on this workload.
+
+---
+
 ## [Unreleased] — mate-gate prefilter + space rank table (2026-12-11)
 
 ### Performance

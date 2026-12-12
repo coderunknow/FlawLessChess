@@ -26,6 +26,7 @@ fn main() {
         Some("moves") => cmd_moves(&args[2..]),
         Some("hash") => cmd_hash(&args[2..]),
         Some("kpk-init-status") => cmd_kpk_init_status(&args[2..]),
+        Some("selfcheck") => cmd_selfcheck(),
         #[cfg(feature = "profile-search")]
         Some("search-profile") => cmd_search_profile(&args[2..]),
         Some("--version") | Some("version") => {
@@ -59,6 +60,9 @@ fn print_help() {
     #[cfg(feature = "profile-search")]
     flawless::out_line!("  search-profile [depth]    search-counter profile over the bench set");
     flawless::out_line!("  eval [fen]                static evaluation breakdown");
+    flawless::out_line!(
+        "  selfcheck                 audit eval colour symmetry, perft gates and ordering"
+    );
     flawless::out_line!("  bench_eval                evaluation timing benchmark");
     flawless::out_line!("  moves                     read FENs on stdin, print legal moves");
     flawless::out_line!("  hash [fen]                print Zobrist hash (FEN arg or stdin)");
@@ -539,7 +543,7 @@ fn cmd_moves(_args: &[String]) {
                 let moves = movegen::generate_legal(&mut pos);
                 let mut list: Vec<String> = moves.iter().map(|m| m.to_uci()).collect();
                 list.sort();
-                let _ = writeln!(out, "ok {} {}", moves.len, list.join(" "));
+                let _ = writeln!(out, "ok {} {}", moves.len(), list.join(" "));
             }
             Err(e) => {
                 let _ = writeln!(out, "error {e}");
@@ -653,6 +657,173 @@ fn cmd_eval(args: &[String]) {
     flawless::out_line!("mg         {:>6}", b.mg);
     flawless::out_line!("eg         {:>6}", b.eg);
     flawless::out_line!("phase      {:>6}", b.phase);
+}
+
+/// `selfcheck`: an end-to-end, dependency-free audit of the invariants this repository has
+/// broken at least once.
+///
+/// The suite it mirrors is `tests/correctness.rs`, which needs the Rust test harness, a fixture
+/// file and (for the fixture's provenance) python-chess. This command re-derives the same verdicts
+/// from data compiled into the binary, so a released artifact can be audited on its own — e.g. on
+/// a machine where the toolchain is not installed, or from the Windows artifact a GUI user
+/// downloaded.
+///
+/// Three independent sections, each with its own pass/fail:
+///
+/// 1. **Eval colour symmetry.** For every position/mirror pair, the static evaluation of the
+///    mirror must equal the evaluation of the original. The mirror swaps colours, flips ranks and
+///    hands the move to the other side, so the side-relative score is invariant. A term that is
+///    computed from absolute squares (this is how the ordering key once diverged, S-14) shows up
+///    here as a non-zero difference. The pairs are the same fixture `tests/correctness.rs` uses.
+/// 2. **Perft gates.** Fixed node counts for the standard positions. These are the numbers cited
+///    everywhere in the repository's history, so a movegen change that alters the legal-move tree
+///    fails here.
+/// 3. **Movegen/legality agreement.** For every position, `generate_legal` must equal the list
+///    produced by filtering `generate_pseudo_legal` with a full make-move/unmake-move king test.
+///    That is the slow reference implementation the fast `keeps_legal` path replaced, so this is
+///    the differential check that the fast path is exact.
+///
+/// Exit code 0 when every section passes, 1 otherwise, with a `::error::`-style line per failure
+/// so CI logs stay greppable.
+fn cmd_selfcheck() {
+    flawless::attack::init_attacks();
+    let mut failures = 0usize;
+
+    // ---- 1. eval colour symmetry -----------------------------------------------------------------
+    // Every non-comment, non-blank fixture row MUST be a `fen<TAB>mirror` pair and MUST parse. A
+    // row that is silently dropped would let the command print PASS without completing the audit
+    // it promises, so a malformed or unparsable row is a failure rather than a skip. (The mirror
+    // branch below reported its own parse errors already; this covers the original FEN and the
+    // shape of the row.)
+    let pairs: Vec<(&str, &str)> = include_str!("../tests/data/eval_symmetry_fens.tsv")
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .filter_map(|line| match line.split_once('\t') {
+            Some(pair) => Some(pair),
+            None => {
+                flawless::err_line!(
+                    "::error::selfcheck: fixture row is not fen<TAB>mirror: {line}"
+                );
+                failures += 1;
+                None
+            }
+        })
+        .collect();
+    let mut sym_checked = 0usize;
+    for (fen, mirror) in &pairs {
+        let Ok(a) = Position::from_fen(fen.trim()) else {
+            flawless::err_line!("::error::selfcheck: fixture FEN does not parse: {fen}");
+            failures += 1;
+            continue;
+        };
+        let Ok(b) = Position::from_fen(mirror.trim()) else {
+            flawless::err_line!("::error::selfcheck: mirror fixture does not parse: {mirror}");
+            failures += 1;
+            continue;
+        };
+        let (ea, eb) = (flawless::eval::breakdown(&a), flawless::eval::breakdown(&b));
+        if ea.total != eb.total {
+            flawless::err_line!(
+                "::error::selfcheck: eval asymmetry {fen} -> {} vs mirror -> {}",
+                ea.total,
+                eb.total
+            );
+            failures += 1;
+        }
+        sym_checked += 1;
+    }
+    if sym_checked == 0 {
+        flawless::err_line!("::error::selfcheck: no symmetry pairs were checked");
+        failures += 1;
+    } else {
+        flawless::out_line!("selfcheck: eval symmetry OK on {sym_checked} mirror pairs");
+    }
+
+    // ---- 2. perft gates -------------------------------------------------------------------------
+    // (FEN, depth, expected nodes). The expected values are the classical perft references; they
+    // are listed literally so this command is a gate, not a self-fulfilling comparison.
+    const PERFT_GATES: [(&str, u32, u64); 4] = [
+        (
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            5,
+            4_865_609,
+        ),
+        (
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            4,
+            4_085_603,
+        ),
+        ("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 5, 674_624),
+        (
+            "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
+            4,
+            422_333,
+        ),
+    ];
+    for (fen, depth, expected) in PERFT_GATES {
+        let mut pos = Position::from_fen(fen).expect("perft gate FEN must parse");
+        let got = movegen::perft(&mut pos, depth);
+        if got == expected {
+            flawless::out_line!("selfcheck: perft({depth}) OK = {got}");
+        } else {
+            flawless::err_line!(
+                "::error::selfcheck: perft({depth}) = {got}, expected {expected} ({fen})"
+            );
+            failures += 1;
+        }
+    }
+
+    // ---- 3. fast legality path vs the slow reference ----------------------------------------------
+    // The reference applies every pseudo-legal move and asks whether the mover's own king is
+    // attacked afterwards with the opponent to move. `generate_legal` answers the same question
+    // through `keeps_legal`, which skips the make/unmake whenever it can prove legality
+    // statically. Any disagreement is either a missed legal move (a bug that silently shortens
+    // the move list) or an illegal move (a bug that corrupts the tree).
+    let mut differentials = 0usize;
+    for (fen, _mirror) in &pairs {
+        // A row that section 1 already rejected cannot be audited here either; section 1 has
+        // counted the failure, so this skip does not hide anything.
+        let Some(mut pos) = Position::from_fen(fen.trim()).ok() else {
+            continue;
+        };
+        let fast = movegen::generate_legal(&mut pos).moves().to_vec();
+        let mut slow: Vec<flawless::types::Move> = Vec::new();
+        let pseudo = movegen::generate_pseudo_legal(&pos);
+        let mut i = 0;
+        while i < pseudo.len() {
+            let m = pseudo.move_at(i);
+            i += 1;
+            let undo = pos.make_move(m);
+            let safe = !pos.is_attacked(pos.king_sq(1 - pos.side), pos.side);
+            pos.unmake_move(m, &undo);
+            if safe {
+                slow.push(m);
+            }
+        }
+        // Order-insensitive comparison: the fast path compacts in place and the reference pushes
+        // in generation order, so compare as multisets rather than as sequences.
+        let mut a = fast;
+        let mut b = slow;
+        a.sort_by_key(|m| (m.from, m.to, m.promo));
+        b.sort_by_key(|m| (m.from, m.to, m.promo));
+        if a != b {
+            flawless::err_line!(
+                "::error::selfcheck: legality differential mismatch ({fen}): fast {} vs slow {}",
+                a.len(),
+                b.len()
+            );
+            failures += 1;
+        }
+        differentials += 1;
+    }
+    flawless::out_line!("selfcheck: legality differential OK on {differentials} positions");
+
+    if failures == 0 {
+        flawless::out_line!("selfcheck: PASS");
+    } else {
+        flawless::err_line!("selfcheck: FAIL ({failures} failure(s))");
+        std::process::exit(1);
+    }
 }
 
 fn cmd_bench_eval() {

@@ -112,13 +112,13 @@ fn play_and_check_roundtrip(seed: u64, plies: usize) {
     let mut seed = seed;
     for ply in 0..plies {
         let legal = movegen::generate_legal(&mut pos);
-        if legal.len == 0 {
+        if legal.is_empty() {
             return;
         }
         let snapshot_fen = pos.to_fen();
         let snapshot_hash = pos.hash;
         pos.debug_check_invariants();
-        let m = legal.moves[(rng(&mut seed) as usize) % legal.len];
+        let m = legal.move_at((rng(&mut seed) as usize) % legal.len());
         let undo = pos.make_move(m);
         assert_eq!(
             pos.hash,
@@ -283,7 +283,7 @@ fn checkmate_and_stalemate_detection() {
     }
     assert!(movegen::in_check(&pos));
     assert_eq!(
-        movegen::generate_legal(&mut pos).len,
+        movegen::generate_legal(&mut pos).len(),
         0,
         "checkmate position must have no legal moves"
     );
@@ -292,7 +292,7 @@ fn checkmate_and_stalemate_detection() {
     let mut pos = Position::from_fen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1").unwrap();
     assert!(!movegen::in_check(&pos));
     assert_eq!(
-        movegen::generate_legal(&mut pos).len,
+        movegen::generate_legal(&mut pos).len(),
         0,
         "stalemate must have no legal moves"
     );
@@ -592,11 +592,11 @@ fn move_list_capacity_covers_maximum_mobility_of_accepted_positions() {
     // A high-mobility position accepted by the material rules: 211 pseudo-legal moves for White.
     let fen = "rR5Q/k1N1Q3/b1Q3Q1/3Q4/5Q2/R6Q/4Q3/BQ1NB1K1 w - - 0 1";
     let pos = Position::from_fen(fen).expect("accepted high-mobility position");
-    let n = movegen::generate_pseudo_legal(&pos).len;
+    let n = movegen::generate_pseudo_legal(&pos).len();
     assert!(n > 200, "test position lost its mobility: {n}");
     assert!(n < MOVE_LIST_CAPACITY, "{n} pseudo-legal moves");
     let mut p = pos.clone();
-    assert!(movegen::generate_legal(&mut p).len <= n);
+    assert!(movegen::generate_legal(&mut p).len() <= n);
 }
 
 // ---------- Castling rights vs. placement (AUDIT-FEN-02) ----------
@@ -991,12 +991,12 @@ fn searched_principal_variation_is_fully_legal() {
         let mut pos = Position::from_fen(fen).expect("fen");
         for (i, mv) in pv.iter().enumerate() {
             let legal = movegen::generate_legal(&mut pos);
-            let is_legal = (0..legal.len).any(|j| legal.moves[j] == *mv);
+            let is_legal = legal.iter().any(|j| j == mv);
             assert!(
                 is_legal,
                 "{fen}: PV move {i} ({}) is not legal in its parent position (legal count {})",
                 mv.to_uci(),
-                legal.len
+                legal.len()
             );
             let _ = pos.make_move(*mv);
         }
@@ -1066,7 +1066,7 @@ fn search_is_deterministic_for_a_fixed_tt_size() {
             // The cached best move must be a legal move in the root position.
             let mut pos = Position::from_fen(fen).expect("fen");
             let legal = movegen::generate_legal(&mut pos);
-            let is_legal = (0..legal.len).any(|j| legal.moves[j] == first.2);
+            let is_legal = legal.iter().any(|j| *j == first.2);
             assert!(
                 is_legal,
                 "{fen} at TT={}MB: best move {} is not legal",

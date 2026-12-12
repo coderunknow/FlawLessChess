@@ -174,6 +174,19 @@ jobs:
           set -euo pipefail
           "$EXE" bench | tee "bench-signature-${MATRIX_OS}.txt"
 
+      # Fail-closed end-to-end audit of the invariants this repository has broken at least once:
+      # eval colour symmetry over the compiled-in mirror fixture, the classical perft gates, and a
+      # differential of the fast legality path against a full make/unmake reference. Unlike the
+      # Rust suite it needs no harness, no fixture files on disk and no Python, so it audits the
+      # very artifact a release uploads.
+      - name: Selfcheck (eval symmetry, perft gates, legality differential)
+        shell: bash
+        env:
+          EXE: ${{ steps.binary.outputs.path }}
+        run: |
+          set -euo pipefail
+          "$EXE" selfcheck
+
       - name: Stage release binary evidence (SHA-256 + commit)
         shell: bash
         env:

@@ -2,6 +2,8 @@
 //!
 //! Square numbering: a1 = 0, b1 = 1, ..., h1 = 7, ..., h8 = 63.
 
+use core::mem::MaybeUninit;
+
 pub type Square = u8;
 pub const A1: Square = 0;
 pub const B1: Square = 1;
@@ -210,10 +212,36 @@ impl Ord for Move {
 pub const MOVE_LIST_CAPACITY: usize = 336;
 
 /// Fixed-capacity move list (see [`MOVE_LIST_CAPACITY`] for the sizing argument).
+///
+/// **Lazy initialisation invariant (load-bearing).** The backing storage is *not* zero-filled by
+/// `MoveList::new()`: only `len` is initialised. `moves[0..len]` and `scores[0..len]` are the
+/// initialised prefix — every slot below `len` is written by `push`/`store` before any read, and
+/// no slot at or above `len` is ever read. That is what the accessors below rely on:
+///
+/// * `moves()` / `scores()` hand out `&[T]` slices built with `slice::from_raw_parts` over the
+///   first `len` slots. Soundness rests on (a) `len <= MOVE_LIST_CAPACITY`, which `store` asserts,
+///   (b) slots `0..len` being initialised typed values, and (c) the storage not having a
+///   destructor (`Move` and `i32` are `Copy`), so no drop is ever required for the tail.
+/// * `moves_mut()` / `scores_mut()` are the mutable twins, for in-place ordering and compaction.
+///
+/// This removes a ~2.3 KiB `memset` (336 × `Move` + 336 × `i32`, once per list) from every
+/// `MoveList::new()`. The bench search builds one per generated node, so the fill dominated the
+/// smaller stacks: shrinking the capacity from 336 to 96 (a value-identical experiment) raised
+/// the fixed-depth-10 nps from ~845k to ~920k. The lazy layout keeps the provably sufficient
+/// capacity and skips the fill instead. `MaybeUninit` storage is also why `MoveList` is neither
+/// `Clone` nor `Default`-constructible through `[T; N]` copies: the tail is not a valid typed
+/// slice, and nothing needs one.
 pub struct MoveList {
-    pub moves: [Move; MOVE_LIST_CAPACITY],
-    pub scores: [i32; MOVE_LIST_CAPACITY],
-    pub len: usize,
+    moves: [MaybeUninit<Move>; MOVE_LIST_CAPACITY],
+    scores: [MaybeUninit<i32>; MOVE_LIST_CAPACITY],
+    /// Number of initialised entries.
+    ///
+    /// Deliberately PRIVATE. The accessors above build raw slices over `0..len`, so a safe caller
+    /// able to write this field could raise `len` past the initialised prefix and read
+    /// uninitialised memory (a `MoveList::new()` with `len = 1` has no initialised slot at all) or
+    /// past `MOVE_LIST_CAPACITY`. `push`/`store` grow it, `truncate` shrinks it, and `len()` reads
+    /// it — the compaction the generators perform needs nothing else.
+    len: usize,
 }
 
 impl Default for MoveList {
@@ -221,40 +249,144 @@ impl Default for MoveList {
         Self::new()
     }
 }
+
 impl core::fmt::Debug for MoveList {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_list()
-            .entries(self.moves[..self.len].iter())
-            .finish()
+        f.debug_list().entries(self.iter()).finish()
     }
 }
+
 impl MoveList {
+    /// An empty list. O(1): no storage is written until the first `push`.
+    #[inline]
     pub const fn new() -> Self {
         MoveList {
-            moves: [Move::NULL; MOVE_LIST_CAPACITY],
-            scores: [0; MOVE_LIST_CAPACITY],
+            moves: [const { MaybeUninit::uninit() }; MOVE_LIST_CAPACITY],
+            scores: [const { MaybeUninit::uninit() }; MOVE_LIST_CAPACITY],
             len: 0,
         }
     }
+
+    /// Append `m` with score 0.
     #[inline]
     pub fn push(&mut self, m: Move) {
-        // A hard check (not debug-only): an overflow here would otherwise be a release-mode
-        // index panic on the main thread. Unreachable for FENs accepted by `Position::from_fen`.
+        self.store(m, 0);
+    }
+
+    /// Append `m` with an explicit ordering `score`, growing `len` by one.
+    ///
+    /// The capacity check is a hard assert (not debug-only): an overflow would otherwise be a
+    /// release-mode out-of-bounds write. Unreachable for positions `Position::from_fen` accepts.
+    #[inline]
+    pub fn store(&mut self, m: Move, score: i32) {
         assert!(self.len < MOVE_LIST_CAPACITY, "move list overflow");
-        self.moves[self.len] = m;
+        self.moves[self.len] = MaybeUninit::new(m);
+        self.scores[self.len] = MaybeUninit::new(score);
         self.len += 1;
     }
+
+    /// Number of moves in the list.
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// True when the list holds no moves.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Shrink the list to `n` entries. `n` is clamped to the current length: this can only ever
+    /// REMOVE entries, so it can never expose an uninitialised slot. Used by the generators after
+    /// in-place compaction.
+    #[inline]
+    pub fn truncate(&mut self, n: usize) {
+        if n < self.len {
+            self.len = n;
+        }
+    }
+
+    /// The initialised moves, `[0, len)`.
+    #[inline]
+    pub fn moves(&self) -> &[Move] {
+        // SAFETY: slots `0..len` are initialised by `store` (see the type-level invariant), and
+        // `len <= MOVE_LIST_CAPACITY` is asserted on every store. `Move` is `Copy`, so no drop
+        // obligation is created for the borrowed window.
+        unsafe { core::slice::from_raw_parts(self.moves.as_ptr().cast::<Move>(), self.len) }
+    }
+
+    /// The initialised scores, `[0, len)`.
+    #[inline]
+    pub fn scores(&self) -> &[i32] {
+        // SAFETY: as `moves()`; `i32` is `Copy`.
+        unsafe { core::slice::from_raw_parts(self.scores.as_ptr().cast::<i32>(), self.len) }
+    }
+
+    /// The initialised moves, `[0, len)`, mutably.
+    #[inline]
+    pub fn moves_mut(&mut self) -> &mut [Move] {
+        // SAFETY: as `moves()`, and the `&mut self` borrow guarantees exclusive access.
+        unsafe { core::slice::from_raw_parts_mut(self.moves.as_mut_ptr().cast::<Move>(), self.len) }
+    }
+
+    /// The initialised scores, `[0, len)`, mutably.
+    #[inline]
+    pub fn scores_mut(&mut self) -> &mut [i32] {
+        // SAFETY: as `scores()`, and the `&mut self` borrow guarantees exclusive access.
+        unsafe { core::slice::from_raw_parts_mut(self.scores.as_mut_ptr().cast::<i32>(), self.len) }
+    }
+
+    /// The move at `i` (panics when `i >= len`, like slice indexing).
+    #[inline]
+    pub fn move_at(&self, i: usize) -> Move {
+        self.moves()[i]
+    }
+
+    /// The ordering score at `i` (panics when `i >= len`).
+    #[inline]
+    pub fn score_at(&self, i: usize) -> i32 {
+        self.scores()[i]
+    }
+
+    /// Overwrite the move at an *existing* slot (`i < len`).
+    #[inline]
+    pub fn set_move(&mut self, i: usize, m: Move) {
+        self.moves_mut()[i] = m;
+    }
+
+    /// Overwrite the score at an *existing* slot (`i < len`).
+    #[inline]
+    pub fn set_score(&mut self, i: usize, score: i32) {
+        self.scores_mut()[i] = score;
+    }
+
+    /// Swap two slots of the initialised prefix.
+    #[inline]
+    pub fn swap(&mut self, i: usize, j: usize) {
+        if i != j {
+            self.moves_mut().swap(i, j);
+            self.scores_mut().swap(i, j);
+        }
+    }
+
+    /// The initialised moves as a borrowed slice (equivalent to [`MoveList::moves`]).
     #[inline]
     pub fn as_slice(&self) -> &[Move] {
-        &self.moves[..self.len]
+        self.moves()
     }
-    #[inline]
-    pub fn as_mut_slice(&mut self) -> &mut [Move] {
-        &mut self.moves[..self.len]
-    }
+
     #[inline]
     pub fn iter(&self) -> core::slice::Iter<'_, Move> {
-        self.moves[..self.len].iter()
+        self.moves().iter()
+    }
+}
+
+impl core::ops::Index<usize> for MoveList {
+    type Output = Move;
+    #[inline]
+    fn index(&self, i: usize) -> &Move {
+        &self.moves()[i]
     }
 }
 
@@ -289,3 +421,98 @@ pub const RANK_7: u64 = 0x00ff000000000000;
 pub const RANK_8: u64 = 0xff00000000000000;
 pub const LIGHT_SQUARES: u64 = 0x55aa55aa55aa55aa;
 pub const DARK_SQUARES: u64 = !LIGHT_SQUARES;
+
+#[cfg(test)]
+mod move_list_tests {
+    use super::*;
+
+    /// The lazy layout must expose exactly the pushed prefix, initialise every slot it hands out,
+    /// and keep the score channel independent of the move channel. This is the test that guards
+    /// the `MaybeUninit` accessors: a wrong `len` or a missed initialisation is instant UB, so the
+    /// values are asserted, not just the lengths.
+    const E2: Square = 12;
+    const E4: Square = 28;
+    const A2: Square = 8;
+    const A4: Square = 24;
+    const B7: Square = 49;
+    const B8: Square = 57;
+
+    #[test]
+    fn push_exposes_exactly_the_initialised_prefix() {
+        let mut list = MoveList::new();
+        assert_eq!(list.len, 0);
+        assert!(list.moves().is_empty());
+        assert!(list.scores().is_empty());
+
+        let moves = [
+            Move::new(E2, E4),
+            Move::with_promo(B7, B8, PROMO_QUEEN),
+            Move::NULL,
+        ];
+        for (i, m) in moves.iter().enumerate() {
+            list.store(*m, i as i32 * 100 - 50);
+        }
+        assert_eq!(list.len, 3);
+        assert_eq!(list.moves(), &moves);
+        assert_eq!(list.scores(), &[-50, 50, 150]);
+        assert_eq!(list.as_slice(), &moves);
+        assert_eq!(list.iter().copied().collect::<Vec<_>>(), moves);
+
+        list.set_move(1, Move::new(A2, A4));
+        list.set_score(1, -7);
+        assert_eq!(list.move_at(1), Move::new(A2, A4));
+        assert_eq!(list.score_at(1), -7);
+        list.swap(0, 2);
+        assert_eq!(list.move_at(0), Move::NULL);
+        assert_eq!(list.move_at(2), Move::new(E2, E4));
+    }
+
+    /// `truncate` is the only way to shrink the initialised prefix and it can never grow it, which
+    /// is what makes the private `len` safe: a caller cannot claim an uninitialised slot exists.
+    /// Growing is `store`'s job (it initialises the slot it exposes).
+    #[test]
+    fn truncate_only_shrinks() {
+        let mut list = MoveList::new();
+        for i in 0..5u8 {
+            list.store(Move::new(i, i + 8), i as i32);
+        }
+        assert_eq!(list.len(), 5);
+        // Shrinking to the current length is a no-op; shrinking works; growing is refused.
+        list.truncate(5);
+        assert_eq!(list.len(), 5);
+        list.truncate(3);
+        assert_eq!(list.len(), 3);
+        assert_eq!(list.moves().len(), 3);
+        assert_eq!(list.scores().len(), 3);
+        list.truncate(usize::MAX);
+        assert_eq!(list.len(), 3, "truncate must never grow the list");
+        list.truncate(0);
+        assert!(list.is_empty());
+        assert_eq!(list.len(), 0);
+        // After truncation the exposed slice must never contain a stale tail.
+        assert!(list.moves().is_empty());
+    }
+
+    /// `Move`'s all-zero bit pattern is `Move::NULL` with `PROMO_NONE`, which is the representation
+    /// the lazy storage relies on when a slot is read back after being written — and what lets the
+    /// packed ordering word treat "no promotion" as zero.
+    #[test]
+    fn move_null_is_the_all_zero_pattern() {
+        let null = Move::NULL;
+        assert_eq!(null.from, 0);
+        assert_eq!(null.to, 0);
+        assert_eq!(null.promo, PROMO_NONE);
+        assert_eq!(PROMO_NONE, 0);
+        assert_eq!(std::mem::size_of::<Move>(), 3);
+        // The ordering packer stores 6-bit squares; every valid square must survive the round trip.
+        for sq in 0..64u8 {
+            assert_eq!(sq & 0x3F, sq);
+        }
+    }
+
+    /// The capacity must stay large enough to hold the proven worst-case pseudo-legal count (323)
+    /// with headroom, and small enough that the per-node `MoveList` stays cache-friendly. Both are
+    /// compile-time facts, so they are asserted at compile time rather than at test run time.
+    const _: () = assert!(MOVE_LIST_CAPACITY >= 323);
+    const _: () = assert!(MOVE_LIST_CAPACITY <= 512);
+}

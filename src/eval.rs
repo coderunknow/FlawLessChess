@@ -2424,10 +2424,10 @@ mod tests {
                     );
                     checked += 1;
                     let moves = crate::movegen::generate_legal(&mut pos);
-                    if moves.len == 0 {
+                    if moves.is_empty() {
                         break;
                     }
-                    let m = moves.moves[(next() % moves.len as u64) as usize];
+                    let m = moves.move_at((next() % moves.len() as u64) as usize);
                     pos.make_move(m);
                 }
             }

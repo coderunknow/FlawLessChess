@@ -245,6 +245,10 @@ pub struct SearchProgress {
     pub score_cp: i32,
     pub nodes: u64,
     pub seldepth: i32,
+    /// TT saturation in permille, sampled by the caller that owns the table (see
+    /// `TranspositionTable::hashfull_permille`). Carried here so the UCI `info` line can report it
+    /// without the searcher's `&mut` borrow of the table escaping into the progress callback.
+    pub hashfull: u32,
     pub pv: Vec<Move>,
 }
 
@@ -633,39 +637,87 @@ impl<'a> Searcher<'a> {
     ) {
         #[cfg(feature = "profile-search")]
         let _o0 = std::time::Instant::now();
-        // Colour-relative tie keys are precomputed once per move: the insertion sort below
-        // compares many pairs, and the previous implementation recomputed the key on both
-        // sides of every score-tied comparison (quiet histories tie heavily at 0). The
-        // precomputed keys produce byte-identical order: same primary score, same tie rule.
+        // Ordering packs every candidate into ONE `u64` sort word and sorts the words, so each
+        // insertion step moves one contiguous 8-byte value instead of three parallel array
+        // entries (score, move, tie key). The word is fully self-describing, so the sorted array
+        // alone materialises the ordered list — no second pass over `moves` and, crucially, no
+        // per-call fill of a parallel key array (`[0u32; MOVE_LIST_CAPACITY]`, i.e. 1.3 KiB of
+        // zeroing for a handful of used entries, once per search node).
+        //
+        // Word layout (LSB first):
+        //   bits  0..3    promotion (`PROMO_NONE` = 0)
+        //   bits  3..9    destination square   (absolute)
+        //   bits  9..15   origin square        (absolute)
+        //   bits 15..27   colour-relative tie key (S-14), COMPLEMENTED so that "larger word"
+        //                 means "better move" for the ascending-key tie rule too:
+        //                 (!((from' << 6) | to')) & 0xFFF, with from'/to' colour-mirrored
+        //   bits 27..32   zero padding
+        //   bits 32..64   score, sign-bit-flipped so unsigned order == descending signed order
+        //
+        // Only `word >> SORT_SHIFT` (score in the high half, complemented tie key in the low 12
+        // bits, SORT_SHIFT == 15) participates in the comparison, so the move payload can never
+        // influence the order. Because the key is stored complemented, ONE unsigned comparison on
+        // the packed word already encodes "higher score first, then ascending tie key" (S-14:
+        // generation order is by absolute square, a colour mirror reverses it, and LMR reduces by
+        // move index, so generation order made a position and its mirror search differently).
+        // Exact ties keep insertion order because the loop uses a strict `<`.
+        const SORT_SHIFT: u32 = 15;
         let mirror = pos.side != WHITE;
-        let mut keys = [0u32; crate::types::MOVE_LIST_CAPACITY];
-        for (i, mv) in moves.moves.iter().copied().enumerate().take(moves.len) {
-            moves.scores[i] = self.move_order_score(pos, mv, tt_move, ply, prev_move);
-            let (f, t) = (mv.from, mv.to);
-            let f = if mirror { f ^ 56 } else { f } as u32;
-            let t = if mirror { t ^ 56 } else { t } as u32;
-            keys[i] = (f << 6) | t;
+        // Lazily initialised like `MoveList` itself: a `[0u64; MOVE_LIST_CAPACITY]` literal would
+        // zero 2.7 KiB per node for a node that typically orders ~30 moves, which costs more than
+        // the sort. `MaybeUninit` keeps the array on the stack with no fill; every slot below `len`
+        // is written before the `from_raw_parts_mut` slice below exposes it, so no read here can
+        // touch an uninitialised element.
+        let mut slots: [core::mem::MaybeUninit<u64>; crate::types::MOVE_LIST_CAPACITY] =
+            [core::mem::MaybeUninit::uninit(); crate::types::MOVE_LIST_CAPACITY];
+        let n = moves.len();
+        let mut len = 0usize;
+        for i in 0..n {
+            let mv = moves.move_at(i);
+            let score = self.move_order_score(pos, mv, tt_move, ply, prev_move);
+            let f = if mirror { mv.from ^ 56 } else { mv.from };
+            let t = if mirror { mv.to ^ 56 } else { mv.to };
+            let key = (((f & 63) as u64) << 6) | (t & 63) as u64;
+            // Complemented: ascending tie key must be "better", i.e. a larger packed word.
+            let sort_key = !key & 0xFFF;
+            let word = (((score as u32) ^ 0x8000_0000) as u64) << 32
+                | sort_key << SORT_SHIFT
+                | (mv.from as u64 & 0x3F) << 9
+                | (mv.to as u64 & 0x3F) << 3
+                | (mv.promo as u64 & 0x7);
+            // The score is NOT written to `moves` here: the materialise loop below derives it from
+            // the sorted word, so a store at this point would be dead (it was written twice per
+            // move historically). `score_at` is only read after ordering, so nothing observes the
+            // pre-materialise values.
+            slots[len] = core::mem::MaybeUninit::new(word);
+            len += 1;
         }
-        // Stable insertion sort by descending score (lists are short; branch-friendly). Equal
-        // scores are ordered by a colour-relative key (S-14), not by generation order: generation
-        // is by absolute square, a colour mirror reverses it, and LMR reduces by move index, so
-        // generation order made a position and its mirror search differently.
-        for i in 1..moves.len {
-            let s = moves.scores[i];
-            let m = moves.moves[i];
-            let k = keys[i];
+        // SAFETY: `slots[0..len]` were all written in the loop above (`len == moves.len()`), and
+        // `len <= MOVE_LIST_CAPACITY` because `moves` enforces that bound on every store.
+        let words =
+            unsafe { core::slice::from_raw_parts_mut(slots.as_mut_ptr().cast::<u64>(), len) };
+        // Stable insertion sort over the packed words: descending score, then ascending key.
+        for i in 1..len {
+            let w = words[i];
             let mut j = i;
-            while j > 0
-                && (moves.scores[j - 1] < s || (moves.scores[j - 1] == s && keys[j - 1] > k))
-            {
-                moves.scores[j] = moves.scores[j - 1];
-                moves.moves[j] = moves.moves[j - 1];
-                keys[j] = keys[j - 1];
+            while j > 0 && (words[j - 1] >> SORT_SHIFT) < (w >> SORT_SHIFT) {
+                words[j] = words[j - 1];
                 j -= 1;
             }
-            moves.scores[j] = s;
-            moves.moves[j] = m;
-            keys[j] = k;
+            words[j] = w;
+        }
+        // Materialise the ordered list from the sorted words. Squares are re-masked to 6 bits,
+        // which is the width of a valid square, so the round trip is exact.
+        for (i, &w) in words.iter().enumerate() {
+            moves.set_move(
+                i,
+                Move::with_promo(
+                    ((w >> 9) & 0x3F) as Square,
+                    ((w >> 3) & 0x3F) as Square,
+                    (w & 0x7) as u8,
+                ),
+            );
+            moves.set_score(i, (((w >> 32) as u32) ^ 0x8000_0000) as i32);
         }
         #[cfg(feature = "profile-search")]
         crate::prof::timers::ORDER_NS.fetch_add(
@@ -767,7 +819,7 @@ impl<'a> Searcher<'a> {
         self.hist.decay();
 
         let legal = generate_legal(pos);
-        let root_fifty_claim = legal.len > 0
+        let root_fifty_claim = !legal.is_empty()
             && (pos.is_fifty_move() || (pos.halfmove == 99 && has_claiming_move(pos, &legal)));
         #[cfg(feature = "alloc-probe")]
         let rp0 = alloc_probe::sample();
@@ -912,6 +964,10 @@ impl<'a> Searcher<'a> {
                         score_cp: score,
                         nodes: self.nodes,
                         seldepth: self.seldepth,
+                        // Sampled here, at a depth boundary: `hashfull_permille` reads the first
+                        // 1000 entries, so calling it once per completed depth is free at the
+                        // report cadence while still tracking the table as it saturates.
+                        hashfull: self.tt.hashfull_permille(),
                         pv: best.pv.clone(),
                     });
                     #[cfg(feature = "alloc-probe")]
@@ -1018,6 +1074,7 @@ impl<'a> Searcher<'a> {
                 score_cp: *score,
                 nodes: self.nodes,
                 seldepth: self.seldepth,
+                hashfull: self.tt.hashfull_permille(),
                 pv,
             });
         }
@@ -1127,7 +1184,12 @@ impl<'a> Searcher<'a> {
             std::sync::atomic::Ordering::Relaxed,
         );
         if is_rep {
-            if in_chk && generate_legal(pos).len == 0 {
+            // Mate precedence (R-02b) needs only an EXISTENCE answer, and the check state is
+            // already known. The historical code built the full legal list here to ask
+            // `len == 0`; `has_legal_move` is the same predicate with an early exit at the first
+            // legal move (already used by quiescence's own mate test), so a repetition node in
+            // check no longer pays a whole list construction to answer one boolean.
+            if in_chk && !crate::movegen::has_legal_move(pos) {
                 return -MATE_SCORE + ply;
             }
             return DRAW_SCORE;
@@ -1199,17 +1261,17 @@ impl<'a> Searcher<'a> {
         if ply == 0 {
             if let Some(ref only) = self.root_moves {
                 let mut j = 0usize;
-                for i in 0..moves.len {
-                    if only.contains(&moves.moves[i]) {
-                        moves.moves[j] = moves.moves[i];
-                        moves.scores[j] = moves.scores[i];
+                for i in 0..moves.len() {
+                    if only.contains(&moves.move_at(i)) {
+                        moves.set_move(j, moves.move_at(i));
+                        moves.set_score(j, moves.score_at(i));
                         j += 1;
                     }
                 }
-                moves.len = j;
+                moves.truncate(j);
             }
         }
-        if moves.len == 0 {
+        if moves.is_empty() {
             return if in_chk {
                 -MATE_SCORE + ply
             } else {
@@ -1360,8 +1422,8 @@ impl<'a> Searcher<'a> {
         let mut capture_tried: [usize; 32] = [0; 32];
         let mut capture_tried_len: usize = 0;
 
-        for (searched_count_usize, i) in (0..moves.len).enumerate() {
-            let m = moves.moves[i];
+        for (searched_count_usize, i) in (0..moves.len()).enumerate() {
+            let m = moves.move_at(i);
             let capture = is_capture(pos, m);
             // Quiet history score at order time, for the profiling correlation
             // buckets (feature `profile-search` only).
@@ -1435,7 +1497,7 @@ impl<'a> Searcher<'a> {
                 if reduction > 0
                     && ply == 0
                     && pos.occ_all.count_ones() <= 14
-                    && generate_legal(pos).len <= 11
+                    && generate_legal(pos).len() <= 11
                 {
                     reduction = 0;
                 }
@@ -1792,7 +1854,7 @@ impl<'a> Searcher<'a> {
                 .as_ref()
                 .or(boundary_moves.as_ref())
                 .expect("boundary moves were generated");
-            moves.len > 0
+            !moves.is_empty()
                 && (pos.is_fifty_move() || (pos.halfmove == 99 && has_claiming_move(pos, moves)))
         } else {
             false
@@ -1945,7 +2007,7 @@ impl<'a> Searcher<'a> {
                 self.prof.q_fast_search += 1;
             }
             self.order_and_score(pos, &mut moves, None, ply as usize, None);
-            for &m in &moves.moves[..moves.len] {
+            for m in moves.iter().copied() {
                 let capture_gain = captured_piece(pos, m)
                     .map(|p| PIECE_VALUE_MG[p])
                     .unwrap_or(0);
@@ -1989,14 +2051,14 @@ impl<'a> Searcher<'a> {
             None if quiet_possible || in_chk => generate_legal(pos),
             None => {
                 let tac = crate::movegen::generate_legal_tactical(pos);
-                if tac.len != 0 {
+                if !tac.is_empty() {
                     tac
                 } else {
                     generate_legal(pos)
                 }
             }
         };
-        if moves.len == 0 {
+        if moves.is_empty() {
             return if in_chk {
                 -MATE_SCORE + ply
             } else {
@@ -2028,7 +2090,7 @@ impl<'a> Searcher<'a> {
         // (ENGINE-8 quiescence fix; Codex P2 on PR #10).
         let queen_flight_mode = queen_evasion != 0
             && flights_left > 0
-            && moves.moves[..moves.len]
+            && moves
                 .iter()
                 .any(|m| (queen_evasion & (1u64 << m.from)) != 0);
         // Enemy-queen quiet-threat detection (queen-trap class, v6): the trap's
@@ -2071,7 +2133,7 @@ impl<'a> Searcher<'a> {
             [Move::NULL; crate::types::MOVE_LIST_CAPACITY];
         let mut quiet_mates_len: usize = 0;
         if !in_chk && quiet_layers_active {
-            for &m in &moves.moves[..moves.len] {
+            for m in moves.iter().copied() {
                 if is_capture(pos, m) || m.promo != PROMO_NONE {
                     continue;
                 }
@@ -2099,8 +2161,8 @@ impl<'a> Searcher<'a> {
         );
         if !in_chk {
             let mut j = 0;
-            for i in 0..moves.len {
-                let m = moves.moves[i];
+            for i in 0..moves.len() {
+                let m = moves.move_at(i);
                 let is_queen_flight = queen_flight_mode && (queen_evasion & (1u64 << m.from)) != 0;
                 let is_quiet_threat = threat_mode
                     && !is_capture(pos, m)
@@ -2113,16 +2175,16 @@ impl<'a> Searcher<'a> {
                     || is_quiet_threat
                     || is_quiet_mate
                 {
-                    moves.moves[j] = moves.moves[i];
-                    moves.scores[j] = moves.scores[i];
+                    moves.set_move(j, m);
+                    moves.set_score(j, moves.score_at(i));
                     j += 1;
                 }
             }
-            moves.len = j;
+            moves.truncate(j);
         }
         self.order_and_score(pos, &mut moves, None, ply as usize, None);
 
-        for &m in &moves.moves[..moves.len] {
+        for m in moves.iter().copied() {
             // SEE is ordering-only; its approximate exchange model never prunes tactical captures.
             // A quiet threat is kept for its tactical purpose, not for material. Exempt it from
             // the delta test, which would otherwise prune it by its zero material gain.
@@ -2302,6 +2364,11 @@ fn static_exchange_eval(pos: &Position, m: Move) -> i32 {
     let mut depth = 0usize;
     let mut side = them;
     let mut occupant = first_piece;
+    // The target square is fixed for the whole exchange, so the two "is this a promotion rank"
+    // tests are loop invariants: hoisting them out of the loop removes a `rank_of` from every
+    // recapture step.
+    let promo_rank_white = rank_of(m.to) == 7;
+    let promo_rank_black = rank_of(m.to) == 0;
 
     while depth + 1 < gain.len() {
         let Some((attacker, from)) = see_least_attacker(&pieces, occupied, side, m.to) else {
@@ -2309,7 +2376,11 @@ fn static_exchange_eval(pos: &Position, m: Move) -> i32 {
         };
         let from_mask = 1u64 << from;
         let promotion = attacker == PAWN
-            && ((side == WHITE && rank_of(m.to) == 7) || (side == BLACK && rank_of(m.to) == 0));
+            && if side == WHITE {
+                promo_rank_white
+            } else {
+                promo_rank_black
+            };
         let next_occupant = if promotion { QUEEN } else { attacker };
         let promotion_gain = if promotion {
             PIECE_VALUE_MG[QUEEN] - PIECE_VALUE_MG[PAWN]
@@ -2384,21 +2455,32 @@ fn see_least_attacker(
 }
 
 fn see_square_attacked(pieces: &[u64; 12], occupied: u64, by_side: usize, square: Square) -> bool {
-    let pawns = attack::pawn_attacks_lookup(1 - by_side, square) & pieces[by_side * 6 + PAWN];
-    let knights = attack::KNIGHT_ATTACKS[square as usize] & pieces[by_side * 6 + KNIGHT];
-    let bishops = attack::bishop_attacks(square, occupied)
-        & (pieces[by_side * 6 + BISHOP] | pieces[by_side * 6 + QUEEN]);
-    let rooks = attack::rook_attacks(square, occupied)
-        & (pieces[by_side * 6 + ROOK] | pieces[by_side * 6 + QUEEN]);
-    let kings = attack::KING_ATTACKS[square as usize] & pieces[by_side * 6 + KING];
-    (pawns | knights | bishops | rooks | kings) != 0
+    let sbase = by_side * 6;
+    if attack::pawn_attacks_lookup(1 - by_side, square) & pieces[sbase + PAWN] != 0 {
+        return true;
+    }
+    if attack::KNIGHT_ATTACKS[square as usize] & pieces[sbase + KNIGHT] != 0 {
+        return true;
+    }
+    if attack::KING_ATTACKS[square as usize] & pieces[sbase + KING] != 0 {
+        return true;
+    }
+    // Same empty-slider skip as `see_least_attacker`: a side with no bishop/queen (or rook/queen)
+    // has an empty diagonal (orthogonal) set, so the magic lookup can be skipped entirely. This is
+    // the king-recapture safety test inside the SEE loop, reached once per SEE exchange.
+    let diag_sliders = pieces[sbase + BISHOP] | pieces[sbase + QUEEN];
+    if diag_sliders != 0 && attack::bishop_attacks(square, occupied) & diag_sliders != 0 {
+        return true;
+    }
+    let orth_sliders = pieces[sbase + ROOK] | pieces[sbase + QUEEN];
+    orth_sliders != 0 && attack::rook_attacks(square, occupied) & orth_sliders != 0
 }
 
 /// Whether `moves` contains a legal move that can be announced for a fifty-move claim
 /// from halfmove clock 99. Pawn moves and captures reset the clock instead of reaching 100.
 fn has_claiming_move(pos: &Position, moves: &MoveList) -> bool {
-    (0..moves.len).any(|i| {
-        let m = moves.moves[i];
+    (0..moves.len()).any(|i| {
+        let m = moves.move_at(i);
         !is_capture(pos, m) && pos.piece_on(m.from).is_some_and(|(_, piece)| piece != PAWN)
     })
 }
@@ -2520,7 +2602,7 @@ mod draw_rule_tests {
         let legal = generate_legal(pos);
         let mut best = i32::MIN;
         let mut best_move = Move::NULL;
-        for mv in legal.moves[..legal.len].iter().copied() {
+        for mv in legal.iter().copied() {
             let mut p = pos.clone();
             let r = run_restricted(&mut p, mv, depth);
             if r.score_cp > best {
@@ -2960,7 +3042,7 @@ mod draw_rule_tests {
             let mut pos =
                 Position::from_fen(&fen.replace("{clock}", &clock.to_string())).expect("fen");
             let legal = generate_legal(&mut pos);
-            assert_eq!(legal.len, 4);
+            assert_eq!(legal.len(), 4);
             assert!(!has_claiming_move(&pos, &legal));
             let mut tt = TranspositionTable::new(4);
             let stop = AtomicBool::new(false);
@@ -3180,7 +3262,7 @@ mod queen_trap_tests {
     fn legal_uci(fen: &str, u: &str) -> crate::types::Move {
         let mut pos = position(fen);
         let legal = crate::movegen::generate_legal(&mut pos);
-        for &m in &legal.moves[..legal.len] {
+        for m in legal.iter().copied() {
             if m.to_string() == u {
                 return m;
             }
@@ -3226,7 +3308,7 @@ mod queen_trap_tests {
             let mut pos = position(fen);
             let legal = crate::movegen::generate_legal(&mut pos);
             let mut scored: Vec<(String, i32)> = Vec::new();
-            for &m in &legal.moves[..legal.len] {
+            for m in legal.iter().copied() {
                 let r = run_root_moves(fen, 8, vec![m]);
                 scored.push((m.to_string(), r));
             }
@@ -4319,5 +4401,77 @@ mod time_management_tests {
         assert_eq!(effective_soft_ms(5_300, 10_600, true, false, 2_650), 7_950);
         assert!(!iteration_guard_exhausted(5_300, 1_000, 7_950, false));
         assert!(iteration_guard_exhausted(7_950, 1_000, 7_950, false));
+    }
+}
+
+#[cfg(test)]
+mod ordering_word_tests {
+    use super::*;
+
+    /// Rebuild the packed ordering word exactly as `Searcher::order_and_score` does, so the
+    /// comparison-rule invariants below are pinned independently of the searcher's internals.
+    const SORT_SHIFT: u32 = 15;
+
+    fn pack(score: i32, from: Square, to: Square, promo: u8, mirror: bool) -> u64 {
+        let f = if mirror { from ^ 56 } else { from };
+        let t = if mirror { to ^ 56 } else { to };
+        let key = (((f & 63) as u64) << 6) | (t & 63) as u64;
+        let sort_key = !key & 0xFFF;
+        (((score as u32) ^ 0x8000_0000) as u64) << 32
+            | sort_key << SORT_SHIFT
+            | (from as u64 & 0x3F) << 9
+            | (to as u64 & 0x3F) << 3
+            | (promo as u64 & 0x7)
+    }
+
+    /// `order_and_score` sorts descending by score and, for equal scores, ascending by the
+    /// colour-relative (from, to) key — and it does so with ONE unsigned comparison on the packed
+    /// word. These are the two rules that make that single comparison correct: the score half must
+    /// be monotone in descending signed order, and the complemented key must make a SMALLER key a
+    /// LARGER word.
+    #[test]
+    fn packed_word_order_matches_score_then_ascending_key() {
+        for &mirror in &[false, true] {
+            // Higher score always packs larger, across zero and both signs.
+            for &(lo, hi) in &[(0, 1), (-1, 0), (i32::MIN, i32::MAX), (-500, 500)] {
+                assert!(pack(hi, 0, 1, 0, mirror) > pack(lo, 0, 1, 0, mirror));
+            }
+            // Equal score: the SMALLER colour-relative key packs larger (sorted first).
+            for from in 0..64u8 {
+                for to in 0..64u8 {
+                    let a = pack(1000, from, to, 0, mirror);
+                    let b = pack(1000, from ^ 1, to, 0, mirror);
+                    let key = |f: u8, t: u8| {
+                        let f = if mirror { f ^ 56 } else { f };
+                        let t = if mirror { t ^ 56 } else { t };
+                        ((f as u32) << 6) | t as u32
+                    };
+                    let ka = key(from, to);
+                    let kb = key(from ^ 1, to);
+                    if ka == kb {
+                        continue;
+                    }
+                    // Bigger key => smaller word, regardless of mirroring.
+                    assert_eq!(a > b, ka < kb, "mirror={mirror} from={from} to={to}");
+                }
+            }
+        }
+    }
+
+    /// The move payload lives strictly below `SORT_SHIFT`, so two moves that differ only in from/
+    /// to/promotion must produce EQUAL comparison halves: the sort is stable for exact score+key
+    /// ties, which is what preserves generation order among identical keys.
+    #[test]
+    fn move_payload_cannot_influence_the_comparison() {
+        for promo in 0..=4u8 {
+            let w = pack(1234, 12, 28, promo, false);
+            let other = pack(1234, 12, 28, 0, false);
+            assert_eq!(w >> SORT_SHIFT, other >> SORT_SHIFT);
+            // ...while the payload is still recoverable exactly.
+            assert_eq!(((w >> 9) & 0x3F) as Square, 12);
+            assert_eq!(((w >> 3) & 0x3F) as Square, 28);
+            assert_eq!((w & 0x7) as u8, promo);
+            assert_eq!((((w >> 32) as u32) ^ 0x8000_0000) as i32, 1234);
+        }
     }
 }

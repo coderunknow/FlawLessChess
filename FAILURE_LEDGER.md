@@ -1886,3 +1886,75 @@ harness + estimator regression tests" step green on PR #15.
 - **Resolution**: `git reset --hard origin/arena/eeb142c3-flawlesschess` (to `6c9998c`) discarded the
   duplicated working-tree state, then the king-zone change was re-applied cleanly on top as
   `e20fc46` and pushed (fast-forward). No local commits were lost; the remote history was preserved.
+
+## F-2026-12-12-a — Pin-line fast path in `keeps_legal` (rejected before commit)
+
+**Attempt.** Replace the make/unmake king-attack test for pinned pieces with two bitboard lookups:
+a pinned non-king move is legal iff its destination stays on the pin line.
+
+**Failure.** The obvious line test — `(rook_attacks(king,0) & rook_attacks(from,0)) |
+(bishop_attacks(king,0) & bishop_attacks(from,0))` — is the FULL line through the king and the
+piece, which also contains squares on the far side of the king. Those are not on the pin ray, so
+the predicate admitted illegal moves: bench position 0 moved from 578,884 to 579,046 nodes (a
+caller then panicked on `is_attacked` with a 64 index, because a corrupted legal list allowed a
+king capture). A corrected between-mask form (`between_mask(king, from)` plus the pinner square)
+is only correct when the pinner, not the king, is the first enemy piece beyond the piece — extra
+state `LegalCtx` does not carry.
+
+**Rule going forward.** For legality filters the only trusted oracle is value identity on the
+depth-10 bench plus the perft gates. "Compiles and the reasoning sounds right" is not a gate — the
+first form passed review of the code and failed the bench by 162 nodes.
+
+**Status.** Reverted (`git checkout src/movegen.rs`); no code from this attempt ships.
+
+## F-2026-12-12-b — King-first material/PST scan in `eval_color_mode` (rejected before commit)
+
+**Attempt.** Hoist the king's material/PST contribution out of the six-piece scan and replace the
+per-piece `if piece == BISHOP` / `else if piece == KING` comparisons with `popcount` of the bishop
+set and `lsb` of the king set. Value-identical on the depth-10 bench (signature `a5705924fdd4b5d1`,
+28,293,211 nodes).
+
+**Measurement.** 3 interleaved whole-engine pairs: 931,065→932,132, 933,264→941,304,
+937,978→932,564 nps ⇒ **mean +0.13%, 2/3 wins**. The eval-only micro-benchmark actually regressed
+on the endgame position (138–141 → 143–145 ns/eval) while the middlegame positions moved inside
+their ±20 ns noise band.
+
+**Verdict.** Reverted. +0.13% with a losing pair is indistinguishable from noise on this 2-vCPU
+sandbox, and the restructure adds branches the compiler was already well placed to handle. Rule
+applied: an optimization must show a consistent multi-pair win, not a mean that a single pair can
+flip.
+
+## F-2026-12-12-c — Branchy `sparse` pre-test in `search` (rejected before commit)
+
+**Attempt.** Replace `pos.occ_all.count_ones() <= 6` (a POPCNT on every interior node) with a short
+chain of `a & (a-1)` bit tests that short-circuit `false` for any board with 5+ non-king pieces.
+Value-identical on the depth-10 bench (signature `a5705924fdd4b5d1`, 28,293,211 nodes).
+
+**Measurement.** 4 interleaved whole-engine pairs: 922,100→897,818, 894,548→926,322,
+943,300→938,463, 938,374→917,997 nps ⇒ **mean −0.48%, 1/4 wins**.
+
+**Verdict.** Reverted. POPCNT is a single-cycle throughput instruction on every supported target, so
+the branch chain — five dependent AND/sub pairs plus five unpredictable branches — costs more than
+the instruction it replaces. Second data point for the same lesson as F-2026-12-12-b: replacing an
+unconditional ALU op with a data-dependent branch is a loss on this workload, which is dominated by
+positions where the branch resolves differently node to node.
+
+## F-2026-12-12-d — Corner-mask guard around the castling-rights loop (rejected before commit)
+
+**Attempt.** `make_move` walked a four-entry `(square, right)` table on every call, comparing each
+entry against the move's from-square and its capture square. Guarding the walk with one AND against
+a four-corner mask, so the loop only runs for moves touching a1/h1/a8/h8, is value-identical on the
+depth-10 bench (signature `a5705924fdd4b5d1`, 28,293,211 nodes).
+
+**Measurement.** 5 interleaved whole-engine pairs: 927,678→920,449, 926,887→906,160,
+920,158→935,195, 916,044→934,533, 928,170→909,185 nps ⇒ **mean −0.29%, 2/5 wins**.
+
+**Verdict.** Reverted. At `opt-level 3` with `codegen-units=1` the compiler already unrolls the
+four-entry loop into four independent compares that overlap with the surrounding store-forwarding
+chain, so the guard only adds a dependency on `from_b | cap_b`. Third instance of the same pattern
+in this run (F-2026-12-12-b, -c, -d): on this workload the optimizer is already better than a
+hand-written early-out.
+
+**Correction to this entry's own premise.** The `make_move` call counter that motivated the attempt
+(`make_calls=90,581,226`) is a SITE counter incremented per make, so 90M is the total number of
+make/unmake pairs over the whole bench, not a per-node count.

@@ -1997,7 +1997,7 @@ fn kpk_cold_go_movetime_1_answers_promptly() {
     let mut pos =
         flawless::position::Position::from_fen("8/4P3/8/8/7k/8/8/K7 w - - 0 1").expect("fen");
     let legal = flawless::movegen::generate_legal(&mut pos);
-    let is_legal = (0..legal.len).any(|i| legal.moves[i].to_uci() == token);
+    let is_legal = legal.iter().any(|m| m.to_uci() == token);
     assert!(
         is_legal && token != "0000",
         "cold go must answer a LEGAL move, got {token:?}: {lines:?}"
