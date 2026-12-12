@@ -633,39 +633,72 @@ impl<'a> Searcher<'a> {
     ) {
         #[cfg(feature = "profile-search")]
         let _o0 = std::time::Instant::now();
-        // Colour-relative tie keys are precomputed once per move: the insertion sort below
-        // compares many pairs, and the previous implementation recomputed the key on both
-        // sides of every score-tied comparison (quiet histories tie heavily at 0). The
-        // precomputed keys produce byte-identical order: same primary score, same tie rule.
+        // Ordering packs every candidate into ONE `u64` sort word and then sorts the words, so
+        // each insertion step moves one contiguous 8-byte value instead of three parallel array
+        // entries (score, move, tie key). The word is fully self-describing, so the sorted array
+        // alone materialises the ordered list — no second pass over `moves` and, more importantly,
+        // no per-call fill of a parallel key array (`[0u32; MOVE_LIST_CAPACITY]`, i.e. 1.3 KiB
+        // zeroed for a handful of used entries, once per search node).
+        //
+        // Word layout (LSB first):
+        //   bits  0..3    promotion (`PROMO_NONE` = 0)
+        //   bits  3..9    destination square   (absolute)
+        //   bits  9..15   origin square        (absolute)
+        //   bits 15..27   colour-relative tie key (S-14), COMPLEMENTED so that "larger word"
+        //                 means "better move" for the ascending-key tie rule too:
+        //                 (!((from' << 6) | to')) & 0xFFF, with from'/to' colour-mirrored
+        //   bits 27..32   zero padding
+        //   bits 32..64   score, sign-bit-flipped so unsigned order == descending signed order
+        //
+        // Only `word >> SORT_SHIFT` (score in the high half, complemented tie key in the low 12
+        // bits, SORT_SHIFT == 15) participates in the comparison, so the move payload can never
+        // influence the order. Because the key is stored complemented, ONE unsigned `>` on the
+        // packed word already encodes "higher score first, then ascending tie key" (S-14:
+        // generation order is by absolute square, a colour mirror reverses it, and LMR reduces by
+        // move index, so generation order made a position and its mirror search differently).
+        // Exact ties keep insertion order because the loop uses a strict `<`.
+        const SORT_SHIFT: u32 = 15;
         let mirror = pos.side != WHITE;
-        let mut keys = [0u32; crate::types::MOVE_LIST_CAPACITY];
-        for (i, mv) in moves.moves.iter().copied().enumerate().take(moves.len) {
-            moves.scores[i] = self.move_order_score(pos, mv, tt_move, ply, prev_move);
-            let (f, t) = (mv.from, mv.to);
-            let f = if mirror { f ^ 56 } else { f } as u32;
-            let t = if mirror { t ^ 56 } else { t } as u32;
-            keys[i] = (f << 6) | t;
+        let mask_sq = |sq: Square| -> u64 {
+            let s = if mirror { sq ^ 56 } else { sq };
+            (s & 63) as u64
+        };
+        let mut words = [0u64; crate::types::MOVE_LIST_CAPACITY];
+        for (i, slot) in words.iter_mut().enumerate().take(moves.len) {
+            let mv = moves.move_at(i);
+            let score = self.move_order_score(pos, mv, tt_move, ply, prev_move);
+            let key = (mask_sq(mv.from) << 6) | mask_sq(mv.to);
+            // Complemented: ascending tie key must be "better", i.e. a larger packed word.
+            let sort_key = !key & 0xFFF;
+            *slot = (((score as u32) ^ 0x8000_0000) as u64) << 32
+                | sort_key << 15
+                | (mv.from as u64 & 0x3F) << 9
+                | (mv.to as u64 & 0x3F) << 3
+                | (mv.promo as u64 & 0x7);
+            moves.set_score(i, score);
         }
-        // Stable insertion sort by descending score (lists are short; branch-friendly). Equal
-        // scores are ordered by a colour-relative key (S-14), not by generation order: generation
-        // is by absolute square, a colour mirror reverses it, and LMR reduces by move index, so
-        // generation order made a position and its mirror search differently.
+        // Stable insertion sort over the packed words. Descending by score, ascending by key.
         for i in 1..moves.len {
-            let s = moves.scores[i];
-            let m = moves.moves[i];
-            let k = keys[i];
+            let w = words[i];
             let mut j = i;
-            while j > 0
-                && (moves.scores[j - 1] < s || (moves.scores[j - 1] == s && keys[j - 1] > k))
-            {
-                moves.scores[j] = moves.scores[j - 1];
-                moves.moves[j] = moves.moves[j - 1];
-                keys[j] = keys[j - 1];
+            while j > 0 && (words[j - 1] >> SORT_SHIFT) < (w >> SORT_SHIFT) {
+                words[j] = words[j - 1];
                 j -= 1;
             }
-            moves.scores[j] = s;
-            moves.moves[j] = m;
-            keys[j] = k;
+            words[j] = w;
+        }
+        // Materialise the ordered list from the sorted words. Squares are re-masked to 6 bits,
+        // which is the width of a valid square, so the round trip is exact.
+        for (i, &w) in words.iter().enumerate().take(moves.len) {
+            moves.set_move(
+                i,
+                Move::with_promo(
+                    ((w >> 9) & 0x3F) as Square,
+                    ((w >> 3) & 0x3F) as Square,
+                    (w & 0x7) as u8,
+                ),
+            );
+            moves.set_score(i, (((w >> 32) as u32) ^ 0x8000_0000) as i32);
         }
         #[cfg(feature = "profile-search")]
         crate::prof::timers::ORDER_NS.fetch_add(
@@ -1200,9 +1233,9 @@ impl<'a> Searcher<'a> {
             if let Some(ref only) = self.root_moves {
                 let mut j = 0usize;
                 for i in 0..moves.len {
-                    if only.contains(&moves.moves[i]) {
-                        moves.moves[j] = moves.moves[i];
-                        moves.scores[j] = moves.scores[i];
+                    if only.contains(&moves.move_at(i)) {
+                        moves.set_move(j, moves.move_at(i));
+                        moves.set_score(j, moves.score_at(i));
                         j += 1;
                     }
                 }
@@ -1361,7 +1394,7 @@ impl<'a> Searcher<'a> {
         let mut capture_tried_len: usize = 0;
 
         for (searched_count_usize, i) in (0..moves.len).enumerate() {
-            let m = moves.moves[i];
+            let m = moves.move_at(i);
             let capture = is_capture(pos, m);
             // Quiet history score at order time, for the profiling correlation
             // buckets (feature `profile-search` only).
@@ -1945,7 +1978,7 @@ impl<'a> Searcher<'a> {
                 self.prof.q_fast_search += 1;
             }
             self.order_and_score(pos, &mut moves, None, ply as usize, None);
-            for &m in &moves.moves[..moves.len] {
+            for m in moves.iter().copied() {
                 let capture_gain = captured_piece(pos, m)
                     .map(|p| PIECE_VALUE_MG[p])
                     .unwrap_or(0);
@@ -2028,7 +2061,7 @@ impl<'a> Searcher<'a> {
         // (ENGINE-8 quiescence fix; Codex P2 on PR #10).
         let queen_flight_mode = queen_evasion != 0
             && flights_left > 0
-            && moves.moves[..moves.len]
+            && moves
                 .iter()
                 .any(|m| (queen_evasion & (1u64 << m.from)) != 0);
         // Enemy-queen quiet-threat detection (queen-trap class, v6): the trap's
@@ -2071,7 +2104,7 @@ impl<'a> Searcher<'a> {
             [Move::NULL; crate::types::MOVE_LIST_CAPACITY];
         let mut quiet_mates_len: usize = 0;
         if !in_chk && quiet_layers_active {
-            for &m in &moves.moves[..moves.len] {
+            for m in moves.iter().copied() {
                 if is_capture(pos, m) || m.promo != PROMO_NONE {
                     continue;
                 }
@@ -2100,7 +2133,7 @@ impl<'a> Searcher<'a> {
         if !in_chk {
             let mut j = 0;
             for i in 0..moves.len {
-                let m = moves.moves[i];
+                let m = moves.move_at(i);
                 let is_queen_flight = queen_flight_mode && (queen_evasion & (1u64 << m.from)) != 0;
                 let is_quiet_threat = threat_mode
                     && !is_capture(pos, m)
@@ -2113,8 +2146,8 @@ impl<'a> Searcher<'a> {
                     || is_quiet_threat
                     || is_quiet_mate
                 {
-                    moves.moves[j] = moves.moves[i];
-                    moves.scores[j] = moves.scores[i];
+                    moves.set_move(j, m);
+                    moves.set_score(j, moves.score_at(i));
                     j += 1;
                 }
             }
@@ -2122,7 +2155,7 @@ impl<'a> Searcher<'a> {
         }
         self.order_and_score(pos, &mut moves, None, ply as usize, None);
 
-        for &m in &moves.moves[..moves.len] {
+        for m in moves.iter().copied() {
             // SEE is ordering-only; its approximate exchange model never prunes tactical captures.
             // A quiet threat is kept for its tactical purpose, not for material. Exempt it from
             // the delta test, which would otherwise prune it by its zero material gain.
@@ -2398,7 +2431,7 @@ fn see_square_attacked(pieces: &[u64; 12], occupied: u64, by_side: usize, square
 /// from halfmove clock 99. Pawn moves and captures reset the clock instead of reaching 100.
 fn has_claiming_move(pos: &Position, moves: &MoveList) -> bool {
     (0..moves.len).any(|i| {
-        let m = moves.moves[i];
+        let m = moves.move_at(i);
         !is_capture(pos, m) && pos.piece_on(m.from).is_some_and(|(_, piece)| piece != PAWN)
     })
 }
@@ -2520,7 +2553,7 @@ mod draw_rule_tests {
         let legal = generate_legal(pos);
         let mut best = i32::MIN;
         let mut best_move = Move::NULL;
-        for mv in legal.moves[..legal.len].iter().copied() {
+        for mv in legal.iter().copied() {
             let mut p = pos.clone();
             let r = run_restricted(&mut p, mv, depth);
             if r.score_cp > best {
@@ -3180,7 +3213,7 @@ mod queen_trap_tests {
     fn legal_uci(fen: &str, u: &str) -> crate::types::Move {
         let mut pos = position(fen);
         let legal = crate::movegen::generate_legal(&mut pos);
-        for &m in &legal.moves[..legal.len] {
+        for m in legal.iter().copied() {
             if m.to_string() == u {
                 return m;
             }
@@ -3226,7 +3259,7 @@ mod queen_trap_tests {
             let mut pos = position(fen);
             let legal = crate::movegen::generate_legal(&mut pos);
             let mut scored: Vec<(String, i32)> = Vec::new();
-            for &m in &legal.moves[..legal.len] {
+            for m in legal.iter().copied() {
                 let r = run_root_moves(fen, 8, vec![m]);
                 scored.push((m.to_string(), r));
             }

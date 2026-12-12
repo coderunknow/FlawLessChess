@@ -2427,7 +2427,7 @@ mod tests {
                     if moves.len == 0 {
                         break;
                     }
-                    let m = moves.moves[(next() % moves.len as u64) as usize];
+                    let m = moves.move_at((next() % moves.len as u64) as usize);
                     pos.make_move(m);
                 }
             }
