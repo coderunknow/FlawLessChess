@@ -152,7 +152,7 @@ fn generate_legal_tactical_only_captures_and_promotions() {
     // White Ke1 vs Black Ke8, no other pieces. No captures possible.
     let mut p = pos("4k3/8/8/8/8/8/8/4K3 w - - 0 1");
     let tac = generate_legal_tactical(&mut p);
-    assert_eq!(tac.len, 0, "no captures or promotions from this position");
+    assert_eq!(tac.len(), 0, "no captures or promotions from this position");
 }
 
 /// Tactical generation includes en passant captures.
@@ -175,7 +175,7 @@ fn generate_legal_tactical_excludes_quiet_king_moves() {
     // White Ke1 versus Black Ke8, no other pieces. No captures possible.
     let mut p = pos("4k3/8/8/8/8/8/8/4K3 w - - 0 1");
     let tac = generate_legal_tactical(&mut p);
-    assert_eq!(tac.len, 0, "quiet king moves are not tactical");
+    assert_eq!(tac.len(), 0, "quiet king moves are not tactical");
 }
 
 // --- FEN validation edge cases ----------------------------------------------

@@ -543,7 +543,7 @@ fn cmd_moves(_args: &[String]) {
                 let moves = movegen::generate_legal(&mut pos);
                 let mut list: Vec<String> = moves.iter().map(|m| m.to_uci()).collect();
                 list.sort();
-                let _ = writeln!(out, "ok {} {}", moves.len, list.join(" "));
+                let _ = writeln!(out, "ok {} {}", moves.len(), list.join(" "));
             }
             Err(e) => {
                 let _ = writeln!(out, "error {e}");
@@ -690,14 +690,30 @@ fn cmd_selfcheck() {
     let mut failures = 0usize;
 
     // ---- 1. eval colour symmetry -----------------------------------------------------------------
+    // Every non-comment, non-blank fixture row MUST be a `fen<TAB>mirror` pair and MUST parse. A
+    // row that is silently dropped would let the command print PASS without completing the audit
+    // it promises, so a malformed or unparsable row is a failure rather than a skip. (The mirror
+    // branch below reported its own parse errors already; this covers the original FEN and the
+    // shape of the row.)
     let pairs: Vec<(&str, &str)> = include_str!("../tests/data/eval_symmetry_fens.tsv")
         .lines()
         .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-        .filter_map(|l| l.split_once('\t'))
+        .filter_map(|line| match line.split_once('\t') {
+            Some(pair) => Some(pair),
+            None => {
+                flawless::err_line!(
+                    "::error::selfcheck: fixture row is not fen<TAB>mirror: {line}"
+                );
+                failures += 1;
+                None
+            }
+        })
         .collect();
     let mut sym_checked = 0usize;
     for (fen, mirror) in &pairs {
         let Ok(a) = Position::from_fen(fen.trim()) else {
+            flawless::err_line!("::error::selfcheck: fixture FEN does not parse: {fen}");
+            failures += 1;
             continue;
         };
         let Ok(b) = Position::from_fen(mirror.trim()) else {
@@ -765,6 +781,8 @@ fn cmd_selfcheck() {
     // the move list) or an illegal move (a bug that corrupts the tree).
     let mut differentials = 0usize;
     for (fen, _mirror) in &pairs {
+        // A row that section 1 already rejected cannot be audited here either; section 1 has
+        // counted the failure, so this skip does not hide anything.
         let Some(mut pos) = Position::from_fen(fen.trim()).ok() else {
             continue;
         };
@@ -772,7 +790,7 @@ fn cmd_selfcheck() {
         let mut slow: Vec<flawless::types::Move> = Vec::new();
         let pseudo = movegen::generate_pseudo_legal(&pos);
         let mut i = 0;
-        while i < pseudo.len {
+        while i < pseudo.len() {
             let m = pseudo.move_at(i);
             i += 1;
             let undo = pos.make_move(m);

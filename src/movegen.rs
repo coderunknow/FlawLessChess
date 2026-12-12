@@ -264,14 +264,14 @@ pub fn generate_legal(pos: &mut Position) -> MoveList {
     let _gl0 = crate::ALLOC_COUNT.load(std::sync::atomic::Ordering::Relaxed);
     let (mut legal, ctx) = build_legal(pos);
     let mut j = 0;
-    for i in 0..legal.len {
+    for i in 0..legal.len() {
         let m = legal.move_at(i);
         if keeps_legal(pos, m, &ctx) {
             legal.set_move(j, m);
             j += 1;
         }
     }
-    legal.len = j;
+    legal.truncate(j);
     #[cfg(feature = "alloc-probe")]
     crate::search::alloc_probe::GEN_LEGAL.fetch_add(
         crate::ALLOC_COUNT
@@ -692,7 +692,7 @@ pub fn perft(pos: &mut Position, depth: u32) -> u64 {
         return 1;
     }
     if depth == 1 {
-        return generate_legal(pos).len as u64;
+        return generate_legal(pos).len() as u64;
     }
     let pseudo = generate_pseudo_legal(pos);
     let us = pos.side;
@@ -735,7 +735,7 @@ pub fn perft_divide(pos: &mut Position, depth: u32) -> Vec<(Move, u64)> {
     } else {
         pinned_pieces(pos, us, ksq)
     };
-    let mut out = Vec::with_capacity(pseudo.len);
+    let mut out = Vec::with_capacity(pseudo.len());
     for &m in pseudo.iter() {
         let needs_test = check_all
             || m.from == ksq
@@ -892,14 +892,14 @@ pub fn generate_legal_tactical(pos: &mut Position) -> MoveList {
     let _gt0 = crate::ALLOC_COUNT.load(std::sync::atomic::Ordering::Relaxed);
     let (mut legal, ctx) = build_legal_tactical(pos);
     let mut j = 0;
-    for i in 0..legal.len {
+    for i in 0..legal.len() {
         let m = legal.move_at(i);
         if keeps_legal(pos, m, &ctx) {
             legal.set_move(j, m);
             j += 1;
         }
     }
-    legal.len = j;
+    legal.truncate(j);
     #[cfg(feature = "alloc-probe")]
     crate::search::alloc_probe::GEN_TACT.fetch_add(
         crate::ALLOC_COUNT
@@ -1135,10 +1135,10 @@ mod legal_fast_path_tests {
                 let mut pos = Position::from_fen(fen).expect("fen");
                 for _ in 0..(rng() % 40) {
                     let legal = generate_legal(&mut pos);
-                    if legal.len == 0 {
+                    if legal.is_empty() {
                         break;
                     }
-                    let m = legal.move_at(rng() as usize % legal.len);
+                    let m = legal.move_at(rng() as usize % legal.len());
                     pos.make_move(m);
                 }
                 assert_fast_equals_reference(&pos.to_fen());

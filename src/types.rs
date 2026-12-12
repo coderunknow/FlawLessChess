@@ -234,9 +234,14 @@ pub const MOVE_LIST_CAPACITY: usize = 336;
 pub struct MoveList {
     moves: [MaybeUninit<Move>; MOVE_LIST_CAPACITY],
     scores: [MaybeUninit<i32>; MOVE_LIST_CAPACITY],
-    /// Number of initialised entries. Public because the generators compact in place; every
-    /// assignment must keep `len <= MOVE_LIST_CAPACITY` (invariant of the accessors above).
-    pub len: usize,
+    /// Number of initialised entries.
+    ///
+    /// Deliberately PRIVATE. The accessors above build raw slices over `0..len`, so a safe caller
+    /// able to write this field could raise `len` past the initialised prefix and read
+    /// uninitialised memory (a `MoveList::new()` with `len = 1` has no initialised slot at all) or
+    /// past `MOVE_LIST_CAPACITY`. `push`/`store` grow it, `truncate` shrinks it, and `len()` reads
+    /// it — the compaction the generators perform needs nothing else.
+    len: usize,
 }
 
 impl Default for MoveList {
@@ -278,6 +283,28 @@ impl MoveList {
         self.moves[self.len] = MaybeUninit::new(m);
         self.scores[self.len] = MaybeUninit::new(score);
         self.len += 1;
+    }
+
+    /// Number of moves in the list.
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// True when the list holds no moves.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Shrink the list to `n` entries. `n` is clamped to the current length: this can only ever
+    /// REMOVE entries, so it can never expose an uninitialised slot. Used by the generators after
+    /// in-place compaction.
+    #[inline]
+    pub fn truncate(&mut self, n: usize) {
+        if n < self.len {
+            self.len = n;
+        }
     }
 
     /// The initialised moves, `[0, len)`.
@@ -438,6 +465,32 @@ mod move_list_tests {
         list.swap(0, 2);
         assert_eq!(list.move_at(0), Move::NULL);
         assert_eq!(list.move_at(2), Move::new(E2, E4));
+    }
+
+    /// `truncate` is the only way to shrink the initialised prefix and it can never grow it, which
+    /// is what makes the private `len` safe: a caller cannot claim an uninitialised slot exists.
+    /// Growing is `store`'s job (it initialises the slot it exposes).
+    #[test]
+    fn truncate_only_shrinks() {
+        let mut list = MoveList::new();
+        for i in 0..5u8 {
+            list.store(Move::new(i, i + 8), i as i32);
+        }
+        assert_eq!(list.len(), 5);
+        // Shrinking to the current length is a no-op; shrinking works; growing is refused.
+        list.truncate(5);
+        assert_eq!(list.len(), 5);
+        list.truncate(3);
+        assert_eq!(list.len(), 3);
+        assert_eq!(list.moves().len(), 3);
+        assert_eq!(list.scores().len(), 3);
+        list.truncate(usize::MAX);
+        assert_eq!(list.len(), 3, "truncate must never grow the list");
+        list.truncate(0);
+        assert!(list.is_empty());
+        assert_eq!(list.len(), 0);
+        // After truncation the exposed slice must never contain a stale tail.
+        assert!(list.moves().is_empty());
     }
 
     /// `Move`'s all-zero bit pattern is `Move::NULL` with `PROMO_NONE`, which is the representation

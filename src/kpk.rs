@@ -1321,7 +1321,7 @@ mod tests {
         let undo = pos.make_move(m);
         let value = {
             let legal = generate_legal(pos);
-            if legal.len == 0 {
+            if legal.is_empty() {
                 if crate::movegen::in_check(pos) {
                     crate::eval::MATE_SCORE
                 } else {

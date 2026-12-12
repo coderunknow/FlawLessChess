@@ -669,7 +669,7 @@ impl<'a> Searcher<'a> {
         // fill; `slots[i]` is written before `len` grows, so every read below is initialised.
         let mut slots: [core::mem::MaybeUninit<u64>; crate::types::MOVE_LIST_CAPACITY] =
             [core::mem::MaybeUninit::uninit(); crate::types::MOVE_LIST_CAPACITY];
-        let n = moves.len;
+        let n = moves.len();
         let mut len = 0usize;
         for i in 0..n {
             let mv = moves.move_at(i);
@@ -688,7 +688,7 @@ impl<'a> Searcher<'a> {
             slots[len] = core::mem::MaybeUninit::new(word);
             len += 1;
         }
-        // SAFETY: `slots[0..len]` were all written in the loop above (`len == moves.len`), and
+        // SAFETY: `slots[0..len]` were all written in the loop above (`len == moves.len()`), and
         // `len <= MOVE_LIST_CAPACITY` because `moves` enforces that bound on every store.
         let words =
             unsafe { core::slice::from_raw_parts_mut(slots.as_mut_ptr().cast::<u64>(), len) };
@@ -815,7 +815,7 @@ impl<'a> Searcher<'a> {
         self.hist.decay();
 
         let legal = generate_legal(pos);
-        let root_fifty_claim = legal.len > 0
+        let root_fifty_claim = !legal.is_empty()
             && (pos.is_fifty_move() || (pos.halfmove == 99 && has_claiming_move(pos, &legal)));
         #[cfg(feature = "alloc-probe")]
         let rp0 = alloc_probe::sample();
@@ -1257,17 +1257,17 @@ impl<'a> Searcher<'a> {
         if ply == 0 {
             if let Some(ref only) = self.root_moves {
                 let mut j = 0usize;
-                for i in 0..moves.len {
+                for i in 0..moves.len() {
                     if only.contains(&moves.move_at(i)) {
                         moves.set_move(j, moves.move_at(i));
                         moves.set_score(j, moves.score_at(i));
                         j += 1;
                     }
                 }
-                moves.len = j;
+                moves.truncate(j);
             }
         }
-        if moves.len == 0 {
+        if moves.is_empty() {
             return if in_chk {
                 -MATE_SCORE + ply
             } else {
@@ -1418,7 +1418,7 @@ impl<'a> Searcher<'a> {
         let mut capture_tried: [usize; 32] = [0; 32];
         let mut capture_tried_len: usize = 0;
 
-        for (searched_count_usize, i) in (0..moves.len).enumerate() {
+        for (searched_count_usize, i) in (0..moves.len()).enumerate() {
             let m = moves.move_at(i);
             let capture = is_capture(pos, m);
             // Quiet history score at order time, for the profiling correlation
@@ -1493,7 +1493,7 @@ impl<'a> Searcher<'a> {
                 if reduction > 0
                     && ply == 0
                     && pos.occ_all.count_ones() <= 14
-                    && generate_legal(pos).len <= 11
+                    && generate_legal(pos).len() <= 11
                 {
                     reduction = 0;
                 }
@@ -1850,7 +1850,7 @@ impl<'a> Searcher<'a> {
                 .as_ref()
                 .or(boundary_moves.as_ref())
                 .expect("boundary moves were generated");
-            moves.len > 0
+            !moves.is_empty()
                 && (pos.is_fifty_move() || (pos.halfmove == 99 && has_claiming_move(pos, moves)))
         } else {
             false
@@ -2047,14 +2047,14 @@ impl<'a> Searcher<'a> {
             None if quiet_possible || in_chk => generate_legal(pos),
             None => {
                 let tac = crate::movegen::generate_legal_tactical(pos);
-                if tac.len != 0 {
+                if !tac.is_empty() {
                     tac
                 } else {
                     generate_legal(pos)
                 }
             }
         };
-        if moves.len == 0 {
+        if moves.is_empty() {
             return if in_chk {
                 -MATE_SCORE + ply
             } else {
@@ -2157,7 +2157,7 @@ impl<'a> Searcher<'a> {
         );
         if !in_chk {
             let mut j = 0;
-            for i in 0..moves.len {
+            for i in 0..moves.len() {
                 let m = moves.move_at(i);
                 let is_queen_flight = queen_flight_mode && (queen_evasion & (1u64 << m.from)) != 0;
                 let is_quiet_threat = threat_mode
@@ -2176,7 +2176,7 @@ impl<'a> Searcher<'a> {
                     j += 1;
                 }
             }
-            moves.len = j;
+            moves.truncate(j);
         }
         self.order_and_score(pos, &mut moves, None, ply as usize, None);
 
@@ -2475,7 +2475,7 @@ fn see_square_attacked(pieces: &[u64; 12], occupied: u64, by_side: usize, square
 /// Whether `moves` contains a legal move that can be announced for a fifty-move claim
 /// from halfmove clock 99. Pawn moves and captures reset the clock instead of reaching 100.
 fn has_claiming_move(pos: &Position, moves: &MoveList) -> bool {
-    (0..moves.len).any(|i| {
+    (0..moves.len()).any(|i| {
         let m = moves.move_at(i);
         !is_capture(pos, m) && pos.piece_on(m.from).is_some_and(|(_, piece)| piece != PAWN)
     })
@@ -3038,7 +3038,7 @@ mod draw_rule_tests {
             let mut pos =
                 Position::from_fen(&fen.replace("{clock}", &clock.to_string())).expect("fen");
             let legal = generate_legal(&mut pos);
-            assert_eq!(legal.len, 4);
+            assert_eq!(legal.len(), 4);
             assert!(!has_claiming_move(&pos, &legal));
             let mut tt = TranspositionTable::new(4);
             let stop = AtomicBool::new(false);
