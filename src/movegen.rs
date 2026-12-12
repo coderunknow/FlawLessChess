@@ -254,6 +254,17 @@ pub fn pinned_pieces(pos: &Position, us: usize, ksq: Square) -> u64 {
 /// other move (king moves, pinned pieces, en passant, and everything while in check) still gets
 /// the make/unmake test, so the result is the same set as filtering every pseudo-legal move.
 pub fn generate_legal(pos: &mut Position) -> MoveList {
+    let us = pos.side;
+    let ksq = pos.king_sq(us);
+    let facts = king_check_facts(pos, 1 - us, ksq);
+    generate_legal_with_facts(pos, facts)
+}
+
+/// [`generate_legal`] with a precomputed [`KingCheckFacts`]. `search` computes the facts once
+/// (for its `in_chk` test) and shares them here, eliminating the second enemy-attacker scan that
+/// `build_legal` would otherwise repeat. The shared facts describe the same position (nothing
+/// mutates `pos` between the check test and this call), so the legal list is identical.
+pub(crate) fn generate_legal_with_facts(pos: &mut Position, facts: KingCheckFacts) -> MoveList {
     #[cfg(feature = "profile-search")]
     let _mg0 = std::time::Instant::now();
     // One MoveList, not two: the historical version built a pseudo list and pushed the legal
@@ -262,7 +273,7 @@ pub fn generate_legal(pos: &mut Position) -> MoveList {
     // second `MoveList::new()` per call.
     #[cfg(feature = "alloc-probe")]
     let _gl0 = crate::ALLOC_COUNT.load(std::sync::atomic::Ordering::Relaxed);
-    let (mut legal, ctx) = build_legal(pos);
+    let (mut legal, ctx) = build_legal_with_facts(pos, facts);
     let mut j = 0;
     for i in 0..legal.len() {
         let m = legal.move_at(i);
@@ -321,17 +332,18 @@ struct LegalCtx {
 /// attacked" is `set != 0` and "how many checkers" is `popcount(set)`: the three scans collapse
 /// into one, with no behavioural change (pinned below by the differential tests and the
 /// depth-10 bench value identity).
-struct KingCheckFacts {
+#[derive(Clone, Copy)]
+pub struct KingCheckFacts {
     /// The king is attacked (an empty set is exactly "not in check"; for a missing king the
     /// verdict is `true`, which keeps the historical full-test path).
-    attacked: bool,
+    pub attacked: bool,
     /// One or more enemy pieces attack the king square.
-    double_check: bool,
+    pub double_check: bool,
     /// Capture-or-block mask for a SINGLE check; `0` when there is no check or it is double.
-    check_ray: u64,
+    pub check_ray: u64,
 }
 
-fn king_check_facts(pos: &Position, them: usize, ksq: Square) -> KingCheckFacts {
+pub(crate) fn king_check_facts(pos: &Position, them: usize, ksq: Square) -> KingCheckFacts {
     if ksq as usize >= 64 {
         // Missing king: historical behaviour is "treat as in check, test every move".
         return KingCheckFacts {
@@ -355,12 +367,18 @@ fn king_check_facts(pos: &Position, them: usize, ksq: Square) -> KingCheckFacts 
 }
 
 /// Generate the pseudo-legal list and the legality context in one pass.
-fn build_legal(pos: &Position) -> (MoveList, LegalCtx) {
+/// Build the pseudo-legal list and legality context, using a precomputed [`KingCheckFacts`].
+/// `search` computes the facts once for
+/// its own check test and hands them here, so the position pays ONE enemy-attacker scan instead of
+/// two (the historical code probed the king square with `is_attacked` and then `build_legal`
+/// recomputed the same attacker set via `king_check_facts`). The facts depend only on the
+/// current occupancy and side, which are unchanged between the two calls, so the result is
+/// identical to the unshared path.
+fn build_legal_with_facts(pos: &Position, facts: KingCheckFacts) -> (MoveList, LegalCtx) {
     let legal = generate_pseudo_legal(pos);
     let us = pos.side;
     let them = 1 - us;
     let ksq = pos.king_sq(us);
-    let facts = king_check_facts(pos, them, ksq);
     let check_all = facts.attacked;
     let pinned = if check_all {
         u64::MAX
@@ -456,6 +474,25 @@ pub fn has_legal_move(pos: &mut Position) -> bool {
     }
 }
 
+/// [`has_legal_move`] with a precomputed [`KingCheckFacts`]. Quiescence's fast leaf already
+/// computes the facts for its `in_chk` test; sharing them here removes the redundant attacker
+/// scan that `has_legal_move_inner` would otherwise repeat for the stalemate check. The facts
+/// describe the same position (nothing mutates `pos` between the check test and this call), so
+/// the existence answer is identical.
+pub(crate) fn has_legal_move_with_facts(pos: &mut Position, facts: KingCheckFacts) -> bool {
+    #[cfg(feature = "profile-search")]
+    {
+        crate::prof::timers::bump(&crate::prof::timers::HLM_CALLS);
+        crate::prof::timers::time(&crate::prof::timers::HLM_NS, || {
+            has_legal_move_inner_with_facts(pos, facts)
+        })
+    }
+    #[cfg(not(feature = "profile-search"))]
+    {
+        has_legal_move_inner_with_facts(pos, facts)
+    }
+}
+
 /// One candidate move of [`has_legal_move`], tested with the exact `generate_legal` rule:
 /// moves that cannot expose the king are legal without being made, everything else gets the
 /// make/unmake king-attack test. The existence answer does not depend on the enumeration
@@ -467,11 +504,15 @@ fn probe_legal_candidate(pos: &mut Position, m: Move, ctx: &LegalCtx) -> bool {
 
 fn has_legal_move_inner(pos: &mut Position) -> bool {
     let us = pos.side;
+    let ksq = pos.king_sq(us);
+    let facts = king_check_facts(pos, 1 - us, ksq);
+    has_legal_move_inner_with_facts(pos, facts)
+}
+
+fn has_legal_move_inner_with_facts(pos: &mut Position, facts: KingCheckFacts) -> bool {
+    let us = pos.side;
     let them = 1 - us;
     let ksq = pos.king_sq(us);
-    // Same single-scan facts as `build_legal` (see `KingCheckFacts`). This predicate runs on
-    // every quiescence leaf, so the third redundant scan it used to pay for is worth removing.
-    let facts = king_check_facts(pos, them, ksq);
     let check_all = facts.attacked;
     let pinned = if check_all {
         u64::MAX
@@ -886,11 +927,24 @@ pub fn generate_pseudo_tactical(pos: &Position) -> MoveList {
 /// This is quiescence's dominant generator, so the fast path removes most make/unmake work
 /// of the leaf search without changing the generated set.
 pub fn generate_legal_tactical(pos: &mut Position) -> MoveList {
+    let us = pos.side;
+    let ksq = pos.king_sq(us);
+    let facts = king_check_facts(pos, 1 - us, ksq);
+    generate_legal_tactical_with_facts(pos, facts)
+}
+
+/// [`generate_legal_tactical`] with a precomputed [`KingCheckFacts`]. Quiescence computes the
+/// facts once (for its `in_chk` test) and shares them here, eliminating the second enemy-attacker
+/// scan that `build_legal_tactical` would otherwise repeat on the hottest path in the engine.
+pub(crate) fn generate_legal_tactical_with_facts(
+    pos: &mut Position,
+    facts: KingCheckFacts,
+) -> MoveList {
     // One MoveList, not two (same stable in-place compaction as `generate_legal`;
     // the historical two-list version is the reference the fast-path tests pin against).
     #[cfg(feature = "alloc-probe")]
     let _gt0 = crate::ALLOC_COUNT.load(std::sync::atomic::Ordering::Relaxed);
-    let (mut legal, ctx) = build_legal_tactical(pos);
+    let (mut legal, ctx) = build_legal_tactical_with_facts(pos, facts);
     let mut j = 0;
     for i in 0..legal.len() {
         let m = legal.move_at(i);
@@ -910,14 +964,13 @@ pub fn generate_legal_tactical(pos: &mut Position) -> MoveList {
     legal
 }
 
-/// Tactical twin of [`build_legal`]: the pseudo-tactical list plus the same legality context.
-fn build_legal_tactical(pos: &Position) -> (MoveList, LegalCtx) {
+/// Build the pseudo-tactical list and legality context, using a precomputed [`KingCheckFacts`]
+/// (tactical twin of [`build_legal_with_facts`]).
+fn build_legal_tactical_with_facts(pos: &Position, facts: KingCheckFacts) -> (MoveList, LegalCtx) {
     let legal = generate_pseudo_tactical(pos);
     let us = pos.side;
     let them = 1 - us;
     let ksq = pos.king_sq(us);
-    // Same single-scan facts as `build_legal` (see `KingCheckFacts`).
-    let facts = king_check_facts(pos, them, ksq);
     let check_all = facts.attacked;
     let pinned = if check_all {
         u64::MAX
@@ -970,6 +1023,71 @@ mod legal_fast_path_tests {
         );
         // The position itself must be left exactly as it was.
         assert_eq!(pos.to_fen(), Position::from_fen(fen).unwrap().to_fen());
+    }
+
+    /// The shared-facts path (`generate_legal_with_facts`) must produce the exact same legal
+    /// list as the standalone `generate_legal`, because `search` computes the king-check facts
+    /// once and hands them to the generator. The facts are position-only (occupancy + side), so
+    /// sharing them cannot change which moves are legal. Pinned across tricky positions.
+    #[test]
+    fn shared_facts_legal_equals_standalone_legal() {
+        let fens = [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "4r1k1/8/8/8/4N3/8/8/4K2R w - - 0 1",
+            "7k/8/8/b7/1B6/2K5/8/8 w - - 0 1",
+            "4k3/8/8/3q4/8/8/3B4/4K3 w - - 0 1",
+            "8/8/8/KpP4r/8/8/8/7k w - b6 0 1",
+            "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1",
+            "3r3k/8/8/8/8/8/3P4/3K4 w - - 0 1",
+            "1r4k1/P7/8/8/8/8/8/K6r w - - 0 1",
+            "4k3/8/8/8/1b6/8/3R4/4K3 w - - 0 1",
+            "4k3/8/8/8/8/5n2/8/4K2r w - - 0 1",
+            "r3k2r/8/8/8/8/5q2/8/R3K2R w KQkq - 0 1",
+            "k3r3/8/8/2b5/8/8/3N4/K2R3r w - - 0 1",
+        ];
+        for fen in fens {
+            let mut standalone = Position::from_fen(fen).expect("valid fen");
+            let mut shared = Position::from_fen(fen).expect("valid fen");
+
+            // Standalone path: computes its own facts internally.
+            let want: Vec<Move> = generate_legal(&mut standalone).iter().copied().collect();
+            // Shared-facts path: precompute facts, then generate with them.
+            let facts = king_check_facts(&shared, 1 - shared.side, shared.king_sq(shared.side));
+            let got: Vec<Move> = generate_legal_with_facts(&mut shared, facts)
+                .iter()
+                .copied()
+                .collect();
+
+            assert_eq!(got, want, "shared-facts legal list differs for {fen}");
+            assert_eq!(
+                standalone.to_fen(),
+                shared.to_fen(),
+                "position mutated for {fen}"
+            );
+
+            // Same value-identity guarantee for the tactical generator (the quiescence hot path).
+            let mut standalone = Position::from_fen(fen).expect("valid fen");
+            let mut shared = Position::from_fen(fen).expect("valid fen");
+            let want_tac: Vec<Move> = generate_legal_tactical(&mut standalone)
+                .iter()
+                .copied()
+                .collect();
+            let facts_tac = king_check_facts(&shared, 1 - shared.side, shared.king_sq(shared.side));
+            let got_tac: Vec<Move> = generate_legal_tactical_with_facts(&mut shared, facts_tac)
+                .iter()
+                .copied()
+                .collect();
+            assert_eq!(
+                got_tac, want_tac,
+                "shared-facts tactical list differs for {fen}"
+            );
+            assert_eq!(
+                standalone.to_fen(),
+                shared.to_fen(),
+                "position mutated (tactical) for {fen}"
+            );
+        }
     }
 
     /// Tricky positions: pins along files, ranks and diagonals, pins whose pinned piece may slide

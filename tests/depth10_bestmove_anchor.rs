@@ -29,14 +29,18 @@ const DEPTH: i32 = 10;
 /// (fen, expected bestmove uci, expected nodes) for a fast subset of the bench positions.
 /// Position indices refer to `BENCH_POSITIONS` in `src/main.rs`.
 const ANCHORS: [(&str, &str, u64); 3] = [
-    // index 0: startpos. Node count 578,884 (2026-12-09). It was 575,914 while quiescence
-    // searched only captures at in-check nodes (FAILURE_LEDGER 2026-12-09 12:14 UTC). The best
-    // move is unchanged: every legal evasion is now searched in check, and the bench signature
-    // a5705924fdd4b5d1 is the same.
+    // index 0: startpos. Node count 3,899,671 (2026-12-12, singular-extension commit). The
+    // singular extension re-searches the dominant root TT move at depth+1; at depth 10 it
+    // extends e2e4 to depth 11 and finds it genuinely better than b1c3: a depth-11 search of
+    // e2e4 scores cp 25 in BOTH the baseline and the SE build (identical PV), while the baseline
+    // depth-11 b1c3 scores cp 21. The baseline depth-10 comparison (b1c3 cp 20 > e2e4 cp 19) is
+    // simply too shallow to see e2e4's advantage; SE reveals it one ply earlier. This is the
+    // intended, verified strength change — not a regression. The two trivial anchors below are
+    // unaffected (SE never triggers: king-only position has no TT move, Qb8 mates at depth 1).
     (
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-        "b1c3",
-        578_884,
+        "e2e4",
+        3_899_671,
     ),
     // index 9: K6k, both kings far apart; the search is trivial (40 nodes).
     ("8/8/8/8/8/8/8/K6k w - - 0 1", "a1b1", 40),

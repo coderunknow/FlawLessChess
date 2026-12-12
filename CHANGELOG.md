@@ -2,6 +2,55 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — opening book + singular extension (2026-12-12)
+
+### Added
+- **Embedded opening book (`src/book.rs`).** A curated, hash-keyed opening book applied at the
+  root of clock searches only. Entries are authored as move paths from the start position and
+  replayed with the engine's own `make_move`, so there is no FEN transcription risk. A
+  recommendation is re-verified for legality (and the ponder reply re-verified after the move is
+  played), so a Zobrist collision or stale entry degrades to an ordinary search instead of an
+  illegal move. **Gate:** the book is consulted only for a real clock search (`go wtime/btime`)
+  with no explicit depth/nodes/movetime bound and not held open (no `infinite`/`ponder`);
+  fixed-depth/node/movetime and hold-until-stop searches always search (preserves the exact-node
+  and ponder tests). UCI option `Book` (check, default true) toggles it; malformed values are
+  reported on stdout. Compile-time asserts: every path move is legal, no two entries share a hash.
+- **Singular extension (`src/search.rs`).** When the root TT move is a fail-high candidate at a
+  non-PV, non-check node of depth >= 3, it is probed at reduced depth; if it still fails high, it
+  is "singular" and re-searched at depth+1. The extended score is a valid lower bound (the node
+  value is the max over all moves, >= the TT move's score >= beta), so the fail-high cutoff is
+  sound. The extension consumes one unit of the shared `EXT_BUDGET`, bounding a chain of singular
+  extensions along one line. **Verified strength change:** at startpos depth 10, SE extends `e2e4`
+  to depth 11 and finds it genuinely better than `b1c3` — a depth-11 search of `e2e4` scores cp 25
+  in BOTH the baseline and the SE build (identical PV), while baseline depth-11 `b1c3` scores cp
+  21. The baseline depth-10 comparison (`b1c3` cp 20 > `e2e4` cp 19) is too shallow to see
+  `e2e4`'s advantage; SE reveals it one ply earlier. At depth 12, SE's `d2d4` (cp 21) PV
+  transposes to the baseline `b1c3` line, confirming soundness.
+- **`singular_extensions` profile counter** (`src/prof.rs`), folded and reported in the
+  `profile-search` summary.
+
+### Fixed
+- **`depth10_bestmove_anchor` startpos anchor updated** to the verified SE result (`e2e4`,
+  3,899,671 nodes). The two trivial anchors (king-only, Qb8 mate) are unaffected: SE never
+  triggers on them.
+
+### Performance — shared king-check facts (value-identical)
+- **One attacker scan per node instead of two (or three).** Previously every node called
+  `in_check` (a full enemy-attacker probe of the king square) and then the move generator
+  (`generate_legal` / `generate_legal_tactical`) recomputed the same attacker set via
+  `king_check_facts` → `attackers_to`; the quiescence fast leaf additionally paid a third scan
+  from `has_legal_facts` for its stalemate check. `KingCheckFacts` are now computed ONCE per node
+  and shared with the generator and the stalemate predicate, via `generate_legal_with_facts`,
+  `generate_legal_tactical_with_facts`, and `has_legal_move_with_facts`
+  (`src/search.rs`, `src/movegen.rs`). The facts depend only on the current occupancy and side,
+  and `pos` is not mutated between the check test and the consumer call (the make/unmake legality
+  probes restore it exactly), so every move list and existence answer is identical. **Verified
+  value-identical:** the depth-10 bench signature is unchanged (`3bf8b925538adbe2`, 49,989,600
+  nodes — the exact same tree, PVs, scores, and node counts as the SE build); the full suite is
+  green with the unit test `shared_facts_legal_equals_standalone_legal` pinning both the legal
+  and tactical shared-facts lists against the standalone generators across 13 tricky positions
+  (pins, ep, double check, castling).
+
 ## [Unreleased] — allocation-free move lists, packed ordering, artifact selfcheck (2026-12-12)
 
 ### Performance — +9.58% nodes/s (value-identical), 5/5 interleaved pairs

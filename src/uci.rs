@@ -59,6 +59,12 @@ pub struct UciEngine {
     histories: Option<crate::history::Histories>,
     hash_mb: usize,
     multi_pv: usize,
+    /// Opening book enable flag (UCI option `Book`, default on). When off, the embedded book is
+    /// never consulted and the engine behaves exactly as before the feature existed.
+    book_enabled: bool,
+    /// Compiled opening book (see `crate::book`). Cheap to build; consulted only at the root of
+    /// non-fixed searches.
+    book: crate::book::Book,
     worker: Option<WorkerHandle>,
     /// Answer owed for a search that could not start (the OS refused the thread) and that the
     /// protocol holds until `stop` (`go infinite`, `go ponder`, bare `go`). Printed by
@@ -347,6 +353,8 @@ impl UciEngine {
             histories: Some(crate::history::Histories::new()),
             hash_mb,
             multi_pv: 1,
+            book_enabled: true,
+            book: crate::book::Book::compile(),
             worker: None,
             pending_answer: None,
             pending_due_on_hit: false,
@@ -411,6 +419,7 @@ impl UciEngine {
                 crate::out_line!("option name Hash type spin default 64 min 1 max 1024");
                 crate::out_line!("option name Threads type spin default 1 min 1 max 1");
                 crate::out_line!("option name MultiPV type spin default 1 min 1 max 256");
+                crate::out_line!("option name Book type check default true");
                 crate::out_line!("uciok");
                 let _ = std::io::stdout().flush();
             }
@@ -688,6 +697,19 @@ impl UciEngine {
         };
         let max_depth = depth.unwrap_or(64).clamp(1, 64);
         let max_nodes = nodes.unwrap_or(u64::MAX);
+        // Opening book is consulted only for a real clock search: a `go wtime/btime` request with
+        // no explicit depth/nodes/movetime bound and not held open (no `infinite`/`ponder`). A
+        // fixed-depth or fixed-node search is an explicit "search to this bound" request (the
+        // exact-node tests depend on it actually searching), a fixed movetime is a timed search
+        // that must spend its budget, and `go infinite` / `go ponder` / a bare `go` are
+        // "search until stopped" requests that must keep searching — so none of them take the book
+        // shortcut. Only the game-clock case (the GUI's normal per-move request) does.
+        let book_ok = clock_pair.is_some()
+            && !infinite
+            && !ponder
+            && depth.is_none()
+            && nodes.is_none()
+            && movetime.is_none();
 
         let limits = SearchLimits {
             max_depth,
@@ -761,6 +783,11 @@ impl UciEngine {
         let mut pos = self.pos.clone();
         let stop_for_search = stop.clone();
         let multi_pv = self.multi_pv;
+        let book = if book_ok && self.book_enabled {
+            Some(self.book.clone())
+        } else {
+            None
+        };
         let start_instant = Instant::now();
         let (tx, rx) = channel();
         let mut histories = self.histories.take().unwrap_or_default();
@@ -780,6 +807,7 @@ impl UciEngine {
                     limits_for_thread.clone(),
                     &mut histories,
                 );
+                searcher.set_book(book);
                 searcher.search_root(&mut pos, search_moves, multi_pv, &mut |progress: &SearchProgress| {
                     let elapsed = start_instant.elapsed().as_millis() as u64;
                     let nps = nps_of(progress.nodes, elapsed);
@@ -1078,6 +1106,13 @@ impl UciEngine {
                 Some(n) => self.multi_pv = n,
                 None => {
                     crate::out_line!("info string option MultiPV expects 1..256, got {value:?}")
+                }
+            },
+            "book" => match value.to_ascii_lowercase().as_str() {
+                "true" | "1" | "on" => self.book_enabled = true,
+                "false" | "0" | "off" => self.book_enabled = false,
+                other => {
+                    crate::out_line!("info string option Book expects true/false, got {other:?}")
                 }
             },
             other => {
