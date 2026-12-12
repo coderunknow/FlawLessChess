@@ -1473,6 +1473,16 @@ impl<'a> Searcher<'a> {
                         if probe_score >= beta {
                             // Singular: extend the TT move to depth+1, consuming one extension
                             // budget unit so the total extension chain stays bounded.
+                            // Time gate: the extension is a full depth+1 re-search, the most
+                            // expensive step of the SE. Check the clock BEFORE paying for it; if
+                            // the budget is exhausted the search is stopping anyway, so skipping
+                            // the extension and falling through to the normal result is value-
+                            // identical (the node returns alpha either way) and avoids overrunning
+                            // tight movetime/clock budgets on slower runners.
+                            self.check_time();
+                            if self.stop.load(Ordering::Relaxed) {
+                                return alpha;
+                            }
                             let prev_ext2 = self.ext_path[(ply + 1) as usize];
                             self.ext_path[(ply + 1) as usize] = ext_used + 1;
                             let u2 = pos.make_move(ttm);
