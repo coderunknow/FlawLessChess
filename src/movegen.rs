@@ -474,6 +474,25 @@ pub fn has_legal_move(pos: &mut Position) -> bool {
     }
 }
 
+/// [`has_legal_move`] with a precomputed [`KingCheckFacts`]. Quiescence's fast leaf already
+/// computes the facts for its `in_chk` test; sharing them here removes the redundant attacker
+/// scan that `has_legal_move_inner` would otherwise repeat for the stalemate check. The facts
+/// describe the same position (nothing mutates `pos` between the check test and this call), so
+/// the existence answer is identical.
+pub(crate) fn has_legal_move_with_facts(pos: &mut Position, facts: KingCheckFacts) -> bool {
+    #[cfg(feature = "profile-search")]
+    {
+        crate::prof::timers::bump(&crate::prof::timers::HLM_CALLS);
+        crate::prof::timers::time(&crate::prof::timers::HLM_NS, || {
+            has_legal_move_inner_with_facts(pos, facts)
+        })
+    }
+    #[cfg(not(feature = "profile-search"))]
+    {
+        has_legal_move_inner_with_facts(pos, facts)
+    }
+}
+
 /// One candidate move of [`has_legal_move`], tested with the exact `generate_legal` rule:
 /// moves that cannot expose the king are legal without being made, everything else gets the
 /// make/unmake king-attack test. The existence answer does not depend on the enumeration
@@ -485,11 +504,15 @@ fn probe_legal_candidate(pos: &mut Position, m: Move, ctx: &LegalCtx) -> bool {
 
 fn has_legal_move_inner(pos: &mut Position) -> bool {
     let us = pos.side;
+    let ksq = pos.king_sq(us);
+    let facts = king_check_facts(pos, 1 - us, ksq);
+    has_legal_move_inner_with_facts(pos, facts)
+}
+
+fn has_legal_move_inner_with_facts(pos: &mut Position, facts: KingCheckFacts) -> bool {
+    let us = pos.side;
     let them = 1 - us;
     let ksq = pos.king_sq(us);
-    // Same single-scan facts as `build_legal` (see `KingCheckFacts`). This predicate runs on
-    // every quiescence leaf, so the third redundant scan it used to pay for is worth removing.
-    let facts = king_check_facts(pos, them, ksq);
     let check_all = facts.attacked;
     let pinned = if check_all {
         u64::MAX

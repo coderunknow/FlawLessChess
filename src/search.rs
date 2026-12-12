@@ -15,8 +15,8 @@ use crate::eval::{
     ClassicalEvaluator, Evaluator, DRAW_SCORE, INF_SCORE, MATE_SCORE, PIECE_VALUE_MG,
 };
 use crate::movegen::{
-    generate_legal, generate_legal_tactical_with_facts, generate_legal_with_facts, in_check,
-    king_check_facts,
+    generate_legal, generate_legal_tactical_with_facts, generate_legal_with_facts,
+    has_legal_move_with_facts, in_check, king_check_facts,
 };
 
 /// Allocation-audit instrumentation (feature `alloc-probe`, see tests/alloc_count.rs).
@@ -2159,7 +2159,7 @@ impl<'a> Searcher<'a> {
             if pos.insufficient_material() || self.is_repetition(pos, ply) {
                 return DRAW_SCORE;
             }
-            if !crate::movegen::has_legal_move(pos) {
+            if !has_legal_move_with_facts(pos, check_facts) {
                 // Not in check and no legal move: stalemate.
                 return DRAW_SCORE;
             }
