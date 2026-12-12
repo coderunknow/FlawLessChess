@@ -458,10 +458,8 @@ mod move_list_tests {
     }
 
     /// The capacity must stay large enough to hold the proven worst-case pseudo-legal count (323)
-    /// with headroom, and small enough that the per-node `MoveList` stays cache-friendly.
-    #[test]
-    fn capacity_bounds_the_proven_worst_case() {
-        assert!(MOVE_LIST_CAPACITY >= 323);
-        assert!(MOVE_LIST_CAPACITY <= 512);
-    }
+    /// with headroom, and small enough that the per-node `MoveList` stays cache-friendly. Both are
+    /// compile-time facts, so they are asserted at compile time rather than at test run time.
+    const _: () = assert!(MOVE_LIST_CAPACITY >= 323);
+    const _: () = assert!(MOVE_LIST_CAPACITY <= 512);
 }
