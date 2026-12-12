@@ -285,7 +285,16 @@ jobs:
           # here with the CI fix; AGENTS_LOG records the miss. ENGINE-8-era hosted sets stay
           # valid records of their own engine and are diagnostic-only for ENGINE-9 strength
           # claims.
-          WANT_SIG="a5705924fdd4b5d1"
+          # ENGINE-10 (2026-12-12) = ENGINE-9 tree + singular extension (root TT move that
+          # fails high at a non-PV depth>=3 node is probed at depth-2 and, if singular, re-searched
+          # at depth+1, consuming EXT_BUDGET; verified genuine strength gain) + shared king-check
+          # facts dedup (KingCheckFacts computed once per node and shared with the move generator
+          # and the stalemate predicate; value-identical, does not change the tree). The singular
+          # extension changes the search tree, so the bench signature changes; the shared-facts
+          # dedup is value-identical and leaves it unchanged. Identity 3bf8b925538adbe2
+          # (49,989,600 nodes at the fixed-depth bench), read from the local release build of the
+          # ENGINE-10 source. ENGINE-9-era hosted sets stay valid records of their own engine.
+          WANT_SIG="3bf8b925538adbe2"
           [ "$SIG" = "$WANT_SIG" ] || { echo "::error::bench signature mismatch: got $SIG want $WANT_SIG"; exit 7; }
           SHA=$(sha256sum "./$BIN" | cut -d' ' -f1)
           echo "binary_sha256=$SHA"
