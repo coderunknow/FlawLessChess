@@ -245,6 +245,10 @@ pub struct SearchProgress {
     pub score_cp: i32,
     pub nodes: u64,
     pub seldepth: i32,
+    /// TT saturation in permille, sampled by the caller that owns the table (see
+    /// `TranspositionTable::hashfull_permille`). Carried here so the UCI `info` line can report it
+    /// without the searcher's `&mut` borrow of the table escaping into the progress callback.
+    pub hashfull: u32,
     pub pv: Vec<Move>,
 }
 
@@ -956,6 +960,10 @@ impl<'a> Searcher<'a> {
                         score_cp: score,
                         nodes: self.nodes,
                         seldepth: self.seldepth,
+                        // Sampled here, at a depth boundary: `hashfull_permille` reads the first
+                        // 1000 entries, so calling it once per completed depth is free at the
+                        // report cadence while still tracking the table as it saturates.
+                        hashfull: self.tt.hashfull_permille(),
                         pv: best.pv.clone(),
                     });
                     #[cfg(feature = "alloc-probe")]
@@ -1062,6 +1070,7 @@ impl<'a> Searcher<'a> {
                 score_cp: *score,
                 nodes: self.nodes,
                 seldepth: self.seldepth,
+                hashfull: self.tt.hashfull_permille(),
                 pv,
             });
         }

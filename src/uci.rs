@@ -783,14 +783,18 @@ impl UciEngine {
                 searcher.search_root(&mut pos, search_moves, multi_pv, &mut |progress: &SearchProgress| {
                     let elapsed = start_instant.elapsed().as_millis() as u64;
                     let nps = nps_of(progress.nodes, elapsed);
+                    // `hashfull` is the standard UCI field for TT saturation in permille; the
+                    // searcher samples it at each depth boundary.
+                    let hashfull = progress.hashfull;
                     crate::out_line!(
-                        "info depth {} seldepth {} multipv {} score {} nodes {} nps {} time {} pv {}",
+                        "info depth {} seldepth {} multipv {} score {} nodes {} nps {} hashfull {} time {} pv {}",
                         progress.depth,
                         progress.seldepth,
                         progress.multipv,
                         format_score(progress.score_cp),
                         progress.nodes,
                         nps,
+                        hashfull,
                         elapsed,
                         progress.pv.iter().map(|m| m.to_uci()).collect::<Vec<_>>().join(" ")
                     );

@@ -528,3 +528,50 @@ fn ponder_node_cap_is_enforced_after_ponderhit() {
     );
     e.quit_and_expect_exit(Duration::from_secs(5));
 }
+
+/// `info` lines must carry the standard `hashfull` field (permille TT saturation). GUIs use it for
+/// the hash gauge, and it is easy to drop silently when the format string is edited: the field is
+/// optional in the protocol, so nothing else fails. This pins presence, placement (between `nps`
+/// and `time`, the order every other field has kept) and range.
+#[test]
+fn hashfull_is_reported_on_every_iteration_line() {
+    let _serial = timing_lock();
+    let mut e = Engine::spawn();
+    e.handshake();
+    e.position(START_FEN);
+    let (_dt, mv) = e.go_until_bestmove("go movetime 300", Duration::from_secs(10));
+    assert_legal_startpos(&mv);
+    let depths: Vec<&String> = e
+        .seen
+        .iter()
+        .filter(|l| l.starts_with("info depth ") && l.contains(" score "))
+        .collect();
+    assert!(!depths.is_empty(), "no depth line: {:?}", e.tail());
+    for line in depths {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        let idx = tokens
+            .iter()
+            .position(|t| *t == "hashfull")
+            .unwrap_or_else(|| panic!("no hashfull field on: {line}"));
+        let value: u32 = tokens[idx + 1]
+            .parse()
+            .unwrap_or_else(|_| panic!("hashfull is not a number on: {line}"));
+        assert!(value <= 1000, "hashfull out of range on: {line}");
+        // The documented position: `... nodes <n> nps <n> hashfull <n> time <n> pv ...`. Stated as
+        // a window around the field name so the assertion reads as the format string does.
+        assert_eq!(
+            &tokens[idx - 4..idx + 3],
+            &[
+                "nodes",
+                tokens[idx - 3],
+                "nps",
+                tokens[idx - 1],
+                "hashfull",
+                tokens[idx + 1],
+                "time"
+            ],
+            "field order drifted on: {line}"
+        );
+    }
+    e.quit_and_expect_exit(Duration::from_secs(5));
+}

@@ -328,6 +328,37 @@ impl TranspositionTable {
         }
     }
 
+    /// Permille of the probed region that holds a usable entry, for UCI `info ... hashfull`.
+    ///
+    /// The convention (and what GUIs display) is the occupancy of the first 1000 entries, which is
+    /// a sample of the table rather than a full scan: a full scan of a 64 MiB table would cost
+    /// megabytes of memory traffic in the middle of an iterative-deepening report. An entry counts
+    /// as used when its bound is not `BOUND_NONE` AND its generation matches the current one — this
+    /// engine ages entries by generation (`new_search`) and clears the table when the generation
+    /// wraps, so a stale generation is a slot the replacement scheme will overwrite first.
+    ///
+    /// Bounded by the table length so a table smaller than 1000 entries reports its own occupancy
+    /// instead of reading past the end.
+    pub fn hashfull_permille(&self) -> u32 {
+        let n = self.entries.len().min(1000);
+        if n == 0 {
+            return 0;
+        }
+        let gen = self.generation;
+        let used = self
+            .entries
+            .iter()
+            .take(n)
+            .filter(|&&v| {
+                let e = Self::unpack(v);
+                e.bound() != BOUND_NONE && e.generation() == gen
+            })
+            .count();
+        // Integer permille, rounded down: `hashfull` is documented as an approximation and never
+        // exceeds 1000.
+        ((used * 1000) / n) as u32
+    }
+
     /// Cheap best-move probe in the same halfmove context (no stats, for PV extraction).
     pub fn probe_move(&self, key: u64, halfmove: u16, ext_remaining: u8) -> Option<Move> {
         let key = Self::contextual_key(key, halfmove, ext_remaining);
@@ -594,6 +625,65 @@ mod mate_score_range_tests {
             ext_remaining: 0,
         });
         assert_eq!(tt.probe(key, 127, 0, 0).score, Some(MATE_SCORE - 1));
+    }
+
+    /// `hashfull_permille` is the only statistic that scans table memory, so its contract needs to
+    /// be pinned precisely: an empty table reports 0, entries stored in the CURRENT generation
+    /// count, and entries left behind by an older generation do not (they are the slots the
+    /// replacement scheme overwrites first, so counting them would overstate saturation). It also
+    /// never exceeds 1000 and never reads past a table smaller than the 1000-entry sample.
+    #[test]
+    fn hashfull_counts_only_current_generation_entries() {
+        // Small table: the sample is capped by the table length, not by 1000.
+        let mut tt = TranspositionTable::new(1);
+        assert_eq!(tt.hashfull_permille(), 0, "fresh table is empty");
+        let n = tt.entries.len().min(1000);
+        // Fill a known prefix of the sampled region directly, in the current generation.
+        for i in 0..n {
+            tt.entries[i] = TranspositionTable::pack(&Entry {
+                key16: 1,
+                move16: 0,
+                score: 0,
+                depth: 1,
+                bound_gen: BOUND_EXACT | ((tt.generation & 0b111111) << 2),
+            });
+        }
+        assert_eq!(
+            tt.hashfull_permille(),
+            1000,
+            "fully occupied sampled region"
+        );
+        // Age every entry: they no longer describe this search, so saturation drops to zero.
+        for i in 0..n {
+            let bound = (tt.entries[i] & 0b11) as u8;
+            tt.entries[i] = (tt.entries[i] & !0xFF00_0000_0000_0000)
+                | ((u64::from(bound | ((tt.generation + 1) & 0b111111) << 2)) << 56);
+        }
+        assert_eq!(
+            tt.hashfull_permille(),
+            0,
+            "stale-generation entries must not count as filled"
+        );
+        // Half occupied, half stale: the rounding is floor, so 0.5 permille-of-1000 is 500.
+        for i in 0..n / 2 {
+            let bound = (tt.entries[i] & 0b11) as u8;
+            tt.entries[i] = (tt.entries[i] & !0xFF00_0000_0000_0000)
+                | ((u64::from(bound | (tt.generation & 0b111111) << 2)) << 56);
+        }
+        if n > 1 {
+            assert_eq!(tt.hashfull_permille(), ((n / 2) * 1000 / n) as u32);
+        }
+        assert!(tt.hashfull_permille() <= 1000);
+        // An empty (zero-length) table must not divide by zero.
+        let empty = TranspositionTable {
+            entries: Box::new([]),
+            len_mask: 0,
+            generation: 1,
+            stores: 0,
+            probes: 0,
+            hits: 0,
+        };
+        assert_eq!(empty.hashfull_permille(), 0);
     }
 
     #[test]
