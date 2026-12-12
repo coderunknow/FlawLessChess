@@ -1906,3 +1906,20 @@ depth-10 bench plus the perft gates. "Compiles and the reasoning sounds right" i
 first form passed review of the code and failed the bench by 162 nodes.
 
 **Status.** Reverted (`git checkout src/movegen.rs`); no code from this attempt ships.
+
+## F-2026-12-12-b — King-first material/PST scan in `eval_color_mode` (rejected before commit)
+
+**Attempt.** Hoist the king's material/PST contribution out of the six-piece scan and replace the
+per-piece `if piece == BISHOP` / `else if piece == KING` comparisons with `popcount` of the bishop
+set and `lsb` of the king set. Value-identical on the depth-10 bench (signature `a5705924fdd4b5d1`,
+28,293,211 nodes).
+
+**Measurement.** 3 interleaved whole-engine pairs: 931,065→932,132, 933,264→941,304,
+937,978→932,564 nps ⇒ **mean +0.13%, 2/3 wins**. The eval-only micro-benchmark actually regressed
+on the endgame position (138–141 → 143–145 ns/eval) while the middlegame positions moved inside
+their ±20 ns noise band.
+
+**Verdict.** Reverted. +0.13% with a losing pair is indistinguishable from noise on this 2-vCPU
+sandbox, and the restructure adds branches the compiler was already well placed to handle. Rule
+applied: an optimization must show a consistent multi-pair win, not a mean that a single pair can
+flip.
