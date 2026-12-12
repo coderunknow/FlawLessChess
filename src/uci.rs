@@ -1,12 +1,12 @@
 //! UCI (Universal Chess Interface) protocol implementation — hand-rolled, no dependencies.
 //!
-//! Implemented commands: uci, isready, ucinewgame, position, go (depth/nodes/movetime/
-//! wtime..btime, winc/binc, movestogo, searchmoves, infinite, ponder), stop, ponderhit,
+//! Implemented commands: uci, isready, ucinewgame, position, go (depth/nodes/mate/movetime/
+//! wtime..btime, winc/binc, movestogo, searchmoves, perft, infinite, ponder), stop, ponderhit,
 //! quit, register, setoption (Hash, Threads, MultiPV), debug.
 //!
-//! Search runs on a worker thread; `go` returns immediately. `bestmove` is printed exactly
-//! once per `go`. `stop` / `ponderhit` act on the running search through shared, cheap
-//! primitives (`AtomicBool` + `Arc<Mutex<SearchLimits>>`).
+//! Normal searches run on a worker thread; `go perft` is a synchronous, visit-bounded diagnostic.
+//! `bestmove` is printed exactly once per `go`. `stop` / `ponderhit` act on a running search through
+//! shared, cheap primitives (`AtomicBool` + `Arc<Mutex<SearchLimits>>`).
 
 use crate::eval::{MATE_BOUND, MATE_SCORE};
 use crate::movegen::generate_legal;
@@ -28,6 +28,9 @@ const ENGINE_NAME: &str = "Flawless";
 /// Largest Hash the engine accepts. `TranspositionTable` caps its size at 2^27 eight-byte entries
 /// (1 GiB), so larger requests would silently allocate 1 GiB; they are rejected instead.
 pub const MAX_HASH_MB: usize = 1024;
+/// Keep interactive perft bounded even for a valid but unusually branching FEN.
+const MAX_UCI_PERFT_DEPTH: u32 = 64;
+const MAX_UCI_PERFT_VISITS: u64 = 200_000_000;
 
 impl Default for UciEngine {
     fn default() -> Self {
@@ -257,6 +260,16 @@ fn parse_count_saturating(text: &str) -> Option<u64> {
     text.parse::<u64>().ok().or_else(|| {
         (!text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())).then_some(u64::MAX)
     })
+}
+
+/// A `mate` limit is a positive number of moves; zero has no useful search horizon.
+fn parse_mate_moves(text: &str) -> Option<u64> {
+    parse_count_saturating(text).filter(|&moves| moves > 0)
+}
+
+fn mate_depth_limit(moves: u64) -> i32 {
+    // A win can be shown by ply 2*N-1; a loss in N moves requires observing the mating reply at 2*N.
+    moves.saturating_mul(2).min(64) as i32
 }
 
 fn parse_time_ms(text: &str) -> Option<u64> {
@@ -554,9 +567,15 @@ impl UciEngine {
             crate::out_line!("bestmove 0000");
             return;
         }
+        if args.contains(&"perft") {
+            self.cmd_go_perft(args);
+            return;
+        }
         let mut movetime: Option<u64> = None;
         let mut depth: Option<i32> = None;
         let mut nodes: Option<u64> = None;
+        let mut mate_moves: Option<u64> = None;
+        let mut invalid_mate = false;
         let mut wtime: Option<u64> = None;
         let mut btime: Option<u64> = None;
         let mut winc: u64 = 0;
@@ -645,14 +664,19 @@ impl UciEngine {
                     nodes = v;
                     i += used;
                 }
+                "mate" => {
+                    let (v, used) = take_go_value(args, i, "mate", parse_mate_moves);
+                    invalid_mate = v.is_none();
+                    mate_moves = v;
+                    i += used;
+                }
                 "movetime" => {
                     let (v, used) = take_go_value(args, i, "movetime", parse_time_ms);
                     movetime = v;
                     i += used;
                 }
                 other => {
-                    // F-26: visible on stdout. `go mate N` is a standard UCI option this engine does
-                    // not implement (the search runs until `stop`, as a bare `go`); the notice says so.
+                    // F-26: visible on stdout; a malformed/unknown token must not disappear silently.
                     crate::out_line!("info string go token ignored: {other}");
                     i += 1;
                 }
@@ -668,6 +692,19 @@ impl UciEngine {
         // is unlimited (until stop/ponderhit), as for a bare `go`.
         let own_clock = if self.pos.side == WHITE { wtime } else { btime };
         let clock_pair = own_clock.map(|own| (wtime.unwrap_or(own), btime.unwrap_or(own)));
+        if invalid_mate
+            && mate_moves.is_none()
+            && movetime.is_none()
+            && depth.is_none()
+            && nodes.is_none()
+            && own_clock.is_none()
+        {
+            // A malformed mate-only limit must not fall through to the unbounded bare-`go` path.
+            crate::out_line!("info string go mate requires a positive integer; search not started");
+            crate::out_line!("bestmove 0000");
+            let _ = std::io::stdout().flush();
+            return;
+        }
         self.last_clocks = clock_pair.map(|(wt, bt)| (wt, bt, winc, binc, movestogo));
 
         let (soft_ms, hard_ms) = if let Some(mt) = movetime {
@@ -686,7 +723,13 @@ impl UciEngine {
         } else {
             0
         };
-        let max_depth = depth.unwrap_or(64).clamp(1, 64);
+        let requested_max_depth = depth.unwrap_or(64).clamp(1, 64);
+        // Search through 2*N plies: a win can be proved on the (2*N-1)th ply, while ruling
+        // out an opponent's mate in N requires seeing their reply on ply 2*N. User limits only
+        // tighten each other, so `depth` and `mate` combine rather than override one another.
+        let max_depth = mate_moves.map_or(requested_max_depth, |moves| {
+            requested_max_depth.min(mate_depth_limit(moves))
+        });
         let max_nodes = nodes.unwrap_or(u64::MAX);
 
         let limits = SearchLimits {
@@ -701,10 +744,12 @@ impl UciEngine {
                 || (own_clock.is_none()
                     && movetime.is_none()
                     && depth.is_none()
-                    && nodes.is_none()),
+                    && nodes.is_none()
+                    && mate_moves.is_none()),
             ponder,
             clock_origin: None,
             rebase_nodes_on_hit: false,
+            mate_moves,
         };
         let shared_limits = Arc::new(Mutex::new(SearchLimits {
             max_depth: limits.max_depth,
@@ -717,6 +762,7 @@ impl UciEngine {
             fixed_time: limits.fixed_time,
             clock_origin: None,
             rebase_nodes_on_hit: false,
+            mate_moves: limits.mate_moves,
         }));
 
         // The root set: every legal move, or (with `searchmoves`) only the legal moves that the list
@@ -861,7 +907,8 @@ impl UciEngine {
                         && (movetime.is_some()
                             || own_clock.is_some()
                             || depth.is_some()
-                            || nodes.is_some());
+                            || nodes.is_some()
+                            || mate_moves.is_some());
                 } else {
                     match fallback_move {
                         Some(m) => crate::out_line!("bestmove {m}"),
@@ -895,6 +942,55 @@ impl UciEngine {
             flush,
             eval_gen: self.eval_gen,
         });
+    }
+
+    /// UCI perft extension. It is deliberately standalone and synchronously bounded: unlike a
+    /// chess search it has no best move, so it emits a null bestmove after the divide and caps
+    /// visited positions to keep unusually branching positions from monopolizing the protocol loop.
+    fn cmd_go_perft(&mut self, args: &[&str]) {
+        if args.len() != 2 || args[0] != "perft" {
+            crate::out_line!(
+                "info string go perft syntax: go perft <depth> (standalone, depth 0..={MAX_UCI_PERFT_DEPTH})"
+            );
+            crate::out_line!("bestmove 0000");
+            let _ = std::io::stdout().flush();
+            return;
+        }
+        let depth = match args[1].parse::<u32>() {
+            Ok(depth) if depth <= MAX_UCI_PERFT_DEPTH => depth,
+            _ => {
+                crate::out_line!(
+                    "info string go perft depth must be an integer in 0..={MAX_UCI_PERFT_DEPTH}"
+                );
+                crate::out_line!("bestmove 0000");
+                let _ = std::io::stdout().flush();
+                return;
+            }
+        };
+
+        // Work on a copy: even an early node-budget exit must not change the GUI's position.
+        let mut pos = self.pos.clone();
+        let started = Instant::now();
+        let mut result =
+            crate::movegen::perft_divide_limited(&mut pos, depth, MAX_UCI_PERFT_VISITS);
+        result.divide.sort_by_key(|(mv, _)| *mv);
+        for (mv, nodes) in &result.divide {
+            crate::out_line!("info string perft {mv}: {nodes}");
+        }
+        let status = if result.complete {
+            "complete"
+        } else {
+            "visit-limit"
+        };
+        crate::out_line!(
+            "info string perft depth {depth} nodes {} visited {} status={status} visit_limit={MAX_UCI_PERFT_VISITS} time_ms={}",
+            result.nodes,
+            result.visited,
+            started.elapsed().as_millis()
+        );
+        crate::out_line!("info nodes {}", result.nodes);
+        crate::out_line!("bestmove 0000");
+        let _ = std::io::stdout().flush();
     }
 
     fn cmd_ponderhit(&mut self) {
@@ -950,7 +1046,7 @@ impl UciEngine {
                         // (`go ponder nodes N`) is still a limit, so it must be enforced after
                         // ponderhit; clearing `infinite` is what lets should_stop_now check it.
                         _ => {
-                            if lim.max_nodes != u64::MAX {
+                            if lim.max_nodes != u64::MAX || lim.mate_moves.is_some() {
                                 lim.infinite = false;
                             }
                         }
@@ -1283,6 +1379,15 @@ mod tests {
     use super::*;
 
     /// RC3 think-time bank: a move that comes in under its soft budget banks the saving.
+    #[test]
+    fn mate_depth_includes_the_final_defensive_reply_and_respects_global_ceiling() {
+        assert_eq!(mate_depth_limit(1), 2);
+        assert_eq!(mate_depth_limit(2), 4);
+        assert_eq!(mate_depth_limit(32), 64);
+        assert_eq!(mate_depth_limit(33), 64);
+        assert_eq!(mate_depth_limit(u64::MAX), 64);
+    }
+
     #[test]
     fn time_bank_accrues_sub_soft_savings() {
         assert_eq!(update_time_bank(0, 5_300, 3_400), 1_900);

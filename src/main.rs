@@ -206,6 +206,7 @@ fn cmd_bench() {
                     fixed_time: false,
                     clock_origin: None,
                     rebase_nodes_on_hit: false,
+                    mate_moves: None,
                 }));
                 let mut tt = TranspositionTable::new(16);
                 let result = Searcher::new(
@@ -346,6 +347,7 @@ fn cmd_search_profile(args: &[String]) {
             fixed_time: false,
             clock_origin: None,
             rebase_nodes_on_hit: false,
+            mate_moves: None,
         }));
         let mut tt = TranspositionTable::new(16);
         let mut hist = flawless::history::Histories::new();
@@ -503,6 +505,7 @@ fn cmd_kpk_init_status(args: &[String]) {
                     fixed_time: false,
                     clock_origin: None,
                     rebase_nodes_on_hit: false,
+                    mate_moves: None,
                 }));
                 let mut tt = flawless::tt::TranspositionTable::new(4);
                 let result = flawless::search::Searcher::new(

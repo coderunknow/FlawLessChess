@@ -2,6 +2,31 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — bounded UCI mate/perft features (2026-12-12)
+
+### Added
+- **`go mate N`** now applies a real UCI move-distance bound (up to `2*N` plies, intersected with
+  other limits, so both a mating move and the opponent's final mating reply are visible), stops on a
+  completed proof within the requested distance, and returns the move without converting a mate-only
+  request into an infinite search.
+- **`go perft N`** provides a synchronous root divide for diagnostics. It is standalone, accepts
+  depths 0–64, and caps work at 200,000,000 visited positions; output distinguishes a complete
+  count from a visit-limited lower bound and ends with `bestmove 0000`.
+
+### Fixed
+- `mate` and `perft` were reserved as `go`/`searchmoves` keywords but fell through as ignored
+  tokens. In particular, `go mate 1` could keep searching after proving mate, while `go perft N`
+  started ordinary iterative search. Invalid mate/perft-only forms now fail closed instead of
+  accidentally becoming unbounded searches.
+
+### Tests
+- Added mate-in-one/two, losing mate-in-one, ponderhit, malformed-limit, and finite-depth UCI
+  regressions; perft divide/terminal/depth-zero/budget-boundary cases; and root FEN/hash/history
+  restoration checks. The limited perft path does not alter the ordinary perft/search hot path.
+- Frozen pre-change reference and all baseline measurements: `docs/audit/2026-12-12-frozen-baseline.md`.
+
+---
+
 ## [Unreleased] — allocation-free move lists, packed ordering, artifact selfcheck (2026-12-12)
 
 ### Performance — +9.58% nodes/s (value-identical), 5/5 interleaved pairs

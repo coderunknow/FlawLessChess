@@ -756,6 +756,118 @@ pub fn perft_divide(pos: &mut Position, depth: u32) -> Vec<(Move, u64)> {
     out
 }
 
+/// A work-bounded perft result. `nodes` is the (possibly partial) count of perft leaves; `visited`
+/// includes internal positions and the root, so the limit bounds work even for terminal-heavy trees.
+/// `complete == false` means `nodes` is a lower bound, never an exact divide.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LimitedPerftResult {
+    pub nodes: u64,
+    pub visited: u64,
+    pub complete: bool,
+    pub divide: Vec<(Move, u64)>,
+}
+
+/// Count perft leaves while visiting at most `max_visits` positions, including the root. The
+/// ordinary `perft` path remains untouched; this bounded variant is for interactive diagnostics
+/// where a hostile FEN or oversized depth must not monopolize a UCI session.
+pub fn perft_divide_limited(pos: &mut Position, depth: u32, max_visits: u64) -> LimitedPerftResult {
+    if max_visits == 0 {
+        return LimitedPerftResult {
+            nodes: 0,
+            visited: 0,
+            complete: false,
+            divide: Vec::new(),
+        };
+    }
+    if depth == 0 {
+        return LimitedPerftResult {
+            nodes: 1,
+            visited: 1,
+            complete: true,
+            divide: Vec::new(),
+        };
+    }
+
+    let roots: Vec<Move> = generate_legal(pos).iter().copied().collect();
+    let mut nodes = 0u64;
+    let mut visited = 1; // Count the root even when it is terminal or has no legal moves.
+    let mut divide = Vec::with_capacity(roots.len());
+    for mv in roots {
+        let before = nodes;
+        let undo = pos.make_move(mv);
+        let complete = perft_limited_inner(pos, depth - 1, max_visits, &mut visited, &mut nodes);
+        pos.unmake_move(mv, &undo);
+        divide.push((mv, nodes - before));
+        if !complete {
+            return LimitedPerftResult {
+                nodes,
+                visited,
+                complete: false,
+                divide,
+            };
+        }
+    }
+    LimitedPerftResult {
+        nodes,
+        visited,
+        complete: true,
+        divide,
+    }
+}
+
+/// Return whether this subtree was completely counted. `visited` is shared across root branches,
+/// and a count equal to the limit is complete only if no further position remains to be visited.
+fn perft_limited_inner(
+    pos: &mut Position,
+    depth: u32,
+    max_visits: u64,
+    visited: &mut u64,
+    nodes: &mut u64,
+) -> bool {
+    if *visited >= max_visits {
+        return false;
+    }
+    *visited += 1;
+    if depth == 0 {
+        *nodes += 1;
+        return true;
+    }
+    if depth == 1 {
+        let legal_count = generate_legal(pos).len() as u64;
+        let remaining = max_visits - *visited;
+        let counted = legal_count.min(remaining);
+        *visited += counted;
+        *nodes += counted;
+        counted == legal_count
+    } else {
+        let pseudo = generate_pseudo_legal(pos);
+        let us = pos.side;
+        let them = 1 - us;
+        let ksq = pos.king_sq(us);
+        let check_all = ksq as usize >= 64 || pos.is_attacked(ksq, them);
+        let pinned = if check_all {
+            u64::MAX
+        } else {
+            pinned_pieces(pos, us, ksq)
+        };
+        for &mv in pseudo.iter() {
+            let needs_test = check_all
+                || mv.from == ksq
+                || (pinned >> mv.from) & 1 != 0
+                || (pos.ep >= 0 && mv.to as i8 == pos.ep);
+            let undo = pos.make_move(mv);
+            let legal = !needs_test || !pos.is_attacked(pos.king_sq(us), them);
+            let complete =
+                !legal || perft_limited_inner(pos, depth - 1, max_visits, visited, nodes);
+            pos.unmake_move(mv, &undo);
+            if !complete {
+                return false;
+            }
+        }
+        true
+    }
+}
+
 /// In check?
 pub fn in_check(pos: &Position) -> bool {
     let us = pos.side;
@@ -1440,5 +1552,99 @@ mod legal_fast_path_tests {
             assert!(has_legal_move(&mut pos), "{fen}: has_legal_move");
             assert!(reference_has_legal_move(&mut pos), "{fen}: reference");
         }
+    }
+}
+
+#[cfg(test)]
+mod limited_perft_tests {
+    use super::*;
+
+    #[test]
+    fn bounded_divide_matches_the_exact_perft_result_when_budget_is_sufficient() {
+        let mut pos = Position::startpos();
+        let original_fen = pos.to_fen();
+        let original_hash = pos.hash;
+        let original_history = pos.history.clone();
+        let expected = perft_divide(&mut pos, 4);
+        let result = perft_divide_limited(&mut pos, 4, 1_000_000);
+        assert!(result.complete);
+        assert_eq!(result.nodes, 197_281);
+        let mut got = result.divide;
+        got.sort_by_key(|entry| entry.0);
+        assert_eq!(got, expected);
+        assert_eq!(
+            pos.to_fen(),
+            original_fen,
+            "perft must restore the root FEN"
+        );
+        assert_eq!(pos.hash, original_hash, "perft must restore the root hash");
+        assert_eq!(
+            pos.history, original_history,
+            "perft must restore repetition history"
+        );
+        pos.debug_check_invariants();
+    }
+
+    #[test]
+    fn bounded_divide_stops_at_the_global_work_budget_and_restores_position() {
+        let mut pos = Position::startpos();
+        let original_fen = pos.to_fen();
+        let original_hash = pos.hash;
+        let original_history = pos.history.clone();
+        let result = perft_divide_limited(&mut pos, 3, 100);
+        assert!(!result.complete);
+        assert_eq!(result.visited, 100);
+        assert!(result.nodes > 0 && result.nodes < result.visited);
+        assert_eq!(
+            result.divide.iter().map(|(_, n)| n).sum::<u64>(),
+            result.nodes
+        );
+        assert_eq!(
+            pos.to_fen(),
+            original_fen,
+            "early exit must restore the root FEN"
+        );
+        assert_eq!(
+            pos.hash, original_hash,
+            "early exit must restore the root hash"
+        );
+        assert_eq!(
+            pos.history, original_history,
+            "early exit must restore repetition history"
+        );
+        pos.debug_check_invariants();
+    }
+
+    #[test]
+    fn exact_budget_boundary_and_depth_zero_are_reported_without_off_by_one() {
+        let mut pos = Position::startpos();
+        let exact = perft_divide_limited(&mut pos, 1, 21);
+        assert!(exact.complete);
+        assert_eq!(exact.nodes, 20);
+        assert_eq!(exact.visited, 21);
+
+        let short = perft_divide_limited(&mut pos, 1, 20);
+        assert!(!short.complete);
+        assert_eq!(short.nodes, 19);
+        assert_eq!(short.visited, 20);
+
+        let zero = perft_divide_limited(&mut pos, 0, 1);
+        assert!(zero.complete);
+        assert_eq!(zero.nodes, 1);
+        assert_eq!(zero.visited, 1);
+        let no_budget = perft_divide_limited(&mut pos, 0, 0);
+        assert!(!no_budget.complete);
+        assert_eq!(no_budget.nodes, 0);
+        assert_eq!(no_budget.visited, 0);
+    }
+
+    #[test]
+    fn a_terminal_root_is_a_complete_zero_node_divide() {
+        let mut pos = Position::from_fen("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1").expect("mate FEN");
+        let result = perft_divide_limited(&mut pos, 4, 100);
+        assert!(result.complete);
+        assert_eq!(result.nodes, 0);
+        assert_eq!(result.visited, 1);
+        assert!(result.divide.is_empty());
     }
 }

@@ -2,9 +2,22 @@
 
 **Project state: `ACTIVE / INCOMPLETE`** (V1 NOT complete; absolute rating is UNKNOWN / NOT MEASURED and the strict 2,000 Elo gate is NOT MET. SCREEN-3 run 43820645420 ended with resolver + 60/60 shard jobs successful, but its aggregate-and-commit-evidence job was skipped. CTRL-2-R run 43820392119 ended with resolver + 120/120 shard jobs successful, but its aggregate-and-commit-evidence job was also skipped. These shard artifacts are not canonical committed gate evidence. The RATING-100 amendment is implemented as a candidate design but its prospective power report remains BLOCKED; no confirmatory batch or gate plan has been dispatched. The SEE ordering candidate and new tooling await CI and fresh review.)
 
-**Current branch:** `arena/eeb142c3-flawlesschess` (based on `main` = `dc3fee4` = PR #23 merge).
-The `arena/3f17ca39-flawlesschess`, `arena/bd4f1316-flawlesschess` and
-`arena/a3e3704b-flawlesschess` lines below are historical checkpoints, preserved.
+**Current branch:** `arena/b8778bd1-flawlesschess` (based on `main` = `5e7ddfd7b08b1a7c3a27b0fdfc5fca85a0b42300`).
+Older `arena/...` lines below are historical checkpoints, preserved.
+
+> **Current session (2026-12-12, branch `arena/b8778bd1-flawlesschess`).** Frozen pre-change
+> baseline `5e7ddfd7b08b1a7c3a27b0fdfc5fca85a0b42300` is recorded in
+> `docs/audit/2026-12-12-frozen-baseline.md` (tree and binary hashes, gates, five pinned bench runs,
+> and the two reproduced UCI hangs). Added bounded UCI `go mate N` and standalone `go perft N`;
+> the latter caps work at 200,000,000 visited positions and distinguishes exact totals from partial
+> counts. Added regressions for mate-in-one/two, invalid limits, perft divide/depth-zero/terminal
+> roots, work-limit boundaries, and state restoration. Eleven focused release tests pass.
+> Fmt, release Clippy with all targets/features, the locked release suite (255 tests), release
+> build, and artifact selfcheck pass. All 42 CI-listed Python suites and two added workflow checks
+> pass; protocol/malformed/fuzz UCI probes are green. Matched 5-pair CPU-pinned A/B retained the same
+> signature and 28,293,211 nodes; paired NPS was +0.50% mean / +0.54% median with 3/5 wins, so no
+> material speedup is claimed. Debug suite, comprehensive final gate, hosted CI and CodeRabbit review
+> remain pending. No V1/rating gate pass is claimed.
 **Starting commit (verified 2026-11-14):** `98b1a00203183d9c7ccb175f7d6eb8f5ef5eb429` (only an Apache-2.0 `LICENSE` present).
 **Engine identity (UCI):** `Flawless`
 **License:** Apache-2.0 (preserved)
