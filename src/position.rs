@@ -914,24 +914,28 @@ impl Position {
         // is on the hot path (a 12-position depth-10 bench makes ~22M calls). `n` is clamped to the
         // actual history length so the loop never underflows `i` when the clock exceeds the history.
         let hist = &self.history;
-        let n = (self.halfmove as usize).saturating_add(1).min(hist.len());
-        let mut matches = 0usize;
-        let mut i = hist.len();
-        let mut scanned = 0usize;
-        while scanned < n {
-            i -= 1;
-            if hist[i] == cur {
-                matches += 1;
-                if matches >= 2 {
-                    #[cfg(feature = "profile-search")]
-                    crate::prof::timers::REP_NS.fetch_add(
-                        _t0.elapsed().as_nanos() as u64,
-                        std::sync::atomic::Ordering::Relaxed,
-                    );
-                    return true;
-                }
+        let len = hist.len();
+        // Scan the newest `halfmove + 1` entries, i.e. distances 0 ..= halfmove back from the
+        // newest entry. `hist[len - 1]` IS the current position, so every match is a prior
+        // occurrence and the first one already answers the question (the historical loop counted
+        // matches and subtracted the current entry; that arithmetic is equivalent).
+        //
+        // Distances are NOT limited to even values: a search null move flips the side to move
+        // without pushing a history entry, so the entries around it are not strictly alternating
+        // and a repeat at an odd distance is reachable (pinned by
+        // `null_move_search_does_not_claim_game_history_repetition`).
+        let max_d = (self.halfmove as usize).min(len.saturating_sub(1));
+        let mut d = 1usize;
+        while d <= max_d {
+            if hist[len - 1 - d] == cur {
+                #[cfg(feature = "profile-search")]
+                crate::prof::timers::REP_NS.fetch_add(
+                    _t0.elapsed().as_nanos() as u64,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+                return true;
             }
-            scanned += 1;
+            d += 1;
         }
         #[cfg(feature = "profile-search")]
         crate::prof::timers::REP_NS.fetch_add(

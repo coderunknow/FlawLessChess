@@ -633,12 +633,12 @@ impl<'a> Searcher<'a> {
     ) {
         #[cfg(feature = "profile-search")]
         let _o0 = std::time::Instant::now();
-        // Ordering packs every candidate into ONE `u64` sort word and then sorts the words, so
-        // each insertion step moves one contiguous 8-byte value instead of three parallel array
+        // Ordering packs every candidate into ONE `u64` sort word and sorts the words, so each
+        // insertion step moves one contiguous 8-byte value instead of three parallel array
         // entries (score, move, tie key). The word is fully self-describing, so the sorted array
-        // alone materialises the ordered list — no second pass over `moves` and, more importantly,
-        // no per-call fill of a parallel key array (`[0u32; MOVE_LIST_CAPACITY]`, i.e. 1.3 KiB
-        // zeroed for a handful of used entries, once per search node).
+        // alone materialises the ordered list — no second pass over `moves` and, crucially, no
+        // per-call fill of a parallel key array (`[0u32; MOVE_LIST_CAPACITY]`, i.e. 1.3 KiB of
+        // zeroing for a handful of used entries, once per search node).
         //
         // Word layout (LSB first):
         //   bits  0..3    promotion (`PROMO_NONE` = 0)
@@ -652,32 +652,30 @@ impl<'a> Searcher<'a> {
         //
         // Only `word >> SORT_SHIFT` (score in the high half, complemented tie key in the low 12
         // bits, SORT_SHIFT == 15) participates in the comparison, so the move payload can never
-        // influence the order. Because the key is stored complemented, ONE unsigned `>` on the
-        // packed word already encodes "higher score first, then ascending tie key" (S-14:
+        // influence the order. Because the key is stored complemented, ONE unsigned comparison on
+        // the packed word already encodes "higher score first, then ascending tie key" (S-14:
         // generation order is by absolute square, a colour mirror reverses it, and LMR reduces by
         // move index, so generation order made a position and its mirror search differently).
         // Exact ties keep insertion order because the loop uses a strict `<`.
         const SORT_SHIFT: u32 = 15;
         let mirror = pos.side != WHITE;
-        let mask_sq = |sq: Square| -> u64 {
-            let s = if mirror { sq ^ 56 } else { sq };
-            (s & 63) as u64
-        };
         let mut words = [0u64; crate::types::MOVE_LIST_CAPACITY];
         for (i, slot) in words.iter_mut().enumerate().take(moves.len) {
             let mv = moves.move_at(i);
             let score = self.move_order_score(pos, mv, tt_move, ply, prev_move);
-            let key = (mask_sq(mv.from) << 6) | mask_sq(mv.to);
+            let f = if mirror { mv.from ^ 56 } else { mv.from };
+            let t = if mirror { mv.to ^ 56 } else { mv.to };
+            let key = (((f & 63) as u64) << 6) | (t & 63) as u64;
             // Complemented: ascending tie key must be "better", i.e. a larger packed word.
             let sort_key = !key & 0xFFF;
             *slot = (((score as u32) ^ 0x8000_0000) as u64) << 32
-                | sort_key << 15
+                | sort_key << SORT_SHIFT
                 | (mv.from as u64 & 0x3F) << 9
                 | (mv.to as u64 & 0x3F) << 3
                 | (mv.promo as u64 & 0x7);
             moves.set_score(i, score);
         }
-        // Stable insertion sort over the packed words. Descending by score, ascending by key.
+        // Stable insertion sort over the packed words: descending score, then ascending key.
         for i in 1..moves.len {
             let w = words[i];
             let mut j = i;
