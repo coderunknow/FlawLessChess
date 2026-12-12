@@ -1886,3 +1886,23 @@ harness + estimator regression tests" step green on PR #15.
 - **Resolution**: `git reset --hard origin/arena/eeb142c3-flawlesschess` (to `6c9998c`) discarded the
   duplicated working-tree state, then the king-zone change was re-applied cleanly on top as
   `e20fc46` and pushed (fast-forward). No local commits were lost; the remote history was preserved.
+
+## F-2026-12-12-a — Pin-line fast path in `keeps_legal` (rejected before commit)
+
+**Attempt.** Replace the make/unmake king-attack test for pinned pieces with two bitboard lookups:
+a pinned non-king move is legal iff its destination stays on the pin line.
+
+**Failure.** The obvious line test — `(rook_attacks(king,0) & rook_attacks(from,0)) |
+(bishop_attacks(king,0) & bishop_attacks(from,0))` — is the FULL line through the king and the
+piece, which also contains squares on the far side of the king. Those are not on the pin ray, so
+the predicate admitted illegal moves: bench position 0 moved from 578,884 to 579,046 nodes (a
+caller then panicked on `is_attacked` with a 64 index, because a corrupted legal list allowed a
+king capture). A corrected between-mask form (`between_mask(king, from)` plus the pinner square)
+is only correct when the pinner, not the king, is the first enemy piece beyond the piece — extra
+state `LegalCtx` does not carry.
+
+**Rule going forward.** For legality filters the only trusted oracle is value identity on the
+depth-10 bench plus the perft gates. "Compiles and the reasoning sounds right" is not a gate — the
+first form passed review of the code and failed the bench by 162 nodes.
+
+**Status.** Reverted (`git checkout src/movegen.rs`); no code from this attempt ships.

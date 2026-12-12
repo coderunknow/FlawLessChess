@@ -1369,3 +1369,22 @@ clippy 1.99.0 (CI's pinned 1.100.1 does not flag it). Refactored to
 - Further eval term fusion: mobility/space/pawn/positional are already O(pieces) bitboard scans on
   magic tables; the remaining "other" bucket is dominated by profiling-timer overhead and the
   two-call `eval_color_mode` structure, neither of which is cleanly reducible without risk.
+
+### Decision: `selfcheck` audits the shipped artifact, not just the test harness
+
+`tests/correctness.rs` proves eval colour symmetry and the legality differential, but it needs the
+Rust harness, the fixture file and (for the fixture's provenance) python-chess. `flawless
+selfcheck` re-derives three of those verdicts from data compiled into the binary — the 302 mirror
+pairs of `tests/data/eval_symmetry_fens.tsv`, four literal classical perft counts, and a
+`generate_legal` vs filter-`generate_pseudo_legal`-with-make/unmake differential on all 302
+positions. CI runs it fail-closed next to the bench, so the released artifact is audited by the
+same binary that is uploaded.
+
+### Decision: `hashfull` samples the first 1000 entries, current generation only
+
+Full-table occupancy would be a megabyte-scale scan inside the iterative-deepening report. The
+conventional 1000-entry sample is what GUIs expect. Because this table ages by generation
+(`new_search`) and clears on wrap, an entry counts only when its bound is real AND its generation
+is current: stale entries are precisely the slots the replacement scheme overwrites first, so
+counting them would overstate saturation. The sample is capped at the table length (a table under
+1000 entries reports its own occupancy) and an empty table returns 0.

@@ -3260,3 +3260,34 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
 - CodeRabbit finding on PR #25 (`src/eval.rs`, search-profile attribution) fixed in `346031e`:
   `king_attack` in the profile now times only the final pricing, and the mobility label says it
   includes attacker accumulation. Eval values unchanged.
+
+## 2026-12-12 (UTC 07:40) — performance stack: MoveList, ordering, repetition scan, `selfcheck`
+
+- Branch `arena/2b85426b-flawlesschess`, base `9647542` (`origin/main`). All work below is
+  value-identical on the depth-10 bench: signature `a5705924fdd4b5d1`, 28,293,211 nodes.
+- **Committed:**
+  - `239a339` — `MoveList` lazy `MaybeUninit` init (removes a ~2.3 KiB `memset` per list), packed
+    `u64` ordering words, `KingCheckFacts` single king-attack scan.
+  - `d6f7daf` — `has_legal_move` instead of `generate_legal(..).len == 0` in the repetition branch;
+    `is_attacked` skips the magic lookup for an empty slider geometry.
+  - `1efc458` — `is_repetition` scans the history directly and stops at the first prior occurrence.
+  - `b590d0c` — `order_and_score` fills its sort words through `MaybeUninit` (2.7 KiB less zeroing
+    per node).
+  - `4a4981b` — `attackers_to` / `see_square_attacked` skip empty-geometry magic lookups; SEE
+    promotion ranks hoisted out of the loop.
+  - `357e36e` — `flawless selfcheck` command (eval colour symmetry + perft gates + legality
+    differential), gated in CI.
+  - `989fb7c` — UCI `hashfull` on every `info` line.
+- **A/B vs the frozen pre-change binary** (`9647542`, sha256 `20c95106…`), 5 interleaved pairs on
+  `taskset -c 0`: mean **+9.58%**, median +10.48%, 5/5 wins (7.92%–11.03%). Recorded with raw logs
+  in `benches/nps-ab-2026-12-12/README.md`.
+- **Verified on the head:** fmt clean; clippy clean (`--all-targets -D warnings`); `cargo test
+  --release --locked` 424/0; all 42 CI Python suites PASS locally (`chess==1.11.2` + `pyyaml`
+  installed, clone unshallowed so the run-table suites can resolve history); `selfcheck` PASS;
+  perft(5) 4,865,609, perft(6) 119,060,324, Kiwipete perft(4) 4,085,603.
+- **Negative result recorded:** a pin-line fast path in `keeps_legal` (replace the make/unmake with
+  two bitboard lookups for pinned pieces) was written, compiled, and REJECTED: the naive
+  king/piece ray intersection also admits squares on the far side of the king, and with a
+  corrected between-mask form the node count still moved (578,884 → 579,046 on bench position 0)
+  before a latent missing-king indexing panic surfaced. Reverted rather than tuned — the exchange
+  was not worth the risk profile.
