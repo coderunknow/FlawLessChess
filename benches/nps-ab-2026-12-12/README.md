@@ -67,3 +67,47 @@ results in `results.tsv`.
 - Perft gates unchanged: perft(5) 4,865,609, perft(6) 119,060,324, Kiwipete perft(4) 4,085,603.
 - Bench signature and node total identical (28,293,211) in every one of the 10 A/B runs above,
   which is the strongest available value-identity check for a pure re-structure.
+
+---
+
+# Follow-up run: accumulated `d6f7daf..989fb7c` vs the same frozen baseline
+
+After the first commit landed, six more value-identical commits accumulated on top. This run
+re-measures the WHOLE stack against the frozen pre-change binary, using the same protocol, the
+same `taskset -c 0` core, the same alternating pair order and the same signature+nodes gate.
+
+- **A arm (frozen baseline):** `/home/user/baseline/flawless-9647542`,
+  sha256 `20c95106006e4b14ede35b51b029c684bcbceca70f7739aac7382a26c5b2d156`,
+  commit `9647542` (`origin/main` at the start of this run).
+- **B arm (candidate):** `989fb7c`, built with `cargo build --release --locked`, rustc 1.100.1,
+  profile `release` (opt-level 3, lto fat, codegen-units 1, panic abort — see `Cargo.toml`).
+- **Bench config:** `flawless bench`, fixed 12 positions at depth 10, 28,293,211 nodes.
+- Raw run logs: `raw-final2/`.
+
+| Pair | A nps | B nps | Δ (B vs A) |
+|---|---|---|---|
+| 1 | 842,605 | 931,359 | +10.53% |
+| 2 | 848,671 | 915,905 | +7.92% |
+| 3 | 843,149 | 931,503 | +10.48% |
+| 4 | 842,040 | 908,991 | +7.95% |
+| 5 | 845,599 | 938,859 | +11.03% |
+
+**Mean +9.58%, median +10.48%, 5/5 pairwise wins (min +7.92%, max +11.03%).**
+
+Value identity held in all 10 runs: signature `a5705924fdd4b5d1`, 28,293,211 nodes.
+
+## What the six additional commits contribute
+
+| Commit | Change | Class |
+|---|---|---|
+| `1efc458` | `is_repetition` indexes the history directly and stops at the first prior occurrence; distance bound `min(halfmove, len-1)` replacing a `rev`/`take`/`filter`/`count` chain | micro |
+| `d9629cd` | Tests pinning the `MoveList` lazy-init accessors and the packed-ordering comparison rules | test |
+| `0b9dbc3` | `MoveList` capacity bounds as compile-time assertions | test |
+| `b590d0c` | `order_and_score` fills its `u64` sort words through `MaybeUninit` (2.7 KiB of zeroing per node removed) | micro |
+| `4a4981b` | `attackers_to` and `see_square_attacked` skip empty-geometry magic lookups; SEE promotion ranks hoisted | micro |
+| `989fb7c` | UCI `hashfull` field + `selfcheck` audit command | feature |
+
+Note on honesty of the split: the two test-only commits cannot change throughput, and the
+`hashfull` commit adds ~1000-entry scans per depth boundary (negligible at that cadence). The
+measurable part of this delta is the repetition scan, the lazy ordering words and the geometry
+skips; the +9.58% figure is the honest number for the stack, not an attribution to any one commit.
