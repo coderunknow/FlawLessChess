@@ -1277,6 +1277,53 @@ mod repetition_window_tests {
         );
     }
 
+    /// The window bound is the part of `is_repetition` that is easiest to get wrong: the scan must
+    /// cover distances `1 ..= min(halfmove, len - 1)` back from the newest entry, because the newest
+    /// entry IS the current position. This compares the shipped scan against a literal transcription
+    /// of the historical `rev().take(halfmove + 1).filter(..).count() >= 2` loop over randomized
+    /// histories, for every halfmove clock from 0 past the history length.
+    ///
+    /// The histories are synthesized directly (no legal game can produce arbitrary hash
+    /// sequences), which is the point: the bound arithmetic has to hold for any window the clock
+    /// can select, not just the windows reachable in a real game.
+    #[test]
+    fn repetition_scan_matches_the_historical_window_for_random_histories() {
+        // Deterministic xorshift so the case set is reproducible.
+        let mut state = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..20_000 {
+            let len = 1 + (next() % 14) as usize;
+            let mut pos = Position::startpos();
+            pos.history = (0..len).map(|_| next() % 4).collect();
+            let cur = pos.history[len - 1]; // invariant: the newest entry is the current hash
+            pos.hash = cur;
+            for halfmove in 0..20u16 {
+                pos.halfmove = halfmove;
+                // Historical form: take(halfmove + 1) newest entries, need TWO matches.
+                let n = ((halfmove as usize) + 1).min(pos.history.len());
+                let matches = pos
+                    .history
+                    .iter()
+                    .rev()
+                    .take(n)
+                    .filter(|&&h| h == cur)
+                    .count();
+                let expected = matches >= 2;
+                assert_eq!(
+                    pos.is_repetition(),
+                    expected,
+                    "len={len} halfmove={halfmove} history={:?}",
+                    pos.history
+                );
+            }
+        }
+    }
+
     /// The early-exit repetition scan must report exactly "at least one prior occurrence" at
     /// the 0 → 1 → 2 match boundaries.
     #[test]
