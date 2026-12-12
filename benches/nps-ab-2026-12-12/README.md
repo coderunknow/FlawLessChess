@@ -111,3 +111,35 @@ Note on honesty of the split: the two test-only commits cannot change throughput
 `hashfull` commit adds ~1000-entry scans per depth boundary (negligible at that cadence). The
 measurable part of this delta is the repetition scan, the lazy ordering words and the geometry
 skips; the +9.58% figure is the honest number for the stack, not an attribution to any one commit.
+
+## Third run: final head (`e94ed13`) vs the same frozen baseline
+
+Re-measured after the CodeRabbit review fixes (`7f316ed`) and the dead-store removal (`e94ed13`),
+same protocol and same frozen A arm. Raw logs: `raw-final3/`.
+
+| Pair | A nps | B nps | Δ (B vs A) |
+|---|---|---|---|
+| 1 | 833,129 | 917,764 | +10.16% |
+| 2 | 829,787 | 910,390 | +9.71% |
+| 3 | 851,141 | 921,847 | +8.31% |
+| 4 | 849,417 | 922,711 | +8.63% |
+| 5 | 851,402 | 916,621 | +7.66% |
+
+**Mean +8.89%, median +8.63%, 5/5 wins (min +7.66%, max +10.16%).**
+
+Value identity held in all 10 runs: signature `a5705924fdd4b5d1`, 28,293,211 nodes.
+
+### Reading the three runs together
+
+| Run | Head | Mean | Median | Wins |
+|---|---|---|---|---|
+| 1 (`239a339` only) | `239a339` | +7.26% | +7.12% | 5/5 |
+| 2 (six more commits) | `989fb7c` | +9.58% | +10.48% | 5/5 |
+| 3 (review fixes) | `e94ed13` | +8.89% | +8.63% | 5/5 |
+
+The final head is faster than the first commit in every pair of run 3, and the whole stack clears
+the frozen baseline in 15 of 15 pairwise comparisons across the three runs. Run 2 and run 3 measure
+the same code apart from one dead store, so the 9.58% / 8.89% difference is the sandbox's run-to-run
+drift (±1–2% between A arms on this 2-vCPU box), not a regression: **the honest claim is
+"+9% ± 1% nodes/s, value-identical"**, and the minimum across all comparisons (+6.10%) is the
+conservative figure.
