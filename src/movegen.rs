@@ -904,11 +904,24 @@ pub fn generate_pseudo_tactical(pos: &Position) -> MoveList {
 /// This is quiescence's dominant generator, so the fast path removes most make/unmake work
 /// of the leaf search without changing the generated set.
 pub fn generate_legal_tactical(pos: &mut Position) -> MoveList {
+    let us = pos.side;
+    let ksq = pos.king_sq(us);
+    let facts = king_check_facts(pos, 1 - us, ksq);
+    generate_legal_tactical_with_facts(pos, facts)
+}
+
+/// [`generate_legal_tactical`] with a precomputed [`KingCheckFacts`]. Quiescence computes the
+/// facts once (for its `in_chk` test) and shares them here, eliminating the second enemy-attacker
+/// scan that `build_legal_tactical` would otherwise repeat on the hottest path in the engine.
+pub(crate) fn generate_legal_tactical_with_facts(
+    pos: &mut Position,
+    facts: KingCheckFacts,
+) -> MoveList {
     // One MoveList, not two (same stable in-place compaction as `generate_legal`;
     // the historical two-list version is the reference the fast-path tests pin against).
     #[cfg(feature = "alloc-probe")]
     let _gt0 = crate::ALLOC_COUNT.load(std::sync::atomic::Ordering::Relaxed);
-    let (mut legal, ctx) = build_legal_tactical(pos);
+    let (mut legal, ctx) = build_legal_tactical_with_facts(pos, facts);
     let mut j = 0;
     for i in 0..legal.len() {
         let m = legal.move_at(i);
@@ -928,16 +941,8 @@ pub fn generate_legal_tactical(pos: &mut Position) -> MoveList {
     legal
 }
 
-/// Tactical twin of [`build_legal`]: the pseudo-tactical list plus the same legality context.
-fn build_legal_tactical(pos: &Position) -> (MoveList, LegalCtx) {
-    let us = pos.side;
-    let ksq = pos.king_sq(us);
-    // Same single-scan facts as `build_legal` (see `KingCheckFacts`).
-    let facts = king_check_facts(pos, 1 - us, ksq);
-    build_legal_tactical_with_facts(pos, facts)
-}
-
-/// [`build_legal_tactical`] with a precomputed [`KingCheckFacts`] (see [`build_legal_with_facts`]).
+/// Build the pseudo-tactical list and legality context, using a precomputed [`KingCheckFacts`]
+/// (tactical twin of [`build_legal_with_facts`]).
 fn build_legal_tactical_with_facts(pos: &Position, facts: KingCheckFacts) -> (MoveList, LegalCtx) {
     let legal = generate_pseudo_tactical(pos);
     let us = pos.side;
@@ -1036,6 +1041,28 @@ mod legal_fast_path_tests {
                 standalone.to_fen(),
                 shared.to_fen(),
                 "position mutated for {fen}"
+            );
+
+            // Same value-identity guarantee for the tactical generator (the quiescence hot path).
+            let mut standalone = Position::from_fen(fen).expect("valid fen");
+            let mut shared = Position::from_fen(fen).expect("valid fen");
+            let want_tac: Vec<Move> = generate_legal_tactical(&mut standalone)
+                .iter()
+                .copied()
+                .collect();
+            let facts_tac = king_check_facts(&shared, 1 - shared.side, shared.king_sq(shared.side));
+            let got_tac: Vec<Move> = generate_legal_tactical_with_facts(&mut shared, facts_tac)
+                .iter()
+                .copied()
+                .collect();
+            assert_eq!(
+                got_tac, want_tac,
+                "shared-facts tactical list differs for {fen}"
+            );
+            assert_eq!(
+                standalone.to_fen(),
+                shared.to_fen(),
+                "position mutated (tactical) for {fen}"
             );
         }
     }

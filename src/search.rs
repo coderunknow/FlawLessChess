@@ -14,7 +14,10 @@ use crate::attack;
 use crate::eval::{
     ClassicalEvaluator, Evaluator, DRAW_SCORE, INF_SCORE, MATE_SCORE, PIECE_VALUE_MG,
 };
-use crate::movegen::{generate_legal, generate_legal_with_facts, in_check, king_check_facts};
+use crate::movegen::{
+    generate_legal, generate_legal_tactical_with_facts, generate_legal_with_facts, in_check,
+    king_check_facts,
+};
 
 /// Allocation-audit instrumentation (feature `alloc-probe`, see tests/alloc_count.rs).
 /// Point accumulators split the heap traffic of one `search_root` call by site: the roots
@@ -2056,7 +2059,15 @@ impl<'a> Searcher<'a> {
         if ply >= MAX_PLY {
             return self.static_eval(pos);
         }
-        let in_chk = in_check(pos);
+        // Compute the king-check facts ONCE for the whole quiescence node. The historical code
+        // called `in_check` (a full enemy-attacker probe) and then each generator
+        // (`generate_legal` / `generate_legal_tactical`) recomputed the same attacker set via
+        // `king_check_facts` -> `attackers_to`. Quiescence is the hottest path in the engine, so
+        // sharing the facts removes that second scan from every quiescence node. `pos` is not
+        // mutated between here and the generator calls below (the queen/threat scans only read),
+        // so the shared facts are valid.
+        let check_facts = king_check_facts(pos, 1 - pos.side, pos.king_sq(pos.side));
+        let in_chk = check_facts.attacked;
         let mut alpha = alpha;
 
         // Quiet-reply queen-trap layers (flight / threat / quiet-mate) need QUIET moves, so they
@@ -2163,7 +2174,7 @@ impl<'a> Searcher<'a> {
             if sp > alpha {
                 alpha = sp;
             }
-            let mut moves = crate::movegen::generate_legal_tactical(pos);
+            let mut moves = generate_legal_tactical_with_facts(pos, check_facts);
             #[cfg(feature = "profile-search")]
             {
                 self.prof.q_fast_search += 1;
@@ -2210,13 +2221,13 @@ impl<'a> Searcher<'a> {
         // material score as that loss, and the king's escape was never searched.
         let mut moves = match initial_moves {
             Some(m) => m,
-            None if quiet_possible || in_chk => generate_legal(pos),
+            None if quiet_possible || in_chk => generate_legal_with_facts(pos, check_facts),
             None => {
-                let tac = crate::movegen::generate_legal_tactical(pos);
+                let tac = generate_legal_tactical_with_facts(pos, check_facts);
                 if !tac.is_empty() {
                     tac
                 } else {
-                    generate_legal(pos)
+                    generate_legal_with_facts(pos, check_facts)
                 }
             }
         };
