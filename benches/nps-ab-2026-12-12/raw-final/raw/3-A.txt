@@ -1,0 +1,1 @@
+bench: 12 positions at depth 10 — 28293211 nodes in 33.40s (847030 nps)

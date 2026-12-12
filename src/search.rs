@@ -659,8 +659,15 @@ impl<'a> Searcher<'a> {
         // Exact ties keep insertion order because the loop uses a strict `<`.
         const SORT_SHIFT: u32 = 15;
         let mirror = pos.side != WHITE;
-        let mut words = [0u64; crate::types::MOVE_LIST_CAPACITY];
-        for (i, slot) in words.iter_mut().enumerate().take(moves.len) {
+        // Lazily initialised like `MoveList` itself: a `[0u64; MOVE_LIST_CAPACITY]` literal would
+        // zero 2.7 KiB per node for a node that typically orders ~30 moves, which costs more than
+        // the sort. `MaybeUninit` + `assume_init` per slot keeps the array on the stack with no
+        // fill; `slots[i]` is written before `len` grows, so every read below is initialised.
+        let mut slots: [core::mem::MaybeUninit<u64>; crate::types::MOVE_LIST_CAPACITY] =
+            [core::mem::MaybeUninit::uninit(); crate::types::MOVE_LIST_CAPACITY];
+        let n = moves.len;
+        let mut len = 0usize;
+        for i in 0..n {
             let mv = moves.move_at(i);
             let score = self.move_order_score(pos, mv, tt_move, ply, prev_move);
             let f = if mirror { mv.from ^ 56 } else { mv.from };
@@ -668,15 +675,21 @@ impl<'a> Searcher<'a> {
             let key = (((f & 63) as u64) << 6) | (t & 63) as u64;
             // Complemented: ascending tie key must be "better", i.e. a larger packed word.
             let sort_key = !key & 0xFFF;
-            *slot = (((score as u32) ^ 0x8000_0000) as u64) << 32
+            let word = (((score as u32) ^ 0x8000_0000) as u64) << 32
                 | sort_key << SORT_SHIFT
                 | (mv.from as u64 & 0x3F) << 9
                 | (mv.to as u64 & 0x3F) << 3
                 | (mv.promo as u64 & 0x7);
             moves.set_score(i, score);
+            slots[len] = core::mem::MaybeUninit::new(word);
+            len += 1;
         }
+        // SAFETY: `slots[0..len]` were all written in the loop above (`len == moves.len`), and
+        // `len <= MOVE_LIST_CAPACITY` because `moves` enforces that bound on every store.
+        let words =
+            unsafe { core::slice::from_raw_parts_mut(slots.as_mut_ptr().cast::<u64>(), len) };
         // Stable insertion sort over the packed words: descending score, then ascending key.
-        for i in 1..moves.len {
+        for i in 1..len {
             let w = words[i];
             let mut j = i;
             while j > 0 && (words[j - 1] >> SORT_SHIFT) < (w >> SORT_SHIFT) {
@@ -687,7 +700,7 @@ impl<'a> Searcher<'a> {
         }
         // Materialise the ordered list from the sorted words. Squares are re-masked to 6 bits,
         // which is the width of a valid square, so the round trip is exact.
-        for (i, &w) in words.iter().enumerate().take(moves.len) {
+        for (i, &w) in words.iter().enumerate() {
             moves.set_move(
                 i,
                 Move::with_promo(
