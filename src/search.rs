@@ -2351,6 +2351,11 @@ fn static_exchange_eval(pos: &Position, m: Move) -> i32 {
     let mut depth = 0usize;
     let mut side = them;
     let mut occupant = first_piece;
+    // The target square is fixed for the whole exchange, so the two "is this a promotion rank"
+    // tests are loop invariants: hoisting them out of the loop removes a `rank_of` from every
+    // recapture step.
+    let promo_rank_white = rank_of(m.to) == 7;
+    let promo_rank_black = rank_of(m.to) == 0;
 
     while depth + 1 < gain.len() {
         let Some((attacker, from)) = see_least_attacker(&pieces, occupied, side, m.to) else {
@@ -2358,7 +2363,11 @@ fn static_exchange_eval(pos: &Position, m: Move) -> i32 {
         };
         let from_mask = 1u64 << from;
         let promotion = attacker == PAWN
-            && ((side == WHITE && rank_of(m.to) == 7) || (side == BLACK && rank_of(m.to) == 0));
+            && if side == WHITE {
+                promo_rank_white
+            } else {
+                promo_rank_black
+            };
         let next_occupant = if promotion { QUEEN } else { attacker };
         let promotion_gain = if promotion {
             PIECE_VALUE_MG[QUEEN] - PIECE_VALUE_MG[PAWN]
@@ -2433,14 +2442,25 @@ fn see_least_attacker(
 }
 
 fn see_square_attacked(pieces: &[u64; 12], occupied: u64, by_side: usize, square: Square) -> bool {
-    let pawns = attack::pawn_attacks_lookup(1 - by_side, square) & pieces[by_side * 6 + PAWN];
-    let knights = attack::KNIGHT_ATTACKS[square as usize] & pieces[by_side * 6 + KNIGHT];
-    let bishops = attack::bishop_attacks(square, occupied)
-        & (pieces[by_side * 6 + BISHOP] | pieces[by_side * 6 + QUEEN]);
-    let rooks = attack::rook_attacks(square, occupied)
-        & (pieces[by_side * 6 + ROOK] | pieces[by_side * 6 + QUEEN]);
-    let kings = attack::KING_ATTACKS[square as usize] & pieces[by_side * 6 + KING];
-    (pawns | knights | bishops | rooks | kings) != 0
+    let sbase = by_side * 6;
+    if attack::pawn_attacks_lookup(1 - by_side, square) & pieces[sbase + PAWN] != 0 {
+        return true;
+    }
+    if attack::KNIGHT_ATTACKS[square as usize] & pieces[sbase + KNIGHT] != 0 {
+        return true;
+    }
+    if attack::KING_ATTACKS[square as usize] & pieces[sbase + KING] != 0 {
+        return true;
+    }
+    // Same empty-slider skip as `see_least_attacker`: a side with no bishop/queen (or rook/queen)
+    // has an empty diagonal (orthogonal) set, so the magic lookup can be skipped entirely. This is
+    // the king-recapture safety test inside the SEE loop, reached once per SEE exchange.
+    let diag_sliders = pieces[sbase + BISHOP] | pieces[sbase + QUEEN];
+    if diag_sliders != 0 && attack::bishop_attacks(square, occupied) & diag_sliders != 0 {
+        return true;
+    }
+    let orth_sliders = pieces[sbase + ROOK] | pieces[sbase + QUEEN];
+    orth_sliders != 0 && attack::rook_attacks(square, occupied) & orth_sliders != 0
 }
 
 /// Whether `moves` contains a legal move that can be announced for a fifty-move claim

@@ -1078,10 +1078,20 @@ impl Position {
         } & self.pieces[base + PAWN];
         att |= attack::KNIGHT_ATTACKS[sq as usize] & self.pieces[base + KNIGHT];
         att |= attack::KING_ATTACKS[sq as usize] & self.pieces[base + KING];
-        let diag = attack::bishop_attacks(sq, occ);
-        att |= (self.pieces[base + BISHOP] | self.pieces[base + QUEEN]) & diag;
-        let orth = attack::rook_attacks(sq, occ);
-        att |= (self.pieces[base + ROOK] | self.pieces[base + QUEEN]) & orth;
+        // The magic lookups are the expensive part of this scan, and a side with no bishop and no
+        // queen (or no rook and no queen) has an empty diagonal (orthogonal) attack set by
+        // definition. Skipping the lookup when the side owns no piece on that geometry is
+        // value-identical — the masked result could only ever be 0 — and saves a table probe in
+        // the many endgames where one geometry is empty. Runs once per node from
+        // `king_check_facts`, so it is on the hot path.
+        let diag_sliders = self.pieces[base + BISHOP] | self.pieces[base + QUEEN];
+        if diag_sliders != 0 {
+            att |= diag_sliders & attack::bishop_attacks(sq, occ);
+        }
+        let orth_sliders = self.pieces[base + ROOK] | self.pieces[base + QUEEN];
+        if orth_sliders != 0 {
+            att |= orth_sliders & attack::rook_attacks(sq, occ);
+        }
         att
     }
 }
