@@ -37,6 +37,7 @@ pub static ALLOC_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::Atom
 
 pub mod ablation;
 pub mod attack;
+pub mod book;
 pub mod endgame;
 pub mod eval;
 pub mod history;

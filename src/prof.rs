@@ -110,6 +110,7 @@ pub struct Prof {
     pub futility_prunes: u64,
     pub rfp_prunes: u64,
     pub check_extensions: u64,
+    pub singular_extensions: u64,
     pub asp_fail_low: u64,
     pub asp_fail_high: u64,
     pub moves_tried: u64,
@@ -193,6 +194,7 @@ impl Prof {
         self.futility_prunes += o.futility_prunes;
         self.rfp_prunes += o.rfp_prunes;
         self.check_extensions += o.check_extensions;
+        self.singular_extensions += o.singular_extensions;
         self.asp_fail_low += o.asp_fail_low;
         self.asp_fail_high += o.asp_fail_high;
         self.moves_tried += o.moves_tried;
@@ -250,8 +252,8 @@ pub fn report(p: &Prof, positions: usize, depth: i32, nodes_total: u64, nps: u64
         p.q_fast_search
     );
     println!(
-        "prof: nmp_tries={} nmp_cutoffs={} futility_prunes={} rfp_prunes={} check_ext={}",
-        p.nmp_tries, p.nmp_cutoffs, p.futility_prunes, p.rfp_prunes, p.check_extensions
+        "prof: nmp_tries={} nmp_cutoffs={} futility_prunes={} rfp_prunes={} check_ext={} singular_ext={}",
+        p.nmp_tries, p.nmp_cutoffs, p.futility_prunes, p.rfp_prunes, p.check_extensions, p.singular_extensions
     );
     println!(
         "prof: aspiration fail_low={} fail_high={}",

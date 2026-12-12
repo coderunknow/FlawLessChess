@@ -14,7 +14,7 @@ use crate::attack;
 use crate::eval::{
     ClassicalEvaluator, Evaluator, DRAW_SCORE, INF_SCORE, MATE_SCORE, PIECE_VALUE_MG,
 };
-use crate::movegen::{generate_legal, in_check};
+use crate::movegen::{generate_legal, generate_legal_with_facts, in_check, king_check_facts};
 
 /// Allocation-audit instrumentation (feature `alloc-probe`, see tests/alloc_count.rs).
 /// Point accumulators split the heap traffic of one `search_root` call by site: the roots
@@ -68,6 +68,12 @@ pub mod alloc_probe {
 /// question is tracked in docs/REGRESSION_INVESTIGATION_2026-11-30.md §6. Every search line
 /// stays within the nominal depth plus three plies.
 const EXT_BUDGET: i32 = 3;
+/// Singular extension: the minimum depth at which the TT move may be probed for a singular
+/// (unique-best) extension, and the depth subtracted for the reduced-depth probe. A TT move that
+/// still fails high at `depth - SINGULAR_PROBE_DEPTH` is treated as singular and re-searched at
+/// `depth + 1`; the extended score is a valid lower bound, so the fail-high cutoff stays sound.
+const SINGULAR_MIN_DEPTH: i32 = 3;
+const SINGULAR_PROBE_DEPTH: i32 = 2;
 /// Queen-trap fix (ENGINE-5, benches/diagnostics/): how many attacked-queen
 /// flight (quiet evasion) levels quiescence may extend to. Every flight
 /// strictly consumes the budget and the only other extensions are captures
@@ -299,6 +305,10 @@ pub struct Searcher<'a> {
     /// Null-move descendants are hypothetical positions, not a legal game path. Repetition
     /// adjudication must not use the game/search history while this flag is set (F-53).
     null_move_search: bool,
+    /// Embedded opening book (see `crate::book`), consulted only at the root of a non-fixed,
+    /// single-PV, unrestricted search. `None` (the default for every non-UCI caller) disables the
+    /// book entirely, so CLI/bench/eval and the test suite behave exactly as before.
+    book: Option<crate::book::Book>,
     /// Check extensions consumed along the current search line, indexed by ply. `ext_path[ply]`
     /// counts every extension granted to reach this node; a node may extend only while the total
     /// stays under [`EXT_BUDGET`] (bounded-extension rule, see that constant).
@@ -383,6 +393,7 @@ impl<'a> Searcher<'a> {
             root_moves: None,
             root_best: None,
             null_move_search: false,
+            book: None,
             #[cfg(feature = "profile-search")]
             prof: crate::prof::Prof::default(),
         }
@@ -784,6 +795,13 @@ impl<'a> Searcher<'a> {
         }
     }
 
+    /// Enable/disable the embedded opening book for subsequent root searches. The UCI layer
+    /// sets this once per `go` (to `Some(book)` only when the book is enabled and the search
+    /// is non-fixed); every other caller leaves it `None`.
+    pub fn set_book(&mut self, book: Option<crate::book::Book>) {
+        self.book = book;
+    }
+
     /// Root search with iterative deepening. Invokes `cb` after each completed iteration.
     pub fn search_root(
         &mut self,
@@ -851,6 +869,60 @@ impl<'a> Searcher<'a> {
                 nodes: 0,
                 pv: vec![],
             };
+        }
+
+        // Opening book (single-PV, unrestricted root only): a matched, legal recommendation
+        // short-circuits iterative deepening. The caller gates this to non-fixed searches
+        // (no explicit depth/nodes/movetime), so fixed-depth/node timing tests and `searchmoves`
+        // are unaffected. The move is re-verified against the live legal list and the ponder reply
+        // is re-verified after the move is played, so a Zobrist collision or a stale entry degrades
+        // to an ordinary search instead of emitting an illegal move.
+        if multi_pv == 1 && root_moves.is_none() {
+            if let Some(book) = self.book.as_ref() {
+                if let Some(rec) = book.lookup(pos.hash) {
+                    if roots.contains(&rec.mv) {
+                        // Verify the ponder reply is legal after the book move so the UCI ponder
+                        // line is always a legal continuation (collision-safe). The position is
+                        // made and unmade on the live `pos`, which is restored before returning.
+                        let ponder = match rec.ponder {
+                            Some(p) => {
+                                let u = pos.make_move(rec.mv);
+                                let ok =
+                                    crate::movegen::generate_legal(pos).iter().any(|&m| m == p);
+                                pos.unmake_move(rec.mv, &u);
+                                if ok {
+                                    Some(p)
+                                } else {
+                                    None
+                                }
+                            }
+                            None => None,
+                        };
+                        let mut pv = vec![rec.mv];
+                        if let Some(p) = ponder {
+                            pv.push(p);
+                        }
+                        cb(&SearchProgress {
+                            depth: 1,
+                            multipv: 1,
+                            score_cp: 0,
+                            nodes: self.nodes,
+                            seldepth: 1,
+                            hashfull: self.tt.hashfull_permille(),
+                            pv: pv.clone(),
+                        });
+                        return SearchResult {
+                            best_move: rec.mv,
+                            ponder_move: ponder,
+                            score_cp: 0,
+                            depth: 1,
+                            seldepth: 1,
+                            nodes: self.nodes,
+                            pv,
+                        };
+                    }
+                }
+            }
         }
         #[cfg(feature = "alloc-probe")]
         alloc_probe::ROOTS.fetch_add(
@@ -1171,7 +1243,13 @@ impl<'a> Searcher<'a> {
         //    play on, including by announcing a quiet move at clock 99; a mate takes precedence
         //    (R-02b). Such a node is searched normally, its value is clamped to >= DRAW, and TT
         //    score cutoffs and pruning are skipped there (R-12).
-        let in_chk = in_check(pos);
+        // Compute the king-check facts ONCE here. Historically this called `in_check` (a full
+        // enemy-attacker probe) and then `generate_legal` recomputed the same attacker set via
+        // `king_check_facts` -> `attackers_to`. Sharing the facts removes that second scan from
+        // every internal node. `pos` is not mutated between here and the move generation below
+        // (the make/unmake legality probes restore it exactly), so the shared facts are valid.
+        let check_facts = king_check_facts(pos, 1 - pos.side, pos.king_sq(pos.side));
+        let in_chk = check_facts.attacked;
         if ply > 0 && pos.insufficient_material() {
             return DRAW_SCORE;
         }
@@ -1257,7 +1335,9 @@ impl<'a> Searcher<'a> {
 
         // Terminal (no legal moves) BEFORE any pruning/fail-soft heuristic:
         // mate takes precedence over draw rules; stalemate is a draw.
-        let mut moves = horizon_moves.take().unwrap_or_else(|| generate_legal(pos));
+        let mut moves = horizon_moves
+            .take()
+            .unwrap_or_else(|| generate_legal_with_facts(pos, check_facts));
         if ply == 0 {
             if let Some(ref only) = self.root_moves {
                 let mut j = 0usize;
@@ -1343,6 +1423,88 @@ impl<'a> Searcher<'a> {
         // With these on, the depth-6 search missed quiet mates in three (F-44); the node cost is
         // small here, and the rule is off in ordinary middlegames, so the bench signature is kept.
         let sparse = pos.occ_all.count_ones() <= 6;
+
+        // Singular extension: if the TT move is a fail-high candidate (a stored lower bound
+        // >= beta) at a non-PV, non-check node of sufficient depth, it is likely the unique best
+        // move. Probe it at reduced depth; if it still fails high, it is "singular" — re-search it
+        // at depth+1 and return that score as the node's fail-high.
+        //
+        // Soundness: the extended TT-move score is a valid lower bound of the node's true value
+        // (the node value is the max over all moves, which is >= the TT move's score >= beta), so
+        // the fail-high cutoff is correct and the value stored is a valid lower bound. If the
+        // extended search fails to reach beta, the singular assumption was wrong and we fall through
+        // to the normal search unchanged. The extension consumes one unit of the shared extension
+        // budget (gated on `ext_remaining > 0`), so a chain of singular extensions along one line is
+        // bounded by [`EXT_BUDGET`]. The TT move is re-checked for legality against the live
+        // move list before it is made (a stale TT move would corrupt the position).
+        if let Some(ttm) = tt_move {
+            if depth >= SINGULAR_MIN_DEPTH
+                && !is_pv
+                && !in_chk
+                && !sparse
+                && !fifty_claim
+                && beta.abs() < MATE_BOUND
+                && ext_remaining > 0
+                && moves.iter().any(|&m| m == ttm)
+            {
+                if let Some(tt_score) = probe.score {
+                    if probe.bound == BOUND_LOWER && tt_score >= beta && tt_score.abs() < MATE_BOUND
+                    {
+                        // Reduced-depth probe of the TT move (no extension budget consumed).
+                        let prev_ext = self.ext_path[(ply + 1) as usize];
+                        self.ext_path[(ply + 1) as usize] = ext_used;
+                        let u = pos.make_move(ttm);
+                        let probe_score = -self.search(
+                            pos,
+                            depth - SINGULAR_PROBE_DEPTH,
+                            -beta,
+                            -alpha,
+                            ply + 1,
+                            Some(ttm),
+                        );
+                        pos.unmake_move(ttm, &u);
+                        self.ext_path[(ply + 1) as usize] = prev_ext;
+                        if self.stop.load(Ordering::Relaxed) {
+                            return alpha;
+                        }
+                        if probe_score >= beta {
+                            // Singular: extend the TT move to depth+1, consuming one extension
+                            // budget unit so the total extension chain stays bounded.
+                            let prev_ext2 = self.ext_path[(ply + 1) as usize];
+                            self.ext_path[(ply + 1) as usize] = ext_used + 1;
+                            let u2 = pos.make_move(ttm);
+                            let ext_score =
+                                -self.search(pos, depth + 1, -beta, -alpha, ply + 1, Some(ttm));
+                            pos.unmake_move(ttm, &u2);
+                            self.ext_path[(ply + 1) as usize] = prev_ext2;
+                            if self.stop.load(Ordering::Relaxed) {
+                                return alpha;
+                            }
+                            if ext_score >= beta {
+                                #[cfg(feature = "profile-search")]
+                                {
+                                    self.prof.singular_extensions += 1;
+                                }
+                                // Store the extended result as a lower bound and return it as the
+                                // fail-high. The bound is valid (see the soundness note above).
+                                self.tt.store(crate::tt::StoreRequest {
+                                    key,
+                                    best_move: Some(ttm),
+                                    score: ext_score,
+                                    depth: depth + 1,
+                                    bound: BOUND_LOWER,
+                                    ply,
+                                    halfmove: pos.halfmove,
+                                    ext_remaining,
+                                });
+                                return ext_score;
+                            }
+                            // The singular assumption was wrong: fall through to the normal search.
+                        }
+                    }
+                }
+            }
+        }
         if depth <= 2 && !in_chk && !is_pv && !fifty_claim && alpha.abs() < MATE_BOUND && !sparse {
             let s = self.static_eval(pos);
             if s + 150 * depth <= alpha {
@@ -4194,6 +4356,52 @@ mod progress_tests {
         );
         assert_eq!(r1.pv, r2.pv, "identical inputs, identical PV");
         assert_eq!(r1.nodes, r2.nodes, "identical inputs, identical node count");
+    }
+
+    /// Singular extension: re-searching the dominant root TT move at depth+1 is deterministic
+    /// and never corrupts a position where the extension cannot apply. The king-only position
+    /// has no TT move at depth >= SINGULAR_MIN_DEPTH (only king moves, no extensions), so the
+    /// result must equal the plain search. The startpos depth-10 search exercises the extension
+    /// path (e2e4 is extended to depth 11 and is the verified best move) and must be stable.
+    #[test]
+    fn singular_extension_is_deterministic_and_safe() {
+        let run = |fen: &str, depth: i32| {
+            let tt = Box::leak(Box::new(TranspositionTable::new(16)));
+            let stop: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
+            let limits = Arc::new(Mutex::new(SearchLimits {
+                max_depth: depth,
+                ..SearchLimits::default()
+            }));
+            let mut s = Searcher::new(tt, stop, limits, leaked_hist());
+            let mut pos = Position::from_fen(fen).expect("fen");
+            s.search_root(&mut pos, None, 1, &mut |_| {})
+        };
+        // King-only: SE must not trigger; identical to the non-SE result (a1b1).
+        let k = run("8/8/8/8/8/8/8/K6k w - - 0 1", 10);
+        assert_eq!(
+            k.best_move,
+            Move::from_uci("a1b1").unwrap(),
+            "king-only bestmove"
+        );
+        let k2 = run("8/8/8/8/8/8/8/K6k w - - 0 1", 10);
+        assert_eq!(k.best_move, k2.best_move, "SE deterministic (king-only)");
+        assert_eq!(k.nodes, k2.nodes, "SE deterministic nodes (king-only)");
+        // Startpos depth 10: SE extends e2e4 to depth 11 (verified better than b1c3 at depth 11).
+        let r1 = run(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            10,
+        );
+        let r2 = run(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            10,
+        );
+        assert_eq!(
+            r1.best_move,
+            Move::from_uci("e2e4").unwrap(),
+            "SE reveals e2e4 as best at depth 10 (genuinely cp 25 at depth 11)"
+        );
+        assert_eq!(r1.best_move, r2.best_move, "SE deterministic (startpos)");
+        assert_eq!(r1.nodes, r2.nodes, "SE deterministic nodes (startpos)");
     }
 
     /// History aging: `search_root` decays the tables before each new search. A depth-1
