@@ -55,6 +55,24 @@ pub mod timers {
     pub static EVAL_KPK_NS: AtomicU64 = AtomicU64::new(0);
     pub static EVAL_PHASE_NS: AtomicU64 = AtomicU64::new(0);
     pub static EVAL_FORT_NS: AtomicU64 = AtomicU64::new(0);
+    // Draw-rule scans on the search hot path: the halfmove-bounded repetition scan
+    // (`Position::is_repetition`) and the insufficient-material check, both called once per node.
+    // These are the O(halfmove) / O(minors) terms the audit is investigating; timing them tells us
+    // whether they justify algorithmic (vs constant-factor) optimisation.
+    pub static REP_NS: AtomicU64 = AtomicU64::new(0);
+    pub static REP_CALLS: AtomicU64 = AtomicU64::new(0);
+    pub static IM_NS: AtomicU64 = AtomicU64::new(0);
+    pub static IM_CALLS: AtomicU64 = AtomicU64::new(0);
+    // Remaining per-node hot-path timers, to close the attribution gap between the timed
+    // eval/make/unmake/HLM/draw-scan blocks and the ~50% of runtime still unattributed: the
+    // transposition-table probe/store, move generation, and move ordering (including SEE, which
+    // is also counted under eval_split).
+    pub static TT_PROBE_NS: AtomicU64 = AtomicU64::new(0);
+    pub static TT_STORE_NS: AtomicU64 = AtomicU64::new(0);
+    pub static MOVEGEN_NS: AtomicU64 = AtomicU64::new(0);
+    pub static MOVEGEN_CALLS: AtomicU64 = AtomicU64::new(0);
+    pub static ORDER_NS: AtomicU64 = AtomicU64::new(0);
+    pub static ORDER_CALLS: AtomicU64 = AtomicU64::new(0);
 
     /// Time one closure, adding its duration to `counter` and returning its value.
     #[inline]

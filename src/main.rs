@@ -366,6 +366,16 @@ fn cmd_search_profile(args: &[String]) {
         let mk_search = MAKE_SEARCH.load(Ordering::Relaxed);
         let mk_quiesce = MAKE_QUIESCE.load(Ordering::Relaxed);
         let mk_other = MAKE_OTHER.load(Ordering::Relaxed);
+        let rep_c = REP_CALLS.load(Ordering::Relaxed);
+        let rep_ns = REP_NS.load(Ordering::Relaxed);
+        let im_c = IM_CALLS.load(Ordering::Relaxed);
+        let im_ns = IM_NS.load(Ordering::Relaxed);
+        let tt_probe_ns = TT_PROBE_NS.load(Ordering::Relaxed);
+        let tt_store_ns = TT_STORE_NS.load(Ordering::Relaxed);
+        let mg_c = MOVEGEN_CALLS.load(Ordering::Relaxed);
+        let mg_ns = MOVEGEN_NS.load(Ordering::Relaxed);
+        let ord_c = ORDER_CALLS.load(Ordering::Relaxed);
+        let ord_ns = ORDER_NS.load(Ordering::Relaxed);
         let run_ns = (dt * 1e9) as u64;
         let pct = |ns: u64| {
             if run_ns > 0 {
@@ -382,6 +392,22 @@ fn cmd_search_profile(args: &[String]) {
             if hlm_c > 0 { hlm_ns as f64 / hlm_c as f64 } else { 0.0 },
             pct(mk_ns + um_ns),
             if mk_c > 0 { (mk_ns + um_ns) as f64 / mk_c as f64 } else { 0.0 },
+        );
+        flawless::out_line!(
+            "prof: draw_scans: is_repetition calls={rep_c} ns={rep_ns} ({:.1}%, {:.1} ns/call) insufficient_material calls={im_c} ns={im_ns} ({:.1}%, {:.1} ns/call)",
+            pct(rep_ns),
+            if rep_c > 0 { rep_ns as f64 / rep_c as f64 } else { 0.0 },
+            pct(im_ns),
+            if im_c > 0 { im_ns as f64 / im_c as f64 } else { 0.0 },
+        );
+        flawless::out_line!(
+            "prof: core: tt_probe ns={tt_probe_ns} ({:.1}%) tt_store ns={tt_store_ns} ({:.1}%) movegen calls={mg_c} ns={mg_ns} ({:.1}%, {:.0} ns/call) ordering calls={ord_c} ns={ord_ns} ({:.1}%, {:.0} ns/call)",
+            pct(tt_probe_ns),
+            pct(tt_store_ns),
+            pct(mg_ns),
+            if mg_c > 0 { mg_ns as f64 / mg_c as f64 } else { 0.0 },
+            pct(ord_ns),
+            if ord_c > 0 { ord_ns as f64 / ord_c as f64 } else { 0.0 },
         );
         let mob_ns = EVAL_MOBILITY_NS.load(Ordering::Relaxed);
         let ka_ns = EVAL_KINGATTACK_NS.load(Ordering::Relaxed);
