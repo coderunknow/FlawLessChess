@@ -43,7 +43,7 @@ release-candidate report.
 ## What works (V1 scope)
 
 Standard chess legal move generation · FEN · PGN export from match tooling (no PGN reader exists) ·
-UCI (MultiPV, Hash, Threads=1, ponder) ·
+UCI (MultiPV, Hash, Threads=1, ponder, `go mate N`, bounded `go perft N` diagnostic) ·
 perft · iterative-deepening alpha-beta with aspiration windows, transposition table, quiescence search,
 move ordering, null-move pruning, late-move reductions · classical tapered evaluation · benchmark CLI ·
 Windows + Linux release builds · CI.
@@ -66,6 +66,8 @@ opponents; do not present them as official ratings).
 - `Hash` accepts 1–1024 MiB. The transposition table is capped at 1 GiB (2^27 entries), so larger values are rejected with an `info string` on stdout. The table size is a power of two, so a request is rounded down (`Hash 100` allocates 64 MiB); the engine prints an `info string` that states the size it allocated.
 - A `setoption` sent while a search is running ends that search (its `bestmove` is printed) before the option is applied. UCI expects GUIs to send options only when idle.
 - `go searchmoves` is strict (owner decision, 2026-11-22): the search is restricted to the legal moves the list names. A list with no legal move (illegal, malformed, or stale) answers `bestmove 0000` with an `info string`, and nothing is searched; the engine never widens to other moves. A bare `searchmoves` with no move after it keeps the unrestricted search and is announced. The list ends at the next `go` keyword. The UCI text does not say what an empty intersection means; this is the chosen reading (see DESIGN_LOG 2026-11-22).
+- `go mate N` searches up to the lesser of the other supplied limits and `2*N` plies (the engine's global depth ceiling is 64; the extra ply lets it see an opponent's final mating reply); it returns early only after a completed iteration proves mate within N moves. A missing or invalid mate-only limit is rejected rather than becoming an unbounded search.
+- `go perft N` is a standalone diagnostic extension (depth 0–64), not an alpha-beta search. It reports a root divide and leaf count, caps work at 200,000,000 visited positions, labels capped counts `status=visit-limit`, and completes with `bestmove 0000`. It runs synchronously while the UCI command is being handled.
 - Classical evaluation only; no opening book; no tablebases.
 - Search strength is not calibrated; no official rating exists.
 - Windows artifact integrity and GUI playability are verified only when the release-candidate

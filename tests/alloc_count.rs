@@ -94,6 +94,7 @@ fn bench_search_heap_allocation_audit() {
                     fixed_time: false,
                     clock_origin: None,
                     rebase_nodes_on_hit: false,
+                    mate_moves: None,
                 }));
                 let mut tt = TranspositionTable::new(16);
                 let mut hist = Histories::new();

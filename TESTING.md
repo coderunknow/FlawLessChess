@@ -132,3 +132,17 @@ CI run 44067364552 on 29b627e: test_make_batch_dispatch passed (7/7); test_power
 ## 2026-11-17 — Windows CRLF regression
 
 CI run 44067826990: Ubuntu success; Windows failed power smoke on a raw SCREEN-2 games.jsonl merged hash due CRLF checkout. A unit test now simulates CRLF while preserving the manifest hash, and another confirms modifying a record still fails the hash check. Exact LF attributes are added for both SCREEN-2 games files. Full CI rerun is required.
+
+## 2026-12-12 — bounded UCI mate/perft regressions
+
+- `search::mate_limit_tests` and `uci::tests::mate_depth_includes...`: signed mate-distance
+  conversion, zero/non-mate/infinity sentinels, 2*N-ply horizon (including the opponent's final
+  reply), and the global depth-64 ceiling.
+- `movegen::limited_perft_tests`: exact divide equivalence, complete vs visit-limited boundary,
+  depth zero, terminal root, and restoration of root FEN/hash/repetition history after complete and
+  early-exit traversals.
+- `tests/protocol_regressions.rs`: positive/negative mate, ponderhit, composition with movetime,
+  invalid/missing mate limits, `go perft 3` divide and completion, depth zero, terminal roots, and
+  malformed/combined perft commands. Invalid mate-only forms must answer without starting search.
+- Frozen baseline and reproducible benchmark config: `docs/audit/2026-12-12-frozen-baseline.md`;
+  final A/B and CI results: `docs/audit/2026-12-12-upgrade-results.md`.

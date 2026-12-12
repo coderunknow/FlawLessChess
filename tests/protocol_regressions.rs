@@ -1176,11 +1176,10 @@ fn go_bad_value_is_reported_and_the_next_keyword_survives() {
     e.quit_and_expect_exit(Duration::from_secs(10));
 }
 
-/// Regression (F-26): `go mate N` is a standard UCI option this engine does not implement. It was
-/// skipped on stderr only, so the GUI saw an unexplained unbounded search. The ignored token is now
-/// reported on stdout, and the rest of the command (here `movetime`) still applies.
+/// `go mate N` is a finite search horizon, not an ignored token that turns a mate-only request
+/// into an unbounded search. Other limits still compose with it.
 #[test]
-fn unsupported_go_mate_is_reported_on_stdout() {
+fn go_mate_limit_is_supported_and_composes_with_movetime() {
     let mut e = Engine::start();
     e.send("uci");
     e.read_until("uciok", Duration::from_secs(10));
@@ -1188,12 +1187,248 @@ fn unsupported_go_mate_is_reported_on_stdout() {
     e.send("go mate 3 movetime 100");
     let lines = e.read_until("bestmove", search_budget(Duration::from_secs(10)));
     assert!(
-        lines
+        !lines
             .iter()
             .any(|l| l.starts_with("info string go token ignored: mate")),
-        "`go mate` was not reported: {lines:?}"
+        "`go mate` was ignored: {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.starts_with("info depth ")),
+        "mate-limited search produced no completed iteration: {lines:?}"
     );
     e.quit_and_expect_exit(Duration::from_secs(10));
+}
+
+#[test]
+fn go_mate_one_returns_after_the_proven_mate_instead_of_holding_bestmove() {
+    let mut e = Engine::start();
+    e.send("uci");
+    e.read_until("uciok", Duration::from_secs(10));
+    e.send("position fen 6k1/Q7/8/1n6/2R5/8/8/6K1 w - - 0 1");
+    e.send("go mate 1");
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
+    assert_eq!(bestmove_line(&lines), "bestmove c4c8", "{lines:?}");
+    assert!(
+        lines.iter().any(|line| line.contains(" score mate 1 ")),
+        "the completed search did not report its mate: {lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.starts_with("info depth 2 ")),
+        "a proven mate-in-one search should not deepen: {lines:?}"
+    );
+    e.quit_and_expect_exit(Duration::from_secs(10));
+}
+
+#[test]
+fn go_mate_two_stops_when_the_requested_distance_is_proven() {
+    let mut e = Engine::start();
+    e.send("uci");
+    e.read_until("uciok", Duration::from_secs(10));
+    e.send("position fen 2k5/8/1K6/8/8/8/8/7R w - - 0 1");
+    e.send("go mate 2");
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(30)));
+    assert!(
+        lines.iter().any(|line| line.contains(" score mate 2 ")),
+        "mate in two was not proved: {lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.starts_with("info depth 5 ")),
+        "mate limit searched beyond the 2-move horizon: {lines:?}"
+    );
+    assert!(bestmove_line(&lines).starts_with("bestmove "));
+    e.quit_and_expect_exit(Duration::from_secs(10));
+}
+
+#[test]
+fn go_mate_one_reports_an_opponents_forced_mate_in_one() {
+    let mut e = Engine::start();
+    e.send("uci");
+    e.read_until("uciok", Duration::from_secs(10));
+    e.send("position fen 2r3nr/p2B1kb1/bp5p/2pppPp1/3PnP2/NP3q2/1R1K3P/2B4R w - - 2 25");
+    e.send("go mate 1");
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
+    assert!(
+        lines.iter().any(|line| line.contains(" score mate -1 ")),
+        "the search must report the opponent's forced mate-in-one reply: {lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.starts_with("info depth 3 ")),
+        "a mate-in-one limit must not search beyond 2 plies: {lines:?}"
+    );
+    assert!(bestmove_line(&lines).starts_with("bestmove "));
+    e.quit_and_expect_exit(Duration::from_secs(10));
+}
+
+#[test]
+fn ponderhit_enables_an_early_mate_limit_stop_after_the_proof() {
+    let mut e = Engine::start();
+    e.send("uci");
+    e.read_until("uciok", Duration::from_secs(10));
+    e.send("isready");
+    e.read_until("readyok", Duration::from_secs(10));
+    e.send("position fen 2k5/8/1K6/8/8/8/8/7R w - - 0 1");
+    e.send("go ponder mate 32");
+    let before_hit = e.read_until("info depth 1 ", search_budget(Duration::from_secs(10)));
+    assert!(
+        !before_hit.iter().any(|line| line.starts_with("bestmove ")),
+        "ponder must hold the result until ponderhit: {before_hit:?}"
+    );
+    e.send("ponderhit");
+    let after_hit = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
+    assert!(
+        after_hit.iter().any(|line| line.contains(" score mate 2 ")),
+        "finite mate limit was not honored after ponderhit: {after_hit:?}"
+    );
+    assert!(
+        !after_hit
+            .iter()
+            .any(|line| line.starts_with("info depth 4 ")),
+        "the search continued after proving the requested mate: {after_hit:?}"
+    );
+    e.quit_and_expect_exit(Duration::from_secs(10));
+}
+
+#[test]
+fn malformed_mate_only_limits_do_not_start_an_unbounded_search() {
+    for command in [
+        "go mate",
+        "go mate 0",
+        "go mate -1",
+        "go mate nope",
+        "go mate 0 infinite",
+        "go mate nope ponder",
+    ] {
+        let mut e = Engine::start();
+        e.send("uci");
+        e.read_until("uciok", Duration::from_secs(10));
+        e.send("position startpos");
+        e.send(command);
+        let lines = e.read_until("bestmove", search_budget(Duration::from_secs(5)));
+        assert_eq!(
+            bestmove_line(&lines),
+            "bestmove 0000",
+            "{command}: {lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("go mate requires a positive integer")),
+            "{command} was not rejected visibly: {lines:?}"
+        );
+        assert!(
+            !lines.iter().any(|line| line.starts_with("info depth ")),
+            "{command} started a search: {lines:?}"
+        );
+        e.quit_and_expect_exit(Duration::from_secs(10));
+    }
+}
+
+#[test]
+fn go_perft_outputs_a_complete_divide_and_protocol_completion() {
+    let mut e = Engine::start();
+    e.send("uci");
+    e.read_until("uciok", Duration::from_secs(10));
+    e.send("position startpos");
+    e.send("go perft 3");
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(10)));
+    assert_eq!(bestmove_line(&lines), "bestmove 0000", "{lines:?}");
+    assert!(
+        lines.iter().any(|line| line == "info nodes 8902"),
+        "depth-3 perft total is wrong: {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|line| {
+            line.starts_with("info string perft depth 3 nodes 8902 visited ")
+                && line.contains("status=complete visit_limit=200000000 time_ms=")
+        }),
+        "perft completion metadata is missing or incorrect: {lines:?}"
+    );
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.starts_with("info string perft ") && line.contains(": "))
+            .count(),
+        20,
+        "divide must report every legal start-position root move: {lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.starts_with("info depth ")),
+        "perft must not fall through into alpha-beta search: {lines:?}"
+    );
+    e.send("go perft 1");
+    let root_check = e.read_until("bestmove", search_budget(Duration::from_secs(5)));
+    assert!(
+        root_check.iter().any(|line| line == "info nodes 20"),
+        "perft must leave the root position unchanged: {root_check:?}"
+    );
+    e.send("go depth 1");
+    let next_search = e.read_until("bestmove", search_budget(Duration::from_secs(10)));
+    assert_ne!(
+        bestmove_line(&next_search),
+        "bestmove 0000",
+        "perft changed the position being searched: {next_search:?}"
+    );
+    e.quit_and_expect_exit(Duration::from_secs(10));
+}
+
+#[test]
+fn go_perft_depth_zero_is_one_and_invalid_forms_fail_closed() {
+    let mut e = Engine::start();
+    e.send("uci");
+    e.read_until("uciok", Duration::from_secs(10));
+    e.send("position startpos");
+    e.send("go perft 0");
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(5)));
+    assert!(lines.iter().any(|line| line == "info nodes 1"), "{lines:?}");
+    assert!(
+        lines.iter().any(|line| line.contains("status=complete")),
+        "{lines:?}"
+    );
+
+    e.send("position fen 7k/6Q1/6K1/8/8/8/8/8 b - - 0 1");
+    e.send("go perft 3");
+    let terminal = e.read_until("bestmove", search_budget(Duration::from_secs(5)));
+    assert!(
+        terminal.iter().any(|line| line == "info nodes 0"),
+        "{terminal:?}"
+    );
+    assert!(
+        terminal
+            .iter()
+            .any(|line| line.contains("nodes 0 visited 1 status=complete")),
+        "terminal perft should be a complete zero-leaf tree: {terminal:?}"
+    );
+    e.quit_and_expect_exit(Duration::from_secs(10));
+
+    for command in [
+        "go perft",
+        "go perft -1",
+        "go perft 65",
+        "go depth 1 perft 2",
+    ] {
+        let mut e = Engine::start();
+        e.send("uci");
+        e.read_until("uciok", Duration::from_secs(10));
+        e.send("position startpos");
+        e.send(command);
+        let lines = e.read_until("bestmove", search_budget(Duration::from_secs(5)));
+        assert_eq!(
+            bestmove_line(&lines),
+            "bestmove 0000",
+            "{command}: {lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.starts_with("info string go perft")),
+            "{command} was not refused visibly: {lines:?}"
+        );
+        assert!(
+            !lines.iter().any(|line| line.starts_with("info depth ")),
+            "{command} unexpectedly started a search: {lines:?}"
+        );
+        e.quit_and_expect_exit(Duration::from_secs(10));
+    }
 }
 
 /// Regression (audit 2026-11-21, "one node" report): a fixed-depth search from a mate-in-one

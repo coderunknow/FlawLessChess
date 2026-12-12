@@ -182,6 +182,25 @@ fn predict_next_iter_ms(
     }
 }
 
+/// Does a completed root score prove mate within the requested UCI move distance? The formulas
+/// mirror `uci::format_score`; widening to i64 keeps malformed sentinel values from overflowing.
+fn mate_score_within_moves(score_cp: i32, moves: u64) -> bool {
+    if moves == 0 {
+        return false;
+    }
+    let score = i64::from(score_cp);
+    let mate = i64::from(MATE_SCORE);
+    let bound = i64::from(MATE_BOUND);
+    let distance = if (bound..=mate).contains(&score) {
+        Some((mate - score + 1) / 2)
+    } else if (-mate..=-bound).contains(&score) {
+        Some((mate + score + 1) / 2)
+    } else {
+        None
+    };
+    distance.is_some_and(|plies_in_moves| plies_in_moves >= 0 && plies_in_moves as u64 <= moves)
+}
+
 #[derive(Clone)]
 pub struct SearchLimits {
     pub max_depth: i32,
@@ -208,6 +227,11 @@ pub struct SearchLimits {
     /// rebases its node cap to (nodes at the hit + `max_nodes`) on the next node (F-52). The
     /// search thread does the rebase because only it knows its node count.
     pub rebase_nodes_on_hit: bool,
+    /// UCI `go mate N`: after a completed iteration proves a forced mate for either side within
+    /// N moves, return that completed result instead of searching deeper. The UCI layer also caps
+    /// `max_depth` at 2*N plies (to see an opponent's final mating reply); other API callers leave
+    /// this unset.
+    pub mate_moves: Option<u64>,
 }
 
 impl Default for SearchLimits {
@@ -223,6 +247,7 @@ impl Default for SearchLimits {
             fixed_time: false,
             clock_origin: None,
             rebase_nodes_on_hit: false,
+            mate_moves: None,
         }
     }
 }
@@ -982,6 +1007,13 @@ impl<'a> Searcher<'a> {
             if !completed {
                 break;
             }
+            let l = self.lim();
+            if !l.infinite
+                && l.mate_moves
+                    .is_some_and(|moves| mate_score_within_moves(best.score_cp, moves))
+            {
+                break;
+            }
             // Iteration cost + criticality for the adaptive time management (RC3).
             let last_iter_ms = iter_start.elapsed().as_millis() as u64;
             let critical = is_critical(
@@ -995,7 +1027,7 @@ impl<'a> Searcher<'a> {
             // An exact mate in one is the maximum possible root score, so deeper iterations
             // cannot improve the move and can waste enormous effort (notably after retaining
             // full-depth searches for quiet checks, F-56).
-            if multi_pv == 1 && !self.lim().infinite && best.score_cp >= MATE_SCORE - 1 {
+            if multi_pv == 1 && !l.infinite && best.score_cp >= MATE_SCORE - 1 {
                 break;
             }
             // Soft budget (R-08), with the RC3 adaptive policy layered on top:
@@ -1010,7 +1042,6 @@ impl<'a> Searcher<'a> {
             //    midpoint test at 10 s clocks.
             // Completed iterations are always kept; the hard limit still caps worst-case
             // overspend inside the tree. `movetime` keeps its exact-request behaviour.
-            let l = self.lim();
             if !l.infinite {
                 let eff_soft =
                     effective_soft_ms(l.soft_ms, l.hard_ms, critical, l.fixed_time, l.bank_ms);
@@ -4269,6 +4300,26 @@ mod progress_tests {
             "the table persists between searches and is aged by exactly one generation \
              (not cleared, not re-learned)"
         );
+    }
+}
+
+#[cfg(test)]
+mod mate_limit_tests {
+    use super::*;
+
+    #[test]
+    fn mate_limit_uses_uci_move_distance_for_both_score_signs() {
+        assert!(mate_score_within_moves(MATE_SCORE - 1, 1));
+        assert!(!mate_score_within_moves(MATE_SCORE - 1, 0));
+        assert!(!mate_score_within_moves(MATE_SCORE, 0));
+        assert!(mate_score_within_moves(MATE_SCORE - 3, 2));
+        assert!(!mate_score_within_moves(MATE_SCORE - 3, 1));
+        assert!(mate_score_within_moves(-MATE_SCORE + 2, 1));
+        assert!(mate_score_within_moves(-MATE_SCORE + 4, 2));
+        assert!(!mate_score_within_moves(-MATE_SCORE + 4, 1));
+        assert!(!mate_score_within_moves(INF_SCORE, u64::MAX));
+        assert!(!mate_score_within_moves(-INF_SCORE, u64::MAX));
+        assert!(!mate_score_within_moves(MATE_BOUND - 1, u64::MAX));
     }
 }
 

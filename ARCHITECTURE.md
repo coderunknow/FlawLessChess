@@ -94,9 +94,11 @@ Iterative deepening driver from the root, with:
 - Draw by repetition (2-fold in-search = draw score), fifty-move rule, insufficient material.
 - Mate score handling with ply offset; TB-free.
 - Time management: soft/hard limits from `wtime/btime/winc/binc/movestogo`, plus `movetime`, `depth`,
-  `nodes`, `infinite`; `stop` and ponder handling with a shared atomic stop flag; node counter checked
-  every 1024 nodes for time and stop; the `nodes` limit is checked on every node, so `go nodes N` spends exactly N
-  nodes. Stop must be responsive (<50 ms).
+  `nodes`, `mate`, `infinite`; `stop` and ponder handling with a shared atomic stop flag; time and stop
+  are checked every 1024 nodes, while the `nodes` cap is checked on every node (`go nodes N` spends
+  exactly N nodes); stop must remain responsive (<50 ms). `go mate N` caps the search horizon at the
+  lesser of the other limits and 2*N plies (covering the opponent's final mating reply), and returns
+  early when a completed iteration proves mate within N moves.
 - MultiPV: root-level — each iteration records scores for the top-N root moves; aspiration disabled;
   MultiPV=1 path identical to normal search.
 - **Threads**: option exposed, hard-capped at `max 1` in V1 and reported as such; search state is
@@ -140,9 +142,11 @@ V1 is single-threaded by design, but:
 
 Hand-rolled line parser (no deps), robust to malformed input (never panics; ignores/notes unknown
 commands; `err:` replies for command errors). Implemented: `uci`, `isready`, `ucinewgame`, `position
-(startpos|fen ...) [moves ...]`, `go` (depth/nodes/movetime/wtime../movestogo/searchmoves/infinite/ponder),
-`stop`, `ponderhit`, `setoption name (Hash|Threads|MultiPV)`, `register` (answer ok), `quit`, `debug`.
-Asynchronous search on a worker thread; `go` returns immediately; `bestmove` printed on completion.
+(startpos|fen ...) [moves ...]`, `go` (depth/nodes/mate/movetime/wtime../movestogo/searchmoves/infinite/ponder),
+`go perft <depth>` (standalone bounded diagnostic extension), `stop`, `ponderhit`, `setoption name
+(Hash|Threads|MultiPV)`, `register` (answer ok), `quit`, `debug`. Normal search runs asynchronously on a
+worker thread; `go perft` runs synchronously with a 200,000,000-position work cap and marks partial
+results explicitly.
 
 ## 8. Build & distribution
 
