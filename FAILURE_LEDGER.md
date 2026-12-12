@@ -1938,3 +1938,23 @@ the branch chain — five dependent AND/sub pairs plus five unpredictable branch
 the instruction it replaces. Second data point for the same lesson as F-2026-12-12-b: replacing an
 unconditional ALU op with a data-dependent branch is a loss on this workload, which is dominated by
 positions where the branch resolves differently node to node.
+
+## F-2026-12-12-d — Corner-mask guard around the castling-rights loop (rejected before commit)
+
+**Attempt.** `make_move` walked a four-entry `(square, right)` table on every call, comparing each
+entry against the move's from-square and its capture square. Guarding the walk with one AND against
+a four-corner mask, so the loop only runs for moves touching a1/h1/a8/h8, is value-identical on the
+depth-10 bench (signature `a5705924fdd4b5d1`, 28,293,211 nodes).
+
+**Measurement.** 5 interleaved whole-engine pairs: 927,678→920,449, 926,887→906,160,
+920,158→935,195, 916,044→934,533, 928,170→909,185 nps ⇒ **mean −0.29%, 2/5 wins**.
+
+**Verdict.** Reverted. At `opt-level 3` with `codegen-units=1` the compiler already unrolls the
+four-entry loop into four independent compares that overlap with the surrounding store-forwarding
+chain, so the guard only adds a dependency on `from_b | cap_b`. Third instance of the same pattern
+in this run (F-2026-12-12-b, -c, -d): on this workload the optimizer is already better than a
+hand-written early-out.
+
+**Correction to this entry's own premise.** The `make_move` call counter that motivated the attempt
+(`make_calls=90,581,226`) is a SITE counter incremented per make, so 90M is the total number of
+make/unmake pairs over the whole bench, not a per-node count.
