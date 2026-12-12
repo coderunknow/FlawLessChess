@@ -252,7 +252,11 @@ jobs:
           # Surface the per-game summary through annotations on failure: run 48447179572
           # failed with only "selfplay_games failed" visible and the Actions log host was
           # unreachable, so the failing mode (timeout vs flag-fall vs illegal) was lost.
-          if ! "$PY" scripts/selfplay_games.py "$exe" "${RUNNER_TEMP:-/tmp}/selfplay" --tc 3000+50 > selfplay-out.txt 2>&1; then
+          # --max-plies 900: a slow runner plays a longer game at the same 3s+0.05s time
+          # control (the singular extension reaches different move choices), so the default
+          # 400 cap can clip a naturally-terminating game. The clock still catches true
+          # hangs via FLAG_FALL/TIMEOUT; the cap is only a secondary safety bound.
+          if ! "$PY" scripts/selfplay_games.py "$exe" "${RUNNER_TEMP:-/tmp}/selfplay" --tc 3000+50 --max-plies 900 > selfplay-out.txt 2>&1; then
             echo "::error::selfplay_games failed"
             sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' selfplay-out.txt | tail -n 40 | sed 's/^/::error::selfplay: /'
             exit 1

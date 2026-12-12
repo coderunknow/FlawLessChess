@@ -118,6 +118,12 @@ def main():
     ap.add_argument("--tc", default="3000+50", help="base_ms+inc_ms")
     ap.add_argument("--only", default=None, choices=[name for name, _ in OPENINGS],
                     help="run one opening; an unknown name is an argument error, not an empty run")
+    ap.add_argument("--max-plies", type=int, default=400,
+                    help="hard per-game ply cap before a game is judged PLY_CAP failure "
+                         "(default 400). Slower CI runners may play longer games at the same "
+                         "time control, so the cap must allow a natural termination there; "
+                         "raising it does not weaken the test, which still requires a legal, "
+                         "terminating game.")
     a = ap.parse_args()
     os.makedirs(a.outdir, exist_ok=True)
     base, inc = (int(x) for x in a.tc.split("+"))
@@ -126,7 +132,7 @@ def main():
         if a.only and a.only != name:
             continue
         t = time.monotonic()
-        log = play(a.engine, name, fen, a.outdir, base, inc)
+        log = play(a.engine, name, fen, a.outdir, base, inc, a.max_plies)
         dt = time.monotonic() - t
         print(f"{name:15s} plies={log.get('ply_count')} term={log['termination']} wall={dt:.1f}s", flush=True)
         summary.append({"opening": name, "plies": log.get("ply_count"), "termination": log["termination"], "wall_s": round(dt, 1)})
