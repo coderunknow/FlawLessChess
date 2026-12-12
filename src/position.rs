@@ -526,13 +526,19 @@ impl Position {
         if attack::KING_ATTACKS[sq as usize] & kings != 0 {
             return true;
         }
-        // sliders: what squares could attack `sq` along the lines
-        let diag = attack::bishop_attacks(sq, occ);
-        if (bishops | queens) & diag != 0 {
+        // Sliders: what squares could attack `sq` along the lines. The magic lookup is skipped
+        // when the side has no piece that moves along that geometry at all (an AND with an empty
+        // set is zero): endgames without bishops/queens on one side are common enough to matter,
+        // and this is value-identical because the skipped result could only ever be 0.
+        let diag_sliders = bishops | queens;
+        if diag_sliders != 0 && attack::bishop_attacks(sq, occ) & diag_sliders != 0 {
             return true;
         }
-        let orth = attack::rook_attacks(sq, occ);
-        (rooks | queens) & orth != 0
+        let orth_sliders = rooks | queens;
+        if orth_sliders == 0 {
+            return false;
+        }
+        attack::rook_attacks(sq, occ) & orth_sliders != 0
     }
 
     // ---------------- make / unmake ----------------

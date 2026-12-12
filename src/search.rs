@@ -1160,7 +1160,12 @@ impl<'a> Searcher<'a> {
             std::sync::atomic::Ordering::Relaxed,
         );
         if is_rep {
-            if in_chk && generate_legal(pos).len == 0 {
+            // Mate precedence (R-02b) needs only an EXISTENCE answer, and the check state is
+            // already known. The historical code built the full legal list here to ask
+            // `len == 0`; `has_legal_move` is the same predicate with an early exit at the first
+            // legal move (already used by quiescence's own mate test), so a repetition node in
+            // check no longer pays a whole list construction to answer one boolean.
+            if in_chk && !crate::movegen::has_legal_move(pos) {
                 return -MATE_SCORE + ply;
             }
             return DRAW_SCORE;
