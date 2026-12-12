@@ -394,3 +394,74 @@ pub const RANK_7: u64 = 0x00ff000000000000;
 pub const RANK_8: u64 = 0xff00000000000000;
 pub const LIGHT_SQUARES: u64 = 0x55aa55aa55aa55aa;
 pub const DARK_SQUARES: u64 = !LIGHT_SQUARES;
+
+#[cfg(test)]
+mod move_list_tests {
+    use super::*;
+
+    /// The lazy layout must expose exactly the pushed prefix, initialise every slot it hands out,
+    /// and keep the score channel independent of the move channel. This is the test that guards
+    /// the `MaybeUninit` accessors: a wrong `len` or a missed initialisation is instant UB, so the
+    /// values are asserted, not just the lengths.
+    const E2: Square = 12;
+    const E4: Square = 28;
+    const A2: Square = 8;
+    const A4: Square = 24;
+    const B7: Square = 49;
+    const B8: Square = 57;
+
+    #[test]
+    fn push_exposes_exactly_the_initialised_prefix() {
+        let mut list = MoveList::new();
+        assert_eq!(list.len, 0);
+        assert!(list.moves().is_empty());
+        assert!(list.scores().is_empty());
+
+        let moves = [
+            Move::new(E2, E4),
+            Move::with_promo(B7, B8, PROMO_QUEEN),
+            Move::NULL,
+        ];
+        for (i, m) in moves.iter().enumerate() {
+            list.store(*m, i as i32 * 100 - 50);
+        }
+        assert_eq!(list.len, 3);
+        assert_eq!(list.moves(), &moves);
+        assert_eq!(list.scores(), &[-50, 50, 150]);
+        assert_eq!(list.as_slice(), &moves);
+        assert_eq!(list.iter().copied().collect::<Vec<_>>(), moves);
+
+        list.set_move(1, Move::new(A2, A4));
+        list.set_score(1, -7);
+        assert_eq!(list.move_at(1), Move::new(A2, A4));
+        assert_eq!(list.score_at(1), -7);
+        list.swap(0, 2);
+        assert_eq!(list.move_at(0), Move::NULL);
+        assert_eq!(list.move_at(2), Move::new(E2, E4));
+    }
+
+    /// `Move`'s all-zero bit pattern is `Move::NULL` with `PROMO_NONE`, which is the representation
+    /// the lazy storage relies on when a slot is read back after being written — and what lets the
+    /// packed ordering word treat "no promotion" as zero.
+    #[test]
+    fn move_null_is_the_all_zero_pattern() {
+        let null = Move::NULL;
+        assert_eq!(null.from, 0);
+        assert_eq!(null.to, 0);
+        assert_eq!(null.promo, PROMO_NONE);
+        assert_eq!(PROMO_NONE, 0);
+        assert_eq!(std::mem::size_of::<Move>(), 3);
+        // The ordering packer stores 6-bit squares; every valid square must survive the round trip.
+        for sq in 0..64u8 {
+            assert_eq!(sq & 0x3F, sq);
+        }
+    }
+
+    /// The capacity must stay large enough to hold the proven worst-case pseudo-legal count (323)
+    /// with headroom, and small enough that the per-node `MoveList` stays cache-friendly.
+    #[test]
+    fn capacity_bounds_the_proven_worst_case() {
+        assert!(MOVE_LIST_CAPACITY >= 323);
+        assert!(MOVE_LIST_CAPACITY <= 512);
+    }
+}

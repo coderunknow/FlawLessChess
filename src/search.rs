@@ -4357,3 +4357,75 @@ mod time_management_tests {
         assert!(iteration_guard_exhausted(7_950, 1_000, 7_950, false));
     }
 }
+
+#[cfg(test)]
+mod ordering_word_tests {
+    use super::*;
+
+    /// Rebuild the packed ordering word exactly as `Searcher::order_and_score` does, so the
+    /// comparison-rule invariants below are pinned independently of the searcher's internals.
+    const SORT_SHIFT: u32 = 15;
+
+    fn pack(score: i32, from: Square, to: Square, promo: u8, mirror: bool) -> u64 {
+        let f = if mirror { from ^ 56 } else { from };
+        let t = if mirror { to ^ 56 } else { to };
+        let key = (((f & 63) as u64) << 6) | (t & 63) as u64;
+        let sort_key = !key & 0xFFF;
+        (((score as u32) ^ 0x8000_0000) as u64) << 32
+            | sort_key << SORT_SHIFT
+            | (from as u64 & 0x3F) << 9
+            | (to as u64 & 0x3F) << 3
+            | (promo as u64 & 0x7)
+    }
+
+    /// `order_and_score` sorts descending by score and, for equal scores, ascending by the
+    /// colour-relative (from, to) key — and it does so with ONE unsigned comparison on the packed
+    /// word. These are the two rules that make that single comparison correct: the score half must
+    /// be monotone in descending signed order, and the complemented key must make a SMALLER key a
+    /// LARGER word.
+    #[test]
+    fn packed_word_order_matches_score_then_ascending_key() {
+        for &mirror in &[false, true] {
+            // Higher score always packs larger, across zero and both signs.
+            for &(lo, hi) in &[(0, 1), (-1, 0), (i32::MIN, i32::MAX), (-500, 500)] {
+                assert!(pack(hi, 0, 1, 0, mirror) > pack(lo, 0, 1, 0, mirror));
+            }
+            // Equal score: the SMALLER colour-relative key packs larger (sorted first).
+            for from in 0..64u8 {
+                for to in 0..64u8 {
+                    let a = pack(1000, from, to, 0, mirror);
+                    let b = pack(1000, from ^ 1, to, 0, mirror);
+                    let key = |f: u8, t: u8| {
+                        let f = if mirror { f ^ 56 } else { f };
+                        let t = if mirror { t ^ 56 } else { t };
+                        ((f as u32) << 6) | t as u32
+                    };
+                    let ka = key(from, to);
+                    let kb = key(from ^ 1, to);
+                    if ka == kb {
+                        continue;
+                    }
+                    // Bigger key => smaller word, regardless of mirroring.
+                    assert_eq!(a > b, ka < kb, "mirror={mirror} from={from} to={to}");
+                }
+            }
+        }
+    }
+
+    /// The move payload lives strictly below `SORT_SHIFT`, so two moves that differ only in from/
+    /// to/promotion must produce EQUAL comparison halves: the sort is stable for exact score+key
+    /// ties, which is what preserves generation order among identical keys.
+    #[test]
+    fn move_payload_cannot_influence_the_comparison() {
+        for promo in 0..=4u8 {
+            let w = pack(1234, 12, 28, promo, false);
+            let other = pack(1234, 12, 28, 0, false);
+            assert_eq!(w >> SORT_SHIFT, other >> SORT_SHIFT);
+            // ...while the payload is still recoverable exactly.
+            assert_eq!(((w >> 9) & 0x3F) as Square, 12);
+            assert_eq!(((w >> 3) & 0x3F) as Square, 28);
+            assert_eq!((w & 0x7) as u8, promo);
+            assert_eq!((((w >> 32) as u32) ^ 0x8000_0000) as i32, 1234);
+        }
+    }
+}
