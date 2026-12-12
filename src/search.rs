@@ -665,8 +665,9 @@ impl<'a> Searcher<'a> {
         let mirror = pos.side != WHITE;
         // Lazily initialised like `MoveList` itself: a `[0u64; MOVE_LIST_CAPACITY]` literal would
         // zero 2.7 KiB per node for a node that typically orders ~30 moves, which costs more than
-        // the sort. `MaybeUninit` + `assume_init` per slot keeps the array on the stack with no
-        // fill; `slots[i]` is written before `len` grows, so every read below is initialised.
+        // the sort. `MaybeUninit` keeps the array on the stack with no fill; every slot below `len`
+        // is written before the `from_raw_parts_mut` slice below exposes it, so no read here can
+        // touch an uninitialised element.
         let mut slots: [core::mem::MaybeUninit<u64>; crate::types::MOVE_LIST_CAPACITY] =
             [core::mem::MaybeUninit::uninit(); crate::types::MOVE_LIST_CAPACITY];
         let n = moves.len();
@@ -684,7 +685,10 @@ impl<'a> Searcher<'a> {
                 | (mv.from as u64 & 0x3F) << 9
                 | (mv.to as u64 & 0x3F) << 3
                 | (mv.promo as u64 & 0x7);
-            moves.set_score(i, score);
+            // The score is NOT written to `moves` here: the materialise loop below derives it from
+            // the sorted word, so a store at this point would be dead (it was written twice per
+            // move historically). `score_at` is only read after ordering, so nothing observes the
+            // pre-materialise values.
             slots[len] = core::mem::MaybeUninit::new(word);
             len += 1;
         }
