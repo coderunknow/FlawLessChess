@@ -1923,3 +1923,18 @@ their ±20 ns noise band.
 sandbox, and the restructure adds branches the compiler was already well placed to handle. Rule
 applied: an optimization must show a consistent multi-pair win, not a mean that a single pair can
 flip.
+
+## F-2026-12-12-c — Branchy `sparse` pre-test in `search` (rejected before commit)
+
+**Attempt.** Replace `pos.occ_all.count_ones() <= 6` (a POPCNT on every interior node) with a short
+chain of `a & (a-1)` bit tests that short-circuit `false` for any board with 5+ non-king pieces.
+Value-identical on the depth-10 bench (signature `a5705924fdd4b5d1`, 28,293,211 nodes).
+
+**Measurement.** 4 interleaved whole-engine pairs: 922,100→897,818, 894,548→926,322,
+943,300→938,463, 938,374→917,997 nps ⇒ **mean −0.48%, 1/4 wins**.
+
+**Verdict.** Reverted. POPCNT is a single-cycle throughput instruction on every supported target, so
+the branch chain — five dependent AND/sub pairs plus five unpredictable branches — costs more than
+the instruction it replaces. Second data point for the same lesson as F-2026-12-12-b: replacing an
+unconditional ALU op with a data-dependent branch is a loss on this workload, which is dominated by
+positions where the branch resolves differently node to node.
