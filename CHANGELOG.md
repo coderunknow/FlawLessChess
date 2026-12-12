@@ -35,18 +35,21 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
   triggers on them.
 
 ### Performance — shared king-check facts (value-identical)
-- **One attacker scan per internal node instead of two.** Previously `search` called `in_check`
-  (a full enemy-attacker probe of the king square) and then `generate_legal` recomputed the
-  same attacker set via `king_check_facts` → `attackers_to`. `search` now computes the
-  `KingCheckFacts` once and shares them with the move generator through
-  `generate_legal_with_facts` (`src/search.rs`, `src/movegen.rs`). The facts depend only on
-  the current occupancy and side, and `pos` is not mutated between the check test and the
-  move-generation call (the make/unmake legality probes restore it exactly), so the legal list
-  is identical. **Verified value-identical:** the depth-10 bench signature is unchanged
-  (`3bf8b925538adbe2`, 49,989,600 nodes — the exact same tree, PVs, scores, and node counts as
-  the SE build); the full suite is green with a new unit test
-  `shared_facts_legal_equals_standalone_legal` pinning the shared-facts legal list against the
-  standalone generator across 13 tricky positions (pins, ep, double check, castling).
+- **One attacker scan per node instead of two (or three).** Previously every node called
+  `in_check` (a full enemy-attacker probe of the king square) and then the move generator
+  (`generate_legal` / `generate_legal_tactical`) recomputed the same attacker set via
+  `king_check_facts` → `attackers_to`; the quiescence fast leaf additionally paid a third scan
+  from `has_legal_facts` for its stalemate check. `KingCheckFacts` are now computed ONCE per node
+  and shared with the generator and the stalemate predicate, via `generate_legal_with_facts`,
+  `generate_legal_tactical_with_facts`, and `has_legal_move_with_facts`
+  (`src/search.rs`, `src/movegen.rs`). The facts depend only on the current occupancy and side,
+  and `pos` is not mutated between the check test and the consumer call (the make/unmake legality
+  probes restore it exactly), so every move list and existence answer is identical. **Verified
+  value-identical:** the depth-10 bench signature is unchanged (`3bf8b925538adbe2`, 49,989,600
+  nodes — the exact same tree, PVs, scores, and node counts as the SE build); the full suite is
+  green with the unit test `shared_facts_legal_equals_standalone_legal` pinning both the legal
+  and tactical shared-facts lists against the standalone generators across 13 tricky positions
+  (pins, ep, double check, castling).
 
 ## [Unreleased] — allocation-free move lists, packed ordering, artifact selfcheck (2026-12-12)
 
