@@ -2001,3 +2001,46 @@ attacked queen's flights to squares not attacked by the enemy plus a bounded num
 threats, with the unsafe flights still reachable through the enemy's capture search), and it must
 carry its own bench-identity + A/B evidence. Recorded as an owner decision, like F-32 (time
 management) and F-41 (LMR quiet mates). Not changed in this session.
+
+## F-2026-12-13-a FIXED (robustness/performance): runaway quiescence in queen-rich positions (2026-12-13, branch `arena/4200f794-flawlesschess`)
+
+**Fix.** A per-quiescence-entry budget on quiet-layer nodes (`QUIET_LAYER_BUDGET` = 65,536,
+`src/search.rs`): a shared counter on the `Searcher` (reset at every main-search → quiescence
+entry) is incremented once per node that opens the quiet layers (queen flights / quiet queen
+threats / quiet mates, not-in-check — the same nodes the OPEN entry's audit counted). At the
+cap every consumer is gated off (`queen_evasion` and the enemy-queen scan are skipped,
+`threat_mode` false), so the entry falls back to capture-only quiescence — the provably
+bounded pre-layers design. The counter is shared, NOT passed down: a passed-down value only
+bounds each path, and sibling subtrees would each receive the full remainder, which is the
+geometric growth itself.
+
+**Why this bound and not the OPEN entry's options.** The envelope was measured first (scratch
+instrumentation, removed before commit): the depth-10 bench's global maximum is **22,301**
+quiet-layer nodes in ONE entry (Kiwipete; startpos 824, all 12 positions ≤ 22,301), while the
+pathology burned **2,668,443** in its first entry (131× the bench maximum). The budget sits
+2.94× above the bench maximum, so the bench tree cannot reach it: value identity is exact
+(signature `3bf8b925538adbe2` AND node count 49,989,600, not just bestmoves), and the
+ply-cap / layer-disable options measured in the OPEN entry (all of which moved the bench)
+are unnecessary.
+
+**Measured on the fixed engine** (release, `taskset -c 0`):
+- `go depth 1` on the finding FEN: **8.4 s / 9,572,710 nodes**, `bestmove b5d3` — was
+  >60 s / 348,439,803 nodes with no answer (deterministic: identical nodes in two runs and
+  in the pinned test). python-chess proves b5d3 is mate in 2 (white's only reply b1c1, then
+  d4b2/d3c2/a1b2/b3b2#).
+- `go depth 2`: 40.4 s; `go depth 3`: 276 s — bounded but still expensive; that position has
+  23 pieces and four queens, so its main tree alone is large. Time-controlled searches were
+  and remain unaffected (`go movetime` never depended on the runaway path).
+- Bench: signature `3bf8b925538adbe2` / 49,989,600 nodes — identical to the frozen baseline.
+
+**Tests** (`tests/quiescence_budget.rs`, 3): the pathology's exact node count + bestmove +
+`quiet_used_max == QUIET_LAYER_BUDGET` (cap engaged, never exceeded); Kiwipete depth-10
+`quiet_used_max == 22_301` with a ≥2× headroom assertion; startpos depth-10
+`quiet_used_max == 824` and nodes `3,899,671`. Any future quiet-layer growth fails these
+tests BEFORE the budget can silently engage and weaken quiescence.
+
+**Honest limits.** The fallback is a strength-relevant behavior change for any single entry
+that exceeds the budget — in practice only pathological queen-rich trees (the bench envelope
+shows normal search stays ≥2.9× clear), but the budget is a chosen constant, not a theorem;
+the pins above are what keeps it honest. `go depth 3+` on the finding FEN remains slow for
+reasons the quiet layers no longer dominate.

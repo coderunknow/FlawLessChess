@@ -3358,3 +3358,35 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   the depth-10 bench signature stays `3bf8b925538adbe2` / 49,989,600 nodes.
 - The full `scripts/final_gate.sh` is run on this PR head after this commit; its exact commit,
   tree, 80/80 step results and release-binary SHA-256 are recorded in the entry it produces.
+
+## 2026-12-13 (UTC) — bounded quiescence + three UCI features (branch `arena/4200f794-flawlesschess`)
+
+- **Environment restored after sandbox wipe** (4th restore; docs/ENVIRONMENT.md sequence): Rust
+  1.100.1 from `@ihason/rust-portable-linux-x64` → `/home/user/.toolchain/sysroot-1.100.1`
+  (+ chmod of lld/gcc-ld), `/home/user/.toolchain/env`, venv with python-chess 1.11.2 + pyyaml.
+- **Frozen baseline before any change:** `c0ae9db850c9d1dbe1f5b3e7a8c6aff7019d7024` (= `main`),
+  fmt + clippy `--all-targets -- -D warnings` clean, suite **453/0**, bench signature
+  `3bf8b925538adbe2` / **49,989,600 nodes** (`taskset -c 0`, rustc 1.100.1), baseline binary
+  `/home/user/baseline/flawless-c0ae9db` (sha256 `056ff930…`).
+- **F-2026-12-13-a FIXED** (`25e0707`): per-entry quiet-layer budget (`QUIET_LAYER_BUDGET`
+  65,536, shared `Searcher` counter — a passed-down value would only bound each path).
+  Envelope measured first with scratch instrumentation (removed before commit): bench max
+  22,301 quiet nodes/entry (Kiwipete), pathology 2,668,443 in one entry. Result: bench
+  value-identity EXACT (signature + nodes), pathology `go depth 1` 8.4 s / 9,572,710 nodes
+  with the python-chess-proven mate in 2 (`b5d3`; white's only reply `b1c1`, then mate).
+  Rejected alternatives and reasons in DESIGN_LOG; full record in FAILURE_LEDGER.
+- **Features** (`947d9be`): `go perft <depth>` (64 M visit cap, fail-closed on malformed/
+  mixed forms, `bestmove 0000`, clone-based), `setoption name Book File` (strict FEN text
+  book, rejection keeps the previous book, empty value restores embedded), `Clear Hash`
+  button + `Ponder` check option. `perft_divide_limited` mirrors `perft` node-for-node;
+  CLI `divide` values unchanged (unit-pinned).
+- **A/B (10 interleaved taskset-pinned pairs vs the frozen baseline, all 20 runs
+  signature+nodes-gated):** mean **+0.34%**, median **+0.17%**, 5/10 wins (min −2.69%,
+  max +3.51%) — within this box's ±2–3% noise; honest claim: **throughput unchanged within
+  noise, value-identical**. Evidence: `benches/nps-ab-2026-12-13/`.
+- **Tests:** 453 → **467** (new: `tests/quiescence_budget.rs` 3, `tests/go_perft_uci.rs` 3,
+  `perft_divide_limited` units 4, `Book::from_file` units 3, `book_uci.rs` +3,
+  `uci_smoke.rs` +1), 0 failures; fmt + clippy clean.
+- Full `scripts/final_gate.sh` runs on this head after the docs commit; its commit, tree,
+  step results and release SHA-256 are appended as the gate entry below, and the hosted
+  CI + CodeRabbit review follow on the PR.

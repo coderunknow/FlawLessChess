@@ -1433,3 +1433,59 @@ bench from 49,989,600 to 15,687,551 nodes; a ply cap of 16 gives 46 s at 36,199,
 strength changes, so the finding is recorded rather than changed. A future fix must bound the
 branching (e.g. keep only the attacked queen's safe flights plus a bounded number of threats) and
 carry its own bench-identity/A-B evidence.
+
+## 2026-12-13 — per-entry quiet-layer budget (branch `arena/4200f794-flawlesschess`)
+
+**Problem (F-2026-12-13-a).** The quiescence quiet layers are individually bounded
+(`QUEEN_FLIGHT_BUDGET` = 2 consumes only on flight/threat moves; captures and in-check
+evasions pass the budget through unchanged), so the budget bounds each PATH but not the
+TREE: in a queen-rich position the layers re-open at every queen-attacked node reached
+through a non-consuming move and the tree grows geometrically. Measured: one entry of the
+finding FEN visited 2,668,443 quiet-layer nodes; `go depth 1` never answered within 60 s.
+
+**Design choice.** Bound the NUMBER of quiet-layer nodes per quiescence entry with a shared
+counter on the `Searcher` (`quiet_used`, reset at each main-search → quiescence entry,
+`quiet_used_max` monotone for tests), gated at `QUIET_LAYER_BUDGET` = 65,536. Three
+rejected alternatives, with reasons:
+- *passed-down remaining budget*: only bounds each root-to-leaf path; sibling subtrees each
+  receive the full remainder, so the total is still geometric (the bug itself);
+- *quiet-layer ply cap*: the OPEN entry measured caps 12..32 — every cap that tamed the
+  pathology also moved the bench (cap 32: bench 49,987,695 ≠ 49,989,600), i.e. a strength
+  change with no value-identity evidence;
+- *safe-flight-only branching bound* (the OPEN entry's recommendation): semantically
+  attractive but unmeasured against the bench; the budget achieves the robustness goal with
+  exact value identity first, and can be layered later if profiling shows real games
+  approach the cap.
+
+**Why 65,536.** Measured envelope before choosing: bench global per-entry maximum 22,301
+(Kiwipete depth 10; startpos 824; the other ten positions ≤ 19,708). 65,536 = 2.94× that
+maximum — large enough that the deterministic bench can never reach it (verified: signature
+`3bf8b925538adbe2` AND 49,989,600 nodes byte-identical), small enough to cap the pathology
+(54 root entries × ≤65,536 quiet nodes + capture tails ⇒ 9.57 M nodes total, 8.4 s).
+`tests/quiescence_budget.rs` pins the exact per-entry maxima, so any future quiet-layer
+growth fails loudly before the headroom erodes.
+
+**Fallback semantics.** Past the cap a entry behaves exactly like pre-ENGINE-5
+capture-only quiescence (stand-pat returns, tactical generator, no quiet keeps). That is a
+deliberate, documented strength trade for pathological trees only; normal search is
+unaffected because it never reaches the cap.
+
+## 2026-12-13 — `go perft`, external book file, UCI option compliance (same branch)
+
+- **`go perft <depth>`**: routed by an early `args.contains("perft")` in `cmd_go` so ANY
+  mixed or malformed perft request fails closed (`bestmove 0000`) instead of falling through
+  to a search — the same fail-closed rule PR #28 established, re-derived here on current
+  `main`. The divide runs on a position clone; the protocol thread is blocked for the
+  duration, hence the 64 M visit cap (measured 2.9 M interior visits/s on the reference
+  sandbox ⇒ ~22 s worst case; startpos perft 6 needs 5.1 M visits, Kiwipete perft 5 needs
+  4.2 M; deeper exact divides stay available through the uncapped CLI `divide`).
+  `perft_budgeted` mirrors `perft` node-for-node plus one budget check, so unlimited-budget
+  results are identical by construction (unit-pinned against `perft` and `perft_divide`).
+- **`Book File`**: FEN-keyed text format rather than Polyglot — Polyglot's Zobrist constants
+  are entangled with third-party licensing (python-chess is GPL and may not be copied into
+  this Apache-2.0 crate), and the FEN form reuses the engine's own `from_fen`/`hash` with no
+  new constant tables. Strict load: the file is all-or-nothing and the previous book stays
+  active on rejection, so a path typo can never leave a GUI with no book.
+- **`Clear Hash` / `Ponder`**: pure spec compliance. Clear Hash joins the running search
+  first (mirroring a Hash resize, which already does `stop_and_join`); Ponder is
+  acknowledged but not enforced because the GUI already decides when to send `go ponder`.

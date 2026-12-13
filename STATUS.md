@@ -9,7 +9,21 @@ and `arena/a3e3704b-flawlesschess` lines below are historical checkpoints, prese
 **Engine identity (UCI):** `Flawless`
 **License:** Apache-2.0 (preserved)
 
-> **Current session (2026-12-13, branch `arena/f1ef0dd4-flawlesschess`, based on `main` = `a19dd5c`).**
+> **Current session (2026-12-13, branch `arena/4200f794-flawlesschess`, based on `main` = `c0ae9db`).**
+> Goal 13:00 UTC. Frozen baseline `c0ae9db` (fmt/clippy clean, suite 453/0, bench signature
+> `3bf8b925538adbe2`, **49,989,600 nodes**, depth 10, 12 positions, 1 thread, 16 MB TT,
+> `taskset -c 0`, rustc 1.100.1; binary
+> `/home/user/baseline/flawless-c0ae9db` sha256 `056ff930…`).
+> **Shipped:** F-2026-12-13-a FIXED (`25e0707`, per-entry quiet-layer budget — bench
+> value-identical, pathology `go depth 1` 8.4 s / 9,572,710 with mate-in-2 `b5d3`); three
+> features (`947d9be`: `go perft <depth>`, external `Book File`, `Clear Hash`+`Ponder`).
+> **Evidence:** A/B 10 pairs all 20 runs signature+nodes-gated — mean **+0.34%**, median
+> **+0.17%**, 5/10 wins (±2–3% box noise ⇒ throughput unchanged within noise,
+> value-identical); suite **467/0**; fmt + clippy `-D warnings` clean. Run details:
+> `benches/nps-ab-2026-12-13/README.md`; full gate entry appended to `AGENTS_LOG.md`
+> after `scripts/final_gate.sh` runs on this head.
+
+> **Session (2026-12-13, branch `arena/f1ef0dd4-flawlesschess` — landed as PR #30).**
 > Full-phase audit (search, eval, movegen, position/FEN, UCI/CLI, history, book, TT, scripts, CI)
 > plus two features and one correctness fix. Frozen verified baseline `a19dd5c`: bench signature
 > `3bf8b925538adbe2`, **49,989,600 nodes**, depth 10, 12 positions, 1 thread, 16 MB TT
