@@ -189,7 +189,12 @@ fn go_perft_visit_cap_marks_the_result_partial() {
     send(&mut child, "position startpos");
     // startpos perft(9) needs far more than the 64 M interior visits of its tree.
     send(&mut child, "go perft 9");
-    let lines = until_bestmove(&rx, Duration::from_secs(120));
+    // Profile-aware bound: the full-cap traversal is ~22 s at release interior rates
+    // (2.9 M visits/s measured on the reference box) but roughly ten times slower under
+    // `cargo test` without optimizations — the debug wait must cover it while staying
+    // bounded so a hung engine still fails loudly instead of wedging the suite.
+    let cap_wait_s = if cfg!(debug_assertions) { 900 } else { 120 };
+    let lines = until_bestmove(&rx, Duration::from_secs(cap_wait_s));
     let summary = lines
         .iter()
         .find(|l| l.contains("status="))
