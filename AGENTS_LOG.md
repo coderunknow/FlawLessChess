@@ -3320,3 +3320,23 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
 - **Lost-and-recovered state:** a sandbox restore reset the branch to `a19dd5c` and dropped the
   unpushed commits; the working tree survived and the work was re-committed and pushed. Lesson
   re-confirmed: push early (docs/ENVIRONMENT.md).
+
+## 2026-12-13 (UTC) — final gate on `850b318`: 80/80 steps green, PR #30 open
+
+- `scripts/final_gate.sh /tmp/gate-2026-12-13` on `850b318` (tree `30691d334e1bc3a1e40b5ae06589892580b56525`,
+  clean tree at start): **FAILS=0**, 80 steps `rc=0` — `fmt`, `clippy` debug+release `-D warnings`,
+  build release+debug, `test_release` **451/0**, `test_debug` green (incl. the 50 s
+  `bench_search_heap_allocation_audit`), all **44** `scripts/test_*.py` suites (incl.
+  `py_test_run_table` 135/0 after unshallowing the clone), perft/legal differentials, UCI
+  protocol/malformed/extreme/grammar/interleave, FEN extremes, TT bestmove, searchmoves/PV
+  legality/mate1/MultiPV/negative-mate, clock sweeps, three selfplay clock probes, two
+  python-chess-refereed full games, and `head_unchanged_at_end` (head + tree unchanged, clean).
+- Release binary SHA-256 `49495171e22a8f06764021144b652638d6a704ffe2857a207d91f88fa958c3cb`
+  (`build.rs` embeds `FLAWLESS_GIT_SHA`, so the hash tracks the commit; the `ece73f7` build was
+  `2ac479f9…`). Bench identity is unchanged: `3bf8b925538adbe2` / 49,989,600 nodes.
+- PR #30 opened from `arena/f1ef0dd4-flawlesschess`. Hosted CI green: `ubuntu-latest` 7m31s,
+  `windows-latest` 11m33s, `msrv (rust 1.80)`, `verify-flawless`, `sf10-calibration`,
+  `Deliberate-verify gate`, 12 engine-build jobs. The `CodeRabbit` check reports `skipping`
+  (0 s) on this PR.
+- PR #28 overlap: commented on #28 (duplicate `go mate N`, 9 commits behind `main`, its own CI red)
+  recommending a rebase that keeps only its additional `go perft N` / movegen work.

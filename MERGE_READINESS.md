@@ -773,7 +773,9 @@ Verdict at this checkpoint: **MERGE-READY — CI verified on the exact head.**
   final FEN; `go mate 2` stops at the proven mate distance; `go mate 1` does not stop on a mate in
   two; malformed `go mate` values are reported and ignored.
 - [x] Bench identity preserved — `3bf8b925538adbe2` / 49,989,600 nodes (baseline `a19dd5c`).
-- [x] Differential batteries — diftest 2321/0; `scripts/final_gate.sh` green (see AGENTS_LOG).
+- [x] Differential batteries — diftest 2321/0; `scripts/final_gate.sh` on `850b318`:
+      **FAILS=0**, 80/80 steps `rc=0`, `head_unchanged_at_end` clean; release binary SHA-256
+      `49495171e22a8f06764021144b652638d6a704ffe2857a207d91f88fa958c3cb` (see AGENTS_LOG).
 - [x] Python harnesses — all 44 CI suites pass.
 - [x] New tests harden the features (go-mate regressions, PGN unit + python-chess suite, FEN ep).
 - [ ] **Open finding (documented, owner decision):** runaway quiescence in queen-rich positions
