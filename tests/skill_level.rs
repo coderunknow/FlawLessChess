@@ -472,3 +472,30 @@ fn debug_log_bad_path_keeps_the_previous_log() {
     );
     let _ = std::fs::remove_file(&path);
 }
+
+/// CodeRabbit, PR #32: the fifty-move claim floors the root value at zero; the weakened
+/// pick must report the floored score in the final info line (the raw per-move score is
+/// negative here — White is lost to the promoting a2 pawn).
+#[test]
+fn weakened_score_reports_the_root_draw_claim() {
+    let pos = "position fen 7k/8/8/8/8/8/p7/7K w - - 100 1";
+    let lines = search_session(
+        &setup(Some(0), pos),
+        "go depth 3 searchmoves h1g1",
+        Duration::from_secs(30),
+    );
+    assert_eq!(
+        bestmove(&lines).split_whitespace().next().unwrap(),
+        "h1g1",
+        "{lines:?}"
+    );
+    let last_info = lines
+        .iter()
+        .rev()
+        .find(|l| l.starts_with("info ") && l.contains("score"))
+        .expect("info line");
+    assert!(
+        last_info.contains("score cp 0"),
+        "draw claim floor must survive the weakened pick: {last_info}"
+    );
+}

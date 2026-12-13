@@ -1227,12 +1227,20 @@ impl<'a> Searcher<'a> {
                 let seed = pos.hash ^ u64::from(skill).wrapping_mul(0x9E37_79B9_7F4A_7C15);
                 let chosen = skill_pick(&self.root_scores, skill, seed);
                 if chosen != Move::NULL {
-                    let chosen_score = self
+                    let mut chosen_score = self
                         .root_scores
                         .iter()
                         .find(|&&(m, _)| m == chosen)
                         .map(|&(_, s)| s)
                         .unwrap_or(best.score_cp);
+                    // CodeRabbit, PR #32: `search()` applies the fifty-move claim floor to
+                    // its returned root value AFTER `root_scores` recorded the raw per-move
+                    // scores, so the pick's raw score must get the same floor before it
+                    // overwrites `best.score_cp` (full strength reports the floored value).
+                    // Positive scores — including mates — are preserved.
+                    if root_fifty_claim && chosen_score < DRAW_SCORE {
+                        chosen_score = DRAW_SCORE;
+                    }
                     // Rebuild the PV from the chosen move so the reported line is a legal
                     // continuation of what will actually be played (never a PV that starts
                     // with the honest best move the engine just declined to play).
@@ -2941,6 +2949,18 @@ pub fn skill_pick(scores: &[(Move, i32)], level: u32, seed: u64) -> Move {
     if scores.is_empty() {
         return Move::NULL;
     }
+    // Forced-mate guarantee (CodeRabbit, PR #32): the softmax only *probabilistically*
+    // collapses onto a mate — the degenerate u = 0 draw (seed `0x61C8864680B583EB` wraps the
+    // SplitMix64 state to exactly zero) would return the first candidate even when a later
+    // move mates. When any positive mate score exists, restrict the draw to the mating
+    // candidates — the shortest mate still dominates their softmax — so the mate is taken
+    // for EVERY seed, not just for seeds whose draw lands inside its (huge) weight.
+    let mating: Vec<(Move, i32)> = scores
+        .iter()
+        .copied()
+        .filter(|&(_, s)| s >= MATE_BOUND)
+        .collect();
+    let scores: &[(Move, i32)] = if mating.is_empty() { scores } else { &mating };
     let level = level.min(crate::uci::SKILL_FULL_LEVEL - 1);
     let t = SKILL_T_BASE + SKILL_T_STEP * f64::from(crate::uci::SKILL_FULL_LEVEL - 1 - level);
     let max_score = scores.iter().map(|&(_, s)| s).max().unwrap_or(0);
@@ -5133,6 +5153,55 @@ mod skill_tests {
         );
         assert!(with_skill_field.best_move == second.best_move);
         assert!(with_skill_field.score_cp == second.score_cp);
+    }
+
+    /// CodeRabbit, PR #32: the degenerate seed `0x61C8864680B583EB` wraps the SplitMix64
+    /// state to exactly zero (u = 0, threshold = 0), and the raw walk would return the FIRST
+    /// candidate even when a later candidate mates. The mating-candidate restriction must
+    /// keep the forced-mate guarantee for that seed and for every other.
+    #[test]
+    fn degenerate_zero_draw_still_takes_the_mate() {
+        let scores = ms(&[(7, 30), (8, MATE_SCORE - 2), (9, -5)]);
+        let picked = skill_pick(&scores, 0, 0x61C8_8646_80B5_83EB);
+        assert!(
+            picked == Move::from_u16(8),
+            "u = 0 draw must still take the mate, picked {picked:?}"
+        );
+        // Documented guarantee: with a mating move available, EVERY seed mates.
+        for seed in (0..512u64).chain([0x61C8_8646_80B5_83EB, u64::MAX, 0]) {
+            let p = skill_pick(&scores, 0, seed);
+            assert!(
+                p == Move::from_u16(8),
+                "seed {seed:#x} skipped the mate: {p:?}"
+            );
+        }
+        // Two mates: the draw must stay inside the mating set (any mate satisfies the
+        // guarantee; the shortest mate dominates the restricted softmax).
+        let two = ms(&[(3, MATE_SCORE - 4), (4, MATE_SCORE - 2), (5, 50)]);
+        for seed in (0..256u64).chain([0x61C8_8646_80B5_83EB]) {
+            let p = skill_pick(&two, 0, seed);
+            assert!(
+                p == Move::from_u16(3) || p == Move::from_u16(4),
+                "seed {seed:#x} left the mating set: {p:?}"
+            );
+        }
+    }
+
+    /// CodeRabbit, PR #32: `search()` floors the root value at the fifty-move claim after
+    /// `root_scores` records raw per-move scores; the weakened pick must not restore the
+    /// raw negative over the floor (full strength reports zero here).
+    #[test]
+    fn weakened_score_respects_the_root_draw_claim() {
+        // White is lost (the a2 pawn promotes), so every root score is negative; the root
+        // may claim the fifty-move draw (halfmove clock 100), flooring the reported score.
+        let fen = "7k/8/8/8/8/8/p7/7K w - - 100 1";
+        for skill in [0u32, 7, 19, 20] {
+            let res = run_skill(fen, skill, None, 3);
+            assert_eq!(
+                res.score_cp, DRAW_SCORE,
+                "skill {skill} must report the draw floor, not a raw loss score"
+            );
+        }
     }
 }
 
