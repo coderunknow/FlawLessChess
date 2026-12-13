@@ -759,3 +759,27 @@ Verdict at this checkpoint: **MERGE-READY — CI verified on the exact head.**
       `-D warnings` clean, cargo tests 403/0, all 42 Python harness suites pass (test_run_table
       135/135, test_refresh_run_table 32/32). Next: merge, then re-verify post-merge (CI on the
       merge commit on `main`, fresh-clone gates, docs final).
+
+
+## PR — `arena/f1ef0dd4-flawlesschess` (audit: `go mate N` + PGN reader + FEN ep fix)
+
+- **Scope.** Full-phase audit (search, eval, movegen, position/FEN, UCI/CLI, history, book, TT,
+  scripts, CI) with two features and one correctness fix. Every change is value-identical on the
+  fixed depth-10 bench: signature `3bf8b925538adbe2`, 49,989,600 nodes, unchanged from the frozen
+  baseline `a19dd5c`.
+- [x] Tests pass — `cargo test --release --locked` **453/0**; `cargo fmt --check` clean;
+  `cargo clippy --release --all-targets --all-features -- -D warnings` clean.
+- [x] End-to-end works — `flawless pgn` replays a real game and prints the python-chess-matching
+  final FEN; `go mate 2` stops at the proven mate distance; `go mate 1` does not stop on a mate in
+  two; malformed `go mate` values are reported and ignored.
+- [x] Bench identity preserved — `3bf8b925538adbe2` / 49,989,600 nodes (baseline `a19dd5c`).
+- [x] Differential batteries — diftest 2321/0; `scripts/final_gate.sh` on this PR head:
+      **FAILS=0**, 80/80 steps `rc=0`, `head_unchanged_at_end` clean (exact commit and release
+      binary SHA-256 recorded in `AGENTS_LOG.md`).
+- [x] Python harnesses — all 44 CI suites pass.
+- [x] New tests harden the features (go-mate regressions, PGN unit + python-chess suite, FEN ep).
+- [ ] **Open finding (documented, owner decision):** runaway quiescence in queen-rich positions
+  (`FAILURE_LEDGER.md` F-2026-12-13-a). Pre-existing on the baseline; every candidate fix changes
+  the bench, so it is not a free win. Not a regression from this PR.
+- **No strength claim.** The features are protocol/tooling additions; the bench node count and
+  signature are unchanged, and no Elo/rating evidence is produced here.

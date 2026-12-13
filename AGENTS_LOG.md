@@ -3291,3 +3291,70 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   corrected between-mask form the node count still moved (578,884 → 579,046 on bench position 0)
   before a latent missing-king indexing panic surfaced. Reverted rather than tuned — the exchange
   was not worth the risk profile.
+
+
+## 2026-12-13 (UTC) — audit: `go mate N`, PGN reader, FEN ep fix; runaway-qsearch finding
+
+- Branch `arena/f1ef0dd4-flawlesschess`, base `a19dd5c` (`origin/main`). Frozen baseline `a19dd5c`:
+  bench `3bf8b925538adbe2` / 49,989,600 nodes, 438/0 tests, binary
+  `/home/user/baseline/flawless-a19dd5c` (SHA-256 `a3fedaa8…c5ed0e`). Environment rebuilt after a
+  sandbox restore with the documented pins (`@ihason/rust-portable-linux-x64@1.100.1` → rustc
+  1.100.1 20ddd0171; venv `chess==1.11.2` + `pyyaml`); the rebuilt baseline binary is byte-identical
+  to the recorded one, so the frozen baseline is re-confirmed.
+- **Committed (all value-identical on the bench; signature + node count unchanged):**
+  - `d477c44` — PGN reader (`src/pgn.rs`, `pub mod pgn`, `flawless pgn <file|->`) + the
+    `Position::to_fen` en-passant fix.
+  - `ece73f7` — `go mate N` (`SearchLimits.mate_in`, `parse_mate`, early ID stop, book/infinite
+    rules) + the PGN CLI wiring.
+  - `e755f26` — `STATUS.md` quick-run table regenerated for the new `src/` head.
+- **Verification:** `cargo test --release --locked` 451/0; fmt + clippy
+  `--all-targets --all-features -D warnings` clean; all 44 CI Python suites pass; diftest 2321/0;
+  perft(5) 4,865,609 / perft(6) 119,060,324; bench identity `3bf8b925538adbe2` / 49,989,600.
+  `scripts/final_gate.sh /tmp/gate-2026-12-13` result: see the summary line below.
+- **Finding, not changed (owner decision):** runaway quiescence on
+  `4NQ2/NP3n1P/1NP2q1b/Qq1rp1N1/r2b2k1/1p3p2/6N1/bK6 b q - 0 1` (`go depth 1` > 300 s, >500M
+  nodes; pre-existing on the baseline). Cause: the queen-flight/threat quiet layers. Disabling
+  `queen_flight_mode` fixes it but cuts the bench 49,989,600 → 15,687,551 nodes (−69%); a qsearch
+  ply cap of 16 restores 46 s but cuts the bench to 36,199,424. Neither is value-identical, so
+  neither is a free win. Full measurement in `FAILURE_LEDGER.md` (F-2026-12-13-a).
+- **Lost-and-recovered state:** a sandbox restore reset the branch to `a19dd5c` and dropped the
+  unpushed commits; the working tree survived and the work was re-committed and pushed. Lesson
+  re-confirmed: push early (docs/ENVIRONMENT.md).
+
+## 2026-12-13 (UTC) — final gate on `850b318`: 80/80 steps green, PR #30 open
+
+- `scripts/final_gate.sh /tmp/gate-2026-12-13` on `850b318` (tree `30691d334e1bc3a1e40b5ae06589892580b56525`,
+  clean tree at start): **FAILS=0**, 80 steps `rc=0` — `fmt`, `clippy` debug+release `-D warnings`,
+  build release+debug, `test_release` **451/0**, `test_debug` green (incl. the 50 s
+  `bench_search_heap_allocation_audit`), all **44** `scripts/test_*.py` suites (incl.
+  `py_test_run_table` 135/0 after unshallowing the clone), perft/legal differentials, UCI
+  protocol/malformed/extreme/grammar/interleave, FEN extremes, TT bestmove, searchmoves/PV
+  legality/mate1/MultiPV/negative-mate, clock sweeps, three selfplay clock probes, two
+  python-chess-refereed full games, and `head_unchanged_at_end` (head + tree unchanged, clean).
+- Release binary SHA-256 `49495171e22a8f06764021144b652638d6a704ffe2857a207d91f88fa958c3cb`
+  (`build.rs` embeds `FLAWLESS_GIT_SHA`, so the hash tracks the commit; the `ece73f7` build was
+  `2ac479f9…`). Bench identity is unchanged: `3bf8b925538adbe2` / 49,989,600 nodes.
+- PR #30 opened from `arena/f1ef0dd4-flawlesschess`. Hosted CI green: `ubuntu-latest` 7m31s,
+  `windows-latest` 11m33s, `msrv (rust 1.80)`, `verify-flawless`, `sf10-calibration`,
+  `Deliberate-verify gate`, 12 engine-build jobs. The `CodeRabbit` check reports `skipping`
+  (0 s) on this PR.
+- PR #28 overlap: commented on #28 (duplicate `go mate N`, 9 commits behind `main`, its own CI red)
+  recommending a rebase that keeps only its additional `go perft N` / movegen work.
+
+## 2026-12-13 (UTC) — PGN `;` line-comment fix (found by the audit's own end-to-end check)
+
+- **Bug.** `flawless pgn` rejected standard PGN `;` line comments: the tokenizer only knew `{...}`,
+  so `1. e4 e5 ; note` failed with `error: pgn: move 3 (";") is not a legal SAN move …`. A `;`
+  comment runs to the end of its line (PGN spec), so the reader must know the line boundaries.
+- **Fix** (`src/pgn.rs`): `parse_games` now joins movetext lines with `\n` instead of a space, and
+  `tokenize_movetext` treats `;` as "skip to the next newline". A `;` inside `{...}` is comment
+  text, not a line-comment start (the `{` arm consumes it first). Module/tokenizer docs updated.
+- **Tests:** `semicolon_line_comments_are_stripped`,
+  `semicolon_inside_a_brace_comment_does_not_truncate` (lib), plus a python-chess-checked case in
+  `scripts/test_pgn_reader.py`. `cargo test --lib pgn` 11/0; the python suite 0 failed;
+  `cargo fmt --check` and `cargo clippy --release --all-targets --all-features -- -D warnings`
+  clean. Suite total 451 → **453**.
+- **Value-identity:** the change is confined to `src/pgn.rs`, which the search/bench never calls;
+  the depth-10 bench signature stays `3bf8b925538adbe2` / 49,989,600 nodes.
+- The full `scripts/final_gate.sh` is run on this PR head after this commit; its exact commit,
+  tree, 80/80 step results and release-binary SHA-256 are recorded in the entry it produces.

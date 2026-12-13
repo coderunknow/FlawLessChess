@@ -1176,22 +1176,23 @@ fn go_bad_value_is_reported_and_the_next_keyword_survives() {
     e.quit_and_expect_exit(Duration::from_secs(10));
 }
 
-/// Regression (F-26): `go mate N` is a standard UCI option this engine does not implement. It was
-/// skipped on stderr only, so the GUI saw an unexplained unbounded search. The ignored token is now
-/// reported on stdout, and the rest of the command (here `movetime`) still applies.
+/// Regression (F-26): an unrecognized `go` token was skipped on stderr only, so the GUI saw an
+/// unexplained search. The ignored token is now reported on stdout, and the rest of the command
+/// (here `movetime`) still applies. (`go mate N` used to be the example; it is now a real limit —
+/// see `go_mate_stops_at_the_proven_mate_distance`.)
 #[test]
-fn unsupported_go_mate_is_reported_on_stdout() {
+fn unknown_go_token_is_reported_on_stdout() {
     let mut e = Engine::start();
     e.send("uci");
     e.read_until("uciok", Duration::from_secs(10));
     e.send("position startpos");
-    e.send("go mate 3 movetime 100");
+    e.send("go frobnicate 3 movetime 100");
     let lines = e.read_until("bestmove", search_budget(Duration::from_secs(10)));
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("info string go token ignored: mate")),
-        "`go mate` was not reported: {lines:?}"
+            .any(|l| l.starts_with("info string go token ignored: frobnicate")),
+        "unknown `go` token was not reported: {lines:?}"
     );
     e.quit_and_expect_exit(Duration::from_secs(10));
 }
@@ -2007,4 +2008,133 @@ fn kpk_cold_go_movetime_1_answers_promptly() {
         "cold go movetime 1 took {elapsed:?}; a table build leaked into the search"
     );
     e.quit_and_expect_exit(Duration::from_secs(10));
+}
+
+/// Deepest `info depth` line reported before `bestmove` (0 when none was printed).
+fn deepest_reported_depth(lines: &[String]) -> i32 {
+    lines
+        .iter()
+        .filter_map(|l| {
+            let rest = l.strip_prefix("info depth ")?;
+            rest.split_whitespace().next()?.parse::<i32>().ok()
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// The score token (`cp N` / `mate N`) of the deepest reported `info depth` line.
+fn deepest_score(lines: &[String]) -> Option<String> {
+    let mut best: Option<(i32, String)> = None;
+    for l in lines {
+        let Some(rest) = l.strip_prefix("info depth ") else {
+            continue;
+        };
+        let Some(d) = rest
+            .split_whitespace()
+            .next()
+            .and_then(|t| t.parse::<i32>().ok())
+        else {
+            continue;
+        };
+        let Some(score) = l
+            .split(" score ")
+            .nth(1)
+            .map(|s| s.split_whitespace().take(2).collect::<Vec<_>>().join(" "))
+        else {
+            continue;
+        };
+        match best {
+            Some((bd, _)) if bd >= d => {}
+            _ => best = Some((d, score)),
+        }
+    }
+    best.map(|(_, s)| s)
+}
+
+/// `go mate N` is a standard UCI limit: the search stops as soon as a forced mate in at most N
+/// moves is proven, and answers without waiting for `stop`. This mate-in-two position is proven at
+/// depth 3, so `go mate 2` must stop there instead of running to the requested depth 8.
+#[test]
+fn go_mate_stops_at_the_proven_mate_distance() {
+    // White Ka7, Qf2, Rg1; Black Kc7, pawn h4. Mate in two: 1.Rd1 (any) 2.Qc5# family.
+    let fen = "8/K1k5/8/8/7p/8/5Q2/6R1 w - - 0 1";
+    let mut e = Engine::start();
+    e.send("uci");
+    e.read_until("uciok", Duration::from_secs(10));
+    e.send("isready");
+    e.read_until("readyok", Duration::from_secs(10));
+    e.send(&format!("position fen {fen}"));
+    e.send("go mate 2 depth 8");
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(30)));
+    let depth = deepest_reported_depth(&lines);
+    assert!(
+        depth > 0 && depth < 8,
+        "`go mate 2` must stop before the requested depth 8 once mate 2 is proven; deepest was {depth}: {lines:?}"
+    );
+    assert_eq!(
+        deepest_score(&lines),
+        Some("mate 2".to_string()),
+        "the stopping iteration must report the proven mate 2: {lines:?}"
+    );
+    assert!(
+        bestmove_line(&lines).starts_with("bestmove g1d1"),
+        "the mating line's first move is Rd1: {lines:?}"
+    );
+    e.quit_and_expect_exit(Duration::from_secs(10));
+}
+
+/// `go mate 1` on a position whose shortest mate is two moves must NOT stop early: a mate in two
+/// does not satisfy a mate-in-one request, so the search runs to the explicit depth bound.
+#[test]
+fn go_mate_one_does_not_stop_on_a_mate_in_two() {
+    let fen = "8/K1k5/8/8/7p/8/5Q2/6R1 w - - 0 1";
+    let mut e = Engine::start();
+    e.send("uci");
+    e.read_until("uciok", Duration::from_secs(10));
+    e.send("isready");
+    e.read_until("readyok", Duration::from_secs(10));
+    e.send(&format!("position fen {fen}"));
+    e.send("go mate 1 depth 4");
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(30)));
+    assert!(
+        deepest_reported_depth(&lines) >= 4,
+        "`go mate 1` must not stop before an explicit depth 4 when no mate in 1 exists: {lines:?}"
+    );
+    e.quit_and_expect_exit(Duration::from_secs(10));
+}
+
+/// A malformed `go mate` value (missing, non-numeric, zero, or beyond `MAX_PLY`) is reported on
+/// stdout and ignored; the search then follows the ordinary `go` semantics (here: a bare `go`,
+/// held until `stop`, which the test sends).
+#[test]
+fn go_mate_rejects_invalid_values_visibly() {
+    for bad in [
+        "go mate",
+        "go mate 0",
+        "go mate -3",
+        "go mate 129",
+        "go mate abc",
+    ] {
+        let mut e = Engine::start();
+        e.send("uci");
+        e.read_until("uciok", Duration::from_secs(10));
+        e.send("isready");
+        e.read_until("readyok", Duration::from_secs(10));
+        e.send("position startpos");
+        e.send(bad);
+        // An ignored `mate` token leaves a bare `go`, whose bestmove is held until `stop`.
+        e.send("stop");
+        let lines = e.read_until("bestmove", search_budget(Duration::from_secs(20)));
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("go mate: missing or invalid value")),
+            "{bad}: rejection not reported on stdout: {lines:?}"
+        );
+        assert!(
+            bestmove_line(&lines).starts_with("bestmove "),
+            "{bad}: no bestmove after stop: {lines:?}"
+        );
+        e.quit_and_expect_exit(Duration::from_secs(10));
+    }
 }

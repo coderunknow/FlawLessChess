@@ -250,6 +250,15 @@ fn parse_depth(text: &str) -> Option<i32> {
     }
 }
 
+/// Parses a `go mate N` value: a positive move count no greater than [`crate::eval::MAX_PLY`].
+/// A mate longer than `MAX_PLY` cannot be represented by the search's ply-relative mate scores,
+/// and `N <= 0` is not a meaningful "mate in N" request; both are rejected (reported by
+/// `take_go_value`) so the `mate` token is ignored rather than silently changing the search.
+fn parse_mate(text: &str) -> Option<i32> {
+    let v = parse_depth(text)?;
+    (1..=crate::eval::MAX_PLY).contains(&v).then_some(v)
+}
+
 /// Parses a `go` time value in milliseconds (`wtime`, `btime`, `winc`, `binc`, `movetime`) and,
 /// since F-39, a `go nodes` count.
 ///
@@ -574,6 +583,8 @@ impl UciEngine {
         let mut search_moves: Option<Vec<Move>> = None;
         let mut ponder = false;
         let mut infinite = false;
+        // `go mate N`: search for a forced mate in at most N moves. `None` for every other form.
+        let mut mate_in: Option<i32> = None;
 
         let mut i = 0;
         while i < args.len() {
@@ -659,9 +670,16 @@ impl UciEngine {
                     movetime = v;
                     i += used;
                 }
+                "mate" => {
+                    // `go mate N` is a standard UCI limit: search for a forced mate in at most N
+                    // moves. A missing/invalid/out-of-range value is reported by `take_go_value`
+                    // and the token is then treated as an ordinary ignored token (bare `go`).
+                    let (v, used) = take_go_value(args, i, "mate", parse_mate);
+                    mate_in = v;
+                    i += used;
+                }
                 other => {
-                    // F-26: visible on stdout. `go mate N` is a standard UCI option this engine does
-                    // not implement (the search runs until `stop`, as a bare `go`); the notice says so.
+                    // F-26: visible on stdout. An unrecognized `go` token is ignored, never fatal.
                     crate::out_line!("info string go token ignored: {other}");
                     i += 1;
                 }
@@ -709,7 +727,8 @@ impl UciEngine {
             && !ponder
             && depth.is_none()
             && nodes.is_none()
-            && movetime.is_none();
+            && movetime.is_none()
+            && mate_in.is_none();
 
         let limits = SearchLimits {
             max_depth,
@@ -723,10 +742,12 @@ impl UciEngine {
                 || (own_clock.is_none()
                     && movetime.is_none()
                     && depth.is_none()
-                    && nodes.is_none()),
+                    && nodes.is_none()
+                    && mate_in.is_none()),
             ponder,
             clock_origin: None,
             rebase_nodes_on_hit: false,
+            mate_in,
         };
         let shared_limits = Arc::new(Mutex::new(SearchLimits {
             max_depth: limits.max_depth,
@@ -739,6 +760,7 @@ impl UciEngine {
             fixed_time: limits.fixed_time,
             clock_origin: None,
             rebase_nodes_on_hit: false,
+            mate_in: limits.mate_in,
         }));
 
         // The root set: every legal move, or (with `searchmoves`) only the legal moves that the list
@@ -1599,6 +1621,16 @@ mod tests {
             parse_count_saturating("99999999999999999999999"),
             Some(u64::MAX)
         );
+        // `go mate N`: a positive move count no greater than MAX_PLY. Zero, negative, non-numeric
+        // and too-large values are refused so the token is ignored (never a silent depth change).
+        assert_eq!(parse_mate("1"), Some(1));
+        assert_eq!(parse_mate("2"), Some(2));
+        assert_eq!(parse_mate("128"), Some(crate::eval::MAX_PLY));
+        assert_eq!(parse_mate("0"), None);
+        assert_eq!(parse_mate("-3"), None);
+        assert_eq!(parse_mate("129"), None);
+        assert_eq!(parse_mate("abc"), None);
+        assert_eq!(parse_mate(""), None);
     }
 
     #[test]

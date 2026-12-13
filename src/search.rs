@@ -217,6 +217,11 @@ pub struct SearchLimits {
     /// rebases its node cap to (nodes at the hit + `max_nodes`) on the next node (F-52). The
     /// search thread does the rebase because only it knows its node count.
     pub rebase_nodes_on_hit: bool,
+    /// `go mate N`: stop iterative deepening as soon as a forced mate in at most `N` moves is
+    /// proven (a positive mate score whose reported distance `<= N`). `None` for every other
+    /// `go` form. The search still honors `depth`/`nodes`/clock bounds; `N` only adds an early
+    /// stop, so a position without a mate in `N` searches exactly as it would without the limit.
+    pub mate_in: Option<i32>,
 }
 
 impl Default for SearchLimits {
@@ -232,6 +237,7 @@ impl Default for SearchLimits {
             fixed_time: false,
             clock_origin: None,
             rebase_nodes_on_hit: false,
+            mate_in: None,
         }
     }
 }
@@ -1072,6 +1078,20 @@ impl<'a> Searcher<'a> {
             // full-depth searches for quiet checks, F-56).
             if multi_pv == 1 && !self.lim().infinite && best.score_cp >= MATE_SCORE - 1 {
                 break;
+            }
+            // `go mate N`: a forced mate in at most N moves is exactly what was asked for, so a
+            // deeper iteration cannot improve on it. The reported distance is
+            // `d = (MATE_SCORE - score + 1) / 2`, so `d <= N` is `score >= MATE_SCORE - (2N - 1)`.
+            // Only a positive mate counts — a negative score means the opponent mates us, which is
+            // not a mate *for* the mover. `N` is clamped to `1..=MAX_PLY` by the parser, so the
+            // `2N - 1` arithmetic cannot overflow.
+            if multi_pv == 1 && !self.lim().infinite {
+                if let Some(n) = self.lim().mate_in {
+                    debug_assert!((1..=MAX_PLY).contains(&n));
+                    if best.score_cp >= MATE_SCORE - (2 * n - 1) {
+                        break;
+                    }
+                }
             }
             // Soft budget (R-08), with the RC3 adaptive policy layered on top:
             //  - `effective_soft_ms` extends toward `hard` when the position is critical

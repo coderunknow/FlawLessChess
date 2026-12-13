@@ -24,6 +24,7 @@ fn main() {
         Some("features") => cmd_features(),
         Some("bench_eval") => cmd_bench_eval(),
         Some("moves") => cmd_moves(&args[2..]),
+        Some("pgn") => cmd_pgn(&args[2..]),
         Some("hash") => cmd_hash(&args[2..]),
         Some("kpk-init-status") => cmd_kpk_init_status(&args[2..]),
         Some("selfcheck") => cmd_selfcheck(),
@@ -65,6 +66,7 @@ fn print_help() {
     );
     flawless::out_line!("  bench_eval                evaluation timing benchmark");
     flawless::out_line!("  moves                     read FENs on stdin, print legal moves");
+    flawless::out_line!("  pgn <file|->              parse a PGN, replay it, print the final FEN");
     flawless::out_line!("  hash [fen]                print Zobrist hash (FEN arg or stdin)");
     flawless::out_line!("  version | --version       print the engine version");
     flawless::out_line!("  -h | --help               print this help");
@@ -206,6 +208,7 @@ fn cmd_bench() {
                     fixed_time: false,
                     clock_origin: None,
                     rebase_nodes_on_hit: false,
+                    mate_in: None,
                 }));
                 let mut tt = TranspositionTable::new(16);
                 let result = Searcher::new(
@@ -346,6 +349,7 @@ fn cmd_search_profile(args: &[String]) {
             fixed_time: false,
             clock_origin: None,
             rebase_nodes_on_hit: false,
+            mate_in: None,
         }));
         let mut tt = TranspositionTable::new(16);
         let mut hist = flawless::history::Histories::new();
@@ -503,6 +507,7 @@ fn cmd_kpk_init_status(args: &[String]) {
                     fixed_time: false,
                     clock_origin: None,
                     rebase_nodes_on_hit: false,
+                    mate_in: None,
                 }));
                 let mut tt = flawless::tt::TranspositionTable::new(4);
                 let result = flawless::search::Searcher::new(
@@ -550,6 +555,69 @@ fn cmd_moves(_args: &[String]) {
             }
         }
     });
+}
+
+/// Parse a PGN file (or `-` for stdin), replay each game's main line, print headers, moves and
+/// the final FEN. A parse or illegal-move error is reported on stderr and exits 1.
+fn cmd_pgn(args: &[String]) {
+    use std::io::Read as _;
+    flawless::attack::init_attacks();
+    let Some(path) = args.first() else {
+        flawless::err_line!("usage: pgn <file|->");
+        std::process::exit(2);
+    };
+    let text = if path == "-" {
+        let mut s = String::new();
+        if std::io::stdin().read_to_string(&mut s).is_err() {
+            flawless::err_line!("error: cannot read stdin");
+            std::process::exit(1);
+        }
+        s
+    } else {
+        match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) => {
+                flawless::err_line!("error: cannot read {path}: {e}");
+                std::process::exit(1);
+            }
+        }
+    };
+    let games = match flawless::pgn::parse_games(&text) {
+        Ok(g) => g,
+        Err(e) => {
+            flawless::err_line!("error: {e}");
+            std::process::exit(1);
+        }
+    };
+    let mut failed = false;
+    for (i, g) in games.iter().enumerate() {
+        flawless::out_line!("game {}", i + 1);
+        for (name, value) in &g.headers {
+            flawless::out_line!("[{name} \"{value}\"]");
+        }
+        if let Some(r) = &g.result {
+            flawless::out_line!("result: {r}");
+        }
+        let mut line = String::from("moves:");
+        for (j, mv) in g.moves.iter().enumerate() {
+            if j % 2 == 0 {
+                line.push_str(&format!(" {}.", j / 2 + 1));
+            }
+            line.push(' ');
+            line.push_str(mv);
+        }
+        flawless::out_line!("{line}");
+        match flawless::pgn::replay(g) {
+            Ok(pos) => flawless::out_line!("final: {}", pos.to_fen()),
+            Err(e) => {
+                flawless::err_line!("error: {e}");
+                failed = true;
+            }
+        }
+    }
+    if failed {
+        std::process::exit(1);
+    }
 }
 
 /// Print the Zobrist hash of the given FEN (or stdin FENs, one per line).
