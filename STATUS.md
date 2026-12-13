@@ -19,7 +19,9 @@ and `arena/a3e3704b-flawlesschess` lines below are historical checkpoints, prese
 > features (`947d9be`: `go perft <depth>`, external `Book File`, `Clear Hash`+`Ponder`).
 > **Evidence:** A/B 10 pairs all 20 runs signature+nodes-gated — mean **+0.34%**, median
 > **+0.17%**, 5/10 wins (±2–3% box noise ⇒ throughput unchanged within noise,
-> value-identical); suite **470/0** (release + debug); fmt + clippy `-D warnings` clean;
+> value-identical); suite **473/0** release (debug green 470/0 at `ed12b41`; the 3
+> CodeRabbit-fix tests release-verified at `933e9ab`); fmt + clippy `-D warnings` clean;
+> CodeRabbit review: Low merge risk, 4/4 pre-merge checks, both findings fixed in `933e9ab`;
 > `scripts/final_gate.sh` on `ed12b41`: **80/80 steps, FAILS=0**, tree clean, release SHA-256
 > `64a38d6dc0a419b310930a6e37c11790f0973c89b6e8c9bd09b9db05d11b0eef`; diftest 2,321 positions
 > 0 mismatches; `fuzz_fen_extremes` seed 1002 (the original finding) 400 cases 0 failures.

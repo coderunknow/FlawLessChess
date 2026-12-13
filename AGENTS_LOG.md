@@ -3420,3 +3420,23 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   (`92222964…`, `42b24333…`, `39ce48fb…`, `64a38d6d…`); the value gate is the bench
   signature + node count, which held exactly in all 20 A/B runs and in every gate run —
   recorded per run, no binary-hash identity is claimed.
+
+## 2026-12-13 (UTC) — CodeRabbit findings on PR #31 addressed; sandbox restore #5 recovered
+
+- **CodeRabbit review on #31** (merge risk Low, pre-merge 4/4): two Minor/Functional findings,
+  both real and both in the new code — (1) `Book::from_file` only skipped whole-line `#`
+  comments, so `<fen> | d2d4 | d7d5 # reply` was parsed as a bad ponder and rejected the whole
+  file; (2) `cmd_setoption` rejoined whitespace-separated value tokens, collapsing runs inside
+  a `Book File` path (`/tmp/my  book.txt` → `/tmp/my book.txt`). Fixed in `933e9ab`:
+  `split_once('#')` before trim/split, and `setoption_value_substring` (first standalone
+  `value` token; rest of the line trimmed only at the ends). Three regression tests added
+  (unit + end-to-end); replies posted on both review threads. Release suite **473/0**
+  (470 + 3), fmt + clippy `-D warnings` clean; pushed as `933e9ab`.
+- **Sandbox restore #5** (between turns): wiped `/home/user/.toolchain` + `/home/user/.venv`
+  and reset the local checkout to the branch base with all work as uncommitted changes.
+  Recovered exactly as `docs/ENVIRONMENT.md` prescribes: `git fetch` + `git reset FETCH_HEAD`
+  (restored HEAD to the pushed `05a4117` with only the in-flight CodeRabbit fixes on top),
+  toolchain reinstalled from `@ihason/rust-portable-linux-x64@1.100.1`
+  (`linux/install.sh --prefix … --no-path --force` — the extracted bundle made the prefix look
+  non-empty), venv python-chess 1.11.2 + pyyaml restored. Nothing was lost: origin already
+  held every commit (push-early discipline). Re-verified fmt/clippy/473 tests after restore.
