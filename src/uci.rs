@@ -492,7 +492,13 @@ impl UciEngine {
             "go" => self.cmd_go(&tokens[1..]),
             "stop" => self.stop_and_join(),
             "ponderhit" => self.cmd_ponderhit(),
-            "setoption" => self.cmd_setoption(&tokens[1..]),
+            "setoption" => {
+                // Preserve the ORIGINAL value text: rejoining whitespace-separated
+                // tokens would rewrite runs inside a string value (a file path with a
+                // double space) and open the wrong file.
+                let value_raw = setoption_value_substring(line);
+                self.cmd_setoption(&tokens[1..], value_raw);
+            }
             "register" => crate::out_line!("registration ok"),
             "debug" => {
                 self.stderr_log = tokens.get(1).map(|&s| s == "on").unwrap_or(false);
@@ -1129,23 +1135,25 @@ impl UciEngine {
         }
     }
 
-    fn cmd_setoption(&mut self, args: &[&str]) {
+    fn cmd_setoption(&mut self, args: &[&str], value_raw: &str) {
         // A malformed `setoption` used to be dropped without a word (F-26 class): say so on stdout.
         if args.is_empty() || args[0] != "name" {
             crate::out_line!("info string setoption expects `name <option> [value <x>]`; ignored");
             return;
         }
         let value_idx = args.iter().position(|&t| t == "value");
-        let (name_tokens, value_tokens): (&[&str], &[&str]) = match value_idx {
-            Some(i) => (&args[1..i], &args[i + 1..]),
-            None => (&args[1..], &[]),
+        let name_tokens: &[&str] = match value_idx {
+            Some(i) => &args[1..i],
+            None => &args[1..],
         };
         if name_tokens.is_empty() {
             crate::out_line!("info string setoption names no option; ignored");
             return;
         }
         let name = name_tokens.join(" ").to_ascii_lowercase();
-        let value = value_tokens.join(" ");
+        // The value comes from the original line (whitespace runs inside it preserved),
+        // not from rejoining tokens — see `setoption_value_substring`.
+        let value = value_raw;
         match name.as_str() {
             "hash" => match value
                 .parse::<usize>()
@@ -1338,6 +1346,26 @@ impl UciEngine {
     }
 }
 
+/// The original text after the first standalone `value` token of a `setoption` line
+/// (empty when there is none). Tokenizing and rejoining the value would collapse runs
+/// of whitespace inside it — e.g. `setoption name Book File value /tmp/my  book.txt`
+/// must open the path with its double space intact (CodeRabbit review on PR #31).
+fn setoption_value_substring(line: &str) -> &str {
+    let mut pos = 0usize;
+    for tok in line.split_whitespace() {
+        let start = match line[pos..].find(tok) {
+            Some(i) => pos + i,
+            None => return "", // unreachable: tok came from this very line
+        };
+        let end = start + tok.len();
+        if tok == "value" {
+            return line[end..].trim();
+        }
+        pos = end;
+    }
+    ""
+}
+
 /// Stack for the search worker: recursion reaches MAX_PLY plies, and each ply holds move lists.
 const SEARCH_STACK_BYTES: usize = 16 * 1024 * 1024;
 
@@ -1457,6 +1485,35 @@ pub fn run_uci() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CodeRabbit review on PR #31: the value must be taken from the original line —
+    /// rejoining whitespace-separated tokens collapses runs inside a path.
+    #[test]
+    fn setoption_value_substring_preserves_internal_whitespace() {
+        assert_eq!(
+            setoption_value_substring("setoption name Book File value /tmp/my  book.txt"),
+            "/tmp/my  book.txt",
+            "double spaces inside the value must survive"
+        );
+        assert_eq!(
+            setoption_value_substring("setoption name Book File value   /tmp/x.txt  "),
+            "/tmp/x.txt",
+            "separator runs around the value are trimmed, inner runs are not"
+        );
+        assert_eq!(
+            setoption_value_substring("setoption name Ponder value true"),
+            "true"
+        );
+        assert_eq!(setoption_value_substring("setoption name Clear Hash"), "");
+        assert_eq!(
+            setoption_value_substring("setoption name Book File value"),
+            ""
+        );
+        assert_eq!(
+            setoption_value_substring("setoption name Hash value 64"),
+            "64"
+        );
+    }
 
     /// RC3 think-time bank: a move that comes in under its soft budget banks the saving.
     #[test]

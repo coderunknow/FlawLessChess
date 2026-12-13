@@ -149,8 +149,12 @@ impl Book {
         let mut seen: std::collections::HashSet<u64> = std::collections::HashSet::new();
         for (idx, raw) in text.lines().enumerate() {
             let line_no = idx + 1;
-            let line = raw.trim();
-            if line.is_empty() || line.starts_with('#') {
+            // Whole-line AND inline comments: everything from the first '#' is comment
+            // text. FENs and UCI move notation never contain '#', so an entry like
+            // `<fen> | d7d5 # reply` must parse as `d7d5`, not as a bad ponder that
+            // rejects the whole file (CodeRabbit review on PR #31).
+            let line = raw.split_once('#').map_or(raw, |(before, _)| before).trim();
+            if line.is_empty() {
                 continue;
             }
             let fields: Vec<&str> = line.split('|').map(str::trim).collect();
@@ -400,5 +404,22 @@ mod tests {
         assert!(book.is_empty());
         let startpos = Position::from_fen(STARTPOS_FEN).expect("fen");
         assert!(book.lookup(startpos.hash).is_none());
+    }
+
+    /// CodeRabbit review on PR #31: `#` starts a comment ANYWHERE on the line, not just
+    /// at its start — `<fen> | d2d4 | d7d5 # reply` must load `d7d5` as the ponder,
+    /// not reject the whole file as a bad ponder.
+    #[test]
+    fn from_file_strips_inline_comments_after_the_fields() {
+        let path = write_temp_book(
+            "inline",
+            &format!("{STARTPOS_FEN} | d2d4 | d7d5 # the French reply\n"),
+        );
+        let book = Book::from_file(&path).expect("an inline comment must not poison the entry");
+        let _ = std::fs::remove_file(&path);
+        let startpos = Position::from_fen(STARTPOS_FEN).expect("fen");
+        let rec = book.lookup(startpos.hash).expect("entry must be present");
+        assert_eq!(rec.mv, Move::from_uci("d2d4").expect("uci"));
+        assert_eq!(rec.ponder, Some(Move::from_uci("d7d5").expect("uci")));
     }
 }

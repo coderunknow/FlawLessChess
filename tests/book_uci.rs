@@ -323,3 +323,38 @@ fn rejected_book_file_keeps_the_previous_book() {
     );
     let _ = std::fs::remove_file(&good);
 }
+
+/// CodeRabbit review on PR #31: a path whose text contains repeated spaces must reach
+/// `Book::from_file` unchanged — tokenizing and rejoining the `setoption` line used to
+/// collapse `/tmp/x  book.txt` into `/tmp/x book.txt` (wrong or missing file).
+#[test]
+fn book_file_path_with_repeated_spaces_is_preserved() {
+    let mut path = std::env::temp_dir();
+    path.push("flawless  double space book.txt");
+    std::fs::write(&path, format!("{STARTPOS_FEN} | d2d4 | d7d5\n")).expect("temp book");
+    let (mut child, reader) = start();
+    send_lines(
+        &mut child,
+        &[
+            "uci".into(),
+            "isready".into(),
+            format!("setoption name Book File value {}", path.display()),
+            "position startpos".into(),
+            "go wtime 2000 btime 2000".into(),
+            "quit".into(),
+        ],
+    );
+    let lines = wait_for(&mut child, &reader, "bestmove", Duration::from_secs(10));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("Book File loaded 1 entries")),
+        "the double-space path must load: {lines:?}"
+    );
+    assert_eq!(
+        bestmove(&lines),
+        "d2d4 ponder d7d5",
+        "clock search must use the externally loaded book: {lines:?}"
+    );
+    let _ = std::fs::remove_file(&path);
+}
