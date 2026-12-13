@@ -7,9 +7,9 @@
 //! # Scope and contract
 //! - Headers are read as raw `(name, value)` pairs; the `FEN` header (a setup position) is the
 //!   only one the replayer interprets, which is exactly what a PGN needs to reconstruct a game.
-//! - Movetext comments `{...}`, variations `(...)`, move numbers (`12.`, `12...`), numeric
-//!   annotation glyphs (`$1`) and result tokens are stripped. Variations are skipped, not
-//!   replayed: the main line is the game.
+//! - Movetext comments (`{...}` and `;` to end of line), variations `(...)`, move numbers
+//!   (`12.`, `12...`), numeric annotation glyphs (`$1`) and result tokens are stripped.
+//!   Variations are skipped, not replayed: the main line is the game.
 //! - Every SAN move is matched against the position's **legal** move list by regenerating each
 //!   legal move's SAN and comparing. A token that matches no legal move is an error naming the
 //!   token and the position FEN, never a silent skip. This makes the reader a legality check: a
@@ -87,7 +87,9 @@ pub fn parse_games(text: &str) -> Result<Vec<PgnGame>, String> {
         }
         seen_movetext = true;
         if !movetext.is_empty() {
-            movetext.push(' ');
+            // Keep the line break: a `;` comment runs to the end of its line, so the tokenizer
+            // needs the line boundaries to know where the comment stops.
+            movetext.push('\n');
         }
         movetext.push_str(line);
     }
@@ -113,8 +115,8 @@ fn parse_header_line(line: &str) -> Option<(String, String)> {
     Some((name, value))
 }
 
-/// Split movetext into SAN tokens and the result. Comments and variations are removed, move
-/// numbers stripped, NAGs dropped.
+/// Split movetext into SAN tokens and the result. Comments (`{...}` and `;` line comments),
+/// variations and NAGs are removed, move numbers stripped.
 fn tokenize_movetext(text: &str) -> (Vec<String>, Option<String>) {
     // First pass: drop comments, variations (nested) and NAGs, collecting raw tokens.
     let mut raw: Vec<String> = Vec::new();
@@ -124,9 +126,22 @@ fn tokenize_movetext(text: &str) -> (Vec<String>, Option<String>) {
     while let Some(c) = chars.next() {
         match c {
             '{' => {
-                // Comment runs to the next '}' (PGN comments do not nest).
+                // Comment runs to the next '}' (PGN comments do not nest, but they may span
+                // lines, so the newline is consumed with the comment).
                 for n in chars.by_ref() {
                     if n == '}' {
+                        break;
+                    }
+                }
+                if !cur.is_empty() {
+                    raw.push(std::mem::take(&mut cur));
+                }
+            }
+            ';' => {
+                // Line comment: everything up to the next newline is not movetext. The newline
+                // itself is left for the whitespace arm, so the following move stays a new token.
+                for n in chars.by_ref() {
+                    if n == '\n' {
                         break;
                     }
                 }
@@ -432,5 +447,28 @@ mod tests {
         assert_eq!(games[0].moves, vec!["0-0", "0-0-0"]);
         let pos = replay(&games[0]).expect("replay");
         assert_eq!(pos.to_fen(), "2kr3r/8/8/8/8/8/8/R4RK1 w - - 2 2");
+    }
+
+    #[test]
+    fn semicolon_line_comments_are_stripped() {
+        // `;` starts a comment that runs to the end of the line, whether it follows a move or
+        // stands alone. The moves on the next line must still be read.
+        let text = "1. e4 e5 ; a line comment\n; a whole-line comment\n2. Nf3 Nc6 1-0";
+        let games = parse_games(text).expect("parse");
+        assert_eq!(games[0].moves, vec!["e4", "e5", "Nf3", "Nc6"]);
+        assert_eq!(games[0].result.as_deref(), Some("1-0"));
+        let pos = replay(&games[0]).expect("replay");
+        assert_eq!(
+            pos.to_fen(),
+            "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
+        );
+    }
+
+    #[test]
+    fn semicolon_inside_a_brace_comment_does_not_truncate() {
+        // A `;` inside `{...}` is comment text, not a line-comment start.
+        let text = "1. e4 { a ; b } e5 2. Nf3 1-0";
+        let games = parse_games(text).expect("parse");
+        assert_eq!(games[0].moves, vec!["e4", "e5", "Nf3"]);
     }
 }

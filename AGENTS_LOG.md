@@ -3340,3 +3340,21 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   (0 s) on this PR.
 - PR #28 overlap: commented on #28 (duplicate `go mate N`, 9 commits behind `main`, its own CI red)
   recommending a rebase that keeps only its additional `go perft N` / movegen work.
+
+## 2026-12-13 (UTC) — PGN `;` line-comment fix (found by the audit's own end-to-end check)
+
+- **Bug.** `flawless pgn` rejected standard PGN `;` line comments: the tokenizer only knew `{...}`,
+  so `1. e4 e5 ; note` failed with `error: pgn: move 3 (";") is not a legal SAN move …`. A `;`
+  comment runs to the end of its line (PGN spec), so the reader must know the line boundaries.
+- **Fix** (`src/pgn.rs`): `parse_games` now joins movetext lines with `\n` instead of a space, and
+  `tokenize_movetext` treats `;` as "skip to the next newline". A `;` inside `{...}` is comment
+  text, not a line-comment start (the `{` arm consumes it first). Module/tokenizer docs updated.
+- **Tests:** `semicolon_line_comments_are_stripped`,
+  `semicolon_inside_a_brace_comment_does_not_truncate` (lib), plus a python-chess-checked case in
+  `scripts/test_pgn_reader.py`. `cargo test --lib pgn` 11/0; the python suite 0 failed;
+  `cargo fmt --check` and `cargo clippy --release --all-targets --all-features -- -D warnings`
+  clean. Suite total 451 → **453**.
+- **Value-identity:** the change is confined to `src/pgn.rs`, which the search/bench never calls;
+  the depth-10 bench signature stays `3bf8b925538adbe2` / 49,989,600 nodes.
+- The full `scripts/final_gate.sh` is run on this PR head after this commit; its exact commit,
+  tree, 80/80 step results and release-binary SHA-256 are recorded in the entry it produces.

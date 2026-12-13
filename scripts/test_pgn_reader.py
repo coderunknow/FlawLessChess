@@ -185,6 +185,17 @@ def main() -> int:
         f"rc={proc.returncode} got={final_fen(proc)!r}",
     )
 
+    # `;` line comments (after a move and on their own line) are stripped; a `;` inside a
+    # `{}` comment is text, not a line-comment start.
+    semi = "1. e4 e5 ; line comment\n; whole-line comment\n2. Nf3 { a ; b } Nc6 1-0\n"
+    proc = run_pgn(None, semi)
+    check(
+        proc.returncode == 0
+        and final_fen(proc) == "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "semicolon line comments are stripped and a semicolon inside braces is kept",
+        f"rc={proc.returncode} got={final_fen(proc)!r} stderr={proc.stderr[-200:]!r}",
+    )
+
     # A corrupted SAN token is an error (exit 1), never a silent skip.
     proc = run_pgn(None, "1. e4 e5 2. Ke3 1-0\n")
     check(

@@ -29,7 +29,7 @@ and `arena/a3e3704b-flawlesschess` lines below are historical checkpoints, prese
 > - **PGN reader** (`src/pgn.rs`, `src/main.rs`, `scripts/test_pgn_reader.py`): `flawless pgn
 >   <file|->` parses one or more games, strips comments/nested variations/NAGs, replays the main
 >   line with the engine's own legal-SAN movegen and prints headers, result, moves and the final
->   FEN. Illegal SAN is an error naming the token and the FEN, never a silent skip. 9 unit tests
+>   FEN. Illegal SAN is an error naming the token and the FEN, never a silent skip. 11 unit tests
 >   plus a python-chess-checked suite (random games replayed exactly, hand cases).
 > - **FEN en-passant fix** (`src/position.rs`): `to_fen` wrote the ep target after *any* double pawn
 >   push, so a position with no capturer advertised one and disagreed with python-chess and with
@@ -42,13 +42,18 @@ and `arena/a3e3704b-flawlesschess` lines below are historical checkpoints, prese
 >   `queen_flight_mode` fixes it but cuts the bench to 15.7M nodes (−69%) — a strength change, not
 >   a free fix; a ply cap that restores reasonable time (≤16) cuts the bench to 36.2M. Recorded in
 >   `FAILURE_LEDGER.md` with the full measurement; left for an owner decision, as with F-32/F-41.
-> - **Verification on the head:** `cargo test --release --locked` **451/0** (unit 264, correctness
+> - **Verification on the head:** `cargo test --release --locked` **453/0** (unit 266, correctness
 >   48, protocol_regressions 58, uci_smoke 11, movetime_smoke 13, movegen_edge_cases 23,
 >   mate_distance 8, depth10_bestmove_anchor 2, lichess 3, book_uci 6, cli_batch 3, cli_divide 3,
 >   cli_selfcheck 2, clock_smoke 3, alloc_count 1, alloc_mutex 1, alloc_probe 1); fmt + clippy
 >   `--all-targets --all-features -D warnings` clean; all **44 CI Python suites** pass; diftest
 >   2321/0; bench identity `3bf8b925538adbe2` / 49,989,600 nodes. `scripts/final_gate.sh` result
 >   recorded in `AGENTS_LOG.md`.
+> - **`;` line comments** (`src/pgn.rs`): the reader now strips PGN `;` comments to end of line
+>   (previously a `;` comment made the game fail as an illegal SAN token). Line breaks are kept in
+>   the movetext buffer so the comment ends at the right place; a `;` inside `{...}` is text.
+>   Tests: `semicolon_line_comments_are_stripped`,
+>   `semicolon_inside_a_brace_comment_does_not_truncate`, plus a python-chess-checked case.
 
 
 > **Current session (2026-12-10, branch `arena/3f17ca39-flawlesschess`, based on `main` = `f2e2fe0`

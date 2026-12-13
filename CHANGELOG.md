@@ -11,9 +11,10 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
   `1..=128`; `0`, negative, non-numeric and too-large values are reported on stdout and ignored.
   The opening-book shortcut and the bare-`go` auto-infinite rule exclude `mate_in`.
 - **`flawless pgn <file|->`** — a `std`-only PGN reader (`src/pgn.rs`). It parses one or more
-  games, strips comments, nested variations, NAGs and move numbers, replays the main line with the
-  engine's own legal-SAN movegen, and prints headers, result, moves and the final FEN. Illegal or
-  ambiguous SAN is an error naming the token and the FEN (never a silent skip).
+  games, strips comments (`{...}` and `;` line comments), nested variations, NAGs and move
+  numbers, replays the main line with the engine's own legal-SAN movegen, and prints headers,
+  result, moves and the final FEN. Illegal or ambiguous SAN is an error naming the token and the
+  FEN (never a silent skip).
 
 ### Fixed
 - **`Position::to_fen` en-passant field.** The target square is now written only when a legal
@@ -24,8 +25,8 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
 ### Tests
 - `go_mate_stops_at_the_proven_mate_distance`, `go_mate_one_does_not_stop_on_a_mate_in_two`,
   `go_mate_rejects_invalid_values_visibly`, `unknown_go_token_is_reported_on_stdout`,
-  `parse_mate` unit asserts, 9 PGN unit tests, `scripts/test_pgn_reader.py` (python-chess-checked),
-  `fen_ep_field_requires_a_legal_capture`. Suite 438 → 451, all green.
+  `parse_mate` unit asserts, 11 PGN unit tests, `scripts/test_pgn_reader.py` (python-chess-checked),
+  `fen_ep_field_requires_a_legal_capture`. Suite 438 → 453, all green.
 
 ## [Unreleased] — opening book + singular extension (2026-12-12)
 
