@@ -3384,9 +3384,39 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   signature+nodes-gated):** mean **+0.34%**, median **+0.17%**, 5/10 wins (min −2.69%,
   max +3.51%) — within this box's ±2–3% noise; honest claim: **throughput unchanged within
   noise, value-identical**. Evidence: `benches/nps-ab-2026-12-13/`.
-- **Tests:** 453 → **467** (new: `tests/quiescence_budget.rs` 3, `tests/go_perft_uci.rs` 3,
+- **Tests:** 453 → **470** (new: `tests/quiescence_budget.rs` 3, `tests/go_perft_uci.rs` 3,
   `perft_divide_limited` units 4, `Book::from_file` units 3, `book_uci.rs` +3,
   `uci_smoke.rs` +1), 0 failures; fmt + clippy clean.
 - Full `scripts/final_gate.sh` runs on this head after the docs commit; its commit, tree,
   step results and release SHA-256 are appended as the gate entry below, and the hosted
   CI + CodeRabbit review follow on the PR.
+
+## 2026-12-13 (UTC) — final gate record for `arena/4200f794-flawlesschess` (append to the entry above)
+
+- **Two honest failures before the green run** (both fixed, neither suppressed):
+  1. Gate run 1 (`a18d424`): `protocol_regressions::unknown_option_is_reported_on_stdout`
+     FAILED — the F-26 probe had been written against `Clear Hash` as its canonical *unknown*
+     option, which this branch now implements. Fixed in `41a6e97` by probing a name that stays
+     unknown (Clear Hash acceptance is covered by the new uci_smoke test). Also learned the
+     clone was **shallow**: `py_test_run_table` failed with the run-table boundary unresolved —
+     fixed with `git fetch --unshallow origin`, then `refresh_run_table.py --write` (the
+     generated attribution line now names `947d9be`); `test_run_table` 135/135.
+  2. Gate run 2 (`41a6e97`): `test_debug` FAILED on `go_perft_uci` — the 64 M-visit cap test
+     waits 120 s, but the debug build needs ~215 s for the same traversal. Fixed in `ed12b41`
+     with a profile-aware bound (900 s debug / 120 s release, still bounded). Measured after
+     the fix: debug cap test PASS in 215.37 s; release go_perft 3/3 in 24.77 s.
+- **Final gate (the run that counts):** `scripts/final_gate.sh /tmp/gate-2026-12-13` on
+  **`ed12b41b87cfe45912d8deff8ef3717f8d77f783`**, tree `c3046112d0be060844f6c6f0e8d9084c4fde2309`,
+  dirty-at-start 0, **80/80 steps rc=0, `FAILS=0`**, `head_unchanged_at_end` clean; release
+  binary SHA-256 `64a38d6dc0a419b310930a6e37c11790f0973c89b6e8c9bd09b9db05d11b0eef`
+  (release suite 470/0, debug suite green incl. the 215 s cap test and the depth-10 pins,
+  all `scripts/test_*.py` incl. run_table 135/135, perft/legality/UCI/FEN/TT/mate/clock/
+  selfplay/fullgame probes).
+- **Extra batteries not in the gate:** `scripts/diftest.py` → **DIFTEST PASSED, 2,321
+  positions, 0 mismatches** (perft d=2 every 25th); `scripts/fuzz_fen_extremes.py 1002 400`
+  → **400 cases, 0 failures** — seed 1002 is the seed whose `fuzz_fen_extremes` finding
+  (F-2026-12-13-a) opened this session; it now passes within the bounded quiescence.
+- Release binary hashes differ between rebuilds of identical sources in this sandbox
+  (`92222964…`, `42b24333…`, `39ce48fb…`, `64a38d6d…`); the value gate is the bench
+  signature + node count, which held exactly in all 20 A/B runs and in every gate run —
+  recorded per run, no binary-hash identity is claimed.

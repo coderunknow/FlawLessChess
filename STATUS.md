@@ -19,7 +19,11 @@ and `arena/a3e3704b-flawlesschess` lines below are historical checkpoints, prese
 > features (`947d9be`: `go perft <depth>`, external `Book File`, `Clear Hash`+`Ponder`).
 > **Evidence:** A/B 10 pairs all 20 runs signature+nodes-gated — mean **+0.34%**, median
 > **+0.17%**, 5/10 wins (±2–3% box noise ⇒ throughput unchanged within noise,
-> value-identical); suite **467/0**; fmt + clippy `-D warnings` clean. Run details:
+> value-identical); suite **470/0** (release + debug); fmt + clippy `-D warnings` clean;
+> `scripts/final_gate.sh` on `ed12b41`: **80/80 steps, FAILS=0**, tree clean, release SHA-256
+> `64a38d6dc0a419b310930a6e37c11790f0973c89b6e8c9bd09b9db05d11b0eef`; diftest 2,321 positions
+> 0 mismatches; `fuzz_fen_extremes` seed 1002 (the original finding) 400 cases 0 failures.
+> Run details:
 > `benches/nps-ab-2026-12-13/README.md`; full gate entry appended to `AGENTS_LOG.md`
 > after `scripts/final_gate.sh` runs on this head.
 

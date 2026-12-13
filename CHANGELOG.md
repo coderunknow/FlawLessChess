@@ -39,7 +39,7 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
   startpos quiet-layer envelope pins), `tests/go_perft_uci.rs` (3: exact divide + position
   preservation, malformed fail-closed matrix, visit-cap honesty), 4 `perft_divide_limited`
   unit tests, 3 `Book::from_file` unit tests, 3 `book_uci.rs` lifecycle/rejection tests,
-  `clear_hash_and_ponder_options_are_advertised_and_accepted`. Suite 453 → 467.
+  `clear_hash_and_ponder_options_are_advertised_and_accepted`. Suite 453 → 470.
 
 ## [Unreleased] — `go mate N` + PGN reader (2026-12-13)
 
