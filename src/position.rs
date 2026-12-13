@@ -485,7 +485,12 @@ impl Position {
             }
         }
         s.push(' ');
-        if self.ep < 0 {
+        // FEN en-passant field follows the same FIDE "same position" rule as the hash: the target
+        // square is written only when a legal en-passant capture actually exists (`ep_included`),
+        // not merely because a double pawn push just happened. Writing it unconditionally (the old
+        // behaviour) advertised a capture the position does not have, so the engine's own FEN
+        // disagreed with python-chess and with the engine's hash/repetition semantics.
+        if self.ep < 0 || !self.ep_included {
             s.push('-');
         } else {
             let ep = self.ep as Square;

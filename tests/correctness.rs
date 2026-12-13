@@ -92,6 +92,36 @@ fn fen_roundtrip_canonical() {
     }
 }
 
+/// FEN en-passant field follows the FIDE "same position" rule (and the engine's `ep_included`
+/// hash rule): the target square is written only when a legal en-passant capture exists. The old
+/// `to_fen` wrote it after ANY double pawn push, so a position with no capturer advertised one and
+/// disagreed with python-chess and with the engine's own repetition semantics.
+#[test]
+fn fen_ep_field_requires_a_legal_capture() {
+    // After 1.e4 Black has no pawn on d4/f4, so the e3 target cannot be captured.
+    let mut pos = Position::startpos();
+    let legal = movegen::generate_legal(&mut pos);
+    let e4 = legal
+        .iter()
+        .copied()
+        .find(|&m| m.to_uci() == "e2e4")
+        .expect("e4 is legal");
+    let _undo = pos.make_move(e4);
+    let fen = pos.to_fen();
+    assert!(
+        fen.contains(" b KQkq - 0 1"),
+        "ep target written with no capturer: {fen}"
+    );
+
+    // A real capturer keeps the field.
+    let pos = Position::from_fen("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1").expect("fen");
+    assert!(
+        pos.to_fen().contains(" w - d6 0 1"),
+        "legal ep target dropped: {}",
+        pos.to_fen()
+    );
+}
+
 #[test]
 fn invalid_fens_rejected() {
     for f in [
@@ -342,6 +372,7 @@ fn search_score(
         fixed_time: false,
         clock_origin: None,
         rebase_nodes_on_hit: false,
+        mate_in: None,
     }));
     let mut tt = TranspositionTable::new(4);
     let moves = searchmoves.map(|v| {
@@ -394,6 +425,7 @@ fn mate_beats_repetition_rule() {
         fixed_time: false,
         clock_origin: None,
         rebase_nodes_on_hit: false,
+        mate_in: None,
     }));
     let mut tt = flawless::tt::TranspositionTable::new(4);
     let result = flawless::search::Searcher::new(

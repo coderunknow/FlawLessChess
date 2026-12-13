@@ -45,6 +45,7 @@ pub mod htn;
 pub mod king_attack;
 pub mod kpk;
 pub mod movegen;
+pub mod pgn;
 pub mod position;
 #[cfg(feature = "profile-search")]
 pub mod prof;
