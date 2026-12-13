@@ -1135,12 +1135,14 @@ fn startpos_with_tokens_before_moves_is_refused_visibly() {
 
 /// Regression (F-26): an unknown option was reported only on stderr (and only when stderr logging
 /// was on). It now gets a UCI-visible notice on stdout, as the other rejected input does.
+/// The probe name must stay genuinely unknown: `Clear Hash` was the original example but is now
+/// a standard advertised option (2026-12-13), so it is exercised in `uci_smoke` instead.
 #[test]
 fn unknown_option_is_reported_on_stdout() {
     let mut e = Engine::start();
     e.send("uci");
     e.read_until("uciok", Duration::from_secs(10));
-    e.send("setoption name Clear Hash");
+    e.send("setoption name Definitely Not An Option");
     e.send("isready");
     let lines = e.read_until("readyok", Duration::from_secs(10));
     assert!(

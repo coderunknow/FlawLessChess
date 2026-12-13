@@ -42,6 +42,14 @@ Covered today (verified locally on Rust 1.99.0 and re-verified on 1.100.1, 2026-
 test: `tests/uci_smoke.rs` (seeded splitmix64, 6 trials × 25 commands over a ~19-token grammar, plus an
 unknown-command tolerance test and a handshake/quit test) — 0 crashes, 0 hangs; runs in CI via `cargo test`.
 It replaces the earlier one-off session check that was not reproducible from the repo.
+
+2026-12-13 additions: `go mate N` (mate-limit stop + visible rejection of bad values),
+`go perft <depth>` (`tests/go_perft_uci.rs`: exact divide + position preservation, a
+fail-closed malformed/mixed-form matrix, visit-cap honesty), `setoption name Book File`
+(`tests/book_uci.rs` external-book lifecycle + rejection-keeps-previous-book), and the
+standard `Clear Hash` / `Ponder` options (`clear_hash_and_ponder_options_are_advertised_and_accepted`).
+The quiescence quiet-layer budget is pinned by `tests/quiescence_budget.rs` (pathology
+node count + mate, exact Kiwipete/startpos envelope maxima).
 Deep/black-box fuzzing (e.g. cargo-fuzz/libFuzzer): NOT performed (no network access to crates.io; zero-dependency policy).
 Panic resilience: search thread wrapped in `catch_unwind`; on internal panic the engine emits a legal fallback
 `bestmove` and a stdout `info string search thread panicked; emitting fallback bestmove` marker (GUI never

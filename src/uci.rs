@@ -1,12 +1,15 @@
 //! UCI (Universal Chess Interface) protocol implementation — hand-rolled, no dependencies.
 //!
-//! Implemented commands: uci, isready, ucinewgame, position, go (depth/nodes/movetime/
-//! wtime..btime, winc/binc, movestogo, searchmoves, infinite, ponder), stop, ponderhit,
-//! quit, register, setoption (Hash, Threads, MultiPV), debug.
+//! Implemented commands: uci, isready, ucinewgame, position, go (depth/nodes/mate/movetime/
+//! wtime..btime, winc/binc, movestogo, searchmoves, perft, infinite, ponder), stop, ponderhit,
+//! quit, register, setoption (Hash, Threads, MultiPV, Book, Book File, Clear Hash, Ponder),
+//! debug.
 //!
 //! Search runs on a worker thread; `go` returns immediately. `bestmove` is printed exactly
 //! once per `go`. `stop` / `ponderhit` act on the running search through shared, cheap
-//! primitives (`AtomicBool` + `Arc<Mutex<SearchLimits>>`).
+//! primitives (`AtomicBool` + `Arc<Mutex<SearchLimits>>`). The one exception is the standalone
+//! `go perft <depth>` diagnostic: it runs synchronously on the protocol thread under a visit
+//! cap (so it cannot monopolize the loop) and answers with `bestmove 0000`.
 
 use crate::eval::{MATE_BOUND, MATE_SCORE};
 use crate::movegen::generate_legal;
@@ -28,6 +31,18 @@ const ENGINE_NAME: &str = "Flawless";
 /// Largest Hash the engine accepts. `TranspositionTable` caps its size at 2^27 eight-byte entries
 /// (1 GiB), so larger requests would silently allocate 1 GiB; they are rejected instead.
 pub const MAX_HASH_MB: usize = 1024;
+/// `go perft` accepts depths 0..=64 (the same ceiling the search clamps `go depth` to); a
+/// larger request is a malformed diagnostic, not a search bound.
+const MAX_UCI_PERFT_DEPTH: u32 = 64;
+/// Visit cap for `go perft`: the protocol thread runs the divide synchronously, so an
+/// unusually branching FEN must not hold the loop for minutes. Interior visits cost a
+/// generate + make/unmake (measured 2.9 M/s on the reference sandbox, faster on desktop
+/// hardware), so 64 M bounds the worst-case block to ~22 s here and ~7–10 s on a typical
+/// machine while still completing every practical divide (startpos `perft 6` = 5.1 M visits,
+/// Kiwipete `perft 5` = 4.2 M). Deeper exact divides remain available through the uncapped
+/// CLI `flawless divide`. On exhaustion the output is explicitly marked `status=visit-limit`
+/// and every count is a lower bound.
+const MAX_UCI_PERFT_VISITS: u64 = 64_000_000;
 
 impl Default for UciEngine {
     fn default() -> Self {
@@ -429,6 +444,10 @@ impl UciEngine {
                 crate::out_line!("option name Threads type spin default 1 min 1 max 1");
                 crate::out_line!("option name MultiPV type spin default 1 min 1 max 256");
                 crate::out_line!("option name Book type check default true");
+                // No `default` token: the empty string is the default (the embedded book).
+                crate::out_line!("option name Book File type string");
+                crate::out_line!("option name Clear Hash type button");
+                crate::out_line!("option name Ponder type check default false");
                 crate::out_line!("uciok");
                 let _ = std::io::stdout().flush();
             }
@@ -473,7 +492,13 @@ impl UciEngine {
             "go" => self.cmd_go(&tokens[1..]),
             "stop" => self.stop_and_join(),
             "ponderhit" => self.cmd_ponderhit(),
-            "setoption" => self.cmd_setoption(&tokens[1..]),
+            "setoption" => {
+                // Preserve the ORIGINAL value text: rejoining whitespace-separated
+                // tokens would rewrite runs inside a string value (a file path with a
+                // double space) and open the wrong file.
+                let value_raw = setoption_value_substring(line);
+                self.cmd_setoption(&tokens[1..], value_raw);
+            }
             "register" => crate::out_line!("registration ok"),
             "debug" => {
                 self.stderr_log = tokens.get(1).map(|&s| s == "on").unwrap_or(false);
@@ -566,10 +591,68 @@ impl UciEngine {
         self.position_invalid = false;
     }
 
+    /// UCI perft extension: `go perft <depth>` divides the CURRENT position (on a clone — an
+    /// early exit never changes the GUI's position) under [`MAX_UCI_PERFT_VISITS`] visits and
+    /// answers `bestmove 0000`, because a diagnostic has no best move. Depth must be exactly
+    /// `perft <0..=64>`; anything else (missing/extra/non-numeric/out-of-range tokens, mixed
+    /// `go` forms) is reported on stdout and fails closed with `bestmove 0000` — it never
+    /// degrades into a search. Counts arrive as `info string perft <move>: <nodes>` lines in
+    /// Move order, then one summary line whose `status=` is `complete` (exact counts) or
+    /// `visit-limit` (budget exhausted; counts are lower bounds).
+    fn cmd_go_perft(&mut self, args: &[&str]) {
+        if args.len() != 2 || args[0] != "perft" {
+            crate::out_line!(
+                "info string go perft syntax: go perft <depth> (standalone, depth 0..={MAX_UCI_PERFT_DEPTH})"
+            );
+            crate::out_line!("bestmove 0000");
+            let _ = std::io::stdout().flush();
+            return;
+        }
+        let depth = match args[1].parse::<u32>() {
+            Ok(depth) if depth <= MAX_UCI_PERFT_DEPTH => depth,
+            _ => {
+                crate::out_line!(
+                    "info string go perft depth must be an integer in 0..={MAX_UCI_PERFT_DEPTH}"
+                );
+                crate::out_line!("bestmove 0000");
+                let _ = std::io::stdout().flush();
+                return;
+            }
+        };
+        let mut pos = self.pos.clone();
+        let started = Instant::now();
+        let result = crate::movegen::perft_divide_limited(&mut pos, depth, MAX_UCI_PERFT_VISITS);
+        for (mv, nodes) in &result.divide {
+            crate::out_line!("info string perft {mv}: {nodes}");
+        }
+        let status = if result.complete {
+            "complete"
+        } else {
+            "visit-limit"
+        };
+        crate::out_line!(
+            "info string perft depth {depth} nodes {} visited {} status={status} visit_limit={MAX_UCI_PERFT_VISITS} time_ms={}",
+            result.nodes,
+            result.visited,
+            started.elapsed().as_millis()
+        );
+        crate::out_line!("info nodes {}", result.nodes);
+        crate::out_line!("bestmove 0000");
+        let _ = std::io::stdout().flush();
+    }
+
     fn cmd_go(&mut self, args: &[&str]) {
         self.stop_and_join();
         if self.position_invalid {
             crate::out_line!("bestmove 0000");
+            return;
+        }
+        // `go perft` is a standalone diagnostic, not a search: any `perft` token routes here
+        // before the search-limit parser, so a malformed perft request fails closed with
+        // `bestmove 0000` instead of falling through to an unintended (possibly unbounded)
+        // search. Mixed forms (`go depth 3 perft 2`) are rejected the same way.
+        if args.contains(&"perft") {
+            self.cmd_go_perft(args);
             return;
         }
         let mut movetime: Option<u64> = None;
@@ -1052,23 +1135,25 @@ impl UciEngine {
         }
     }
 
-    fn cmd_setoption(&mut self, args: &[&str]) {
+    fn cmd_setoption(&mut self, args: &[&str], value_raw: &str) {
         // A malformed `setoption` used to be dropped without a word (F-26 class): say so on stdout.
         if args.is_empty() || args[0] != "name" {
             crate::out_line!("info string setoption expects `name <option> [value <x>]`; ignored");
             return;
         }
         let value_idx = args.iter().position(|&t| t == "value");
-        let (name_tokens, value_tokens): (&[&str], &[&str]) = match value_idx {
-            Some(i) => (&args[1..i], &args[i + 1..]),
-            None => (&args[1..], &[]),
+        let name_tokens: &[&str] = match value_idx {
+            Some(i) => &args[1..i],
+            None => &args[1..],
         };
         if name_tokens.is_empty() {
             crate::out_line!("info string setoption names no option; ignored");
             return;
         }
         let name = name_tokens.join(" ").to_ascii_lowercase();
-        let value = value_tokens.join(" ");
+        // The value comes from the original line (whitespace runs inside it preserved),
+        // not from rejoining tokens — see `setoption_value_substring`.
+        let value = value_raw;
         match name.as_str() {
             "hash" => match value
                 .parse::<usize>()
@@ -1135,6 +1220,48 @@ impl UciEngine {
                 "false" | "0" | "off" => self.book_enabled = false,
                 other => {
                     crate::out_line!("info string option Book expects true/false, got {other:?}")
+                }
+            },
+            // External book file (empty value = back to the embedded book). A rejected file
+            // keeps the previous book: a typo must never leave the engine with no book at all.
+            "book file" => {
+                if value.is_empty() {
+                    self.book = crate::book::Book::compile();
+                    crate::out_line!("info string Book File cleared; embedded book active");
+                } else {
+                    match crate::book::Book::from_file(std::path::Path::new(&value)) {
+                        Ok(loaded) => {
+                            let n = loaded.len();
+                            self.book = loaded;
+                            crate::out_line!(
+                                "info string Book File loaded {n} entries from {value}"
+                            );
+                        }
+                        Err(e) => {
+                            crate::out_line!(
+                                "info string book file rejected: {e}; keeping previous book"
+                            )
+                        }
+                    }
+                }
+            }
+            // Standard UCI button: drop the transposition table's contents. The search owns
+            // the table while it runs, so — exactly like a Hash resize — the running search
+            // is joined first; a GUI sends this between analyses, not mid-search.
+            "clear hash" => {
+                self.stop_and_join();
+                if let Some(tt) = self.tt.as_mut() {
+                    tt.clear();
+                }
+                crate::out_line!("info string hash cleared");
+            }
+            // Standard UCI check option, advertised so GUIs stop seeing it as unknown.
+            // Pondering itself is always available through `go ponder` / `ponderhit`; the
+            // GUI decides whether to use it, so the value is acknowledged, not enforced.
+            "ponder" => match value.to_ascii_lowercase().as_str() {
+                "true" | "1" | "on" | "false" | "0" | "off" => {}
+                other => {
+                    crate::out_line!("info string option Ponder expects true/false, got {other:?}")
                 }
             },
             other => {
@@ -1217,6 +1344,26 @@ impl UciEngine {
         self.accrue_time_bank(accrue_at);
         let _ = std::io::stdout().flush();
     }
+}
+
+/// The original text after the first standalone `value` token of a `setoption` line
+/// (empty when there is none). Tokenizing and rejoining the value would collapse runs
+/// of whitespace inside it — e.g. `setoption name Book File value /tmp/my  book.txt`
+/// must open the path with its double space intact (CodeRabbit review on PR #31).
+fn setoption_value_substring(line: &str) -> &str {
+    let mut pos = 0usize;
+    for tok in line.split_whitespace() {
+        let start = match line[pos..].find(tok) {
+            Some(i) => pos + i,
+            None => return "", // unreachable: tok came from this very line
+        };
+        let end = start + tok.len();
+        if tok == "value" {
+            return line[end..].trim();
+        }
+        pos = end;
+    }
+    ""
 }
 
 /// Stack for the search worker: recursion reaches MAX_PLY plies, and each ply holds move lists.
@@ -1338,6 +1485,35 @@ pub fn run_uci() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CodeRabbit review on PR #31: the value must be taken from the original line —
+    /// rejoining whitespace-separated tokens collapses runs inside a path.
+    #[test]
+    fn setoption_value_substring_preserves_internal_whitespace() {
+        assert_eq!(
+            setoption_value_substring("setoption name Book File value /tmp/my  book.txt"),
+            "/tmp/my  book.txt",
+            "double spaces inside the value must survive"
+        );
+        assert_eq!(
+            setoption_value_substring("setoption name Book File value   /tmp/x.txt  "),
+            "/tmp/x.txt",
+            "separator runs around the value are trimmed, inner runs are not"
+        );
+        assert_eq!(
+            setoption_value_substring("setoption name Ponder value true"),
+            "true"
+        );
+        assert_eq!(setoption_value_substring("setoption name Clear Hash"), "");
+        assert_eq!(
+            setoption_value_substring("setoption name Book File value"),
+            ""
+        );
+        assert_eq!(
+            setoption_value_substring("setoption name Hash value 64"),
+            "64"
+        );
+    }
 
     /// RC3 think-time bank: a move that comes in under its soft budget banks the saving.
     #[test]

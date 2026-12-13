@@ -200,3 +200,161 @@ fn malformed_book_option_value_is_reported() {
         "malformed Book value must be reported: {lines:?}"
     );
 }
+
+// ---- external book files (`setoption name Book File`) ----
+
+const STARTPOS_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+/// Write `content` to a unique temp file and return its path (caller removes it).
+fn write_temp_book(tag: &str, content: &str) -> std::path::PathBuf {
+    let path = std::env::temp_dir().join(format!(
+        "flawless_book_uci_{}_{}.txt",
+        std::process::id(),
+        tag
+    ));
+    std::fs::write(&path, content).expect("write temp book file");
+    path
+}
+
+fn send_lines(child: &mut Child, lines: &[String]) {
+    let stdin = child.stdin.as_mut().unwrap();
+    for l in lines {
+        writeln!(stdin, "{l}").unwrap();
+    }
+    stdin.flush().unwrap();
+}
+
+#[test]
+fn book_file_option_is_advertised() {
+    let (mut child, reader) = start();
+    send_lines(&mut child, &["uci".into(), "quit".into()]);
+    let lines = wait_for(&mut child, &reader, "uciok", Duration::from_secs(10));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l == "option name Book File type string"),
+        "Book File option not advertised: {lines:?}"
+    );
+}
+
+/// The full lifecycle: load an external file (its move replaces the embedded recommendation),
+/// then clear it with an empty value and the embedded book comes back.
+#[test]
+fn external_book_file_replaces_and_restores_the_embedded_book() {
+    let path = write_temp_book("lifecycle", &format!("{STARTPOS_FEN} | d2d4 | d7d5\n"));
+    let (mut child, reader) = start();
+    send_lines(
+        &mut child,
+        &[
+            "uci".into(),
+            "isready".into(),
+            format!("setoption name Book File value {}", path.display()),
+            "position startpos".into(),
+            "go wtime 2000 btime 2000".into(),
+        ],
+    );
+    let lines = wait_for(&mut child, &reader, "bestmove", Duration::from_secs(10));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("Book File loaded 1 entries")),
+        "load must be reported: {lines:?}"
+    );
+    assert_eq!(
+        bestmove(&lines),
+        "d2d4 ponder d7d5",
+        "clock search must use the external book: {lines:?}"
+    );
+
+    // Empty value restores the embedded book (startpos recommendation e2e4/e7e5).
+    send_lines(
+        &mut child,
+        &[
+            "setoption name Book File value".into(),
+            "position startpos".into(),
+            "go wtime 2000 btime 2000".into(),
+            "quit".into(),
+        ],
+    );
+    let lines = wait_for(&mut child, &reader, "bestmove", Duration::from_secs(10));
+    assert_eq!(
+        bestmove(&lines),
+        "e2e4 ponder e7e5",
+        "clearing Book File must restore the embedded book: {lines:?}"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+/// A rejected file (missing path or invalid content) keeps the previously active book.
+#[test]
+fn rejected_book_file_keeps_the_previous_book() {
+    let good = write_temp_book("keep", &format!("{STARTPOS_FEN} | d2d4 | d7d5\n"));
+    let bad = write_temp_book("bad", "not a book line\n");
+    let (mut child, reader) = start();
+    send_lines(
+        &mut child,
+        &[
+            "uci".into(),
+            "isready".into(),
+            format!("setoption name Book File value {}", good.display()),
+            // Missing file: must be reported and must not clobber the loaded book.
+            "setoption name Book File value /nonexistent/flawless_book.txt".into(),
+            // Invalid content: same contract.
+            format!("setoption name Book File value {}", bad.display()),
+            "position startpos".into(),
+            "go wtime 2000 btime 2000".into(),
+            "quit".into(),
+        ],
+    );
+    let lines = wait_for(&mut child, &reader, "bestmove", Duration::from_secs(10));
+    let rejects: Vec<&String> = lines
+        .iter()
+        .filter(|l| l.contains("book file rejected"))
+        .collect();
+    assert_eq!(
+        rejects.len(),
+        2,
+        "both bad files must be reported: {lines:?}"
+    );
+    assert_eq!(
+        bestmove(&lines),
+        "d2d4 ponder d7d5",
+        "a rejected file must keep the previously loaded book: {lines:?}"
+    );
+    let _ = std::fs::remove_file(&good);
+}
+
+/// CodeRabbit review on PR #31: a path whose text contains repeated spaces must reach
+/// `Book::from_file` unchanged — tokenizing and rejoining the `setoption` line used to
+/// collapse `/tmp/x  book.txt` into `/tmp/x book.txt` (wrong or missing file).
+#[test]
+fn book_file_path_with_repeated_spaces_is_preserved() {
+    let mut path = std::env::temp_dir();
+    path.push("flawless  double space book.txt");
+    std::fs::write(&path, format!("{STARTPOS_FEN} | d2d4 | d7d5\n")).expect("temp book");
+    let (mut child, reader) = start();
+    send_lines(
+        &mut child,
+        &[
+            "uci".into(),
+            "isready".into(),
+            format!("setoption name Book File value {}", path.display()),
+            "position startpos".into(),
+            "go wtime 2000 btime 2000".into(),
+            "quit".into(),
+        ],
+    );
+    let lines = wait_for(&mut child, &reader, "bestmove", Duration::from_secs(10));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("Book File loaded 1 entries")),
+        "the double-space path must load: {lines:?}"
+    );
+    assert_eq!(
+        bestmove(&lines),
+        "d2d4 ponder d7d5",
+        "clock search must use the externally loaded book: {lines:?}"
+    );
+    let _ = std::fs::remove_file(&path);
+}

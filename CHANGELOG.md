@@ -2,6 +2,48 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — bounded quiescence + `go perft` + external book (2026-12-13, branch `arena/4200f794-flawlesschess`)
+
+### Fixed
+- **Runaway quiescence in queen-rich positions (F-2026-12-13-a).** The quiet queen-trap
+  layers (flights / quiet threats / quiet mates) could re-open at every queen-attacked node
+  reached through a non-consuming move, so a single quiescence entry grew geometrically: the
+  fuzz finding FEN answered `go depth 1` only after >60 s / 348 M nodes. A per-entry budget
+  (`QUIET_LAYER_BUDGET` = 65,536 quiet-layer nodes per quiescence tree, shared counter on the
+  searcher) now falls back to capture-only quiescence past the cap. The finding answers in
+  **8.4 s / 9,572,710 nodes** with the python-chess-proven mate in 2 (`b5d3`). Bench value
+  identity is exact: signature `3bf8b925538adbe2` and 49,989,600 nodes unchanged (measured
+  envelope: 22,301 quiet nodes per entry max on Kiwipete — 2.94× headroom, pinned by tests).
+
+### Added
+- **`go perft <depth>`** — standalone UCI divide diagnostic (0..=64) under a 64 M visit cap:
+  per-move counts, a summary with `status=complete|visit-limit` (partial counts are stated
+  lower bounds), `bestmove 0000`. Malformed, mixed (`go depth 3 perft 2`) and out-of-range
+  forms fail closed with a syntax notice and never start a search; the GUI's position is
+  never consumed (the divide runs on a clone). `perft_divide_limited` mirrors `perft`
+  node-for-node; the CLI `divide` values are unchanged.
+- **`setoption name Book File value <path>`** — external opening book in a strict text
+  format (`<fen> | <best-uci> | [<ponder-uci>]`, `#` comments). The first invalid line (bad
+  FEN, malformed/illegal move or ponder, duplicate position) rejects the whole file with an
+  error naming the line and the previously active book is kept; an empty value restores the
+  embedded book. Loaded recommendations are legality-verified at load time.
+- **`Clear Hash` button** — standard UCI option; clears the transposition table (the running
+  search is joined first, exactly like a Hash resize) and acknowledges with `info string hash
+  cleared`.
+- **`Ponder` check option** — advertised and accepted so GUIs stop seeing it as unknown;
+  pondering itself remains available through `go ponder`/`ponderhit` and is decided by the
+  GUI.
+
+### Tests
+- `tests/quiescence_budget.rs` (3: pathology node-count/mate/budget pins, Kiwipete and
+  startpos quiet-layer envelope pins), `tests/go_perft_uci.rs` (3: exact divide + position
+  preservation, malformed fail-closed matrix, visit-cap honesty), 4 `perft_divide_limited`
+  unit tests, 3 `Book::from_file` unit tests, 3 `book_uci.rs` lifecycle/rejection tests,
+  `clear_hash_and_ponder_options_are_advertised_and_accepted`, plus the two CodeRabbit
+  review fixes (`from_file_strips_inline_comments_after_the_fields`,
+  `setoption_value_substring_preserves_internal_whitespace`,
+  `book_file_path_with_repeated_spaces_is_preserved`). Suite 453 → 473.
+
 ## [Unreleased] — `go mate N` + PGN reader (2026-12-13)
 
 ### Added

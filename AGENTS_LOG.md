@@ -3358,3 +3358,109 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   the depth-10 bench signature stays `3bf8b925538adbe2` / 49,989,600 nodes.
 - The full `scripts/final_gate.sh` is run on this PR head after this commit; its exact commit,
   tree, 80/80 step results and release-binary SHA-256 are recorded in the entry it produces.
+
+## 2026-12-13 (UTC) — bounded quiescence + three UCI features (branch `arena/4200f794-flawlesschess`)
+
+- **Environment restored after sandbox wipe** (4th restore; docs/ENVIRONMENT.md sequence): Rust
+  1.100.1 from `@ihason/rust-portable-linux-x64` → `/home/user/.toolchain/sysroot-1.100.1`
+  (+ chmod of lld/gcc-ld), `/home/user/.toolchain/env`, venv with python-chess 1.11.2 + pyyaml.
+- **Frozen baseline before any change:** `c0ae9db850c9d1dbe1f5b3e7a8c6aff7019d7024` (= `main`),
+  fmt + clippy `--all-targets -- -D warnings` clean, suite **453/0**, bench signature
+  `3bf8b925538adbe2` / **49,989,600 nodes** (`taskset -c 0`, rustc 1.100.1), baseline binary
+  `/home/user/baseline/flawless-c0ae9db` (sha256 `056ff930…`).
+- **F-2026-12-13-a FIXED** (`25e0707`): per-entry quiet-layer budget (`QUIET_LAYER_BUDGET`
+  65,536, shared `Searcher` counter — a passed-down value would only bound each path).
+  Envelope measured first with scratch instrumentation (removed before commit): bench max
+  22,301 quiet nodes/entry (Kiwipete), pathology 2,668,443 in one entry. Result: bench
+  value-identity EXACT (signature + nodes), pathology `go depth 1` 8.4 s / 9,572,710 nodes
+  with the python-chess-proven mate in 2 (`b5d3`; white's only reply `b1c1`, then mate).
+  Rejected alternatives and reasons in DESIGN_LOG; full record in FAILURE_LEDGER.
+- **Features** (`947d9be`): `go perft <depth>` (64 M visit cap, fail-closed on malformed/
+  mixed forms, `bestmove 0000`, clone-based), `setoption name Book File` (strict FEN text
+  book, rejection keeps the previous book, empty value restores embedded), `Clear Hash`
+  button + `Ponder` check option. `perft_divide_limited` mirrors `perft` node-for-node;
+  CLI `divide` values unchanged (unit-pinned).
+- **A/B (10 interleaved taskset-pinned pairs vs the frozen baseline, all 20 runs
+  signature+nodes-gated):** mean **+0.34%**, median **+0.17%**, 5/10 wins (min −2.69%,
+  max +3.51%) — within this box's ±2–3% noise; honest claim: **throughput unchanged within
+  noise, value-identical**. Evidence: `benches/nps-ab-2026-12-13/`.
+- **Tests:** 453 → **470** (new: `tests/quiescence_budget.rs` 3, `tests/go_perft_uci.rs` 3,
+  `perft_divide_limited` units 4, `Book::from_file` units 3, `book_uci.rs` +3,
+  `uci_smoke.rs` +1), 0 failures; fmt + clippy clean.
+- Full `scripts/final_gate.sh` runs on this head after the docs commit; its commit, tree,
+  step results and release SHA-256 are appended as the gate entry below, and the hosted
+  CI + CodeRabbit review follow on the PR.
+
+## 2026-12-13 (UTC) — final gate record for `arena/4200f794-flawlesschess` (append to the entry above)
+
+- **Two honest failures before the green run** (both fixed, neither suppressed):
+  1. Gate run 1 (`a18d424`): `protocol_regressions::unknown_option_is_reported_on_stdout`
+     FAILED — the F-26 probe had been written against `Clear Hash` as its canonical *unknown*
+     option, which this branch now implements. Fixed in `41a6e97` by probing a name that stays
+     unknown (Clear Hash acceptance is covered by the new uci_smoke test). Also learned the
+     clone was **shallow**: `py_test_run_table` failed with the run-table boundary unresolved —
+     fixed with `git fetch --unshallow origin`, then `refresh_run_table.py --write` (the
+     generated attribution line now names `947d9be`); `test_run_table` 135/135.
+  2. Gate run 2 (`41a6e97`): `test_debug` FAILED on `go_perft_uci` — the 64 M-visit cap test
+     waits 120 s, but the debug build needs ~215 s for the same traversal. Fixed in `ed12b41`
+     with a profile-aware bound (900 s debug / 120 s release, still bounded). Measured after
+     the fix: debug cap test PASS in 215.37 s; release go_perft 3/3 in 24.77 s.
+- **Final gate (the run that counts):** `scripts/final_gate.sh /tmp/gate-2026-12-13` on
+  **`ed12b41b87cfe45912d8deff8ef3717f8d77f783`**, tree `c3046112d0be060844f6c6f0e8d9084c4fde2309`,
+  dirty-at-start 0, **80/80 steps rc=0, `FAILS=0`**, `head_unchanged_at_end` clean; release
+  binary SHA-256 `64a38d6dc0a419b310930a6e37c11790f0973c89b6e8c9bd09b9db05d11b0eef`
+  (release suite 470/0, debug suite green incl. the 215 s cap test and the depth-10 pins,
+  all `scripts/test_*.py` incl. run_table 135/135, perft/legality/UCI/FEN/TT/mate/clock/
+  selfplay/fullgame probes).
+- **Extra batteries not in the gate:** `scripts/diftest.py` → **DIFTEST PASSED, 2,321
+  positions, 0 mismatches** (perft d=2 every 25th); `scripts/fuzz_fen_extremes.py 1002 400`
+  → **400 cases, 0 failures** — seed 1002 is the seed whose `fuzz_fen_extremes` finding
+  (F-2026-12-13-a) opened this session; it now passes within the bounded quiescence.
+- Release binary hashes differ between rebuilds of identical sources in this sandbox
+  (`92222964…`, `42b24333…`, `39ce48fb…`, `64a38d6d…`); the value gate is the bench
+  signature + node count, which held exactly in all 20 A/B runs and in every gate run —
+  recorded per run, no binary-hash identity is claimed.
+
+## 2026-12-13 (UTC) — CodeRabbit findings on PR #31 addressed; sandbox restore #5 recovered
+
+- **CodeRabbit review on #31** (merge risk Low, pre-merge 4/4): two Minor/Functional findings,
+  both real and both in the new code — (1) `Book::from_file` only skipped whole-line `#`
+  comments, so `<fen> | d2d4 | d7d5 # reply` was parsed as a bad ponder and rejected the whole
+  file; (2) `cmd_setoption` rejoined whitespace-separated value tokens, collapsing runs inside
+  a `Book File` path (`/tmp/my  book.txt` → `/tmp/my book.txt`). Fixed in `933e9ab`:
+  `split_once('#')` before trim/split, and `setoption_value_substring` (first standalone
+  `value` token; rest of the line trimmed only at the ends). Three regression tests added
+  (unit + end-to-end); replies posted on both review threads. Release suite **473/0**
+  (470 + 3), fmt + clippy `-D warnings` clean; pushed as `933e9ab`.
+- **Sandbox restore #5** (between turns): wiped `/home/user/.toolchain` + `/home/user/.venv`
+  and reset the local checkout to the branch base with all work as uncommitted changes.
+  Recovered exactly as `docs/ENVIRONMENT.md` prescribes: `git fetch` + `git reset FETCH_HEAD`
+  (restored HEAD to the pushed `05a4117` with only the in-flight CodeRabbit fixes on top),
+  toolchain reinstalled from `@ihason/rust-portable-linux-x64@1.100.1`
+  (`linux/install.sh --prefix … --no-path --force` — the extracted bundle made the prefix look
+  non-empty), venv python-chess 1.11.2 + pyyaml restored. Nothing was lost: origin already
+  held every commit (push-early discipline). Re-verified fmt/clippy/473 tests after restore.
+
+## 2026-12-13 (UTC) — second final gate: FAILS=0 on the merged-candidate head `70c3e34`
+
+- The CodeRabbit fixes (`933e9ab`) and the STATUS attribution refresh changed `src/` and the
+  generated table after the first green gate, so the gate was re-run on the exact head that
+  went to hosted CI: `scripts/final_gate.sh /tmp/gate-2026-12-13` on
+  **`70c3e34fe6419e762f59d9fa20e7265aa707e6a1`**, tree `59ed45485ad01df308f0748ec817d41319b14664`,
+  dirty-at-start 0 → **80/80 steps rc=0, `FAILS=0`**, `head_unchanged_at_end` clean; release
+  binary SHA-256 `c85b84a76aba8bb1baa27fc2e5b47c5285b306230bdb220be2afa0f6a69bca84`.
+  (Release suite 473/0, debug suite incl. the profile-aware 64 M-visit cap test, all python
+  suites incl. `test_run_table` 135/135 after the attribution refresh, every probe.)
+- **Hosted CI on `70c3e34`:** ubuntu-latest pass (7m18s), windows-latest pass (10m45s), msrv
+  pass, Deliberate-verify gate pass; `verify-flawless`/`sf10-calibration` skip on the
+  docs-only head — the preceding src head `933e9ab` ran them green (anchor-verify run
+  49109903462, success).
+- **CI failure diagnosed and fixed on the way:** the python harness step failed on `933e9ab`
+  and `ff1809b` because `test_run_table.py` pins the generated attribution line to the LAST
+  `src/` change — the CodeRabbit fix commit made it stale. `refresh_run_table.py --write`
+  → 135/135; root cause identical to the earlier refresh in this session (refresh the table
+  after EVERY `src/` commit, not just at gate time).
+- **CodeRabbit on #31:** initial review Low risk / 4-4 pre-merge, 2 Minor findings (inline
+  `#` comments; setoption value fidelity) — both fixed in `933e9ab` with three regression
+  tests and replies on both threads; the requested re-review of `933e9ab` **finished with no
+  new findings** (the first attempt was rate-limited; a second request completed).
