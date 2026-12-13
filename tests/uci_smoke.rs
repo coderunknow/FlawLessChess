@@ -640,3 +640,43 @@ fn cli_unknown_command_is_an_error_on_stderr() {
         "stderr: {err:?}"
     );
 }
+
+/// Standard UCI option compliance (Clear Hash button, Ponder check): both are advertised in
+/// the handshake, `setoption name Clear Hash` acknowledges with `hash cleared`, and a Ponder
+/// value must never fall through to `unknown option`.
+#[test]
+fn clear_hash_and_ponder_options_are_advertised_and_accepted() {
+    let (mut child, reader) = start();
+    let stdin = child.stdin.as_mut().unwrap();
+    writeln!(stdin, "uci").unwrap();
+    writeln!(stdin, "setoption name Clear Hash").unwrap();
+    writeln!(stdin, "setoption name Ponder value true").unwrap();
+    writeln!(stdin, "isready").unwrap();
+    writeln!(stdin, "quit").unwrap();
+    stdin.flush().unwrap();
+    let mut lines = wait_for(&mut child, &reader, "readyok", Duration::from_secs(10));
+    let status = wait_child(child, Duration::from_secs(10));
+    lines.extend(drain_reader(&reader, Duration::from_secs(5)));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l == "option name Clear Hash type button"),
+        "Clear Hash not advertised: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l == "option name Ponder type check default false"),
+        "Ponder not advertised: {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l == "info string hash cleared"),
+        "Clear Hash not acknowledged: {lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|l| l.contains("unknown option: ponder")),
+        "Ponder must be a known option: {lines:?}"
+    );
+    assert_no_panic_markers(&lines);
+    assert!(status.success());
+}

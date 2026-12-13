@@ -766,6 +766,53 @@ pub fn perft(pos: &mut Position, depth: u32) -> u64 {
 
 /// Divide: perft counts per root move (for debugging).
 pub fn perft_divide(pos: &mut Position, depth: u32) -> Vec<(Move, u64)> {
+    perft_divide_limited(pos, depth, u64::MAX).divide
+}
+
+/// Outcome of a visit-bounded divide (UCI `go perft`).
+///
+/// When `complete` is true the counts are exact and `nodes == perft(depth)`. When the visit
+/// budget ran out, `complete` is false, `visited <= visit_limit`, and every count is a lower
+/// bound for the positions actually explored (the in-flight branch returns 0 once the budget
+/// is exhausted, and the shortfall is not back-filled).
+#[derive(Debug)]
+pub struct PerftDivideResult {
+    pub divide: Vec<(Move, u64)>,
+    pub nodes: u64,
+    pub visited: u64,
+    pub complete: bool,
+}
+
+/// Visit-bounded divide: identical values to [`perft_divide`] whenever the budget is not
+/// reached (the budget only adds a counter check per visited node), but it can stop early so
+/// an interactive caller can bound pathological positions. `visited` counts the root plus
+/// every node the recursion enters; it never exceeds `visit_limit`.
+pub fn perft_divide_limited(pos: &mut Position, depth: u32, visit_limit: u64) -> PerftDivideResult {
+    let mut state = PerftBudget {
+        visited: 0,
+        limit: visit_limit,
+        complete: true,
+    };
+    if visit_limit == 0 {
+        // No visit is allowed: nothing can be explored (visited stays 0, never above the limit).
+        return PerftDivideResult {
+            divide: Vec::new(),
+            nodes: 0,
+            visited: 0,
+            complete: false,
+        };
+    }
+    if depth == 0 {
+        // `perft 0` is 1 by definition; there are no root moves to divide.
+        state.visited = 1;
+        return PerftDivideResult {
+            divide: Vec::new(),
+            nodes: 1,
+            visited: state.visited,
+            complete: true,
+        };
+    }
+    state.visited = 1; // the root position
     let pseudo = generate_pseudo_legal(pos);
     let us = pos.side;
     let them = 1 - us;
@@ -776,8 +823,12 @@ pub fn perft_divide(pos: &mut Position, depth: u32) -> Vec<(Move, u64)> {
     } else {
         pinned_pieces(pos, us, ksq)
     };
-    let mut out = Vec::with_capacity(pseudo.len());
+    let mut divide = Vec::with_capacity(pseudo.len());
+    let mut nodes = 0u64;
     for &m in pseudo.iter() {
+        if !state.complete {
+            break;
+        }
         let needs_test = check_all
             || m.from == ksq
             || (pinned >> m.from) & 1 != 0
@@ -789,12 +840,73 @@ pub fn perft_divide(pos: &mut Position, depth: u32) -> Vec<(Move, u64)> {
             true
         };
         if legal {
-            out.push((m, perft(pos, depth.saturating_sub(1))));
+            let n = perft_budgeted(pos, depth.saturating_sub(1), &mut state);
+            nodes = nodes.saturating_add(n);
+            divide.push((m, n));
         }
         pos.unmake_move(m, &undo);
     }
-    out.sort_by_key(|e| e.0);
-    out
+    divide.sort_by_key(|e| e.0);
+    PerftDivideResult {
+        divide,
+        nodes,
+        visited: state.visited,
+        complete: state.complete,
+    }
+}
+
+/// Shared budget state for [`perft_budgeted`].
+struct PerftBudget {
+    visited: u64,
+    limit: u64,
+    complete: bool,
+}
+
+/// [`perft`] with a visit budget: the recursion mirrors `perft` node for node (same fast
+/// paths, same legality rule), plus one budget check per entered node. With a budget at
+/// least as large as the tree the counts are identical to `perft`.
+fn perft_budgeted(pos: &mut Position, depth: u32, state: &mut PerftBudget) -> u64 {
+    if state.visited >= state.limit {
+        state.complete = false;
+        return 0;
+    }
+    state.visited = state.visited.saturating_add(1);
+    if depth == 0 {
+        return 1;
+    }
+    if depth == 1 {
+        return generate_legal(pos).len() as u64;
+    }
+    let pseudo = generate_pseudo_legal(pos);
+    let us = pos.side;
+    let them = 1 - us;
+    let ksq = pos.king_sq(us);
+    let check_all = ksq as usize >= 64 || pos.is_attacked(ksq, them);
+    let pinned = if check_all {
+        u64::MAX
+    } else {
+        pinned_pieces(pos, us, ksq)
+    };
+    let mut nodes = 0u64;
+    for &m in pseudo.iter() {
+        if !state.complete {
+            break;
+        }
+        let needs_test = check_all
+            || m.from == ksq
+            || (pinned >> m.from) & 1 != 0
+            || (pos.ep >= 0 && m.to as i8 == pos.ep);
+        let undo = pos.make_move(m);
+        if needs_test {
+            if !pos.is_attacked(pos.king_sq(us), them) {
+                nodes = nodes.saturating_add(perft_budgeted(pos, depth - 1, state));
+            }
+        } else {
+            nodes = nodes.saturating_add(perft_budgeted(pos, depth - 1, state));
+        }
+        pos.unmake_move(m, &undo);
+    }
+    nodes
 }
 
 /// In check?
@@ -990,6 +1102,82 @@ fn build_legal_tactical_with_facts(pos: &Position, facts: KingCheckFacts) -> (Mo
             double_check: facts.double_check,
         },
     )
+}
+
+#[cfg(test)]
+mod perft_divide_limited_tests {
+    use super::*;
+
+    const KIWIPETE: &str = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
+
+    /// An unlimited budget must reproduce `perft` and `perft_divide` exactly — the budget is
+    /// an added counter check, never a value change.
+    #[test]
+    fn unlimited_budget_matches_perft_and_divide() {
+        let mut a = Position::from_fen(KIWIPETE).expect("fen");
+        let mut b = Position::from_fen(KIWIPETE).expect("fen");
+        let mut c = Position::from_fen(KIWIPETE).expect("fen");
+        let want_nodes = perft(&mut a, 3);
+        let want_divide = perft_divide(&mut b, 3);
+        let got = perft_divide_limited(&mut c, 3, u64::MAX);
+        assert!(got.complete, "an unlimited budget must not report partial");
+        assert_eq!(got.nodes, want_nodes, "unlimited nodes must equal perft(3)");
+        assert_eq!(
+            got.divide, want_divide,
+            "unlimited divide must be identical"
+        );
+        assert_eq!(
+            got.divide.iter().map(|(_, n)| n).sum::<u64>(),
+            got.nodes,
+            "divide counts must sum to the total"
+        );
+    }
+
+    /// A budget smaller than the tree stops exactly at the limit and reports partial; the
+    /// partial total can never exceed the exact one.
+    #[test]
+    fn small_budget_stops_at_the_limit_and_stays_below_the_exact_total() {
+        let mut exact = Position::from_fen(KIWIPETE).expect("fen");
+        let want_nodes = perft(&mut exact, 3);
+        let mut pos = Position::from_fen(KIWIPETE).expect("fen");
+        let got = perft_divide_limited(&mut pos, 3, 64);
+        assert!(!got.complete, "budget 64 cannot cover perft(3)");
+        assert_eq!(
+            got.visited, 64,
+            "the budget is consumed exactly, never exceeded"
+        );
+        assert!(
+            got.nodes < want_nodes,
+            "a partial total must be below the exact total ({} vs {want_nodes})",
+            got.nodes
+        );
+        assert!(
+            got.divide.iter().map(|(_, n)| n).sum::<u64>() == got.nodes,
+            "partial divide counts must still sum to the partial total"
+        );
+    }
+
+    /// `perft 0` is 1 by definition and has no root moves to divide.
+    #[test]
+    fn depth_zero_is_one_with_an_empty_divide() {
+        let mut pos = Position::startpos();
+        let got = perft_divide_limited(&mut pos, 0, u64::MAX);
+        assert!(got.complete);
+        assert_eq!(got.nodes, 1);
+        assert_eq!(got.visited, 1);
+        assert!(got.divide.is_empty());
+    }
+
+    /// A zero budget explores nothing and never reports `visited` above the limit.
+    #[test]
+    fn zero_budget_explores_nothing() {
+        let mut pos = Position::startpos();
+        let got = perft_divide_limited(&mut pos, 5, 0);
+        assert!(!got.complete);
+        assert_eq!(got.visited, 0);
+        assert_eq!(got.nodes, 0);
+        assert!(got.divide.is_empty());
+    }
 }
 
 #[cfg(test)]
