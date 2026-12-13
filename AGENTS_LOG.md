@@ -3440,3 +3440,27 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   (`linux/install.sh --prefix … --no-path --force` — the extracted bundle made the prefix look
   non-empty), venv python-chess 1.11.2 + pyyaml restored. Nothing was lost: origin already
   held every commit (push-early discipline). Re-verified fmt/clippy/473 tests after restore.
+
+## 2026-12-13 (UTC) — second final gate: FAILS=0 on the merged-candidate head `70c3e34`
+
+- The CodeRabbit fixes (`933e9ab`) and the STATUS attribution refresh changed `src/` and the
+  generated table after the first green gate, so the gate was re-run on the exact head that
+  went to hosted CI: `scripts/final_gate.sh /tmp/gate-2026-12-13` on
+  **`70c3e34fe6419e762f59d9fa20e7265aa707e6a1`**, tree `59ed45485ad01df308f0748ec817d41319b14664`,
+  dirty-at-start 0 → **80/80 steps rc=0, `FAILS=0`**, `head_unchanged_at_end` clean; release
+  binary SHA-256 `c85b84a76aba8bb1baa27fc2e5b47c5285b306230bdb220be2afa0f6a69bca84`.
+  (Release suite 473/0, debug suite incl. the profile-aware 64 M-visit cap test, all python
+  suites incl. `test_run_table` 135/135 after the attribution refresh, every probe.)
+- **Hosted CI on `70c3e34`:** ubuntu-latest pass (7m18s), windows-latest pass (10m45s), msrv
+  pass, Deliberate-verify gate pass; `verify-flawless`/`sf10-calibration` skip on the
+  docs-only head — the preceding src head `933e9ab` ran them green (anchor-verify run
+  49109903462, success).
+- **CI failure diagnosed and fixed on the way:** the python harness step failed on `933e9ab`
+  and `ff1809b` because `test_run_table.py` pins the generated attribution line to the LAST
+  `src/` change — the CodeRabbit fix commit made it stale. `refresh_run_table.py --write`
+  → 135/135; root cause identical to the earlier refresh in this session (refresh the table
+  after EVERY `src/` commit, not just at gate time).
+- **CodeRabbit on #31:** initial review Low risk / 4-4 pre-merge, 2 Minor findings (inline
+  `#` comments; setoption value fidelity) — both fixed in `933e9ab` with three regression
+  tests and replies on both threads; the requested re-review of `933e9ab` **finished with no
+  new findings** (the first attempt was rate-limited; a second request completed).
