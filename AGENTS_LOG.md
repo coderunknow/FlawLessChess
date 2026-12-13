@@ -3291,3 +3291,32 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   corrected between-mask form the node count still moved (578,884 → 579,046 on bench position 0)
   before a latent missing-king indexing panic surfaced. Reverted rather than tuned — the exchange
   was not worth the risk profile.
+
+
+## 2026-12-13 (UTC) — audit: `go mate N`, PGN reader, FEN ep fix; runaway-qsearch finding
+
+- Branch `arena/f1ef0dd4-flawlesschess`, base `a19dd5c` (`origin/main`). Frozen baseline `a19dd5c`:
+  bench `3bf8b925538adbe2` / 49,989,600 nodes, 438/0 tests, binary
+  `/home/user/baseline/flawless-a19dd5c` (SHA-256 `a3fedaa8…c5ed0e`). Environment rebuilt after a
+  sandbox restore with the documented pins (`@ihason/rust-portable-linux-x64@1.100.1` → rustc
+  1.100.1 20ddd0171; venv `chess==1.11.2` + `pyyaml`); the rebuilt baseline binary is byte-identical
+  to the recorded one, so the frozen baseline is re-confirmed.
+- **Committed (all value-identical on the bench; signature + node count unchanged):**
+  - `d477c44` — PGN reader (`src/pgn.rs`, `pub mod pgn`, `flawless pgn <file|->`) + the
+    `Position::to_fen` en-passant fix.
+  - `ece73f7` — `go mate N` (`SearchLimits.mate_in`, `parse_mate`, early ID stop, book/infinite
+    rules) + the PGN CLI wiring.
+  - `e755f26` — `STATUS.md` quick-run table regenerated for the new `src/` head.
+- **Verification:** `cargo test --release --locked` 451/0; fmt + clippy
+  `--all-targets --all-features -D warnings` clean; all 44 CI Python suites pass; diftest 2321/0;
+  perft(5) 4,865,609 / perft(6) 119,060,324; bench identity `3bf8b925538adbe2` / 49,989,600.
+  `scripts/final_gate.sh /tmp/gate-2026-12-13` result: see the summary line below.
+- **Finding, not changed (owner decision):** runaway quiescence on
+  `4NQ2/NP3n1P/1NP2q1b/Qq1rp1N1/r2b2k1/1p3p2/6N1/bK6 b q - 0 1` (`go depth 1` > 300 s, >500M
+  nodes; pre-existing on the baseline). Cause: the queen-flight/threat quiet layers. Disabling
+  `queen_flight_mode` fixes it but cuts the bench 49,989,600 → 15,687,551 nodes (−69%); a qsearch
+  ply cap of 16 restores 46 s but cuts the bench to 36,199,424. Neither is value-identical, so
+  neither is a free win. Full measurement in `FAILURE_LEDGER.md` (F-2026-12-13-a).
+- **Lost-and-recovered state:** a sandbox restore reset the branch to `a19dd5c` and dropped the
+  unpushed commits; the working tree survived and the work was re-committed and pushed. Lesson
+  re-confirmed: push early (docs/ENVIRONMENT.md).

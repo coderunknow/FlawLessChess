@@ -1388,3 +1388,48 @@ conventional 1000-entry sample is what GUIs expect. Because this table ages by g
 is current: stale entries are precisely the slots the replacement scheme overwrites first, so
 counting them would overstate saturation. The sample is capped at the table length (a table under
 1000 entries reports its own occupancy) and an empty table returns 0.
+
+
+## 2026-12-13 — `go mate N`, PGN reader, FEN en-passant field, runaway-qsearch finding
+
+### `go mate N`: the stop condition and its soundness
+
+`go mate N` asks for a forced mate in at most `N` moves. The search reports a positive mate score
+`MATE_SCORE - 2d + 1` for a mate in `d` moves, so `d <= N` is exactly
+`score >= MATE_SCORE - (2N - 1)`. The early stop is applied only for `multi_pv == 1` and
+`!infinite`: a MultiPV search must fill every line, and an `infinite`/`ponder` search is held for
+an external signal. `N` is clamped by the parser to `1..=MAX_PLY` (128) — a longer mate cannot be
+represented by the ply-relative mate scores — so `2N - 1` cannot overflow. A negative score means
+the opponent mates us and never satisfies the test. The book shortcut and the bare-`go`
+auto-infinite rule both exclude `mate_in`, so `go mate N` always searches.
+
+### PGN reader: replay with the engine's own movegen
+
+`parse_games` splits a file into games on blank-line-separated header/movetext blocks, parses
+`[Key "Value"]` headers (with escaped quotes), and tokenizes the movetext. Comments (`;` to
+end-of-line, `{...}` incl. nested), variations (`(...)` incl. nested), NAGs (`$n`), move numbers,
+results and `0-0`/`0-0-0` are stripped. `replay` then plays the main line on a `Position` using
+`normalize_san`/`san_base` and the engine's legal-move list, so an illegal or ambiguous SAN is an
+error naming the token and the FEN. No external crate; the reader is `std`-only.
+
+### FEN en-passant: one rule for the hash and the string
+
+`Position::ep_included` already implements the FIDE "same position" rule for the Zobrist key
+(`hash_ep` returns `None` unless a legal en-passant capture exists). `to_fen` now uses the same
+predicate, so the engine's FEN, its hash and its repetition semantics agree. The old behaviour
+wrote the target after any double push, advertising a capture the position did not have.
+
+### Finding: the queen-flight quiescence layers are unbounded in breadth
+
+The quiet-reply queen-trap layers (`queen_flight_mode`, `threat_mode`, `quiet_mates`) keep quiet
+moves in quiescence so a queen-trap line is visible at the leaf. Their depth is bounded by
+`QUEEN_FLIGHT_BUDGET`, but their **branching** is not: a node with an attacked queen keeps every
+move from that queen square (up to ~27) plus every quiet move that attacks an enemy queen. In a
+dense queen-rich position with a cornered king, checks beget checks and the tree grows
+geometrically. Measured on `4NQ2/NP3n1P/1NP2q1b/Qq1rp1N1/r2b2k1/1p3p2/6N1/bK6 b q - 0 1`:
+`go depth 1` exceeds 300 s / >500M nodes; the quiescence ply histogram peaks at plies 15–21 and
+still has nodes at ply 38. Disabling `queen_flight_mode` fixes it (0.06 s) but cuts the depth-10
+bench from 49,989,600 to 15,687,551 nodes; a ply cap of 16 gives 46 s at 36,199,424 nodes. Both are
+strength changes, so the finding is recorded rather than changed. A future fix must bound the
+branching (e.g. keep only the attacked queen's safe flights plus a bounded number of threats) and
+carry its own bench-identity/A-B evidence.

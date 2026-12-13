@@ -2,12 +2,54 @@
 
 **Project state: `ACTIVE / INCOMPLETE`** (V1 NOT complete; absolute rating is UNKNOWN / NOT MEASURED and the strict 2,000 Elo gate is NOT MET. SCREEN-3 run 43820645420 ended with resolver + 60/60 shard jobs successful, but its aggregate-and-commit-evidence job was skipped. CTRL-2-R run 43820392119 ended with resolver + 120/120 shard jobs successful, but its aggregate-and-commit-evidence job was also skipped. These shard artifacts are not canonical committed gate evidence. The RATING-100 amendment is implemented as a candidate design but its prospective power report remains BLOCKED; no confirmatory batch or gate plan has been dispatched. The SEE ordering candidate and new tooling await CI and fresh review.)
 
-**Current branch:** `arena/eeb142c3-flawlesschess` (based on `main` = `dc3fee4` = PR #23 merge).
-The `arena/3f17ca39-flawlesschess`, `arena/bd4f1316-flawlesschess` and
-`arena/a3e3704b-flawlesschess` lines below are historical checkpoints, preserved.
+**Current branch:** `arena/f1ef0dd4-flawlesschess` (based on `main` = `a19dd5c`).
+The `arena/eeb142c3-flawlesschess`, `arena/3f17ca39-flawlesschess`, `arena/bd4f1316-flawlesschess`
+and `arena/a3e3704b-flawlesschess` lines below are historical checkpoints, preserved.
 **Starting commit (verified 2026-11-14):** `98b1a00203183d9c7ccb175f7d6eb8f5ef5eb429` (only an Apache-2.0 `LICENSE` present).
 **Engine identity (UCI):** `Flawless`
 **License:** Apache-2.0 (preserved)
+
+> **Current session (2026-12-13, branch `arena/f1ef0dd4-flawlesschess`, based on `main` = `a19dd5c`).**
+> Full-phase audit (search, eval, movegen, position/FEN, UCI/CLI, history, book, TT, scripts, CI)
+> plus two features and one correctness fix. Frozen verified baseline `a19dd5c`: bench signature
+> `3bf8b925538adbe2`, **49,989,600 nodes**, depth 10, 12 positions, 1 thread, 16 MB TT
+> (2,097,152 entries), `taskset -c 0`, rustc 1.100.1 (20ddd0171); baseline binary
+> `/home/user/baseline/flawless-a19dd5c` (SHA-256 `a3fedaa8…c5ed0e`); tests **438/0**; fmt +
+> clippy clean. Every change below is **value-identical on the bench** (signature and node count
+> unchanged); no strength claim is made.
+> - **`go mate N`** (`src/search.rs`, `src/uci.rs`): a standard UCI limit, previously parsed-but-
+>   ignored (old F-26). `SearchLimits.mate_in` + an early iterative-deepening stop when
+>   `score >= MATE_SCORE - (2N-1)` (single-PV, not `infinite`). `parse_mate` accepts a positive
+>   count `<= MAX_PLY` (128) and reports `0`/negative/non-numeric/`129+` on stdout, so a bad value
+>   is ignored rather than silently changing the search. The opening-book and bare-`go`
+>   auto-infinite rules exclude `mate_in`. Regressions: `go_mate_stops_at_the_proven_mate_distance`
+>   (stops at depth 3 with `mate 2` on a shortest-mate-2 FEN), `go_mate_one_does_not_stop_on_a_
+>   mate_in_two`, `go_mate_rejects_invalid_values_visibly`; the old F-26 test became
+>   `unknown_go_token_is_reported_on_stdout`.
+> - **PGN reader** (`src/pgn.rs`, `src/main.rs`, `scripts/test_pgn_reader.py`): `flawless pgn
+>   <file|->` parses one or more games, strips comments/nested variations/NAGs, replays the main
+>   line with the engine's own legal-SAN movegen and prints headers, result, moves and the final
+>   FEN. Illegal SAN is an error naming the token and the FEN, never a silent skip. 9 unit tests
+>   plus a python-chess-checked suite (random games replayed exactly, hand cases).
+> - **FEN en-passant fix** (`src/position.rs`): `to_fen` wrote the ep target after *any* double pawn
+>   push, so a position with no capturer advertised one and disagreed with python-chess and with
+>   the engine's own `ep_included` hash/repetition semantics. It now writes the target only when a
+>   legal ep capture exists. Regression: `fen_ep_field_requires_a_legal_capture`.
+> - **Open finding (documented, not changed): runaway quiescence in queen-rich positions.** On the
+>   legal FEN `4NQ2/NP3n1P/1NP2q1b/Qq1rp1N1/r2b2k1/1p3p2/6N1/bK6 b q - 0 1`, `go depth 1` does not
+>   finish within 300 s (>500M nodes; the queen-flight/threat quiet layers keep quiet moves and the
+>   tree grows geometrically). Reproduced on the frozen baseline, so it is pre-existing. Disabling
+>   `queen_flight_mode` fixes it but cuts the bench to 15.7M nodes (−69%) — a strength change, not
+>   a free fix; a ply cap that restores reasonable time (≤16) cuts the bench to 36.2M. Recorded in
+>   `FAILURE_LEDGER.md` with the full measurement; left for an owner decision, as with F-32/F-41.
+> - **Verification on the head:** `cargo test --release --locked` **451/0** (unit 264, correctness
+>   48, protocol_regressions 58, uci_smoke 11, movetime_smoke 13, movegen_edge_cases 23,
+>   mate_distance 8, depth10_bestmove_anchor 2, lichess 3, book_uci 6, cli_batch 3, cli_divide 3,
+>   cli_selfcheck 2, clock_smoke 3, alloc_count 1, alloc_mutex 1, alloc_probe 1); fmt + clippy
+>   `--all-targets --all-features -D warnings` clean; all **44 CI Python suites** pass; diftest
+>   2321/0; bench identity `3bf8b925538adbe2` / 49,989,600 nodes. `scripts/final_gate.sh` result
+>   recorded in `AGENTS_LOG.md`.
+
 
 > **Current session (2026-12-10, branch `arena/3f17ca39-flawlesschess`, based on `main` = `f2e2fe0`
 > = PR #20 merge).** Environment rebuilt after sandbox restore with component-hash verification

@@ -1958,3 +1958,46 @@ hand-written early-out.
 **Correction to this entry's own premise.** The `make_move` call counter that motivated the attempt
 (`make_calls=90,581,226`) is a SITE counter incremented per make, so 90M is the total number of
 make/unmake pairs over the whole bench, not a per-node count.
+
+
+## F-2026-12-13-a — OPEN (robustness/performance): runaway quiescence in queen-rich positions
+
+**Found by** the 2026-12-13 full-phase audit (`scripts/fuzz_fen_extremes.py` seed 1002, whose
+60 s `go depth 1` budget flags it) and by direct measurement. **Pre-existing**: reproduced on the
+frozen baseline binary `/home/user/baseline/flawless-a19dd5c`, so it is not a regression from this
+session's features.
+
+**Position** (legal; python-chess `is_valid()` true, 54 legal moves, 23 pieces):
+`4NQ2/NP3n1P/1NP2q1b/Qq1rp1N1/r2b2k1/1p3p2/6N1/bK6 b q - 0 1`
+
+**Symptom.** `go depth 1` does not answer within the 60 s fuzz budget. A `go depth 1 nodes
+500000000` probe finishes at **348,439,803 nodes in 191.4 s** (`info depth 1 seldepth 38 … score
+mate 2`), i.e. the natural depth-1 tree is ~348M nodes. `go depth 6` exceeds 300 s. A
+time-controlled search is unaffected (`go movetime 2000` answers in ~0.1 s), so real play is not
+broken — an unbounded `go depth N` request is.
+
+**Cause.** The quiet-reply queen-trap layers in `quiesce_core` (`src/search.rs`): `queen_flight_mode`
+keeps **every** move from an attacked queen square, `threat_mode` keeps every quiet move that
+attacks an enemy queen, and `quiet_mates` keeps quiet mating moves. Their *depth* is bounded by
+`QUEEN_FLIGHT_BUDGET` (2), but their **branching** is not, and the layers re-open at every node
+where a queen is attacked. In this position (four queens, black king on e4 surrounded by white
+piece) the quiescence ply histogram peaks at plies 15–21 and still has nodes at ply 38; the tree
+grows geometrically. Measured node mix at 20M nodes: 16.6% of qnodes are in check, so the
+in-check full-evasion path is not the driver; disabling the quiet-mate scan alone leaves the
+runaway (20M nodes in 8.26 s vs 10.54 s).
+
+**Why not fixed here (measurements).**
+- Disabling `queen_flight_mode` (`no_flight`): pathology 0.06 s, but the depth-10 bench falls
+  49,989,600 → **15,687,551** nodes (−69%) — a large strength change, and it reintroduces the
+  queen-trap blindness the layer was added to fix (ENGINE-5/ENGINE-8).
+- Disabling `threat_mode`: bench 32,792,034; pathology 1.65 s. Still a strength change.
+- Disabling both quiet layers: bench 17,847,461; pathology 0.02 s. Strength change.
+- A qsearch ply cap: cap 12 → bench 23,275,159 (pathology 8.4 s); cap 16 → 36,199,424 (46 s);
+  cap 20/24 → 43,694,052 / 48,753,318 (still >60 s); cap 32 → 49,987,695 (bench almost intact,
+  pathology still >60 s). No cap both preserves the bench and fixes the pathology.
+
+**Recommendation.** A fix must bound the *branching* of the quiet layers (for example keep only the
+attacked queen's flights to squares not attacked by the enemy plus a bounded number of quiet
+threats, with the unsafe flights still reachable through the enemy's capture search), and it must
+carry its own bench-identity + A/B evidence. Recorded as an owner decision, like F-32 (time
+management) and F-41 (LMR quiet mates). Not changed in this session.
