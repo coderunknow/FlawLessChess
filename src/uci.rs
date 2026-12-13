@@ -2,8 +2,8 @@
 //!
 //! Implemented commands: uci, isready, ucinewgame, position, go (depth/nodes/mate/movetime/
 //! wtime..btime, winc/binc, movestogo, searchmoves, perft, infinite, ponder), stop, ponderhit,
-//! quit, register, setoption (Hash, Threads, MultiPV, Book, Book File, Clear Hash, Ponder),
-//! debug.
+//! quit, register, setoption (Hash, Threads, MultiPV, Book, Book File, Clear Hash, Ponder,
+//! Skill Level, UCI_LimitStrength, UCI_Elo, UCI_ShowWDL, Debug Log File), debug.
 //!
 //! Search runs on a worker thread; `go` returns immediately. `bestmove` is printed exactly
 //! once per `go`. `stop` / `ponderhit` act on the running search through shared, cheap
@@ -28,6 +28,50 @@ use std::time::Instant;
 
 const WHITE: usize = crate::types::WHITE;
 const ENGINE_NAME: &str = "Flawless";
+
+/// `Debug Log File` sink (UCI option): when open, every protocol line is mirrored here —
+/// stdout traffic via [`crate::out_line!`] as `<< …`, accepted input as `>> …` (direction
+/// prefixes keep the two streams distinguishable; the stdout stream itself is unchanged).
+/// A process-global sink is required because the search worker prints from its own thread.
+/// Lock poisoning cannot occur (no panics while holding the lock), but the guard is taken
+/// poison-ignoring anyway so a broken log file can never break the protocol. Write errors
+/// are ignored: a full disk must not stall or kill a search.
+static DEBUG_LOG: Mutex<Option<std::fs::File>> = Mutex::new(None);
+
+fn debug_log_lock() -> std::sync::MutexGuard<'static, Option<std::fs::File>> {
+    DEBUG_LOG.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Mirror one sent (engine → GUI) line to the debug log, if open.
+pub fn debug_log_sent(line: &str) {
+    let mut guard = debug_log_lock();
+    if let Some(f) = guard.as_mut() {
+        let _ = writeln!(f, "<< {line}");
+        let _ = f.flush();
+    }
+}
+
+/// Mirror one received (GUI → engine) line to the debug log, if open.
+pub fn debug_log_received(line: &str) {
+    let mut guard = debug_log_lock();
+    if let Some(f) = guard.as_mut() {
+        let _ = writeln!(f, ">> {line}");
+        let _ = f.flush();
+    }
+}
+
+/// Open (create/truncate) the debug log at `path`. On failure the previous log — if any —
+/// stays active: a bad path must not silently discard an already-running log.
+pub fn debug_log_set(path: &str) -> Result<(), String> {
+    let f = std::fs::File::create(path).map_err(|e| format!("open {path:?}: {e}"))?;
+    *debug_log_lock() = Some(f);
+    Ok(())
+}
+
+/// Close the debug log (empty `Debug Log File` value).
+pub fn debug_log_clear() {
+    *debug_log_lock() = None;
+}
 /// Largest Hash the engine accepts. `TranspositionTable` caps its size at 2^27 eight-byte entries
 /// (1 GiB), so larger requests would silently allocate 1 GiB; they are rejected instead.
 pub const MAX_HASH_MB: usize = 1024;
@@ -43,6 +87,25 @@ const MAX_UCI_PERFT_DEPTH: u32 = 64;
 /// CLI `flawless divide`. On exhaustion the output is explicitly marked `status=visit-limit`
 /// and every count is a lower bound.
 const MAX_UCI_PERFT_VISITS: u64 = 64_000_000;
+
+/// Full-strength skill level (no weakening, zero behaviour change vs. the pre-feature engine).
+pub const SKILL_FULL_LEVEL: u32 = 20;
+/// `UCI_Elo` bounds. The range is the GUI-conventional one; the mapping to skill is an
+/// approximate internal interpolation for handicap play — NOT a calibrated rating claim.
+pub const UCI_ELO_MIN: u32 = 1320;
+pub const UCI_ELO_MAX: u32 = 2850;
+pub const UCI_ELO_DEFAULT: u32 = 1500;
+
+/// Map a requested `UCI_Elo` to a skill level: linear interpolation over
+/// [`UCI_ELO_MIN`]..=[`]UCI_ELO_MAX`] onto 0..=[`SKILL_FULL_LEVEL`], rounded to nearest.
+/// This is a coarse handicap knob — the engine's actual strength at each level is whatever
+/// it is; the mapping only makes GUI strength sliders behave monotonically.
+pub fn elo_to_skill(elo: u32) -> u32 {
+    let e = elo.clamp(UCI_ELO_MIN, UCI_ELO_MAX);
+    let span = (UCI_ELO_MAX - UCI_ELO_MIN) as u64;
+    let level = (u64::from(e - UCI_ELO_MIN) * u64::from(SKILL_FULL_LEVEL) + span / 2) / span;
+    level.min(u64::from(SKILL_FULL_LEVEL)) as u32
+}
 
 impl Default for UciEngine {
     fn default() -> Self {
@@ -101,6 +164,16 @@ pub struct UciEngine {
     /// not `ponder`); a `ponderhit` move is set at the hit (F-24: pondering was theirs).
     bank_move: Option<(std::time::Instant, u64)>,
     stderr_log: bool,
+    /// `UCI_ShowWDL`: append `wdl <win> <draw> <loss>` (per mille, `crate::wdl` display model)
+    /// to every `info` line carrying a score. Off by default (standard UCI output unchanged).
+    show_wdl: bool,
+    /// `Skill Level` (0..=20). 20 (default) is full strength and changes nothing; below 20 the
+    /// engine plays weakened, handicapped moves (see [`crate::search::skill_pick`]).
+    skill_level: u32,
+    /// `UCI_LimitStrength` + `UCI_Elo`: an alternative, GUI-standard strength limit. When set,
+    /// the effective skill is `min(skill_level, elo_to_skill(uci_elo))`.
+    uci_limit_strength: bool,
+    uci_elo: u32,
 }
 
 /// Longest accepted input line. Real GUIs send far shorter lines (a 500-move `position` command is
@@ -386,6 +459,10 @@ impl UciEngine {
             time_bank_ms: 0,
             bank_move: None,
             stderr_log: false,
+            show_wdl: false,
+            skill_level: SKILL_FULL_LEVEL,
+            uci_limit_strength: false,
+            uci_elo: UCI_ELO_DEFAULT,
             eval_gen: 0,
         }
     }
@@ -421,6 +498,9 @@ impl UciEngine {
                     if line.is_empty() {
                         continue;
                     }
+                    // Mirror accepted input to the Debug Log File sink (if open) before
+                    // dispatch, so the log shows the exact command that produced the reply.
+                    debug_log_received(line);
                     if !self.handle_line(line) {
                         break;
                     }
@@ -448,6 +528,16 @@ impl UciEngine {
                 crate::out_line!("option name Book File type string");
                 crate::out_line!("option name Clear Hash type button");
                 crate::out_line!("option name Ponder type check default false");
+                crate::out_line!(
+                    "option name Skill Level type spin default {SKILL_FULL_LEVEL} min 0 max {SKILL_FULL_LEVEL}"
+                );
+                crate::out_line!("option name UCI_LimitStrength type check default false");
+                crate::out_line!(
+                    "option name UCI_Elo type spin default {UCI_ELO_DEFAULT} min {UCI_ELO_MIN} max {UCI_ELO_MAX}"
+                );
+                crate::out_line!("option name UCI_ShowWDL type check default false");
+                // No `default` token: the empty string is the default (logging off).
+                crate::out_line!("option name Debug Log File type string");
                 crate::out_line!("uciok");
                 let _ = std::io::stdout().flush();
             }
@@ -797,6 +887,17 @@ impl UciEngine {
             0
         };
         let max_depth = depth.unwrap_or(64).clamp(1, 64);
+        // Handicapped play (Skill Level / UCI_LimitStrength+UCI_Elo): below full strength the
+        // search is depth-capped and the final move choice is weakened (see
+        // `crate::search::skill_pick`). Full strength (the default) is bit-identical to the
+        // pre-feature engine. The cap is 6 + skill plies: level 0 searches at most 6 plies,
+        // level 19 at 25 — deep enough to stay legal and sensible, shallow enough to beat.
+        let skill = self.effective_skill();
+        let max_depth = if skill < SKILL_FULL_LEVEL {
+            max_depth.min(crate::search::SKILL_DEPTH_BASE + skill as i32)
+        } else {
+            max_depth
+        };
         let max_nodes = nodes.unwrap_or(u64::MAX);
         // Opening book is consulted only for a real clock search: a `go wtime/btime` request with
         // no explicit depth/nodes/movetime bound and not held open (no `infinite`/`ponder`). A
@@ -805,13 +906,16 @@ impl UciEngine {
         // that must spend its budget, and `go infinite` / `go ponder` / a bare `go` are
         // "search until stopped" requests that must keep searching — so none of them take the book
         // shortcut. Only the game-clock case (the GUI's normal per-move request) does.
+        // Weakened play never takes the book: a book move plays at full strength and would
+        // silently override the handicap.
         let book_ok = clock_pair.is_some()
             && !infinite
             && !ponder
             && depth.is_none()
             && nodes.is_none()
             && movetime.is_none()
-            && mate_in.is_none();
+            && mate_in.is_none()
+            && skill >= SKILL_FULL_LEVEL;
 
         let limits = SearchLimits {
             max_depth,
@@ -831,6 +935,7 @@ impl UciEngine {
             clock_origin: None,
             rebase_nodes_on_hit: false,
             mate_in,
+            skill_level: skill,
         };
         let shared_limits = Arc::new(Mutex::new(SearchLimits {
             max_depth: limits.max_depth,
@@ -844,6 +949,7 @@ impl UciEngine {
             clock_origin: None,
             rebase_nodes_on_hit: false,
             mate_in: limits.mate_in,
+            skill_level: limits.skill_level,
         }));
 
         // The root set: every legal move, or (with `searchmoves`) only the legal moves that the list
@@ -888,6 +994,7 @@ impl UciEngine {
         let mut pos = self.pos.clone();
         let stop_for_search = stop.clone();
         let multi_pv = self.multi_pv;
+        let show_wdl = self.show_wdl;
         let book = if book_ok && self.book_enabled {
             Some(self.book.clone())
         } else {
@@ -919,12 +1026,22 @@ impl UciEngine {
                     // `hashfull` is the standard UCI field for TT saturation in permille; the
                     // searcher samples it at each depth boundary.
                     let hashfull = progress.hashfull;
+                    // `UCI_ShowWDL`: append the display-model triple right after `score`
+                    // (Stockfish field placement), so GUIs that parse wdl find it next to
+                    // the score it derives from. Off by default: standard output unchanged.
+                    let wdl_field = if show_wdl {
+                        let (w, d, l) = crate::wdl::wdl_per_mille(progress.score_cp);
+                        format!(" wdl {w} {d} {l}")
+                    } else {
+                        String::new()
+                    };
                     crate::out_line!(
-                        "info depth {} seldepth {} multipv {} score {} nodes {} nps {} hashfull {} time {} pv {}",
+                        "info depth {} seldepth {} multipv {} score {}{} nodes {} nps {} hashfull {} time {} pv {}",
                         progress.depth,
                         progress.seldepth,
                         progress.multipv,
                         format_score(progress.score_cp),
+                        wdl_field,
                         progress.nodes,
                         nps,
                         hashfull,
@@ -1264,10 +1381,77 @@ impl UciEngine {
                     crate::out_line!("info string option Ponder expects true/false, got {other:?}")
                 }
             },
+            // Handicapped play (0..=20). Values above the maximum are clamped to full strength
+            // instead of rejected: GUI strength sliders overshoot, and clamping keeps the
+            // engine playing legally either way.
+            "skill level" => match value.parse::<u32>() {
+                Ok(v) => self.skill_level = v.min(SKILL_FULL_LEVEL),
+                Err(_) => {
+                    crate::out_line!(
+                        "info string option Skill Level expects 0..{SKILL_FULL_LEVEL}, got {value:?}"
+                    )
+                }
+            },
+            "uci_limitstrength" => match value.to_ascii_lowercase().as_str() {
+                "true" | "1" | "on" => self.uci_limit_strength = true,
+                "false" | "0" | "off" => self.uci_limit_strength = false,
+                other => {
+                    crate::out_line!(
+                        "info string option UCI_LimitStrength expects true/false, got {other:?}"
+                    )
+                }
+            },
+            "uci_elo" => match value.parse::<u32>() {
+                Ok(v) => self.uci_elo = v.clamp(UCI_ELO_MIN, UCI_ELO_MAX),
+                Err(_) => {
+                    crate::out_line!(
+                        "info string option UCI_Elo expects {UCI_ELO_MIN}..{UCI_ELO_MAX}, got {value:?}"
+                    )
+                }
+            },
+            "uci_showwdl" => match value.to_ascii_lowercase().as_str() {
+                "true" | "1" | "on" => self.show_wdl = true,
+                "false" | "0" | "off" => self.show_wdl = false,
+                other => {
+                    crate::out_line!(
+                        "info string option UCI_ShowWDL expects true/false, got {other:?}"
+                    )
+                }
+            },
+            // UCI standard: mirror the protocol conversation to a file. Empty value closes
+            // the log. A bad path keeps any previous log running (the `Book File` policy).
+            "debug log file" => {
+                if value.is_empty() {
+                    debug_log_clear();
+                    crate::out_line!("info string Debug Log File closed");
+                } else {
+                    match debug_log_set(value) {
+                        Ok(()) => {
+                            crate::out_line!("info string Debug Log File logging to {value}");
+                        }
+                        Err(e) => {
+                            crate::out_line!(
+                                "info string Debug Log File {e}; previous log state kept"
+                            );
+                        }
+                    }
+                }
+            }
             other => {
                 // F-26: a UCI-visible notice on stdout (as for other rejected input).
                 crate::out_line!("info string unknown option: {other}");
             }
+        }
+    }
+
+    /// The skill level the next search runs at: `min(Skill Level, elo_to_skill(UCI_Elo))`
+    /// when `UCI_LimitStrength` is set, else `Skill Level`. [`SKILL_FULL_LEVEL`] means
+    /// full strength (the search path is bit-identical to the pre-feature engine).
+    fn effective_skill(&self) -> u32 {
+        if self.uci_limit_strength {
+            self.skill_level.min(elo_to_skill(self.uci_elo))
+        } else {
+            self.skill_level
         }
     }
 
@@ -1485,6 +1669,44 @@ pub fn run_uci() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn elo_to_skill_maps_the_documented_range_linearly() {
+        assert_eq!(elo_to_skill(UCI_ELO_MIN), 0);
+        assert_eq!(elo_to_skill(UCI_ELO_MAX), SKILL_FULL_LEVEL);
+        // Out-of-range requests clamp to the endpoints, never panic.
+        assert_eq!(elo_to_skill(0), 0);
+        assert_eq!(elo_to_skill(u32::MAX), SKILL_FULL_LEVEL);
+        // Monotone non-decreasing across the whole range (a GUI strength slider must
+        // never make the engine weaker by asking for a stronger opponent).
+        let mut prev = 0u32;
+        for elo in (UCI_ELO_MIN..=UCI_ELO_MAX).step_by(17) {
+            let s = elo_to_skill(elo);
+            assert!(s >= prev, "elo {elo} regressed the skill mapping");
+            prev = s;
+        }
+    }
+
+    #[test]
+    fn effective_skill_honors_both_knobs() {
+        let mut e = UciEngine::new();
+        assert_eq!(
+            e.effective_skill(),
+            SKILL_FULL_LEVEL,
+            "default is full strength"
+        );
+        e.skill_level = 5;
+        assert_eq!(e.effective_skill(), 5, "Skill Level alone");
+        e.uci_limit_strength = true;
+        e.uci_elo = UCI_ELO_MAX; // maps to full skill: min() keeps the explicit level
+        assert_eq!(
+            e.effective_skill(),
+            5,
+            "UCI_Elo cannot RAISE the skill above Skill Level"
+        );
+        e.uci_elo = UCI_ELO_MIN; // maps to skill 0
+        assert_eq!(e.effective_skill(), 0, "UCI_Elo can lower the skill");
+    }
 
     /// CodeRabbit review on PR #31: the value must be taken from the original line —
     /// rejoining whitespace-separated tokens collapses runs inside a path.

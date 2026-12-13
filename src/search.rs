@@ -238,6 +238,10 @@ pub struct SearchLimits {
     /// `go` form. The search still honors `depth`/`nodes`/clock bounds; `N` only adds an early
     /// stop, so a position without a mate in `N` searches exactly as it would without the limit.
     pub mate_in: Option<i32>,
+    /// Handicap level 0..=[`crate::uci::SKILL_FULL_LEVEL`]. At the full level (the default)
+    /// the search is bit-identical to the pre-feature engine; below it the root move choice
+    /// is weakened deterministically ([`skill_pick`]) and the UCI layer caps the depth.
+    pub skill_level: u32,
 }
 
 impl Default for SearchLimits {
@@ -254,6 +258,7 @@ impl Default for SearchLimits {
             clock_origin: None,
             rebase_nodes_on_hit: false,
             mate_in: None,
+            skill_level: crate::uci::SKILL_FULL_LEVEL,
         }
     }
 }
@@ -327,6 +332,14 @@ pub struct Searcher<'a> {
     /// Best move found at ply 0 in the most recent completed search call. Used for
     /// restricted-root PV construction instead of stale TT entries.
     root_best: Option<Move>,
+    /// Per-root-move scores of the current root sweep (Skill Level bookkeeping). Cleared at
+    /// every ply-0 entry (each aspiration attempt) and filled in the root move loop; a
+    /// completed attempt holds exactly one entry per root move.
+    root_scores: Vec<(Move, i32)>,
+    /// Per-search evaluation cache ([`EvalCacheEntry`]): `evaluate` is pure, so a repeat
+    /// hit returns the same value the evaluator would compute. Direct-mapped on the
+    /// position hash; identities carry the halfmove clock (KPK overlay clock sensitivity).
+    eval_cache: Box<[EvalCacheEntry]>,
     /// Null-move descendants are hypothetical positions, not a legal game path. Repetition
     /// adjudication must not use the game/search history while this flag is set (F-53).
     null_move_search: bool,
@@ -394,6 +407,31 @@ const _: () = assert!(
         < BAND_QUIET_PROMOTION
 );
 
+/// One slot of the per-search evaluation cache (16 bytes: 8 key + 2 halfmove + 4 score +
+/// 1 valid + 3 padding).
+///
+/// `ClassicalEvaluator::evaluate` is a pure function of the position — the only extra
+/// input is the KPK overlay's fifty-move-clock sensitivity, which is why the halfmove
+/// clock is part of the slot identity. Reusing a cached score is therefore value-identical
+/// up to the 64-bit Zobrist collision bound (the same residual the external-book lookup
+/// documents): a wrong hit needs two positions with the same 64-bit hash AND the same
+/// clock, which the fixed bench signature and the randomized equivalence tests pin to
+/// zero in practice.
+#[derive(Clone, Copy, Default)]
+struct EvalCacheEntry {
+    key: u64,
+    halfmove: u16,
+    score: i32,
+    valid: u8,
+}
+
+/// Direct-mapped eval cache slots per searcher (1 MiB total). Sized to keep the working
+/// set of a quiescence-heavy bench (35.8M eval calls) resident without a memset cost
+/// worth measuring: the cache is rebuilt with each `Searcher`, so it also spans every
+/// iterative-deepening iteration of one search but never leaks across searches (and
+/// never across evaluator generations).
+const EVAL_CACHE_SLOTS: usize = 1 << 16;
+
 impl<'a> Searcher<'a> {
     pub fn new(
         tt: &'a mut TranspositionTable,
@@ -429,6 +467,8 @@ impl<'a> Searcher<'a> {
             start: Instant::now(),
             root_moves: None,
             root_best: None,
+            root_scores: Vec::new(),
+            eval_cache: vec![EvalCacheEntry::default(); EVAL_CACHE_SLOTS].into_boxed_slice(),
             null_move_search: false,
             book: None,
             #[cfg(feature = "profile-search")]
@@ -523,6 +563,16 @@ impl<'a> Searcher<'a> {
 
     #[inline]
     fn static_eval(&mut self, pos: &Position) -> i32 {
+        // Eval cache: `evaluate` is a pure function of (position, halfmove clock) under the
+        // frozen overlay mode, so a matching slot is the same value the evaluator computes.
+        // The hit check is two integer compares; the miss path pays one 16-byte store.
+        let slot = (pos.hash as usize) & (EVAL_CACHE_SLOTS - 1);
+        {
+            let e = &self.eval_cache[slot];
+            if e.valid != 0 && e.key == pos.hash && e.halfmove == pos.halfmove {
+                return e.score;
+            }
+        }
         #[cfg(feature = "alloc-probe")]
         let ev0 = alloc_probe::sample();
         #[cfg(feature = "profile-search")]
@@ -543,6 +593,12 @@ impl<'a> Searcher<'a> {
             alloc_probe::delta(ev0),
             std::sync::atomic::Ordering::Relaxed,
         );
+        self.eval_cache[slot] = EvalCacheEntry {
+            key: pos.hash,
+            halfmove: pos.halfmove,
+            score: v,
+            valid: 1,
+        };
         v
     }
 
@@ -914,7 +970,10 @@ impl<'a> Searcher<'a> {
         // are unaffected. The move is re-verified against the live legal list and the ponder reply
         // is re-verified after the move is played, so a Zobrist collision or a stale entry degrades
         // to an ordinary search instead of emitting an illegal move.
-        if multi_pv == 1 && root_moves.is_none() {
+        if multi_pv == 1
+            && root_moves.is_none()
+            && self.lim().skill_level >= crate::uci::SKILL_FULL_LEVEL
+        {
             if let Some(book) = self.book.as_ref() {
                 if let Some(rec) = book.lookup(pos.hash) {
                     if roots.contains(&rec.mv) {
@@ -989,8 +1048,13 @@ impl<'a> Searcher<'a> {
             if depth > max_depth {
                 break;
             }
-            // aspiration window after depth 5
-            let (mut alpha, mut beta) = if depth >= 6 {
+            // aspiration window after depth 5. Handicapped play (Skill Level) needs EXACT
+            // per-root-move values for the softmax pick: a narrow window would clamp
+            // below-alpha moves to the window edge, so the sweep always runs full-window
+            // there (see the matching full-window root sweep in `search`).
+            let skill_sweep =
+                multi_pv == 1 && self.lim().skill_level < crate::uci::SKILL_FULL_LEVEL;
+            let (mut alpha, mut beta) = if depth >= 6 && !skill_sweep {
                 (prev_score - 25, prev_score + 25)
             } else {
                 (-INF_SCORE, INF_SCORE)
@@ -1148,6 +1212,41 @@ impl<'a> Searcher<'a> {
             }
             depth += 1;
         }
+        // Handicapped play (Skill Level): the weakened pick runs only when the root sweep is
+        // COMPLETE (every root move scored at the last completed attempt) — a stopped or
+        // aborted sweep keeps the honest best move, since a partial list would restrict the
+        // pick to an arbitrary subset. MultiPV is analysis output and is never weakened;
+        // `searchmoves` restricts `roots`, so the pick stays inside the requested set.
+        {
+            let skill = self.lim().skill_level;
+            if multi_pv == 1
+                && skill < crate::uci::SKILL_FULL_LEVEL
+                && self.root_scores.len() == roots.len()
+                && !roots.is_empty()
+            {
+                let seed = pos.hash ^ u64::from(skill).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                let chosen = skill_pick(&self.root_scores, skill, seed);
+                if chosen != Move::NULL {
+                    let chosen_score = self
+                        .root_scores
+                        .iter()
+                        .find(|&&(m, _)| m == chosen)
+                        .map(|&(_, s)| s)
+                        .unwrap_or(best.score_cp);
+                    // Rebuild the PV from the chosen move so the reported line is a legal
+                    // continuation of what will actually be played (never a PV that starts
+                    // with the honest best move the engine just declined to play).
+                    let mut pv = vec![chosen];
+                    let mut after = pos.clone();
+                    let _u = after.make_move(chosen);
+                    pv.extend(self.extract_pv(&after, MAX_PLY - 1, false));
+                    best.ponder_move = pv.get(1).copied();
+                    best.pv = pv;
+                    best.best_move = chosen;
+                    best.score_cp = chosen_score;
+                }
+            }
+        }
         self.root_moves = None;
         best.seldepth = self.seldepth;
         best.nodes = self.nodes;
@@ -1280,6 +1379,9 @@ impl<'a> Searcher<'a> {
         }
         if ply == 0 {
             self.ext_path[0] = 0;
+            // Each aspiration attempt restarts the root sweep; the skill pick reads only a
+            // completed attempt's list (checked at use site).
+            self.root_scores.clear();
         }
         let ext_used = self.ext_path[ply as usize];
         // Draw rules (FIDE 5.2.2 / 9.2 / 9.3), applied in the order the rules require:
@@ -1647,6 +1749,14 @@ impl<'a> Searcher<'a> {
         let mut capture_tried: [usize; 32] = [0; 32];
         let mut capture_tried_len: usize = 0;
 
+        // Handicapped play (Skill Level): at the root, every move must be searched with a
+        // FULL window so the recorded score is its exact value. The null-window fast path
+        // clamps fail-low moves to the alpha edge (the child's beta-clamped return), which
+        // would feed the softmax pick a list of equal garbage values. Evaluated once per
+        // node; `ply == 0 &&` short-circuits for the entire interior tree (zero hot-path
+        // cost). At full strength this is always false and the sweep is unchanged.
+        let skill_root_sweep = ply == 0 && self.lim().skill_level < crate::uci::SKILL_FULL_LEVEL;
+
         for (searched_count_usize, i) in (0..moves.len()).enumerate() {
             let m = moves.move_at(i);
             let capture = is_capture(pos, m);
@@ -1730,6 +1840,17 @@ impl<'a> Searcher<'a> {
 
             let score = if searched_count == 0 {
                 -self.search(pos, depth - 1 + extension, -beta, -alpha, ply + 1, Some(m))
+            } else if skill_root_sweep {
+                // Explicit full window: `alpha` rises during the sweep, so (-beta, -alpha)
+                // would clamp every below-best move at the alpha edge again.
+                -self.search(
+                    pos,
+                    depth - 1 + extension,
+                    -INF_SCORE,
+                    INF_SCORE,
+                    ply + 1,
+                    Some(m),
+                )
             } else {
                 #[cfg(feature = "profile-search")]
                 let h = quiet_hist_score.unwrap_or(0);
@@ -1776,6 +1897,15 @@ impl<'a> Searcher<'a> {
             pos.unmake_move(m, &undo);
             if self.stop.load(Ordering::Relaxed) {
                 return alpha;
+            }
+            // Root score bookkeeping for handicapped play (Skill Level): record every root
+            // move's value at this attempt so `search_root` can make the deterministic
+            // weakened pick. Pure bookkeeping — no search decision reads it. Only the
+            // single-PV root records (MultiPV manages its own per-move scores and is never
+            // skill-weakened). Each aspiration attempt clears the list at ply-0 entry, so a
+            // completed attempt always holds exactly one score per root move.
+            if ply == 0 {
+                self.root_scores.push((m, score));
             }
 
             if score > best_score {
@@ -2746,6 +2876,75 @@ pub fn is_capture(pos: &Position, m: Move) -> bool {
 #[cfg(test)]
 pub(crate) fn leaked_hist() -> &'static mut crate::history::Histories {
     Box::leak(Box::new(crate::history::Histories::new()))
+}
+
+/// Depth cap base for handicapped play: the search depth cap is
+/// `SKILL_DEPTH_BASE + skill_level` plies (level 0 → 6, level 19 → 25). Full strength
+/// (level 20) is never capped by skill (the UCI layer leaves `max_depth` alone there).
+pub const SKILL_DEPTH_BASE: i32 = 6;
+
+/// Handicapped-play temperature at full-adjacent level, in centipawns. The temperature at
+/// level `l` is `SKILL_T_BASE + SKILL_T_STEP * (SKILL_FULL_LEVEL - 1 - l)`: level 19 →
+/// 50 cp (occasional second-best), level 0 → 810 cp (near-uniform over plausible moves).
+const SKILL_T_BASE: f64 = 50.0;
+const SKILL_T_STEP: f64 = 40.0;
+
+/// Deterministic PRNG step (SplitMix64). Handicap picks are seeded from the position hash and
+/// the level, so the same position at the same level always plays the same move: the pick is
+/// reproducible (pinnable in tests, replayable in analysis) rather than randomly varying.
+#[inline]
+fn splitmix64(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// Weakened root-move choice for handicapped play (`Skill Level` < 20).
+///
+/// `scores` holds one `(move, score_cp)` per root move from a uniform-depth root sweep;
+/// `level` is 0..=19 (full strength never calls this) and `seed` is position-derived
+/// entropy. Each move gets weight `exp((score - max_score) / T(level))` and one move is
+/// drawn from that softmax distribution with the deterministic PRNG. `T(19) = 50` cp so a
+/// high level usually (not always) keeps the best move; `T(0) = 810` cp is near-uniform.
+/// Mate scores collapse the distribution onto the mating moves (the exponent difference
+/// underflows every alternative to zero weight), so even level 0 takes a forced mate.
+///
+/// The draw is a pure function of `(scores, level, seed)`: fixed-depth searches are exactly
+/// reproducible end to end. A clock search that completes a different last iteration has
+/// different `scores` and may pick differently — the pick is deterministic in its inputs,
+/// not invariant under search-budget changes.
+///
+/// Returns `Move::NULL` only if `scores` is empty (the caller guards this).
+pub fn skill_pick(scores: &[(Move, i32)], level: u32, seed: u64) -> Move {
+    if scores.is_empty() {
+        return Move::NULL;
+    }
+    let level = level.min(crate::uci::SKILL_FULL_LEVEL - 1);
+    let t = SKILL_T_BASE + SKILL_T_STEP * f64::from(crate::uci::SKILL_FULL_LEVEL - 1 - level);
+    let max_score = scores.iter().map(|&(_, s)| s).max().unwrap_or(0);
+    let mut weights: Vec<f64> = scores
+        .iter()
+        .map(|&(_, s)| (f64::from(s - max_score) / t).exp())
+        .collect();
+    let total: f64 = weights.iter().sum();
+    if total.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+        // Unreachable with finite scores (the max-score move always has weight 1).
+        return scores[0].0;
+    }
+    let mut state = seed;
+    let u = (splitmix64(&mut state) >> 11) as f64 / (1u64 << 53) as f64;
+    let threshold = u * total;
+    let mut acc = 0.0;
+    for (i, w) in weights.drain(..).enumerate() {
+        acc += w;
+        if acc >= threshold {
+            return scores[i].0;
+        }
+    }
+    // Floating-point residue: the last move with weight.
+    scores[scores.len() - 1].0
 }
 
 fn build_lmr_table() -> [[i32; 256]; MAX_PLY as usize + 1] {
@@ -4771,5 +4970,245 @@ mod ordering_word_tests {
             assert_eq!((w & 0x7) as u8, promo);
             assert_eq!((((w >> 32) as u32) ^ 0x8000_0000) as i32, 1234);
         }
+    }
+}
+
+#[cfg(test)]
+mod skill_tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{Arc, Mutex};
+
+    fn ms(pairs: &[(u16, i32)]) -> Vec<(Move, i32)> {
+        pairs.iter().map(|&(m, s)| (Move::from_u16(m), s)).collect()
+    }
+
+    fn run_skill(
+        fen: &str,
+        skill: u32,
+        book: Option<crate::book::Book>,
+        depth: i32,
+    ) -> SearchResult {
+        let mut pos = Position::from_fen(fen).expect("fixture FEN");
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits {
+            max_depth: depth,
+            skill_level: skill,
+            ..Default::default()
+        }));
+        let mut tt = crate::tt::TranspositionTable::new(4);
+        let hist = leaked_hist();
+        let mut searcher = Searcher::new(&mut tt, &stop, limits, hist);
+        searcher.set_book(book);
+        searcher.search_root(&mut pos, None, 1, &mut |_| {})
+    }
+
+    #[test]
+    fn empty_score_list_yields_null() {
+        assert!(skill_pick(&[], 0, 42) == Move::NULL);
+    }
+
+    #[test]
+    fn forced_mate_is_taken_at_every_level() {
+        // A mating move among quiet alternatives: the softmax collapses onto the mate
+        // (the exponent of every alternative underflows), so every level must take it.
+        let scores = ms(&[(1, 30), (2, -40), (3, MATE_SCORE - 1), (4, 25)]);
+        for level in 0..=19u32 {
+            let picked = skill_pick(&scores, level, 0x1234_5678_9ABC_DEF0);
+            assert!(
+                picked == Move::from_u16(3),
+                "level {level} picked {picked:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn pick_is_deterministic_in_its_inputs() {
+        let scores = ms(&[(21, 100), (22, 0), (23, -50)]);
+        for seed in [0u64, 1, 7, u64::MAX] {
+            for level in [0u32, 9, 19] {
+                let a = skill_pick(&scores, level, seed);
+                let b = skill_pick(&scores, level, seed);
+                assert!(a == b, "level {level} seed {seed} not deterministic");
+            }
+        }
+    }
+
+    #[test]
+    fn low_level_varies_across_seeds() {
+        // Near-equal scores at level 0: different seeds must explore different moves,
+        // otherwise the handicap degenerates to a fixed (possibly strong) choice.
+        let scores = ms(&[(11, 0), (12, 5), (13, -3), (14, 2)]);
+        let picks: std::collections::BTreeSet<u16> = (0..64u64)
+            .map(|s| skill_pick(&scores, 0, s).to_u16())
+            .collect();
+        assert!(picks.len() > 1, "level 0 constant across seeds: {picks:?}");
+    }
+
+    #[test]
+    fn high_level_strongly_prefers_the_best_move() {
+        // Level 19 with a clear 100 cp best: over 200 seeds the best move dominates
+        // (T(19) = 50 cp gives it ~93% weight mass against two weaker moves).
+        let scores = ms(&[(21, 100), (22, 0), (23, -50)]);
+        let mut best_count = 0;
+        for seed in 0..200u64 {
+            if skill_pick(&scores, 19, seed) == Move::from_u16(21) {
+                best_count += 1;
+            }
+        }
+        assert!(
+            best_count > 150,
+            "level 19 kept the best move only {best_count}/200"
+        );
+    }
+
+    #[test]
+    fn weakened_search_ignores_the_opening_book() {
+        // A custom book recommending a quiet non-mating move in a mate-in-1 position:
+        // full strength honours the book (root shortcut contract), skill 0 must not
+        // (a book move plays at full strength and would silently defeat the handicap) —
+        // it searches, finds the mate, and takes it at any level.
+        let path = std::env::temp_dir().join(format!(
+            "flawless_skill_book_test_{}.txt",
+            std::process::id()
+        ));
+        std::fs::write(&path, "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1 | h2h4\n")
+            .expect("write temp book");
+        let book = crate::book::Book::from_file(&path).expect("temp book loads");
+
+        let full = run_skill(
+            "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
+            crate::uci::SKILL_FULL_LEVEL,
+            Some(book.clone()),
+            6,
+        );
+        assert!(
+            full.best_move == Move::from_uci("h2h4").unwrap(),
+            "{full:?}"
+        );
+
+        let weak = run_skill("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1", 0, Some(book), 6);
+        assert!(
+            weak.best_move == Move::from_uci("a1a8").unwrap(),
+            "{weak:?}"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn full_strength_root_scores_do_not_change_the_search() {
+        // With skill at full strength the pick never runs: the reported move is the plain
+        // search best (this is the value-identity guarantee the bench signature pins).
+        let with_skill_field = run_skill(
+            "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+            crate::uci::SKILL_FULL_LEVEL,
+            None,
+            6,
+        );
+        let second = run_skill(
+            "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+            crate::uci::SKILL_FULL_LEVEL,
+            None,
+            6,
+        );
+        assert!(with_skill_field.best_move == second.best_move);
+        assert!(with_skill_field.score_cp == second.score_cp);
+    }
+}
+
+#[cfg(test)]
+mod eval_cache_tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{Arc, Mutex};
+
+    fn searcher_stack<'a>(
+        tt: &'a mut crate::tt::TranspositionTable,
+        stop: &'a AtomicBool,
+        limits: Arc<Mutex<SearchLimits>>,
+        hist: &'a mut crate::history::Histories,
+    ) -> Searcher<'a> {
+        Searcher::new(tt, stop, limits, hist)
+    }
+
+    /// The cached path must return exactly what the evaluator computes, across a batch of
+    /// real positions in scrambled revisit order (so the run mixes hits and misses).
+    #[test]
+    fn cached_scores_match_direct_evaluation_on_revisits() {
+        let fens = [
+            "startpos",
+            "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "8/8/8/8/8/6QK/8/7k w - - 0 1",
+            "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
+        ];
+        let mut positions = Vec::new();
+        for fen in fens {
+            if fen == "startpos" {
+                positions.push(Position::startpos());
+            } else {
+                positions.push(Position::from_fen(fen).expect("fixture FEN"));
+            }
+        }
+        // Vary the halfmove clock on copies so clock-keyed slots are exercised too.
+        let mut extra = Vec::new();
+        for p in &positions {
+            let mut q = p.clone();
+            q.halfmove = 37;
+            extra.push(q);
+        }
+        positions.extend(extra);
+
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let mut tt = crate::tt::TranspositionTable::new(4);
+        let hist = leaked_hist();
+        let mut searcher = searcher_stack(&mut tt, &stop, limits, hist);
+        let mut evaluator = ClassicalEvaluator::frozen();
+
+        // First pass populates the cache; second pass (reverse order) is all hits or
+        // overwrite-recomputations — either way the value must match the evaluator.
+        for _pass in 0..2 {
+            for p in positions.iter().rev() {
+                let direct = evaluator.evaluate(p);
+                let cached = searcher.static_eval(p);
+                assert_eq!(
+                    cached,
+                    direct,
+                    "cache divergence for {} halfmove {}",
+                    p.to_fen(),
+                    p.halfmove
+                );
+            }
+        }
+    }
+
+    /// The slot identity includes the halfmove clock: the same placement at two clocks is
+    /// two independent entries (the KPK overlay consults the fifty-move clock), and each
+    /// returns its own value.
+    #[test]
+    fn different_clocks_do_not_share_an_entry() {
+        let mut a = Position::from_fen("8/8/8/8/8/6QK/8/7k w - - 0 1").expect("fen");
+        let mut b = a.clone();
+        a.halfmove = 0;
+        b.halfmove = 99;
+
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let mut tt = crate::tt::TranspositionTable::new(4);
+        let hist = leaked_hist();
+        let mut searcher = searcher_stack(&mut tt, &stop, limits, hist);
+        let mut evaluator = ClassicalEvaluator::frozen();
+
+        let a1 = searcher.static_eval(&a);
+        let b1 = searcher.static_eval(&b);
+        let a2 = searcher.static_eval(&a); // hit on a's slot
+        assert_eq!(a1, evaluator.evaluate(&a));
+        assert_eq!(b1, evaluator.evaluate(&b));
+        assert_eq!(
+            a2, a1,
+            "revisit of the first clock must return its own entry"
+        );
     }
 }

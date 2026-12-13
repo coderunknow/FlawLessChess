@@ -3464,3 +3464,44 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   `#` comments; setoption value fidelity) — both fixed in `933e9ab` with three regression
   tests and replies on both threads; the requested re-review of `933e9ab` **finished with no
   new findings** (the first attempt was rate-limited; a second request completed).
+
+## 2026-12-13 (UTC) — optional UCI features (Skill Level / UCI_ShowWDL / Debug Log File) + eval cache
+
+- **Three default-off UCI features** landed on `arena/c658a58b-flawlesschess`, all inert at
+  their advertised defaults (bench signature `3bf8b925538adbe2` / 49,989,600 nodes held after
+  every change):
+  * `Skill Level 0..=20` (+ `UCI_LimitStrength` / `UCI_Elo 1320..=2850` as a linear GUI alias,
+    combined as `min(skill, elo→skill)`): depth cap `6+level`, opening book bypassed <20
+    (uci + search_root double gate), and a seeded softmax root pick over root-move scores
+    (temperature `50+40·(19−level)`, seed = position hash × SplitMix64). Forced mates are
+    taken at every level (softmax collapses on mate scores); only legal moves are ever
+    played. **Two correctness traps found and fixed while hardening this** (each has
+    regression tests): (1) a *null-window* root sweep clamps fail-low root scores at the
+    alpha edge (the child's `return beta` in qsearch), which flattens the softmax to uniform
+    and made skill 0 miss a mate in 1 (`h2h4` instead of `a1a8`) — the sweep now runs every
+    root move with a full window (`skill_root_sweep`), and `search_root` opens the full
+    aspiration window during a skill sweep so the rising `alpha` cannot re-clamp mid-sweep;
+    (2) `skill_pick` is only documented as deterministic in its inputs — changing the search
+    budget changes the inputs. Full strength (level 20 / limit-strength off) never enters the
+    sweep and is bit-identical to the previous engine.
+  * `UCI_ShowWDL` (default false): `wdl W D L` per-mille triple after `score`, from a
+    display-only logistic+draw model (`src/wdl.rs`, draw residual rounded into the draw term,
+    anchors pinned at cp 0/±100/±200 and mate scores fully decided). Never read by the search.
+  * `Debug Log File <path>`: `>> `/`<< ` UCI traffic mirror, thread-safe against the UCI
+    writer thread; empty value closes, failed open keeps the previous log.
+- **Always-on speedup: per-search evaluation cache** (1 MiB direct-mapped, 65,536 × 16-byte
+  slots, key = Zobrist hash **+ halfmove clock** — the KPK overlay enforces the fifty-move
+  rule, so the clock is part of the value's identity). Justified by the profile run
+  (`evaluate` = 33.9% of instrumented runtime, 35.8M calls on the bench). Value identity is
+  proven at the repo's bar: frozen bench fingerprint in every A/B run, plus randomized
+  cross-binary equivalence `equivalence_ab.py` — **105 positions (seeds 20261213/777,
+  depths 5/7) with identical bestmove, score AND node counts** vs the baseline binary.
+- **A/B evidence** `benches/nps-ab-2026-12-13-evalcache/` (10 pairs, `taskset -c 0`,
+  alternating order, every run gated on the frozen signature): **mean +5.64%, median +4.91%,
+  wins 9/10** (min/max −3.71%/+17.62%). Arm hashes + summarize.py hash recorded in the folder
+  README alongside the raw runs.
+- **Tests:** 30 new (13 `tests/skill_level.rs` UCI end-to-end incl. mate-at-every-level and
+  depth-cap bounds; 7 `skill_tests` + 2 `eval_cache_tests` unit tests incl. a temp-book
+  book-bypass test; 8 `wdl`/`uci` unit tests). Suite **503/0**; fmt + clippy `-D warnings`
+  clean; the 43 python suites + `verify_opening_subsets` + the `power_analysis --replicates
+  1000` strict-assert smoke pass unchanged.

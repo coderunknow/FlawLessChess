@@ -2,6 +2,46 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — optional UCI features: Skill Level, UCI_ShowWDL, Debug Log File, eval cache (2026-12-13, branch `arena/c658a58b-flawlesschess`)
+
+### Added
+- **`Skill Level 0..=20` (default 20) / `UCI_LimitStrength` / `UCI_Elo 1320..=2850`** — opt-in
+  strength handicap for sparring. Below full strength the search runs under a depth cap
+  (`6 + level`), skips the opening book, and replaces the strict root pick with a seeded
+  softmax over root-move scores (temperature `50 + 40·(19 − level)`; the seed is the
+  position hash), while forced mates are still taken at every level and only legal moves
+  are played. `UCI_LimitStrength`+`UCI_Elo` map linearly onto the same 0..=20 scale and
+  combine with `Skill Level` as `min(skill, elo→skill)`. At level 20 the engine is
+  bit-identical to the default search (bench signature `3bf8b925538adbe2` / 49,989,600
+  nodes unchanged). Weak levels keep exact root-move scores on purpose: the root sweep
+  runs with full windows so fail-low moves are never clamped at the alpha edge.
+- **`UCI_ShowWDL` (default false)** — appends `wdl W D L` (per mille, sums to 1000) to
+  `info` lines after `score`, from a display-only logistic + draw-curve model calibrated
+  at cp = 0 (240/520/240), ±100 (629/250/121) and ±200 (937/28/35); mate scores are fully
+  decided. The model never feeds the search (`src/wdl.rs`).
+- **`Debug Log File <path>`** — mirrors the complete UCI traffic (">> " sent / "<< "
+  received) into the given file; an empty value closes it, a failed open keeps the
+  previous log active, and it is thread-safe against the search/UCI writer thread.
+- **Per-search evaluation cache** (`src/search.rs`, always on): `ClassicalEvaluator::evaluate`
+  is a pure function of (position, halfmove clock), so its value is memoized in a
+  direct-mapped 1 MiB cache (65,536 × 16-byte slots, key = Zobrist hash + halfmove clock;
+  the clock matters because the KPK overlay enforces the fifty-move rule). Value-identical
+  to the uncached search up to the 64-bit Zobrist collision bound: the bench signature and
+  node total are exactly unchanged, and 105 randomized positions (2 seeds, depths 5 and 7)
+  match the uncached binary move-for-move, score-for-score, node-for-node. Measured on the
+  pinned bench protocol: **+5.6% mean nps (+4.9% median, 9/10 paired wins)**
+  (see `benches/nps-ab-2026-12-13-evalcache/`).
+
+### Tests
+- `tests/skill_level.rs` (13: option handshake, level-20 identity, fixed-depth determinism,
+  forced mate at levels 0/5/12/19, depth-cap bound, legality across 5 FENs × 3 levels,
+  UCI_Elo alias + clamping, out-of-range reporting, WDL default-off/format/sum, debug-log
+  both directions/close/bad path), 7 `skill_tests` + 2 `eval_cache_tests` unit tests in
+  `src/search.rs` (softmax invariants incl. mate collapse, book bypass below 20, full-strength
+  identity, cache/evaluator equivalence incl. halfmove-keyed slots), `wdl` unit tests (anchors,
+  sign symmetry, monotonicity, sum invariant, mate handling) and `elo_to_skill` / effective-skill
+  unit tests in `src/uci.rs`. Suite total 503 tests (473 baseline + 30).
+
 ## [Unreleased] — bounded quiescence + `go perft` + external book (2026-12-13, branch `arena/4200f794-flawlesschess`)
 
 ### Fixed

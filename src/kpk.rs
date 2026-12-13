@@ -1415,6 +1415,7 @@ mod tests {
             clock_origin: None,
             rebase_nodes_on_hit: false,
             mate_in: None,
+            skill_level: crate::uci::SKILL_FULL_LEVEL,
         }));
         let mut tt = TranspositionTable::new(16);
         let result = Searcher::new(

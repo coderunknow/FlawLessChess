@@ -373,6 +373,7 @@ fn search_score(
         clock_origin: None,
         rebase_nodes_on_hit: false,
         mate_in: None,
+        skill_level: flawless::uci::SKILL_FULL_LEVEL,
     }));
     let mut tt = TranspositionTable::new(4);
     let moves = searchmoves.map(|v| {
@@ -426,6 +427,7 @@ fn mate_beats_repetition_rule() {
         clock_origin: None,
         rebase_nodes_on_hit: false,
         mate_in: None,
+        skill_level: flawless::uci::SKILL_FULL_LEVEL,
     }));
     let mut tt = flawless::tt::TranspositionTable::new(4);
     let result = flawless::search::Searcher::new(

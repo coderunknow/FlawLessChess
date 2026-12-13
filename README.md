@@ -43,7 +43,8 @@ release-candidate report.
 ## What works (V1 scope)
 
 Standard chess legal move generation · FEN · PGN export from match tooling (no PGN reader exists) ·
-UCI (MultiPV, Hash, Threads=1, ponder) ·
+UCI (MultiPV, Hash, Threads=1, ponder, Skill Level / UCI_LimitStrength / UCI_Elo, UCI_ShowWDL,
+Debug Log File) ·
 perft · iterative-deepening alpha-beta with aspiration windows, transposition table, quiescence search,
 move ordering, null-move pruning, late-move reductions · classical tapered evaluation · benchmark CLI ·
 Windows + Linux release builds · CI.
@@ -65,6 +66,16 @@ opponents; do not present them as official ratings).
 - Single-threaded search (`Threads` is fixed at 1).
 - `Hash` accepts 1–1024 MiB. The transposition table is capped at 1 GiB (2^27 entries), so larger values are rejected with an `info string` on stdout. The table size is a power of two, so a request is rounded down (`Hash 100` allocates 64 MiB); the engine prints an `info string` that states the size it allocated.
 - A `setoption` sent while a search is running ends that search (its `bestmove` is printed) before the option is applied. UCI expects GUIs to send options only when idle.
+- Optional strength/play-style features (all **off by default**; the full-strength search is untouched):
+  `Skill Level 0..=20` (default 20 = full strength) weakens play on purpose: a depth cap
+  (`6 + level`), a deterministic softmax over root-move scores (seeded by the position hash), and the
+  opening book is bypassed below level 20. `UCI_LimitStrength` + `UCI_Elo 1320..=2850` are a GUI-facing
+  alias for the same knob (the lower of the two mappings wins). Weak levels still take forced mates and
+  only play legal moves.
+- `UCI_ShowWDL` (default false) appends a `wdl W D L` per-mille triple to `info` lines (win/draw/loss
+  from the engine score, calibrated for display only — never used inside the search).
+- `Debug Log File <path>` mirrors the complete UCI traffic (`>> ` sent / `<< ` received) into the given
+  file; an empty value closes it and a failure to open keeps the previous log active.
 - `go searchmoves` is strict (owner decision, 2026-11-22): the search is restricted to the legal moves the list names. A list with no legal move (illegal, malformed, or stale) answers `bestmove 0000` with an `info string`, and nothing is searched; the engine never widens to other moves. A bare `searchmoves` with no move after it keeps the unrestricted search and is announced. The list ends at the next `go` keyword. The UCI text does not say what an empty intersection means; this is the chosen reading (see DESIGN_LOG 2026-11-22).
 - Classical evaluation only; no opening book; no tablebases.
 - Search strength is not calibrated; no official rating exists.

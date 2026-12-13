@@ -95,6 +95,7 @@ fn bench_search_heap_allocation_audit() {
                     clock_origin: None,
                     rebase_nodes_on_hit: false,
                     mate_in: None,
+                    skill_level: flawless::uci::SKILL_FULL_LEVEL,
                 }));
                 let mut tt = TranspositionTable::new(16);
                 let mut hist = Histories::new();
