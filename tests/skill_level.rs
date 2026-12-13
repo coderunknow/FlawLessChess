@@ -190,6 +190,37 @@ fn weakened_pick_is_deterministic() {
     );
 }
 
+/// Codex review (PR #32): when the weakened pick declines the honest best move, the last
+/// `info ... pv` line must describe the move that actually comes back as `bestmove` — the
+/// GUI renders the final info line, not the bestmove token.
+#[test]
+fn weakened_info_pv_matches_the_bestmove() {
+    let pos = "position fen r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4";
+    for level in [0u32, 6, 13] {
+        let lines = search_session(
+            &setup(Some(level), pos),
+            "go depth 5",
+            Duration::from_secs(30),
+        );
+        let bm = bestmove(&lines);
+        let bm = bm.split_whitespace().next().unwrap().to_string();
+        let last_info = lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("info ") && l.contains(" pv "))
+            .expect("a completed search emits at least one info pv line");
+        let last_pv = last_info
+            .split(" pv ")
+            .nth(1)
+            .and_then(|pv| pv.split_whitespace().next())
+            .expect("info pv line has a pv");
+        assert_eq!(
+            last_pv, bm,
+            "skill {level}: final info pv must lead with the played move ({bm}): {lines:?}"
+        );
+    }
+}
+
 #[test]
 fn every_level_takes_a_forced_mate() {
     for level in [0u32, 5, 12, 19] {

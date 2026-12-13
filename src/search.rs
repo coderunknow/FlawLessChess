@@ -1244,6 +1244,26 @@ impl<'a> Searcher<'a> {
                     best.pv = pv;
                     best.best_move = chosen;
                     best.score_cp = chosen_score;
+                    // Codex review (PR #32): the completed-iteration callback already emitted
+                    // the honest-best PV, so without one more progress update the GUI would
+                    // keep displaying a different move than the `bestmove` it receives. Emit
+                    // the final chosen line so `info ... pv` and `bestmove` agree.
+                    #[cfg(feature = "alloc-probe")]
+                    let cb0 = alloc_probe::sample();
+                    cb(&SearchProgress {
+                        depth,
+                        multipv: 1,
+                        score_cp: best.score_cp,
+                        nodes: self.nodes,
+                        seldepth: self.seldepth,
+                        hashfull: self.tt.hashfull_permille(),
+                        pv: best.pv.clone(),
+                    });
+                    #[cfg(feature = "alloc-probe")]
+                    alloc_probe::CALLBACK.fetch_add(
+                        alloc_probe::delta(cb0),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
                 }
             }
         }
