@@ -5,7 +5,7 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
 ## [Unreleased] — standard UCI book/time options (2026-12-14)
 
 ### Added
-- **`OwnBook`** is now the advertised, standard opening-book toggle. The previous `Book` setter remains accepted as a compatibility alias but is no longer advertised twice.
+- **`OwnBook`** is now the advertised, standard opening-book toggle. The previous `Book` setter remains accepted as a compatibility alias but is no longer advertised as a separate option.
 - **`Move Overhead`** (0–5000 ms, default 0) reserves configured GUI/network time from the engine's own clock budget. Explicit `go movetime` requests stay exact, and a `ponderhit` reuses the setting snapshotted for its original `go ponder`.
 
 ### Tests
