@@ -1850,7 +1850,17 @@ mod in_check_hlm_fuzz_tests {
 
     #[test]
     fn has_legal_move_matches_reference_on_random_check_positions() {
-        let mut state = 0x1234_5678_9ABC_DEF0_u64;
+        for seed in [
+            0x1234_5678_9ABC_DEF0_u64,
+            0x0F1E_2D3C_4B5A_6978_u64,
+            0xA5A5_5A5A_C3C3_3C3C_u64,
+        ] {
+            check_positions_seed(seed);
+        }
+    }
+
+    fn check_positions_seed(seed: u64) {
+        let mut state = seed;
         let mut checked = 0u64;
         let mut in_check = 0u64;
         let mut mates = 0u64;
@@ -1905,7 +1915,13 @@ mod king_branch_fuzz_tests {
 
     #[test]
     fn king_move_geometry_matches_make_unmake() {
-        let mut state = 0xDEAD_BEEF_1234_5678_u64;
+        for seed in [0xDEAD_BEEF_1234_5678_u64, 0x1357_9BDF_2468_ACE0_u64] {
+            king_geometry_seed(seed);
+        }
+    }
+
+    fn king_geometry_seed(seed: u64) {
+        let mut state = seed;
         let mut tested = 0u64;
         for _ in 0..120 {
             let mut pos = Position::startpos();
@@ -1962,7 +1978,13 @@ mod castle_verdict_fuzz_tests {
 
     #[test]
     fn king_geometry_matches_make_unmake_on_forced_castling_positions() {
-        let mut state = 0x0B00_B135_1234_5678_u64;
+        for seed in [0x0B00_B135_1234_5678_u64, 0x55AA_55AA_0FF1_0FF1_u64] {
+            forced_castling_seed(seed);
+        }
+    }
+
+    fn forced_castling_seed(seed: u64) {
+        let mut state = seed;
         let mut tested = 0u64;
         let mut castles = 0u64;
         // Random quiet-ish middlegames: play 8..24 random moves from startpos, then REBUILD the
