@@ -2,8 +2,8 @@
 
 > **Live status (2026-12-14 UTC):** PR #33 is open/draft on `arena/957159a7-flawlesschess`; this
 > branch is being extended with additional UCI hardening. The strict rating gate is **NOT PASSED**:
-> canonical Batch A shard 5 and Batch B confirmatory evidence are missing. The detailed PR #1/#6
-> checklists below are historical checkpoints, not the current candidate's merge verdict. See
+> canonical Batch A shard 5 and Batch B confirmatory evidence are missing. The historical
+> PR-specific checklists below are not the current candidate's merge verdict. See
 > `STATUS.md` and PR #33 for the live status; do not merge while any required evidence is incomplete.
 
 Policy (mission §7): an item is checked ONLY with verifiable evidence. Unmet items stay

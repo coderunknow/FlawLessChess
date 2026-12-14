@@ -1,4 +1,4 @@
-# Windows GUI test guide — FlawLessChess v0.1.0 (pre-V1 release candidate)
+# Windows GUI test guide — FlawLessChess 0.1.0 (pre-V1)
 
 Status of this guide: **prepared, not yet executed.** No GUI test has been run by the project.
 This is a reusable manual test checklist, not a claim that a current release artifact exists. The
