@@ -196,7 +196,7 @@ pub struct UciEngine {
 
 /// Longest accepted input line. Real GUIs send far shorter lines (a 500-move `position` command is
 /// about 3 KB); longer lines are discarded without unbounded buffering.
-const MAX_INPUT_LINE_BYTES: usize = 64 * 1024;
+pub const MAX_INPUT_LINE_BYTES: usize = 64 * 1024;
 
 /// Result of [`read_bounded_line`].
 pub enum LineRead {

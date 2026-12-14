@@ -299,6 +299,26 @@ def main() -> int:
         f"rc={proc.returncode} output={proc.stdout.strip()!r}",
     )
 
+    # Exported `position` commands must fit the same 64 KiB input limit enforced by UCI. This
+    # reversible knight cycle produces a valid 65,543-byte command (seven bytes over the limit).
+    cycle_tokens: list[str] = []
+    for cycle in range(3276):
+        first_move_number = 2 * cycle + 1
+        cycle_tokens.extend(
+            (f"{first_move_number}.", "Nf3", "Nf6", f"{first_move_number + 1}.", "Ng1", "Ng8")
+        )
+    long_pgn = " ".join(cycle_tokens) + "\n"
+    for output_format in ("uci", "json"):
+        proc = run_pgn(None, long_pgn, ("--format", output_format))
+        check(
+            proc.returncode == 1
+            and not proc.stdout.strip()
+            and "position command is 65543 bytes" in proc.stderr
+            and "UCI input limit is 65536 bytes" in proc.stderr,
+            f"oversized {output_format.upper()} export is rejected at the UCI line limit",
+            f"rc={proc.returncode} stdout_len={len(proc.stdout)} stderr={proc.stderr[-200:]!r}",
+        )
+
     # JSONL preserves duplicate/order-capable headers and escapes JSON control characters.
     json_pgn = '[Event "quote \\\" and \\\\ café\tcontrol"]\n[Result "1-0"]\n\n1. e4 e5 1-0\n'
     json_pgn += '[Event "headerless result"]\n\n1. d4 d5\n'

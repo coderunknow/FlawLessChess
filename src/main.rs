@@ -642,7 +642,10 @@ fn push_json_string(out: &mut String, value: &str) {
     out.push('"');
 }
 
-fn pgn_position_command(game: &flawless::pgn::PgnGame, uci_moves: &[String]) -> String {
+fn pgn_position_command(
+    game: &flawless::pgn::PgnGame,
+    uci_moves: &[String],
+) -> Result<String, String> {
     let mut command = match game.header("FEN") {
         Some(fen) => format!("position fen {fen}"),
         None => "position startpos".to_string(),
@@ -654,7 +657,14 @@ fn pgn_position_command(game: &flawless::pgn::PgnGame, uci_moves: &[String]) -> 
             command.push_str(mv);
         }
     }
-    command
+    if command.len() > flawless::uci::MAX_INPUT_LINE_BYTES {
+        return Err(format!(
+            "position command is {} bytes; UCI input limit is {} bytes",
+            command.len(),
+            flawless::uci::MAX_INPUT_LINE_BYTES
+        ));
+    }
+    Ok(command)
 }
 
 fn pgn_json_record(
@@ -776,7 +786,14 @@ fn cmd_pgn(args: &[String]) {
             }
             PgnFormat::Uci | PgnFormat::Json => match flawless::pgn::replay_with_uci(game) {
                 Ok((pos, uci_moves)) => {
-                    let position = pgn_position_command(game, &uci_moves);
+                    let position = match pgn_position_command(game, &uci_moves) {
+                        Ok(position) => position,
+                        Err(e) => {
+                            flawless::err_line!("game {}: {e}", i + 1);
+                            failed = true;
+                            continue;
+                        }
+                    };
                     if format == PgnFormat::Uci {
                         flawless::out_line!("{position}");
                     } else {

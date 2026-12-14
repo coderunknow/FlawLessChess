@@ -626,6 +626,27 @@ mod tests {
     }
 
     #[test]
+    fn san_disambiguation_uses_both_file_and_rank_when_both_are_needed() {
+        let fen = "7k/8/2N5/8/8/8/2N1N3/K7 w - - 0 1";
+        let mut pos = Position::from_fen(fen).expect("fen");
+        let legal = crate::movegen::generate_legal(&mut pos);
+        let move_from_c2 = legal
+            .iter()
+            .find(|&&m| m.to_uci() == "c2d4")
+            .copied()
+            .expect("c2d4 is legal");
+        assert_eq!(san_base(&pos, &legal, move_from_c2), "Nc2d4");
+
+        let game = PgnGame {
+            headers: vec![("FEN".into(), fen.into())],
+            moves: vec!["Nc2d4".into()],
+            result: None,
+        };
+        let (_, uci) = replay_with_uci(&game).expect("both-coordinate SAN replays");
+        assert_eq!(uci, vec!["c2d4"]);
+    }
+
+    #[test]
     fn game_result_terminates_the_main_line() {
         for text in ["1. e4 1-0 e5", "1. e4 1-0 0-1", "1. e4 1-0 $1"] {
             let err = parse_games(text).expect_err("trailing movetext after result is invalid");

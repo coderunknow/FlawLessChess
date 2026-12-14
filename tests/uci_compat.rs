@@ -70,16 +70,16 @@ fn wait_exit(child: &mut Child) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         match child.try_wait().expect("wait for engine") {
-            Some(status) => assert!(status.success(), "engine exited with {status:?}"),
+            Some(status) => {
+                assert!(status.success(), "engine exited with {status:?}");
+                return;
+            }
             None if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
             None => {
                 let _ = child.kill();
                 let _ = child.wait();
                 panic!("engine did not exit after quit");
             }
-        }
-        if child.try_wait().expect("recheck engine exit").is_some() {
-            return;
         }
     }
 }
