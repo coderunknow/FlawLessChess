@@ -304,14 +304,13 @@ pub(crate) fn generate_legal_with_facts(pos: &mut Position, facts: KingCheckFact
 /// Legality context of one side-to-move position: the facts every candidate test needs.
 ///
 /// `pinned` is the set of own pieces that stand on a single-blocker line between their king and
-/// an enemy slider. It is only meaningful when `check_all` is false; with `check_all` set every
-/// candidate takes the post-move king test, so the mask is all-ones and the fast path never
-/// applies — which is exactly the historical behaviour.
+/// an enemy slider — computed in every case, including check: a move by a pinned piece is legal
+/// only along its king↔sniper segment (even when the move also answers the check), and a move by
+/// any other non-king piece cannot open a slider line onto the king.
 struct LegalCtx {
     us: usize,
     them: usize,
     ksq: Square,
-    check_all: bool,
     pinned: u64,
     ep: i8,
     /// While in check by exactly one piece: the squares that resolve the check without moving
@@ -379,19 +378,17 @@ fn build_legal_with_facts(pos: &Position, facts: KingCheckFacts) -> (MoveList, L
     let us = pos.side;
     let them = 1 - us;
     let ksq = pos.king_sq(us);
-    let check_all = facts.attacked;
-    let pinned = if check_all {
-        u64::MAX
-    } else {
-        pinned_pieces(pos, us, ksq)
-    };
+    // The real sole-blocker mask in every case (the historical sentinel `u64::MAX` while in
+    // check forced a make/unmake test on every evasion candidate): `keeps_legal` now resolves
+    // pinned and in-check candidates with exact geometry, so it needs the true mask even in
+    // check — a piece pinned by a second slider can answer the check and still be illegal.
+    let pinned = pinned_pieces(pos, us, ksq);
     (
         legal,
         LegalCtx {
             us,
             them,
             ksq,
-            check_all,
             pinned,
             ep: pos.ep,
             check_ray: facts.check_ray,
@@ -416,7 +413,8 @@ fn keeps_legal(pos: &mut Position, m: Move, ctx: &LegalCtx) -> bool {
     // En passant on the ray is included, which is why the ray test only skips the post-move
     // king-attack test below (the move-specific legality of en passant is still exact there).
     //
-    // In this branch `needs_test` is always true (check_all), so a capture of the checker can
+    // On-ray candidates in this branch still get exact geometry below (the ray test only skips
+    // moves that can never help), and a capture of the checker can
     // never open a line onto the king: the capturing piece was not between the checker and the
     // king (it is not the king, and the king was in check, so no own piece stood on the ray), so
     // removing it from its origin reveals nothing, and its destination is the checker's square,
@@ -438,19 +436,52 @@ fn keeps_legal(pos: &mut Position, m: Move, ctx: &LegalCtx) -> bool {
     if ctx.double_check && m.from != ctx.ksq {
         return false;
     }
-    let needs_test = ctx.check_all
-        || m.from == ctx.ksq
-        || (ctx.pinned >> m.from) & 1 != 0
-        || (ctx.ep >= 0 && m.to as i8 == ctx.ep);
-    if !needs_test {
-        return true;
+    // En passant removes a second piece, opening lines (rank or diagonal) that describe no
+    // other case here: only the exact post-move test decides it.
+    if ep_capture {
+        let undo = pos.make_move(m);
+        #[cfg(feature = "profile-search")]
+        crate::prof::timers::bump(&crate::prof::timers::MAKE_LEGAL);
+        let ok = !pos.is_attacked(pos.king_sq(ctx.us), ctx.them);
+        pos.unmake_move(m, &undo);
+        return ok;
     }
-    let undo = pos.make_move(m);
-    #[cfg(feature = "profile-search")]
-    crate::prof::timers::bump(&crate::prof::timers::MAKE_LEGAL);
-    let ok = !pos.is_attacked(pos.king_sq(ctx.us), ctx.them);
-    pos.unmake_move(m, &undo);
-    ok
+    // King moves: the destination must not be attacked in the occupancy the move LEAVES — the
+    // king vacates `from` and the captured piece at `to` (if any) is gone. The custom-occupancy
+    // attacker probe answers exactly the question the post-move `is_attacked` answered, without
+    // make/unmake bookkeeping (hash, piece lists, undo).
+    if m.from == ctx.ksq {
+        // Castling (a two-square king move) also relocates the rook, whose new square can
+        // block an attack on the king's destination — an occupancy that cannot be modelled
+        // by the single-piece rewrite below. Keep the exact make/unmake test there (castling
+        // is rare; the bench value-identity gate caught this exact hole when the rook's
+        // blocking was dropped). Every other king move rewrites only the king and whatever
+        // it captures, which `attackers_to` sees exactly as the post-move `is_attacked`.
+        if (m.to as i32 - m.from as i32).abs() == 2 {
+            let undo = pos.make_move(m);
+            #[cfg(feature = "profile-search")]
+            crate::prof::timers::bump(&crate::prof::timers::MAKE_LEGAL);
+            let ok = !pos.is_attacked(pos.king_sq(ctx.us), ctx.them);
+            pos.unmake_move(m, &undo);
+            return ok;
+        }
+        let occ = (pos.occ_all ^ (1u64 << m.from)) & !(1u64 << m.to);
+        return pos.attackers_to(m.to, occ, ctx.them) == 0;
+    }
+    // Pinned piece: legal only along its king↔sniper segment — either toward the king (between
+    // the king and its old square) or away past its old square (which includes capturing the
+    // pinning slider). Any other destination vacates the segment and exposes the king. Two
+    // between-mask probes replace the make/unmake test. (A pinned knight can never satisfy
+    // either probe — it always leaves the line.)
+    if (ctx.pinned >> m.from) & 1 != 0 {
+        let toward = (between_mask(ctx.ksq, m.from) >> m.to) & 1;
+        let away = (between_mask(ctx.ksq, m.to) >> m.from) & 1;
+        return (toward | away) != 0;
+    }
+    // Non-king, non-pinned, non-ep: vacating `from` can open no slider line (it would be a sole
+    // blocker, i.e. pinned), and while in check the ray/double-check prefilters above already
+    // forced the move to resolve the check — including the en-passant exception on the ray.
+    true
 }
 
 /// True if `side` (to move) has at least one legal move.
@@ -513,17 +544,11 @@ fn has_legal_move_inner_with_facts(pos: &mut Position, facts: KingCheckFacts) ->
     let us = pos.side;
     let them = 1 - us;
     let ksq = pos.king_sq(us);
-    let check_all = facts.attacked;
-    let pinned = if check_all {
-        u64::MAX
-    } else {
-        pinned_pieces(pos, us, ksq)
-    };
+    let pinned = pinned_pieces(pos, us, ksq);
     let ctx = LegalCtx {
         us,
         them,
         ksq,
-        check_all,
         pinned,
         ep: pos.ep,
         check_ray: facts.check_ray,
@@ -740,11 +765,7 @@ pub fn perft(pos: &mut Position, depth: u32) -> u64 {
     let them = 1 - us;
     let ksq = pos.king_sq(us);
     let check_all = ksq as usize >= 64 || pos.is_attacked(ksq, them);
-    let pinned = if check_all {
-        u64::MAX
-    } else {
-        pinned_pieces(pos, us, ksq)
-    };
+    let pinned = pinned_pieces(pos, us, ksq);
     let mut nodes = 0u64;
     for &m in pseudo.iter() {
         let needs_test = check_all
@@ -818,11 +839,7 @@ pub fn perft_divide_limited(pos: &mut Position, depth: u32, visit_limit: u64) ->
     let them = 1 - us;
     let ksq = pos.king_sq(us);
     let check_all = ksq as usize >= 64 || pos.is_attacked(ksq, them);
-    let pinned = if check_all {
-        u64::MAX
-    } else {
-        pinned_pieces(pos, us, ksq)
-    };
+    let pinned = pinned_pieces(pos, us, ksq);
     let mut divide = Vec::with_capacity(pseudo.len());
     let mut nodes = 0u64;
     for &m in pseudo.iter() {
@@ -882,11 +899,7 @@ fn perft_budgeted(pos: &mut Position, depth: u32, state: &mut PerftBudget) -> u6
     let them = 1 - us;
     let ksq = pos.king_sq(us);
     let check_all = ksq as usize >= 64 || pos.is_attacked(ksq, them);
-    let pinned = if check_all {
-        u64::MAX
-    } else {
-        pinned_pieces(pos, us, ksq)
-    };
+    let pinned = pinned_pieces(pos, us, ksq);
     let mut nodes = 0u64;
     for &m in pseudo.iter() {
         if !state.complete {
@@ -1083,19 +1096,13 @@ fn build_legal_tactical_with_facts(pos: &Position, facts: KingCheckFacts) -> (Mo
     let us = pos.side;
     let them = 1 - us;
     let ksq = pos.king_sq(us);
-    let check_all = facts.attacked;
-    let pinned = if check_all {
-        u64::MAX
-    } else {
-        pinned_pieces(pos, us, ksq)
-    };
+    let pinned = pinned_pieces(pos, us, ksq);
     (
         legal,
         LegalCtx {
             us,
             them,
             ksq,
-            check_all,
             pinned,
             ep: pos.ep,
             check_ray: facts.check_ray,
@@ -1746,5 +1753,293 @@ mod legal_fast_path_tests {
             assert!(has_legal_move(&mut pos), "{fen}: has_legal_move");
             assert!(reference_has_legal_move(&mut pos), "{fen}: reference");
         }
+    }
+}
+
+#[cfg(test)]
+mod divergence_repro_tests {
+    use super::*;
+
+    fn reference_legal(pos: &mut Position) -> Vec<Move> {
+        let us = pos.side;
+        let mut out = Vec::new();
+        for &m in generate_pseudo_legal(pos).iter() {
+            let undo = pos.make_move(m);
+            if !pos.is_attacked(pos.king_sq(us), 1 - us) {
+                out.push(m);
+            }
+            pos.unmake_move(m, &undo);
+        }
+        out
+    }
+
+    fn reference_tactical(pos: &mut Position) -> Vec<Move> {
+        let us = pos.side;
+        let mut out = Vec::new();
+        for &m in generate_pseudo_tactical(pos).iter() {
+            let undo = pos.make_move(m);
+            if !pos.is_attacked(pos.king_sq(us), 1 - us) {
+                out.push(m);
+            }
+            pos.unmake_move(m, &undo);
+        }
+        out
+    }
+
+    #[test]
+    fn leaf_fens_match_make_unmake_reference_exactly() {
+        let fens = [
+            "rnb1kb1r/pppp1ppp/6qn/4N3/3P4/8/PPP1PPPP/RN1QKB1R w KQkq - 0 5",
+            "rnb1kbnr/pppp1p1p/6qp/4N3/3P4/8/PPP1PPPP/RN1QKB1R w KQkq - 0 5",
+            "rnb1kbnr/pppp1ppp/7B/4N3/3P2q1/8/PPP1PPPP/RN1QKB1R w KQkq - 1 5",
+        ];
+        for fen in fens {
+            let mut pos = Position::from_fen(fen).expect("fen");
+            let want = reference_legal(&mut pos);
+            let got: Vec<Move> = generate_legal(&mut pos).iter().copied().collect();
+            let want_s: Vec<u16> = {
+                let mut v = want.iter().map(|m| m.to_u16()).collect::<Vec<_>>();
+                v.sort();
+                v
+            };
+            let got_s: Vec<u16> = {
+                let mut v = got.iter().map(|m| m.to_u16()).collect::<Vec<_>>();
+                v.sort();
+                v
+            };
+            assert_eq!(want_s, got_s, "full legal mismatch at {fen}");
+            assert_eq!(want, got, "full legal ORDER mismatch at {fen}");
+
+            let want_t = reference_tactical(&mut pos);
+            let got_t: Vec<Move> = generate_legal_tactical(&mut pos).iter().copied().collect();
+            assert_eq!(want_t, got_t, "tactical set/order mismatch at {fen}");
+
+            let empty_ref = want.is_empty();
+            let hlm = has_legal_move(&mut pos);
+            assert_eq!(!empty_ref, hlm, "has_legal_move mismatch at {fen}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod in_check_hlm_fuzz_tests {
+    use super::*;
+
+    /// Ground truth: does the make/unmake reference find any legal move?
+    fn reference_has(pos: &mut Position) -> bool {
+        let us = pos.side;
+        for &m in generate_pseudo_legal(pos).iter() {
+            let undo = pos.make_move(m);
+            let ok = !pos.is_attacked(pos.king_sq(us), 1 - us);
+            pos.unmake_move(m, &undo);
+            if ok {
+                return true;
+            }
+        }
+        false
+    }
+
+    // Tiny deterministic RNG (SplitMix64) — no external crates.
+    fn splitmix(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    #[test]
+    fn has_legal_move_matches_reference_on_random_check_positions() {
+        for seed in [
+            0x1234_5678_9ABC_DEF0_u64,
+            0x0F1E_2D3C_4B5A_6978_u64,
+            0xA5A5_5A5A_C3C3_3C3C_u64,
+        ] {
+            check_positions_seed(seed);
+        }
+    }
+
+    fn check_positions_seed(seed: u64) {
+        let mut state = seed;
+        let mut checked = 0u64;
+        let mut in_check = 0u64;
+        let mut mates = 0u64;
+        for _ in 0..600 {
+            let mut pos = Position::startpos();
+            // Random playouts; TEST AT EVERY PLY so check positions are sampled densely.
+            let plies = 20 + (splitmix(&mut state) % 61) as usize;
+            for _ in 0..plies {
+                checked += 1;
+                let us = pos.side;
+                if pos.is_attacked(pos.king_sq(us), 1 - us) {
+                    in_check += 1;
+                }
+                let want = reference_has(&mut pos);
+                let got = has_legal_move(&mut pos);
+                if !want {
+                    mates += 1;
+                }
+                assert_eq!(want, got, "has_legal_move mismatch at {}", pos.to_fen());
+                let legal = generate_legal(&mut pos);
+                if legal.is_empty() {
+                    break;
+                }
+                let idx = (splitmix(&mut state) as usize) % legal.len();
+                let m = legal.move_at(idx);
+                let _ = pos.make_move(m);
+            }
+        }
+        assert!(
+            checked > 25000,
+            "fuzz must sample thousands of positions, got {checked}"
+        );
+        assert!(
+            in_check > 400,
+            "fuzz must sample check positions densely, got {in_check}"
+        );
+        eprintln!("in-check fuzz: {checked} positions incl. {mates} mates");
+    }
+}
+
+#[cfg(test)]
+mod king_branch_fuzz_tests {
+    use super::*;
+
+    fn splitmix(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    #[test]
+    fn king_move_geometry_matches_make_unmake() {
+        for seed in [0xDEAD_BEEF_1234_5678_u64, 0x1357_9BDF_2468_ACE0_u64] {
+            king_geometry_seed(seed);
+        }
+    }
+
+    fn king_geometry_seed(seed: u64) {
+        let mut state = seed;
+        let mut tested = 0u64;
+        for _ in 0..120 {
+            let mut pos = Position::startpos();
+            let plies = 20 + (splitmix(&mut state) % 61) as usize;
+            for _ in 0..plies {
+                // Test every pseudo-legal KING move at every ply.
+                let us = pos.side;
+                let ksq = pos.king_sq(us);
+                for &m in generate_pseudo_legal(&pos).iter() {
+                    if m.from != ksq {
+                        continue;
+                    }
+                    tested += 1;
+                    let occ = (pos.occ_all ^ (1u64 << m.from)) & !(1u64 << m.to);
+                    let geom = pos.attackers_to(m.to, occ, 1 - us) == 0;
+                    let undo = pos.make_move(m);
+                    let exact = !pos.is_attacked(pos.king_sq(us), 1 - us);
+                    pos.unmake_move(m, &undo);
+                    assert_eq!(
+                        geom,
+                        exact,
+                        "king move {} at {} differs: geom={geom} exact={exact}",
+                        m.to_uci(),
+                        pos.to_fen()
+                    );
+                }
+                let legal = generate_legal(&mut pos);
+                if legal.is_empty() {
+                    break;
+                }
+                let idx = (splitmix(&mut state) as usize) % legal.len();
+                let m = legal.move_at(idx);
+                let _ = pos.make_move(m);
+            }
+        }
+        assert!(
+            tested > 2000,
+            "fuzz must test many king moves, got {tested}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod castle_verdict_fuzz_tests {
+    use super::*;
+
+    fn splitmix(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    #[test]
+    fn king_geometry_matches_make_unmake_on_forced_castling_positions() {
+        for seed in [0x0B00_B135_1234_5678_u64, 0x55AA_55AA_0FF1_0FF1_u64] {
+            forced_castling_seed(seed);
+        }
+    }
+
+    fn forced_castling_seed(seed: u64) {
+        let mut state = seed;
+        let mut tested = 0u64;
+        let mut castles = 0u64;
+        // Random quiet-ish middlegames: play 8..24 random moves from startpos, then REBUILD the
+        // same game but stop whenever the side to move has a castling candidate. Test every king
+        // candidate at that point.
+        for _ in 0..4000 {
+            let mut pos = Position::startpos();
+            let plies = 8 + (splitmix(&mut state) % 17) as usize;
+            let mut ok_game = true;
+            for _ in 0..plies {
+                let legal = generate_legal(&mut pos);
+                if legal.is_empty() {
+                    ok_game = false;
+                    break;
+                }
+                let idx = (splitmix(&mut state) as usize) % legal.len();
+                let m = legal.move_at(idx);
+                let _ = pos.make_move(m);
+            }
+            if !ok_game {
+                continue;
+            }
+            // Require a castling candidate to be present to make the sample count meaningful.
+            let us = pos.side;
+            let ksq = pos.king_sq(us);
+            let mut saw_castle = false;
+            for &m in generate_pseudo_legal(&pos).iter() {
+                if m.from == ksq && (m.to as i32 - m.from as i32).abs() == 2 {
+                    saw_castle = true;
+                }
+            }
+            if !saw_castle {
+                continue;
+            }
+            castles += 1;
+            for &m in generate_pseudo_legal(&pos).iter() {
+                if m.from != ksq {
+                    continue;
+                }
+                tested += 1;
+                let occ = (pos.occ_all ^ (1u64 << m.from)) & !(1u64 << m.to);
+                let geom = pos.attackers_to(m.to, occ, 1 - us) == 0;
+                let undo = pos.make_move(m);
+                let exact = !pos.is_attacked(pos.king_sq(us), 1 - us);
+                pos.unmake_move(m, &undo);
+                assert_eq!(
+                    geom,
+                    exact,
+                    "king {} at {} differs: geom={geom} exact={exact}",
+                    m.to_uci(),
+                    pos.to_fen()
+                );
+            }
+        }
+        eprintln!("forced-castle fuzz: {castles} castle positions, {tested} king candidates");
+        assert!(castles > 50, "must sample castle positions, got {castles}");
     }
 }

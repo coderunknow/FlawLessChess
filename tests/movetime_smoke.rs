@@ -354,6 +354,35 @@ fn infinite_then_stop_returns_one_legal_bestmove() {
 }
 
 #[test]
+fn ponderhit_on_depth_one_multipv_ponder_search_stays_killable() {
+    // fuzz_interleave seed 11 (PR #32): `ponderhit` rewrites the shared limits of a
+    // `go ponder depth 1` search (ponder=false, infinite kept for the "search until stop"
+    // conversion). A cap-research decision read from those live fields then re-searched
+    // depth 1 forever, and MultiPV's stop check only fires above depth 1 — the worker
+    // became unkillable, `join` blocked the UCI thread, and isready/quit went unanswered.
+    // The endless-research flag is parse-time and immutable, and the cap loop re-checks
+    // stop; this exact interleaving must always yield one bestmove and a clean exit.
+    let _serial = timing_lock();
+    let mut e = Engine::spawn();
+    e.handshake();
+    e.send("setoption name MultiPV value 2");
+    e.position(START_FEN);
+    e.send("go ponder depth 1");
+    e.send("ponderhit");
+    e.send("stop");
+    e.until(Duration::from_secs(2), "bestmove after stop", |l| {
+        l.starts_with("bestmove")
+    });
+    e.send("isready");
+    e.until(Duration::from_secs(2), "readyok after stop", |l| {
+        l == "readyok"
+    });
+    let bms = e.seen.iter().filter(|l| l.starts_with("bestmove")).count();
+    assert_eq!(bms, 1, "expected exactly one bestmove");
+    e.quit_and_expect_exit(Duration::from_secs(5));
+}
+
+#[test]
 fn repeated_movetime_searches_in_one_process() {
     let _serial = timing_lock();
     let mut e = Engine::spawn();

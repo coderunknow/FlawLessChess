@@ -6,14 +6,28 @@
 /// `println!` for protocol and CLI output. A closed stdout (the GUI or the pipe reader has gone)
 /// ends the process with status 0 instead of panicking with exit status 101, as `println!` does
 /// on `Broken pipe` (found by audit, see FAILURE_LEDGER F-10).
+///
+/// Every line written through this macro is also mirrored to the `Debug Log File`
+/// sink (UCI option), which is inert unless a log file is open. The line is formatted
+/// once and written to both sinks so the log records exactly the bytes sent.
 #[macro_export]
 macro_rules! out_line {
-    ($($arg:tt)*) => {{
+    () => {{
         use std::io::Write as _;
         let mut handle = std::io::stdout().lock();
-        if writeln!(handle, $($arg)*).is_err() {
+        if writeln!(handle).is_err() {
             std::process::exit(0);
         }
+        $crate::uci::debug_log_sent("");
+    }};
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let line = format!($($arg)*);
+        let mut handle = std::io::stdout().lock();
+        if writeln!(handle, "{}", line).is_err() {
+            std::process::exit(0);
+        }
+        $crate::uci::debug_log_sent(&line);
     }};
 }
 
@@ -54,3 +68,4 @@ pub mod sha256;
 pub mod tt;
 pub mod types;
 pub mod uci;
+pub mod wdl;
