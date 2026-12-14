@@ -52,7 +52,7 @@ release-candidate report.
 ## What works (V1 scope)
 
 Standard chess legal move generation · FEN · PGN import/replay (SAN main line, comments and nested variations) and PGN export from match tooling ·
-UCI (MultiPV, Hash, Threads=1, ponder, embedded and external opening books, Skill Level / UCI_LimitStrength / UCI_Elo, UCI_ShowWDL,
+UCI (MultiPV, Hash, Threads=1, ponder, OwnBook, Move Overhead, embedded and external opening books, Skill Level / UCI_LimitStrength / UCI_Elo, UCI_ShowWDL,
 Debug Log File) ·
 perft · iterative-deepening alpha-beta with aspiration windows, transposition table, quiescence search,
 move ordering, null-move pruning, late-move reductions · classical tapered evaluation · exact KPK endgame tablebase · benchmark CLI ·

@@ -1489,3 +1489,32 @@ unaffected because it never reaches the cap.
 - **`Clear Hash` / `Ponder`**: pure spec compliance. Clear Hash joins the running search
   first (mirroring a Hash resize, which already does `stop_and_join`); Ponder is
   acknowledged but not enforced because the GUI already decides when to send `go ponder`.
+
+## 2026-12-14 — Standard UCI book and clock options (follow-up candidate)
+
+- **Audit findings and root causes.** UCI advertised the engine's book toggle only as the
+  non-standard `Book` name, so GUIs/scripts expecting the conventional `OwnBook` option could not
+  discover or control it. Clock budgeting had no configurable reserve for GUI/network latency,
+  which can consume the time planned for search even though the existing planner only accounts for
+  engine think time.
+- **`OwnBook` compatibility.** Advertise `OwnBook` as the canonical UCI check option and keep
+  `Book` accepted as a setter alias for existing clients. Both names mutate the same book-enabled
+  state; default remains true, preserving the previous behavior.
+- **`Move Overhead`.** Add a bounded 0–5000 ms option, default 0. Reserve it with saturating
+  subtraction from only the side-to-move engine clock before normal clock planning. Explicit
+  `movetime` stays exact. Snapshot the overhead alongside the original `go` clock fields so a
+  `ponderhit` cannot pick up a later option value or double-subtract the reserve.
+- **Regression coverage.** Unit tests pin zero-value clock-plan identity, white/black clock choice,
+  saturation, bounds/rejection retention, explicit-movetime behavior, and the `ponderhit` snapshot.
+  Real-process UCI tests verify the advertised option, invalid-value diagnostics, and
+  `OwnBook` disable/re-enable; existing `Book=false` coverage pins the compatibility alias.
+- **Baseline.** Before source edits, the exact `efb5dfb4b0bc4ceba0103767fe71f090eca9f6d6` / tree
+  `15f090bdf49cc5527dcddef07a337545b6bb0362` release binary (SHA-256
+  `6ad8809640e65bcebfbf281275d187d9a0ffe75aacd0f3667f1ee31ac92e1b36`) was run five times pinned
+  to CPU 0. Signature and 49,989,600 nodes matched every time; mean 966,783 NPS. Raw data and exact
+  configuration are in `benches/nps-ab-2026-12-14-followup-baseline/`.
+- **Validation checkpoint (2026-12-14 UTC).** Format check, default/all-feature release Clippy,
+  focused UCI tests, and full release + debug `cargo test --locked --no-fail-fast` all pass. The
+  candidate's exact-head final gate and post-change pinned A/B are still pending; no performance or
+  strength claim is made. Existing canonical rating evidence is incomplete and unrelated to these
+  UCI settings.

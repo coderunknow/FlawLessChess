@@ -1,6 +1,9 @@
-# FINAL_AUDIT_PROGRESS.md — FlawLessChess 0.1.0 release mission ledger
+# FINAL_AUDIT_PROGRESS.md — historical FlawLessChess 0.1.0 release ledger
 
-Branch: `arena/f668bde4-flawlesschess` (branched from `c25e65e` of `arena/2d2d30b4-flawlesschess`)
+> This records the earlier PR #3/#4 release-candidate audit. It is not the active checklist; the
+> current branch/evidence state is in `STATUS.md` and PR #33.
+
+Branch at the time: `arena/f668bde4-flawlesschess` (branched from `c25e65e` of `arena/2d2d30b4-flawlesschess`)
 Base PR: #3 (`arena/2d2d30b4-flawlesschess`, OPEN, DRAFT, base `main`) is SUPERSEDED by PR #4 (`arena/f668bde4-flawlesschess`, not draft, the release PR). PR #3 is not the release vehicle and stays draft. Its head is NOT this branch.
 Baseline HEAD at start: `c25e65efc0c6223f58701d529775726db13ebedd` (verified; remote PR head matches)
 Toolchain: Rust 1.99.0 installed from npm `@toolchain-bin/*` into `/home/user/.toolchain/sysroot` (`source /home/user/.toolchain/env`)

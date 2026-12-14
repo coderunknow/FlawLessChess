@@ -1,9 +1,9 @@
 //! UCI integration tests for the embedded opening book (`src/book.rs`).
 //!
 //! The book is a root-only shortcut for clock searches; these tests pin the contract end to end
-//! through the real binary: the `Book` option is advertised, a clock search on a book position
-//! returns the stored move with its ponder, the option toggles it off, fixed-depth searches bypass
-//! it, and a malformed option value is reported rather than silently ignored.
+//! through the real binary: the standard `OwnBook` option is advertised, its legacy `Book` alias
+//! toggles the same state, clock searches honor the selection, fixed-depth searches bypass the
+//! book, and malformed option values are reported rather than silently ignored.
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
@@ -79,8 +79,15 @@ fn bestmove(lines: &[String]) -> String {
     panic!("no bestmove in lines: {lines:?}")
 }
 
+fn reported_nodes(lines: &[String]) -> u64 {
+    lines
+        .iter()
+        .find_map(|line| line.strip_prefix("info nodes ")?.parse().ok())
+        .unwrap_or_else(|| panic!("no final node count in lines: {lines:?}"))
+}
+
 #[test]
-fn book_option_is_advertised() {
+fn standard_ownbook_option_is_advertised() {
     let (mut child, reader) = start();
     let stdin = child.stdin.as_mut().unwrap();
     writeln!(stdin, "uci").unwrap();
@@ -90,9 +97,52 @@ fn book_option_is_advertised() {
     assert!(
         lines
             .iter()
-            .any(|l| l == "option name Book type check default true"),
-        "Book option not advertised: {lines:?}"
+            .any(|l| l == "option name OwnBook type check default true"),
+        "standard OwnBook option not advertised: {lines:?}"
     );
+}
+
+#[test]
+fn ownbook_standard_alias_disables_and_reenables_book_play() {
+    let (mut child, reader) = start();
+    send_lines(
+        &mut child,
+        &[
+            "uci".into(),
+            "isready".into(),
+            "setoption name OwnBook value false".into(),
+            "position startpos".into(),
+            "go wtime 2000 btime 2000".into(),
+        ],
+    );
+    let disabled = wait_for(&mut child, &reader, "bestmove", Duration::from_secs(10));
+    assert!(
+        reported_nodes(&disabled) > 0,
+        "OwnBook=false must run a search instead of returning the book shortcut: {disabled:?}"
+    );
+    assert!(!bestmove(&disabled).starts_with("e2e4 ponder e7e5"));
+
+    send_lines(
+        &mut child,
+        &[
+            "setoption name OwnBook value true".into(),
+            "position startpos".into(),
+            "go wtime 2000 btime 2000".into(),
+        ],
+    );
+    let enabled = wait_for(&mut child, &reader, "bestmove", Duration::from_secs(10));
+    assert_eq!(
+        bestmove(&enabled),
+        "e2e4 ponder e7e5",
+        "OwnBook=true must restore the book shortcut: {enabled:?}"
+    );
+    assert_eq!(
+        reported_nodes(&enabled),
+        0,
+        "the book shortcut should not search nodes: {enabled:?}"
+    );
+    send_lines(&mut child, &["quit".into()]);
+    let _ = child.wait();
 }
 
 #[test]

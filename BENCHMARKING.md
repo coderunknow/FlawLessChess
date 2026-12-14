@@ -43,6 +43,7 @@
   result. Exact binary identities, the raw run table, pair deltas, and the dirty-source fingerprint
   caveat are recorded in `benches/nps-ab-2026-12-14-audit-candidate/README.md`. The earlier
   `profile-search`-instrumented batch is discarded and must not be used.
+- **2026-12-14 UCI-hardening follow-up baseline (pre-change):** exact source `efb5dfb4b0bc4ceba0103767fe71f090eca9f6d6`, tree `15f090bdf49cc5527dcddef07a337545b6bb0362`, binary SHA-256 `6ad8809640e65bcebfbf281275d187d9a0ffe75aacd0f3667f1ee31ac92e1b36`. With pinned release `flawless bench` (12 positions, d10, 1 thread, 16 MiB TT), all five runs had signature `3bf8b925538adbe2` and 49,989,600 nodes; mean 966,783 NPS, median 972,082, best 976,185. Full configuration and raw outputs: `benches/nps-ab-2026-12-14-followup-baseline/`. The post-change A/B and fixed-benchmark value-identity check are pending; this baseline is not a strength/rating result.
 - Paired openings, reversed colors, opening-clustered bootstrap CIs, ≥2 confirmation batches,
   staged sample sizes (200–500 / 1,000–2,000 / 4,000–6,600).
 - Null controls included (e.g., baseline vs itself must score ≈ 50%).

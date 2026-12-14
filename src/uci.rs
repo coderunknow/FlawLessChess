@@ -2,8 +2,8 @@
 //!
 //! Implemented commands: uci, isready, ucinewgame, position, go (depth/nodes/mate/movetime/
 //! wtime..btime, winc/binc, movestogo, searchmoves, perft, infinite, ponder), stop, ponderhit,
-//! quit, register, setoption (Hash, Threads, MultiPV, Book, Book File, Clear Hash, Ponder,
-//! Skill Level, UCI_LimitStrength, UCI_Elo, UCI_ShowWDL, Debug Log File), debug.
+//! quit, register, setoption (Hash, Threads, MultiPV, OwnBook, Move Overhead, Book File,
+//! Clear Hash, Ponder, Skill Level, UCI_LimitStrength, UCI_Elo, UCI_ShowWDL, Debug Log File), debug.
 //!
 //! Search runs on a worker thread; `go` returns immediately. `bestmove` is printed exactly
 //! once per `go`. `stop` / `ponderhit` act on the running search through shared, cheap
@@ -95,6 +95,8 @@ pub const SKILL_FULL_LEVEL: u32 = 20;
 pub const UCI_ELO_MIN: u32 = 1320;
 pub const UCI_ELO_MAX: u32 = 2850;
 pub const UCI_ELO_DEFAULT: u32 = 1500;
+/// Maximum configurable reserve for GUI/network move overhead.
+pub const MAX_MOVE_OVERHEAD_MS: u64 = 5_000;
 
 /// Map a requested `UCI_Elo` to a skill level: linear interpolation over
 /// [`UCI_ELO_MIN`]..=[`]UCI_ELO_MAX`] onto 0..=[`SKILL_FULL_LEVEL`], rounded to nearest.
@@ -105,6 +107,19 @@ pub fn elo_to_skill(elo: u32) -> u32 {
     let span = (UCI_ELO_MAX - UCI_ELO_MIN) as u64;
     let level = (u64::from(e - UCI_ELO_MIN) * u64::from(SKILL_FULL_LEVEL) + span / 2) / span;
     level.min(u64::from(SKILL_FULL_LEVEL)) as u32
+}
+
+/// Clock values parsed for one `go`, including the option value used to derive its budget.
+/// Keeping the overhead snapshot prevents a later `setoption` from changing a ponder search
+/// between `go ponder` and `ponderhit` or from subtracting the reserve twice.
+#[derive(Clone, Copy, Debug)]
+struct ClockSnapshot {
+    wtime: u64,
+    btime: u64,
+    winc: u64,
+    binc: u64,
+    movestogo: Option<u64>,
+    move_overhead_ms: u64,
 }
 
 impl Default for UciEngine {
@@ -137,9 +152,12 @@ pub struct UciEngine {
     histories: Option<crate::history::Histories>,
     hash_mb: usize,
     multi_pv: usize,
-    /// Opening book enable flag (UCI option `Book`, default on). When off, the embedded book is
-    /// never consulted and the engine behaves exactly as before the feature existed.
+    /// Opening book enable flag (UCI option `OwnBook`, default on). `Book` remains a
+    /// compatibility alias for existing scripts; both names control this same state.
     book_enabled: bool,
+    /// GUI/network time reserved outside the search budget. Snapshotted per `go`; fixed
+    /// `movetime` requests remain exact and are not reduced by this option.
+    move_overhead_ms: u64,
     /// Compiled opening book (see `crate::book`). Cheap to build; consulted only at the root of
     /// non-fixed searches.
     book: crate::book::Book,
@@ -151,7 +169,7 @@ pub struct UciEngine {
     /// True when the held answer is for a `go ponder` that is finite after `ponderhit` (a clock,
     /// movetime, depth or node limit was given). Such an answer is due at `ponderhit`, not at `stop`.
     pending_due_on_hit: bool,
-    last_clocks: Option<(u64, u64, u64, u64, Option<u64>)>, // wtime btime winc binc movestogo
+    last_clocks: Option<ClockSnapshot>,
     /// Banked think-time savings for the engine's own clock (ms), accrued across moves by
     /// [`UciEngine::accrue_time_bank`]. A critical position may draw on it through
     /// `SearchLimits::bank_ms` (RC3: the 2026-12-06 games overspent calm moves and then
@@ -451,6 +469,7 @@ impl UciEngine {
             hash_mb,
             multi_pv: 1,
             book_enabled: true,
+            move_overhead_ms: 0,
             book: crate::book::Book::compile(),
             worker: None,
             pending_answer: None,
@@ -523,7 +542,10 @@ impl UciEngine {
                 crate::out_line!("option name Hash type spin default 64 min 1 max 1024");
                 crate::out_line!("option name Threads type spin default 1 min 1 max 1");
                 crate::out_line!("option name MultiPV type spin default 1 min 1 max 256");
-                crate::out_line!("option name Book type check default true");
+                crate::out_line!("option name OwnBook type check default true");
+                crate::out_line!(
+                    "option name Move Overhead type spin default 0 min 0 max {MAX_MOVE_OVERHEAD_MS}"
+                );
                 // No `default` token: the empty string is the default (the embedded book).
                 crate::out_line!("option name Book File type string");
                 crate::out_line!("option name Clear Hash type button");
@@ -868,12 +890,27 @@ impl UciEngine {
         // is unlimited (until stop/ponderhit), as for a bare `go`.
         let own_clock = if self.pos.side == WHITE { wtime } else { btime };
         let clock_pair = own_clock.map(|own| (wtime.unwrap_or(own), btime.unwrap_or(own)));
-        self.last_clocks = clock_pair.map(|(wt, bt)| (wt, bt, winc, binc, movestogo));
+        self.last_clocks = clock_pair.map(|(wt, bt)| ClockSnapshot {
+            wtime: wt,
+            btime: bt,
+            winc,
+            binc,
+            movestogo,
+            move_overhead_ms: self.move_overhead_ms,
+        });
 
         let (soft_ms, hard_ms) = if let Some(mt) = movetime {
             (mt, mt)
         } else if let Some((wt, bt)) = clock_pair {
-            clock_limits(self.pos.side, wt, bt, winc, binc, movestogo)
+            clock_limits_with_overhead(
+                self.pos.side,
+                wt,
+                bt,
+                winc,
+                binc,
+                movestogo,
+                self.move_overhead_ms,
+            )
         } else {
             (u64::MAX, u64::MAX)
         };
@@ -1184,9 +1221,16 @@ impl UciEngine {
                     match self.last_clocks {
                         // Clock-based ponder: the budget becomes a clock slice now, so the
                         // growth-prediction stop applies again.
-                        Some((wt, bt, winc, binc, movestogo)) if !lim.fixed_time => {
-                            let (soft, hard) =
-                                clock_limits(self.pos.side, wt, bt, winc, binc, movestogo);
+                        Some(clock) if !lim.fixed_time => {
+                            let (soft, hard) = clock_limits_with_overhead(
+                                self.pos.side,
+                                clock.wtime,
+                                clock.btime,
+                                clock.winc,
+                                clock.binc,
+                                clock.movestogo,
+                                clock.move_overhead_ms,
+                            );
                             lim.soft_ms = soft;
                             lim.hard_ms = hard;
                             // The slice counts from the hit (F-24): time spent pondering on the
@@ -1342,12 +1386,25 @@ impl UciEngine {
                     crate::out_line!("info string option MultiPV expects 1..256, got {value:?}")
                 }
             },
-            "book" => match value.to_ascii_lowercase().as_str() {
-                "true" | "1" | "on" => self.book_enabled = true,
-                "false" | "0" | "off" => self.book_enabled = false,
-                other => {
-                    crate::out_line!("info string option Book expects true/false, got {other:?}")
+            "book" | "ownbook" => {
+                let label = if name == "ownbook" { "OwnBook" } else { "Book" };
+                match value.trim().to_ascii_lowercase().as_str() {
+                    "true" | "1" | "on" => self.book_enabled = true,
+                    "false" | "0" | "off" => self.book_enabled = false,
+                    other => crate::out_line!(
+                        "info string option {label} expects true/false, got {other:?}"
+                    ),
                 }
+            }
+            "move overhead" => match value.trim().parse::<u64>() {
+                Ok(ms) if ms <= MAX_MOVE_OVERHEAD_MS => {
+                    self.move_overhead_ms = ms;
+                    crate::out_line!("info string Move Overhead set to {ms} ms");
+                }
+                _ => crate::out_line!(
+                    "info string option Move Overhead expects 0..={MAX_MOVE_OVERHEAD_MS} ms, got {value:?}; keeping {} ms",
+                    self.move_overhead_ms
+                ),
             },
             // External book file (empty value = back to the embedded book). A rejected file
             // keeps the previous book: a typo must never leave the engine with no book at all.
@@ -1616,6 +1673,26 @@ pub fn update_time_bank(bank_ms: u64, soft_ms: u64, spent_ms: u64) -> u64 {
             .saturating_sub(spent_ms - soft_ms)
             .min(TIME_BANK_CAP_MS)
     }
+}
+
+/// Derive the normal clock budget after reserving `move_overhead_ms` from the engine's own clock.
+/// The opponent's clock is untouched; `movetime` bypasses this helper because its value is already
+/// an explicit search-time budget.
+pub fn clock_limits_with_overhead(
+    side: usize,
+    wtime: u64,
+    btime: u64,
+    winc: u64,
+    binc: u64,
+    movestogo: Option<u64>,
+    move_overhead_ms: u64,
+) -> (u64, u64) {
+    let (wtime, btime) = if side == WHITE {
+        (wtime.saturating_sub(move_overhead_ms), btime)
+    } else {
+        (wtime, btime.saturating_sub(move_overhead_ms))
+    };
+    clock_limits(side, wtime, btime, winc, binc, movestogo)
 }
 
 pub fn clock_limits(
@@ -1955,6 +2032,108 @@ mod tests {
         assert_eq!(parse_count_saturating("-1"), None);
         assert_eq!(parse_count_saturating("abc"), None);
         assert_eq!(parse_count_saturating(""), None);
+    }
+
+    #[test]
+    fn move_overhead_zero_preserves_the_existing_clock_plan() {
+        for side in [WHITE, WHITE + 1] {
+            for &(wtime, btime, inc, mtg) in &[
+                (0u64, 0u64, 0u64, Some(40u64)),
+                (250, 1_000, 20, Some(40)),
+                (900_000, 600_000, 30_000, Some(1)),
+                (u64::MAX, u64::MAX / 2, u64::MAX, Some(u64::MAX)),
+            ] {
+                assert_eq!(
+                    clock_limits_with_overhead(side, wtime, btime, inc, inc, mtg, 0),
+                    clock_limits(side, wtime, btime, inc, inc, mtg),
+                    "zero Move Overhead changed the legacy plan"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn move_overhead_is_reserved_from_only_the_engine_clock() {
+        assert_eq!(
+            clock_limits_with_overhead(WHITE, 20_000, 12_000, 100, 200, Some(20), 500),
+            clock_limits(WHITE, 19_500, 12_000, 100, 200, Some(20))
+        );
+        assert_eq!(
+            clock_limits_with_overhead(WHITE + 1, 20_000, 12_000, 100, 200, Some(20), 500),
+            clock_limits(WHITE + 1, 20_000, 11_500, 100, 200, Some(20))
+        );
+        assert_eq!(
+            clock_limits_with_overhead(WHITE, 1_000, 2_000, 0, 0, Some(40), u64::MAX),
+            clock_limits(WHITE, 0, 2_000, 0, 0, Some(40))
+        );
+    }
+
+    #[test]
+    fn move_overhead_option_is_bounded_and_invalid_values_keep_the_previous_setting() {
+        let mut engine = UciEngine::new();
+        assert_eq!(engine.move_overhead_ms, 0);
+        engine.handle_line("setoption name Move Overhead value 5000");
+        assert_eq!(engine.move_overhead_ms, MAX_MOVE_OVERHEAD_MS);
+        for value in ["5001", "-1", "not-a-number", "18446744073709551616"] {
+            engine.handle_line(&format!("setoption name Move Overhead value {value}"));
+            assert_eq!(
+                engine.move_overhead_ms, MAX_MOVE_OVERHEAD_MS,
+                "invalid value {value:?} replaced the valid setting"
+            );
+        }
+        engine.handle_line("setoption name Move Overhead value 0");
+        assert_eq!(engine.move_overhead_ms, 0);
+    }
+
+    #[test]
+    fn ponderhit_uses_the_clock_overhead_snapshotted_at_go() {
+        let mut engine = UciEngine::new();
+        engine.handle_line("isready");
+        engine.handle_line("setoption name Move Overhead value 500");
+        engine.handle_line("go ponder wtime 60000 btime 60000 winc 0 binc 0 movestogo 40");
+        let limits = engine
+            .worker
+            .as_ref()
+            .expect("ponder search worker")
+            .limits
+            .clone();
+        let expected = clock_limits_with_overhead(WHITE, 60_000, 60_000, 0, 0, Some(40), 500);
+        {
+            let current = limits.lock().expect("search limits");
+            assert_eq!((current.soft_ms, current.hard_ms), expected);
+            assert!(current.ponder);
+        }
+        engine.handle_line("setoption name Move Overhead value 2500");
+        engine.handle_line("ponderhit");
+        {
+            let current = limits.lock().expect("search limits");
+            assert_eq!(
+                (current.soft_ms, current.hard_ms),
+                expected,
+                "ponderhit must reuse the setting from the original go command"
+            );
+            assert!(!current.ponder);
+        }
+        engine.handle_line("stop");
+    }
+
+    #[test]
+    fn move_overhead_does_not_change_an_explicit_movetime_budget() {
+        let mut engine = UciEngine::new();
+        engine.handle_line("setoption name Move Overhead value 5000");
+        engine.handle_line("go ponder movetime 10000");
+        let limits = engine
+            .worker
+            .as_ref()
+            .expect("ponder search worker")
+            .limits
+            .clone();
+        {
+            let current = limits.lock().expect("search limits");
+            assert_eq!((current.soft_ms, current.hard_ms), (10_000, 10_000));
+            assert!(current.fixed_time);
+        }
+        engine.handle_line("stop");
     }
 
     #[test]

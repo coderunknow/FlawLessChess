@@ -139,10 +139,14 @@ V1 is single-threaded by design, but:
 ## 7. UCI protocol
 
 Hand-rolled line parser (no deps), robust to malformed input (never panics; ignores/notes unknown
-commands; `err:` replies for command errors). Implemented: `uci`, `isready`, `ucinewgame`, `position
-(startpos|fen ...) [moves ...]`, `go` (depth/nodes/movetime/wtime../movestogo/searchmoves/infinite/ponder),
-`stop`, `ponderhit`, `setoption name (Hash|Threads|MultiPV)`, `register` (answer ok), `quit`, `debug`.
-Asynchronous search on a worker thread; `go` returns immediately; `bestmove` printed on completion.
+commands; `info string` replies for rejected options). Implemented: `uci`, `isready`, `ucinewgame`,
+`position (startpos|fen ...) [moves ...]`, `go` (depth/nodes/mate/movetime/clocks/searchmoves/perft/
+infinite/ponder), `stop`, `ponderhit`, `register`, `quit`, and `debug`. UCI options include `Hash`,
+`Threads=1`, `MultiPV`, `OwnBook` (the legacy `Book` setter is also accepted), `Book File`, `Move
+Overhead`, `Clear Hash`, `Ponder`, `Skill Level`, `UCI_LimitStrength`, `UCI_Elo`, `UCI_ShowWDL`,
+and `Debug Log File`. `Move Overhead` defaults to zero, reserves only the engine's own clock time,
+and does not reduce an explicit `movetime` request. Asynchronous search runs on a worker thread;
+`go` returns immediately and `bestmove` is printed on completion.
 
 ## 8. Build & distribution
 

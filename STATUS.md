@@ -2,7 +2,16 @@
 
 **Project state: `ACTIVE / INCOMPLETE`** (V1 is not complete; no official rating is claimed and the strict 2,000 gate is **NOT PASSED**. As of 2026-12-14, `scripts/verify_evidence.py` fails closed at missing canonical `benches/evidence/batchA/topple-0.2.1/games.jsonl`; `benches/evidence/batchB/akimbo-0.1.1/` is also absent. The committed raw A/topple-0.2.1 runs cover 236/240 counted games (only shard 5, slots 20–23, remains missing), while B/akimbo-0.1.1 has no committed confirmatory runs. The other eight planned batch/anchor pairs have canonical artifacts, but the complete gate has not been verified. `benches/dispatch.json` revision 81 names the missing A/topple shard; no matching `rating-run` execution is recorded, and the bridge request has `runs: []`. The strict gate and all required provenance/replay/null-control checks remain outstanding.)
 
-**Current branch:** `arena/957159a7-flawlesschess`, based on `main` at `a8463006e320986057f6e618bc27afd136ef5282`.
+**Current branch:** `arena/957159a7-flawlesschess`, based on `main` at `a8463006e320986057f6e618bc27afd136ef5282`; active PR #33 is open/draft.
+
+## 2026-12-14 UCI compatibility follow-up (in progress)
+
+- Frozen pre-change source: `efb5dfb4b0bc4ceba0103767fe71f090eca9f6d6`, tree `15f090bdf49cc5527dcddef07a337545b6bb0362`; release binary SHA-256 `6ad8809640e65bcebfbf281275d187d9a0ffe75aacd0f3667f1ee31ac92e1b36`.
+- Five pinned baseline `flawless bench` runs all preserved signature `3bf8b925538adbe2` / 49,989,600 nodes; mean 966,783 NPS, median 972,082, best 976,185. Raw runs and configuration: `benches/nps-ab-2026-12-14-followup-baseline/`.
+- Candidate changes under validation: advertise standard UCI `OwnBook` while retaining the legacy `Book` setter alias; add bounded `Move Overhead` (0–5000 ms, default 0), subtract it from only the engine's own clock allocation, preserve explicit movetime, and snapshot it across `ponderhit`.
+- Focused UCI/book integration tests (13/13), focused clock unit tests (5/5), full release and debug test suites, and release Clippy (default and all-features, `-D warnings`) pass on this worktree. The comprehensive final gate, post-change A/B, hosted CI, and review remain pending. The earlier exact-head gate and green hosted checks predate these edits and are not evidence for the candidate.
+- The rating gate remains **NOT PASSED** independently of this software work: Batch A `topple-0.2.1` shard 5 is missing and Batch B `akimbo-0.1.1` has no committed confirmatory runs. No benchmark result substitutes for those records.
+
 The `arena/f1ef0dd4-flawlesschess`, `arena/4200f794-flawlesschess`, `arena/eeb142c3-flawlesschess`, `arena/3f17ca39-flawlesschess`, `arena/bd4f1316-flawlesschess`, and `arena/a3e3704b-flawlesschess` lines below are historical checkpoints, preserved.
 **Starting commit (verified 2026-11-14):** `98b1a00203183d9c7ccb175f7d6eb8f5ef5eb429` (only an Apache-2.0 `LICENSE` present).
 **Engine identity (UCI):** `Flawless`

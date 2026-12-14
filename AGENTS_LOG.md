@@ -3505,3 +3505,27 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   book-bypass test; 8 `wdl`/`uci` unit tests). Suite **503/0**; fmt + clippy `-D warnings`
   clean; the 43 python suites + `verify_opening_subsets` + the `power_analysis --replicates
   1000` strict-assert smoke pass unchanged.
+
+## 2026-12-14 (UTC) — UCI compatibility follow-up in progress (branch `arena/957159a7-flawlesschess`)
+
+- Audited the UCI option surface and clock-planning path. The book feature was only exposed as the
+  non-standard `Book` option name; clock budgets had no configurable GUI/network reserve.
+- Candidate implementation: advertise standard `OwnBook`, retain `Book` as a setter alias, and add
+  `Move Overhead` (0–5000 ms, default 0). Overhead is removed with saturation from only the
+  engine's own clock; `movetime` stays exact; a `ClockSnapshot` preserves the original overhead for
+  `ponderhit`.
+- Added unit and real-process regressions for standard option advertisement, alias behavior,
+  invalid-value retention, zero-overhead identity, side-to-move-only subtraction, saturation,
+  explicit `movetime`, and ponder snapshot stability.
+- Frozen exact pre-change release baseline: commit `efb5dfb4b0bc4ceba0103767fe71f090eca9f6d6`,
+  tree `15f090bdf49cc5527dcddef07a337545b6bb0362`, binary SHA-256
+  `6ad8809640e65bcebfbf281275d187d9a0ffe75aacd0f3667f1ee31ac92e1b36`; five pinned runs all had
+  signature `3bf8b925538adbe2` / 49,989,600 nodes; mean 966,783 NPS. See
+  `benches/nps-ab-2026-12-14-followup-baseline/`.
+- Verification so far: `cargo fmt --all -- --check`; release Clippy with default and all features
+  (`--all-targets --locked -- -D warnings`); focused UCI/book tests (13 passed); full release and
+  debug `cargo test --locked --no-fail-fast` — all commands exited 0. Exact candidate-head
+  `scripts/final_gate.sh`, post-change pinned A/B, hosted CI and review remain pending.
+- Rating status remains fail-closed: Batch A `topple-0.2.1` shard 5 is missing and Batch B
+  `akimbo-0.1.1` has no committed confirmatory evidence. No evidence was fabricated and completed
+  Batch A shard 9 was not rerun.

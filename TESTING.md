@@ -48,6 +48,13 @@ It replaces the earlier one-off session check that was not reproducible from the
 fail-closed malformed/mixed-form matrix, visit-cap honesty), `setoption name Book File`
 (`tests/book_uci.rs` external-book lifecycle + rejection-keeps-previous-book), and the
 standard `Clear Hash` / `Ponder` options (`clear_hash_and_ponder_options_are_advertised_and_accepted`).
+
+2026-12-14 UCI compatibility additions: `OwnBook` is advertised as the standard book toggle;
+`Book` remains accepted as a setter alias. `Move Overhead` (0–5000 ms, default 0) is reserved from
+the engine's own clock before `clock_limits` runs. Unit tests pin zero-overhead identity, white/black
+side selection, saturation, invalid-option retention, `ponderhit` snapshot consistency, and exact
+`movetime` behavior. `tests/uci_compat.rs` verifies the real protocol option line and malformed-value
+responses; `tests/book_uci.rs` verifies disabling and restoring book moves.
 The quiescence quiet-layer budget is pinned by `tests/quiescence_budget.rs` (pathology
 node count + mate, exact Kiwipete/startpos envelope maxima).
 Deep/black-box fuzzing (e.g. cargo-fuzz/libFuzzer): NOT performed (no network access to crates.io; zero-dependency policy).

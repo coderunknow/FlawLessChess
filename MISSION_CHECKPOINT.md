@@ -1,6 +1,10 @@
-# MISSION_CHECKPOINT.md — authoritative resume document
+# MISSION_CHECKPOINT.md — historical resume snapshot (superseded)
 
-Facts here are verified state, not plans. Historical records: AGENTS_LOG.md, DESIGN_LOG.md, FAILURE_LEDGER.md (append-only).
+> This is a dated PR #1 checkpoint from November 2026, not the active resume document. Its branch,
+> PR, and evidence state are historical; use `STATUS.md` and the active PR #33 for current status.
+
+Facts below describe the snapshot at the time, not the present checkout. Historical records:
+AGENTS_LOG.md, DESIGN_LOG.md, FAILURE_LEDGER.md (append-only).
 
 ## Status
 

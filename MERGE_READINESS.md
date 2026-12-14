@@ -1,10 +1,16 @@
-# MERGE_READINESS checklist — PR #1 (Flawless V1)
+# MERGE_READINESS — PR #33 status and historical gate ledger
+
+> **Live status (2026-12-14 UTC):** PR #33 is open/draft on `arena/957159a7-flawlesschess`; this
+> branch is being extended with additional UCI hardening. The strict rating gate is **NOT PASSED**:
+> canonical Batch A shard 5 and Batch B confirmatory evidence are missing. The detailed PR #1/#6
+> checklists below are historical checkpoints, not the current candidate's merge verdict. See
+> `STATUS.md` and PR #33 for the live status; do not merge while any required evidence is incomplete.
 
 Policy (mission §7): an item is checked ONLY with verifiable evidence. Unmet items stay
 unchecked; the mission stays `ACTIVE / INCOMPLETE` until every applicable item is verified.
 Never merge/tag/release without explicit user authorization (§9).
 
-Current PR head: see `git log --oneline -1` / `gh pr view 1 --json headRefOid`.
+Current PR head: query PR #33 with `gh pr view 33 --json headRefOid`.
 
 ## PR #15 — `arena/a3e3704b-flawlesschess` (perf: quiesce tactical-movegen + king_safety gating + sphere_mask table)
 
