@@ -256,6 +256,44 @@ fn skill_depth_cap_bounds_reported_depth() {
 }
 
 #[test]
+fn skill_depth_cap_keeps_updating_under_go_infinite() {
+    // Codex review, PR #32: `go infinite` must keep producing analysis until `stop` even
+    // when the skill depth cap bounds the iterations — the engine keeps re-searching AT the
+    // cap instead of falling silent while holding bestmove. Level 0 caps at 6 plies.
+    let (mut child, rx) = start();
+    send(&mut child, "uci");
+    wait_for(&mut child, &rx, "uciok", Duration::from_secs(10));
+    for c in setup(Some(0), "position startpos") {
+        send(&mut child, &c);
+    }
+    send(&mut child, "isready");
+    wait_for(&mut child, &rx, "readyok", Duration::from_secs(10));
+    send(&mut child, "go infinite");
+    // Wait for the cap to be reached (depth 6), then keep watching: further depth-6
+    // updates must keep arriving (the re-search at the cap) before any stop.
+    wait_for(&mut child, &rx, "info depth 6 ", Duration::from_secs(30));
+    // Bounded observation window — the stream continues until stop by design.
+    let deadline = Instant::now() + Duration::from_millis(1500);
+    let mut at_cap = 0usize;
+    while Instant::now() < deadline {
+        match rx.recv_timeout(Duration::from_millis(300)) {
+            Ok(l) if l.starts_with("info depth 6 ") => at_cap += 1,
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    assert!(
+        at_cap >= 1,
+        "go infinite must keep emitting updates at the skill cap; got {at_cap} further \
+         cap-depth lines in 1.5s"
+    );
+    send(&mut child, "stop");
+    wait_for(&mut child, &rx, "bestmove", Duration::from_secs(5));
+    send(&mut child, "quit");
+    let _ = child.wait();
+}
+
+#[test]
 fn weakened_moves_are_always_legal() {
     // A spread of quiet, tactical, and endgame positions; the picked move must be legal
     // in every one (checked against the engine's own legal generator).

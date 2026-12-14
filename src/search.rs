@@ -1046,7 +1046,16 @@ impl<'a> Searcher<'a> {
             let iter_start = Instant::now();
             let max_depth = self.lim().max_depth;
             if depth > max_depth {
-                break;
+                // `go infinite` must keep producing analysis until `stop` (Codex review, PR
+                // #32): a strength-limiting depth cap (Skill Level / UCI_LimitStrength) would
+                // otherwise end the iteration stream early and leave the GUI staring at a
+                // frozen eval while the engine silently holds bestmove. Keep re-searching AT
+                // the cap instead of ending the loop; a bounded search still ends at its cap.
+                if self.lim().infinite {
+                    depth = max_depth;
+                } else {
+                    break;
+                }
             }
             // aspiration window after depth 5. Handicapped play (Skill Level) needs EXACT
             // per-root-move values for the softmax pick: a narrow window would clamp
