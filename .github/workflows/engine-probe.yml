@@ -46,7 +46,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: true # required by the git commit/push step below
 
       - name: Resolve parameters (marker push or dispatch inputs)
         env:
@@ -135,9 +137,8 @@ jobs:
           else
             git commit -m "diagnostics: engine probe results ($LABEL, depths $DEPTHS)"
             COMMIT_SHA=$(git rev-parse HEAD)
-            # checkout@v4 leaves a depth-1 detached HEAD; `git pull --rebase` from
-            # there fails with exit 128 (no merge base) and silently lost the v7
-            # output. Rebuild the commit on top of the verified remote tip instead:
+            # checkout@v7 leaves a depth-1 detached HEAD by default; `git pull --rebase` from
+            # there fails with exit 128 (no merge base) and silently lost earlier probe output. Rebuild the commit on top of the verified remote tip instead:
             # fetch the branch, switch to it (untracked probe output survives), and
             # cherry-pick the commit. If the tip already holds identical bytes the
             # cherry-pick becomes empty and the push is a no-op — idempotent.

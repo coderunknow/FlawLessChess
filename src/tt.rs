@@ -127,9 +127,10 @@ pub fn effective_table_mib(size_mb: usize) -> usize {
 
 /// Allocates `n` zeroed table entries, or reports a refused allocation.
 ///
-/// This is the only `unsafe` in `src/` (test code has one FFI block, see F-18). Its purpose:
-/// `std::alloc::alloc_zeroed` returns a null pointer on refusal instead of aborting, and it
-/// returns zeroed pages that the OS commits lazily.
+/// This function contains the raw-allocation unsafe block in `src/tt.rs`; `src/types.rs` and
+/// `src/search.rs` also have separately documented unsafe slice construction over initialized
+/// `MaybeUninit` prefixes. Here, `std::alloc::alloc_zeroed` returns null on refusal instead of
+/// aborting, and returns zeroed pages that the OS commits lazily.
 ///
 /// Invariants:
 ///

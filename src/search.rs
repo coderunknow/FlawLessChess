@@ -749,6 +749,8 @@ impl<'a> Searcher<'a> {
         prev_move: Option<Move>,
     ) {
         #[cfg(feature = "profile-search")]
+        crate::prof::timers::bump(&crate::prof::timers::ORDER_CALLS);
+        #[cfg(feature = "profile-search")]
         let _o0 = std::time::Instant::now();
         // Ordering packs every candidate into ONE `u64` sort word and sorts the words, so each
         // insertion step moves one contiguous 8-byte value instead of three parallel array
@@ -5324,6 +5326,31 @@ mod eval_cache_tests {
         assert_eq!(
             a2, a1,
             "revisit of the first clock must return its own entry"
+        );
+    }
+}
+
+#[cfg(all(test, feature = "profile-search"))]
+mod order_profile_tests {
+    use super::*;
+
+    #[test]
+    fn ordering_timer_counts_calls() {
+        let mut pos = Position::startpos();
+        let mut moves = crate::movegen::generate_legal(&mut pos);
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let mut tt = crate::tt::TranspositionTable::new(1);
+        let mut histories = crate::history::Histories::new();
+        let searcher = Searcher::new(&mut tt, &stop, limits, &mut histories);
+        let before = crate::prof::timers::ORDER_CALLS.load(std::sync::atomic::Ordering::Relaxed);
+
+        searcher.order_and_score(&pos, &mut moves, None, 0, None);
+
+        let after = crate::prof::timers::ORDER_CALLS.load(std::sync::atomic::Ordering::Relaxed);
+        assert!(
+            after > before,
+            "one order_and_score call must increment ORDER_CALLS"
         );
     }
 }

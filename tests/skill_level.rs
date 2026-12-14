@@ -450,6 +450,51 @@ fn show_wdl_is_off_by_default() {
 }
 
 #[test]
+fn changing_show_wdl_joins_the_old_search_before_applying_the_option() {
+    let (mut child, rx) = start();
+    send(&mut child, "uci");
+    wait_for(&mut child, &rx, "uciok", Duration::from_secs(10));
+    send(&mut child, "position startpos");
+    send(&mut child, "isready");
+    wait_for(&mut child, &rx, "readyok", Duration::from_secs(10));
+
+    // Start an unbounded search so the option necessarily arrives during active work. The first
+    // scored info confirms the worker captured the default `show_wdl = false` snapshot.
+    send(&mut child, "go infinite");
+    let first_info = wait_for(&mut child, &rx, "info depth ", Duration::from_secs(15));
+    send(&mut child, "setoption name UCI_ShowWDL value true");
+    let stopped = wait_for(&mut child, &rx, "bestmove ", Duration::from_secs(15));
+    send(&mut child, "go depth 3");
+    let enabled = wait_for(&mut child, &rx, "bestmove ", Duration::from_secs(20));
+    send(&mut child, "quit");
+    let _ = child.wait();
+
+    let old_info: Vec<&String> = first_info
+        .iter()
+        .chain(stopped.iter())
+        .filter(|line| line.starts_with("info depth "))
+        .collect();
+    assert!(
+        !old_info.is_empty() && old_info.iter().all(|line| !line.contains(" wdl ")),
+        "the prior worker must finish with its original option snapshot: {old_info:?}"
+    );
+    let new_info: Vec<&String> = enabled
+        .iter()
+        .filter(|line| line.starts_with("info depth "))
+        .collect();
+    assert!(
+        !new_info.is_empty(),
+        "second search needs scored info: {enabled:?}"
+    );
+    for line in new_info {
+        assert!(
+            line.contains(" wdl "),
+            "new search must include WDL: {line}"
+        );
+    }
+}
+
+#[test]
 fn show_wdl_appends_a_per_mille_triple() {
     let mut cmds = vec!["setoption name UCI_ShowWDL value true".to_string()];
     cmds.extend(setup(None, "position startpos"));

@@ -21,10 +21,28 @@
 - Primary reference scale: CCRL 40/15 (i7-4770k equivalence; Stockfish 10 calibration reference;
   ponder disabled; same hash policy; generic opening books). As close as resources permit locally.
 - Secondary: CEGT 40/20. **No cross-scale subtraction.**
-- No batch has yet been run against documented-Elo anchors, so **every result to date is a private
-  relative estimate** (opening-clustered CI), NOT "CCRL-anchored" and never an official rating. Only a
-  batch meeting all of RATING_PROTOCOL §2–§6 (documented anchors, verified binary SHA-256, null
-  controls) may carry a *CCRL-anchored (private)* label.
+- **Current gate status (2026-12-14):** `benches/gate-plan.json` preregisters a strict threshold
+  whose unrounded calibrated 95% lower bound must exceed 2,000 for Batch A, Batch B, and combined;
+  each anchor requires 240 counted games over 60 opening clusters at 40/900. Canonical verification
+  is incomplete: `scripts/verify_evidence.py` fails closed at the missing
+  `benches/evidence/batchA/topple-0.2.1/games.jsonl`; `benches/evidence/batchB/akimbo-0.1.1/` is
+  also absent. The committed raw A/topple-0.2.1 runs cover 236/240 games (shard 5, slots 20–23,
+  remains missing); B/akimbo-0.1.1 has no committed confirmatory runs. The other eight planned
+  batch/anchor pairs have canonical artifacts, but the entire plan is not verified. The rating gate
+  is **NOT PASSED**; no current absolute rating or official CCRL/CEGT claim is made. The current
+  `benches/dispatch.json` revision 81 names the missing A/topple shard, but no execution of the
+  workflow-dispatch-only `rating-run` is recorded; `benches/evidence-request.json` has an empty
+  `runs` array and no collection is pending there. Do not treat benchmark/NPS output as rating
+  evidence or create a canonical merge without complete, hash-verified run provenance.
+- Earlier probes and estimates remain private, relative measurements. Only evidence meeting
+  RATING_PROTOCOL §2–§6 (documented anchors, verified binary SHA-256, complete provenance/replay,
+  and passing null controls) may be labelled a *CCRL-anchored (private)* estimate.
+- **2026-12-14 audit NPS comparison:** the corrected five-pair pinned A/B preserved signature
+  `3bf8b925538adbe2` and 49,989,600 nodes on both executables; ratio of mean NPS was +0.64%, with
+  the candidate winning 3/5 pairs. This is inconclusive, not a robust performance gain or strength
+  result. Exact binary identities, the raw run table, pair deltas, and the dirty-source fingerprint
+  caveat are recorded in `benches/nps-ab-2026-12-14-audit-candidate/README.md`. The earlier
+  `profile-search`-instrumented batch is discarded and must not be used.
 - Paired openings, reversed colors, opening-clustered bootstrap CIs, ≥2 confirmation batches,
   staged sample sizes (200–500 / 1,000–2,000 / 4,000–6,600).
 - Null controls included (e.g., baseline vs itself must score ≈ 50%).
@@ -33,14 +51,15 @@
 
 - `cargo run --release -- bench` — fixed-depth-10 search benchmark over 12 fixed positions; prints
   per-position depth/score/nodes and a total + FNV-1a `bench signature` (deterministic for identical
-  engine code; node counts are the regression signal). Signature history (all 2026-11-14):
+  engine code; node counts are the regression signal). Early signature history (2026-11-14; later
+  results are recorded in their dated `benches/nps-ab-*` artifacts):
   `d790483532d87af0` → `3086f65159758c9d` (2,317,474 nodes; audit fixes) → `f1aceef5a9dbc812`
   (2,367,196 nodes; FIDE ep-hash semantics + castling-origin-king guard) → `fc907eba40b7869f`
   (3,899,001 nodes; draw/TT/delta-prune corrections — NPS cost accepted for soundness) → **re-measured
   2026-11-14 on db174e4 (restored npm toolchain; `cargo run --release --locked -- bench`): signature
   unchanged (`fc907eba40b7869f`, i.e. depth/score/PV line stable) but 2,221,199 nodes @ d10 — a 43%
   node reduction from the per-capture delta-pruning rework — 8.56 s, 259,619 nps on this 2-vCPU
-  sandbox. CI runs an informational bench step which also uploads the signature as an artifact.**
+  sandbox. Current CI runs the fixed-depth bench fail-closed and uploads its signature evidence.**
   The stale
   "2,326,103 nodes in ~3.1 s" line was a mixed-build measurement error and has been removed.
 - `cargo run --release -- bench_eval` — fixed-node eval micro-benchmark (1000 evals/FEN, ~100–500 ns/eval in sandbox).
@@ -82,13 +101,11 @@ meta.json (see `scripts/match.py`). Method limitations (honest): fixed 100 ms/mo
 WASM opponent, no CCRL-equivalent TC, Skill Level ≠ Elo, 2 vCPU sandbox, bootstrap CIs over 20 opening
 clusters only.
 
-## Current status (2026-11-14)
+## Historical status snapshot (2026-11-14; superseded)
 
-No rated games exist yet. Opponent availability is limited by the sandbox network (only github.com /
-codeload.github.com / api.github.com / pypi.org / files.pythonhosted.org / registry.npmjs.org).
-Candidate anchored opponents: Stockfish WASM from npm (`stockfish@…`, to be pinned and hash-verified
-before any match) — its exact CCRL equivalence is NOT claimed; only internal A/B strength measurements.
-Any Elo number produced here is an in-sandbox estimate with stated uncertainty, not an official rating.
+At this date no anchor games had been run and the anchor pool was only a template. This snapshot is
+preserved as historical context; the current gate-plan/evidence status is documented under the
+`Rating policy` section above.
 
 ## Raw evidence retention
 
@@ -96,7 +113,11 @@ Any Elo number produced here is an in-sandbox estimate with stated uncertainty, 
 git commit for new batches), engine logs, stats output. Never overwrite; `scripts/match.py` refuses
 to write into a directory holding non-empty batch artifacts, and new batches go in new directories.
 
-## Rating batch pre-registration (2026-11-14)
+## Initial rating pre-registration snapshot (2026-11-14; superseded)
+
+The initial template below was later superseded by the committed `benches/anchor-pool.json` and
+`benches/gate-plan.json` (see the current status under `Rating policy` above). Historical files
+remain for provenance.
 
 - `benches/rating-openings-batchA.txt`, `benches/rating-openings-batchB.txt` — 60 distinct,
   FEN-legality-verified opening lines each, curated 2026-11-14 from standard opening theory,

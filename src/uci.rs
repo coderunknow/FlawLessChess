@@ -1435,9 +1435,17 @@ impl UciEngine {
                     )
                 }
             },
+            // `cmd_go` snapshots this display option into the search worker; stop and join before
+            // mutating it so the active search cannot outlive the value it captured.
             "uci_showwdl" => match value.to_ascii_lowercase().as_str() {
-                "true" | "1" | "on" => self.show_wdl = true,
-                "false" | "0" | "off" => self.show_wdl = false,
+                "true" | "1" | "on" => {
+                    self.stop_and_join();
+                    self.show_wdl = true;
+                }
+                "false" | "0" | "off" => {
+                    self.stop_and_join();
+                    self.show_wdl = false;
+                }
                 other => {
                     crate::out_line!(
                         "info string option UCI_ShowWDL expects true/false, got {other:?}"

@@ -14,6 +14,7 @@ The engine binary is taken from $FLAWLESS_ENGINE or target/release/flawless.
 
 from __future__ import annotations
 
+import json
 import os
 import random
 import subprocess
@@ -41,9 +42,14 @@ def check(ok: bool, label: str, detail: str = "") -> None:
         print(f"FAIL {label}" + (f": {detail}" if detail else ""))
 
 
-def run_pgn(path: str | None, stdin_text: str | None) -> subprocess.CompletedProcess:
-    engine = os.environ.get("FLAWLESS_ENGINE", str(REPO_ROOT / "target" / "release" / "flawless"))
-    args = [engine, "pgn"]
+def run_pgn(
+    path: str | None,
+    stdin_text: str | None,
+    options: tuple[str, ...] = (),
+) -> subprocess.CompletedProcess:
+    binary = "flawless.exe" if os.name == "nt" else "flawless"
+    engine = os.environ.get("FLAWLESS_ENGINE", str(REPO_ROOT / "target" / "release" / binary))
+    args = [engine, "pgn", *options]
     if path is not None:
         args.append(path)
     else:
@@ -99,7 +105,8 @@ def final_fen(proc: subprocess.CompletedProcess) -> str | None:
 
 
 def main() -> int:
-    engine = os.environ.get("FLAWLESS_ENGINE", str(REPO_ROOT / "target" / "release" / "flawless"))
+    binary = "flawless.exe" if os.name == "nt" else "flawless"
+    engine = os.environ.get("FLAWLESS_ENGINE", str(REPO_ROOT / "target" / "release" / binary))
     if not Path(engine).is_file():
         check(False, "engine binary present", engine)
         print(f"\n{failures} failed")
@@ -202,6 +209,125 @@ def main() -> int:
         proc.returncode == 1 and "Ke3" in proc.stderr and "final:" not in proc.stdout,
         "an illegal SAN token fails loudly",
         f"rc={proc.returncode} stderr={proc.stderr[-200:]!r}",
+    )
+
+    # A tag-looking line inside a multiline comment is comment text, not a new game.
+    comment_tag = (
+        '[Event "outer"]\n\n1. e4 {comment starts\n'
+        '[Event "inside comment"]\n[Result "0-1"]\n\n'
+        'still comment} e5 1-0\n'
+    )
+    proc = run_pgn(None, comment_tag)
+    check(
+        proc.returncode == 0
+        and sum(line.startswith("game ") for line in proc.stdout.splitlines()) == 1
+        and '[Event "outer"]' in proc.stdout
+        and "inside comment" not in proc.stdout
+        and final_fen(proc) == "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "header-like lines in multiline comments do not split the game",
+        f"rc={proc.returncode} stdout={proc.stdout!r} stderr={proc.stderr[-200:]!r}",
+    )
+
+    # SAN must disambiguate all three legal knights, including same-file alternatives.
+    knights_fen = "7k/8/2N5/8/8/1N6/2N5/K7 w - - 0 1"
+    knights = chess.Board(knights_fen)
+    expected_knights = knights.copy()
+    expected_knights.push_san("N2d4")
+    proc = run_pgn(
+        None,
+        f'[FEN "{knights_fen}"]\n\n1. N2d4 *\n',
+        ("--format", "json"),
+    )
+    try:
+        knight_record = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        knight_record = {}
+    check(
+        proc.returncode == 0
+        and knight_record.get("moves_uci") == ["c2d4"]
+        and knight_record.get("final_fen") == expected_knights.fen(),
+        "three-knight SAN disambiguation replays the selected origin",
+        f"rc={proc.returncode} record={knight_record!r} stderr={proc.stderr[-200:]!r}",
+    )
+    ambiguous = run_pgn(None, f'[FEN "{knights_fen}"]\n\n1. Ncd4 *\n')
+    check(
+        ambiguous.returncode == 1 and "Ncd4" in ambiguous.stderr,
+        "a file-only SAN that remains ambiguous is rejected",
+        f"rc={ambiguous.returncode} stderr={ambiguous.stderr[-200:]!r}",
+    )
+
+    # Malformed structure, header escapes, NAGs, move numbers and post-result tokens fail closed.
+    for pgn, reason in (
+        ("1. e4 {unfinished", "unterminated brace comment"),
+        ("1. e4 (1... c5", "unterminated variation"),
+        ("1. e4 ) e5", "unmatched closing variation"),
+        (r'[Event "bad"quote"]' + "\n\n1. e4 1-0", "malformed header"),
+        (r'[Event "bad\q"]' + "\n\n1. e4 1-0", "malformed header"),
+        ("1. e4 1-0 e5", "game-result"),
+        ("1. e4 1-0 0-1", "game-result"),
+        ("1. e4 $ 1-0", "annotation glyph"),
+        ("1. e4 $256 1-0", "annotation glyph"),
+        ("1.. e4 1-0", "periods"),
+        ("12 e4 1-0", "move number"),
+    ):
+        proc = run_pgn(None, pgn)
+        check(
+            proc.returncode == 1 and reason in proc.stderr and not proc.stdout.strip(),
+            f"malformed PGN is rejected ({reason})",
+            f"rc={proc.returncode} stdout={proc.stdout!r} stderr={proc.stderr[-200:]!r}",
+        )
+
+    # `--format uci` exports a complete, legal UCI position command for every game.
+    uci_pgn = '[Event "line"]\n\n1. e4 e5 (1... c5) 2. Nf3 Nc6 1-0\n'
+    proc = run_pgn(None, uci_pgn, ("--format", "uci"))
+    want_command = "position startpos moves e2e4 e7e5 g1f3 b8c6"
+    board = chess.Board()
+    for token in want_command.split()[3:]:
+        board.push_uci(token)
+    check(
+        proc.returncode == 0
+        and proc.stdout.strip() == want_command
+        and board.fen() == "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "UCI export omits variations and reconstructs the main line",
+        f"rc={proc.returncode} output={proc.stdout.strip()!r} stderr={proc.stderr[-200:]!r}",
+    )
+    fen_command = "position fen 8/8/8/8/8/8/8/K6k w - - 0 1 moves a1b1"
+    proc = run_pgn(None, fen_pgn, ("--format=uci",))
+    check(
+        proc.returncode == 0 and proc.stdout.strip() == fen_command,
+        "UCI export preserves a custom FEN start position",
+        f"rc={proc.returncode} output={proc.stdout.strip()!r}",
+    )
+
+    # JSONL preserves duplicate/order-capable headers and escapes JSON control characters.
+    json_pgn = '[Event "quote \\\" and \\\\ café\tcontrol"]\n[Result "1-0"]\n\n1. e4 e5 1-0\n'
+    json_pgn += '[Event "headerless result"]\n\n1. d4 d5\n'
+    proc = run_pgn(None, json_pgn, ("--format", "json"))
+    try:
+        records = [json.loads(line) for line in proc.stdout.splitlines()]
+    except json.JSONDecodeError as exc:
+        records = []
+        detail = f"invalid JSONL: {exc}; stdout={proc.stdout!r}"
+    else:
+        detail = f"rc={proc.returncode} records={records!r}"
+    check(
+        proc.returncode == 0
+        and len(records) == 2
+        and records[0]["schema_version"] == 1
+        and records[0]["headers"][0]["value"] == 'quote " and \\ café\tcontrol'
+        and records[0]["moves_uci"] == ["e2e4", "e7e5"]
+        and records[0]["position_command"] == "position startpos moves e2e4 e7e5"
+        and records[0]["final_fen"] == "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+        and records[1]["result"] is None,
+        "JSONL is valid, escaped, and contains replayable per-game data",
+        detail,
+    )
+
+    bad_format = run_pgn(None, "1. e4 1-0\n", ("--format", "xml"))
+    check(
+        bad_format.returncode == 2 and "unsupported output format" in bad_format.stderr,
+        "unknown PGN output formats fail with usage status",
+        f"rc={bad_format.returncode} stderr={bad_format.stderr[-200:]!r}",
     )
 
     print(f"\n{failures} failed")

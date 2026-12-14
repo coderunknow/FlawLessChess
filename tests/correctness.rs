@@ -1016,8 +1016,15 @@ fn searched_principal_variation_is_fully_legal() {
         ("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 8),
     ];
     let mut total_pv_moves = 0usize;
+    // This invariant does not require an unbounded depth-10 search. A deterministic node budget
+    // bounds runtime while still producing multi-ply PVs across all five position classes.
+    const NODE_BUDGET: u64 = 1_000_000;
     for (fen, depth) in cases {
-        let (_, _, pv) = fresh_search_pv(fen, *depth, u64::MAX);
+        let (_, nodes, pv) = fresh_search_pv(fen, *depth, NODE_BUDGET);
+        assert!(
+            nodes <= NODE_BUDGET,
+            "{fen}: PV probe exceeded its deterministic node budget ({nodes} > {NODE_BUDGET})"
+        );
         assert!(
             !pv.is_empty(),
             "{fen}: search returned an empty PV at depth {depth}"

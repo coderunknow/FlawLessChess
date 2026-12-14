@@ -2,6 +2,32 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — transient-history safety and PGN JSONL/UCI export (2026-12-14)
+
+### Fixed
+- **Transient legal-move and perft probes no longer mutate game history.** Move application now
+  distinguishes search/game moves that enter the repetition history from temporary legality and
+  perft probes that only need board state. Undo records which path was taken and only pops a hash
+  when the move actually pushed one; nested tracked/untracked sequences are covered in
+  `src/position.rs` and `tests/transient_history.rs`.
+- **PGN structure errors now fail explicitly.** Unterminated brace comments and unmatched opening
+  or closing variation parentheses return parse errors instead of silently accepting truncated
+  movetext.
+- **Search-ordering profiling calls are counted.** `profile-search` previously emitted a nonzero
+  ordering timer with a zero call count; a feature-gated regression test now exercises the real
+  ordering function and verifies the counter increments.
+
+### Added
+- `flawless pgn --format json <file|->` emits versioned JSON Lines, with escaped headers,
+  result, SAN/UCI main-line moves, replayable UCI `position` command, and final FEN. The
+  `--format uci` form emits one position command per game, including custom FEN starts.
+- A python-chess-backed CLI oracle suite is run in CI on Linux and Windows, covering randomized
+  replay equivalence, all output formats, escaping, custom FENs, and malformed PGN/arguments.
+
+### Tests
+- Focused Rust PGN/history/profiler tests, the PGN Python oracle, legal-position corpus, and workflow-injection regressions passed. Default/all-features release and debug validation, locked release build, and local regression suites passed for the candidate.
+- At the time of this entry, the clean exact-head comprehensive final gate and hosted CI were still pending. Five interleaved pinned A/B pairs preserved the benchmark signature and 49,989,600-node count; the candidate's mean NPS was +0.64% vs. baseline and won 3/5 pairs. Treat this as inconclusive/no robust throughput gain, not a strength or rating result.
+
 ## [Unreleased] — optional UCI features: Skill Level, UCI_ShowWDL, Debug Log File, eval cache (2026-12-13, branch `arena/c658a58b-flawlesschess`)
 
 ### Added

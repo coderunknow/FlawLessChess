@@ -72,7 +72,7 @@ jobs:
       run: ${{ steps.gate.outputs.run }}
     steps:
       - name: Check out the exact candidate source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           # The screen gate inspects the PARENT of the top commit (`sha~1`). A depth-1
@@ -372,7 +372,7 @@ jobs:
       BASELINE_MODULES: ${{ matrix.variant.baseline_modules }}
     steps:
       - name: Check out exact candidate PR head
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
@@ -381,7 +381,7 @@ jobs:
         # The paired same-commit comparison has no second source tree: the baseline is
         # the candidate's own binary, so the pinned reference is not checked out.
         if: needs.request.outputs.baseline_mode != 'same-commit'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.BASELINE_SHA }}
           path: baseline-src
@@ -393,7 +393,7 @@ jobs:
           toolchain: 1.100.1
 
       - name: Set up Python and install the pinned referee
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
       - run: python -m pip install --disable-pip-version-check chess==1.11.2
@@ -473,7 +473,7 @@ jobs:
 
       - name: Preserve raw games, PGN, suite and summaries
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: relative-strength-quick-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.variant.name }}
           path: benchmark-output/quick-${{ github.run_id }}-${{ matrix.variant.name }}/
@@ -512,7 +512,7 @@ jobs:
       EXTENDED_BASELINE_MODULES: ${{ needs.request.outputs.extended_baseline_modules }}
     steps:
       - name: Check out exact candidate source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -521,7 +521,7 @@ jobs:
         # The paired same-commit comparison has no second source tree: the baseline is
         # the candidate's own binary, so the pinned reference is not checked out.
         if: needs.request.outputs.baseline_mode != 'same-commit'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.BASELINE_SHA }}
           path: baseline-src
@@ -533,7 +533,7 @@ jobs:
           toolchain: 1.100.1
 
       - name: Set up Python and install the pinned referee
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
       - run: python -m pip install --disable-pip-version-check chess==1.11.2
@@ -604,7 +604,7 @@ jobs:
 
       - name: Preserve raw games, PGN, suite and summaries
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: relative-strength-extended-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.replicate }}
           path: benchmark-output/extended-${{ matrix.replicate }}/
@@ -623,13 +623,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out candidate benchmark tooling
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Set up Python and install the pinned referee
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
       - run: python -m pip install --disable-pip-version-check chess==1.11.2
@@ -638,7 +638,7 @@ jobs:
       # the earlier attempt. This download reads the CURRENT attempt only. If a replicate was not
       # re-run in this attempt, the aggregator finds it missing and fails closed (no silent partial pool).
       - name: Download all extended replicate evidence
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: relative-strength-extended-${{ github.run_id }}-${{ github.run_attempt }}-*
           path: benchmark-artifacts
@@ -671,7 +671,7 @@ jobs:
 
       - name: Preserve pooled result
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: relative-strength-extended-aggregate-${{ github.run_id }}-${{ github.run_attempt }}
           path: benchmark-aggregate/

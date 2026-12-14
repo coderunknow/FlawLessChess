@@ -64,8 +64,14 @@ license scan (zero deps + Apache-2.0 headers).
 
 ## CI
 
-`.github/workflows/ci.yml` — ubuntu-latest & windows-latest: fmt, clippy -D warnings, release tests,
-release build, UCI handshake, perft d3 sanity — green on PR #1 (runs 43549500632, 43550978076).
+`.github/workflows/ci.yml` — Ubuntu and Windows matrix: format, release Clippy with default and all features, locked release tests with default and all features, all `scripts/test_*.py` harness suites, release build, PGN reader and legal-position corpus regressions, fail-closed benchmark signature and self-check, UCI/protocol/full-game/resource probes, and perft sanity. Separate jobs check Rust 1.80 and build, inspect, smoke-test, hash, and upload the mandatory Windows x64 artifact. Candidate-specific hosted results should be recorded only after the checks finish; older run records below retain their original scope.
+
+## PGN reader/output-format regression suite
+
+`/home/user/.venv/bin/python scripts/test_pgn_reader.py` uses python-chess to verify random legal PGN
+replays and checks the CLI's text, JSON Lines, and UCI `position` command outputs. It also pins FEN
+starts, comments, nested variations, illegal SAN failure, JSON escaping (including control characters),
+and unknown-format exit behavior. CI runs it after the release binary is built on both Linux and Windows.
 
 ## Running the suites (exact commands)
 

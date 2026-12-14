@@ -66,7 +66,7 @@ fn print_help() {
     );
     flawless::out_line!("  bench_eval                evaluation timing benchmark");
     flawless::out_line!("  moves                     read FENs on stdin, print legal moves");
-    flawless::out_line!("  pgn <file|->              parse a PGN, replay it, print the final FEN");
+    flawless::out_line!("  pgn [--format text|json|uci] <file|->  validate/replay PGN games");
     flawless::out_line!("  hash [fen]                print Zobrist hash (FEN arg or stdin)");
     flawless::out_line!("  version | --version       print the engine version");
     flawless::out_line!("  -h | --help               print this help");
@@ -563,15 +563,166 @@ fn cmd_moves(_args: &[String]) {
     });
 }
 
-/// Parse a PGN file (or `-` for stdin), replay each game's main line, print headers, moves and
-/// the final FEN. A parse or illegal-move error is reported on stderr and exits 1.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PgnFormat {
+    Text,
+    Json,
+    Uci,
+}
+
+fn parse_pgn_args(args: &[String]) -> Result<(PgnFormat, &str), String> {
+    let mut format = PgnFormat::Text;
+    let mut format_seen = false;
+    let mut path: Option<&str> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        let specified_format = if arg == "--format" {
+            i += 1;
+            let value = args
+                .get(i)
+                .ok_or_else(|| "pgn: --format needs text, json, or uci".to_string())?
+                .as_str();
+            i += 1;
+            Some(value)
+        } else if let Some(value) = arg.strip_prefix("--format=") {
+            i += 1;
+            Some(value)
+        } else {
+            None
+        };
+        if let Some(value) = specified_format {
+            if format_seen {
+                return Err("pgn: --format may be specified only once".to_string());
+            }
+            format = match value {
+                "text" => PgnFormat::Text,
+                "json" => PgnFormat::Json,
+                "uci" => PgnFormat::Uci,
+                _ => return Err(format!("pgn: unsupported output format {value:?}")),
+            };
+            format_seen = true;
+            continue;
+        }
+        if arg == "-h" || arg == "--help" {
+            return Err("pgn: use `flawless pgn --help` without an input file".to_string());
+        }
+        if arg.starts_with("--") && arg != "-" {
+            return Err(format!("pgn: unknown option {arg:?}"));
+        }
+        if path.replace(arg).is_some() {
+            return Err("pgn: exactly one input file is required".to_string());
+        }
+        i += 1;
+    }
+    let path = path.ok_or_else(|| "pgn: missing input file (use `-` for stdin)".to_string())?;
+    Ok((format, path))
+}
+
+/// Append a valid JSON string without a serialization dependency in the shipped crate.
+fn push_json_string(out: &mut String, value: &str) {
+    use std::fmt::Write as _;
+
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{08}' => out.push_str("\\b"),
+            '\u{0c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c <= '\u{1f}' => {
+                write!(out, "\\u{:04x}", c as u32).expect("writing to String cannot fail");
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn pgn_position_command(game: &flawless::pgn::PgnGame, uci_moves: &[String]) -> String {
+    let mut command = match game.header("FEN") {
+        Some(fen) => format!("position fen {fen}"),
+        None => "position startpos".to_string(),
+    };
+    if !uci_moves.is_empty() {
+        command.push_str(" moves");
+        for mv in uci_moves {
+            command.push(' ');
+            command.push_str(mv);
+        }
+    }
+    command
+}
+
+fn pgn_json_record(
+    index: usize,
+    game: &flawless::pgn::PgnGame,
+    uci_moves: &[String],
+    position_command: &str,
+    final_fen: &str,
+) -> String {
+    let mut out = String::new();
+    out.push_str("{\"schema_version\":1,\"game\":");
+    out.push_str(&index.to_string());
+    out.push_str(",\"headers\":[");
+    for (i, (name, value)) in game.headers.iter().enumerate() {
+        if i != 0 {
+            out.push(',');
+        }
+        out.push_str("{\"name\":");
+        push_json_string(&mut out, name);
+        out.push_str(",\"value\":");
+        push_json_string(&mut out, value);
+        out.push('}');
+    }
+    out.push_str("],\"result\":");
+    if let Some(result) = &game.result {
+        push_json_string(&mut out, result);
+    } else {
+        out.push_str("null");
+    }
+    out.push_str(",\"moves_san\":[");
+    for (i, mv) in game.moves.iter().enumerate() {
+        if i != 0 {
+            out.push(',');
+        }
+        push_json_string(&mut out, mv);
+    }
+    out.push_str("],\"moves_uci\":[");
+    for (i, mv) in uci_moves.iter().enumerate() {
+        if i != 0 {
+            out.push(',');
+        }
+        push_json_string(&mut out, mv);
+    }
+    out.push_str("],\"position_command\":");
+    push_json_string(&mut out, position_command);
+    out.push_str(",\"final_fen\":");
+    push_json_string(&mut out, final_fen);
+    out.push('}');
+    out
+}
+
+/// Parse a PGN file (or `-` for stdin). `--format json` writes one JSON object per game;
+/// `--format uci` writes a directly reusable UCI `position` command per game.
 fn cmd_pgn(args: &[String]) {
     use std::io::Read as _;
-    flawless::attack::init_attacks();
-    let Some(path) = args.first() else {
-        flawless::err_line!("usage: pgn <file|->");
-        std::process::exit(2);
+    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+        flawless::out_line!("usage: pgn [--format text|json|uci] <file|->");
+        return;
+    }
+    let (format, path) = match parse_pgn_args(args) {
+        Ok(parsed) => parsed,
+        Err(e) => {
+            flawless::err_line!("error: {e}");
+            flawless::err_line!("usage: pgn [--format text|json|uci] <file|->");
+            std::process::exit(2);
+        }
     };
+    flawless::attack::init_attacks();
     let text = if path == "-" {
         let mut s = String::new();
         if std::io::stdin().read_to_string(&mut s).is_err() {
@@ -596,29 +747,50 @@ fn cmd_pgn(args: &[String]) {
         }
     };
     let mut failed = false;
-    for (i, g) in games.iter().enumerate() {
-        flawless::out_line!("game {}", i + 1);
-        for (name, value) in &g.headers {
-            flawless::out_line!("[{name} \"{value}\"]");
-        }
-        if let Some(r) = &g.result {
-            flawless::out_line!("result: {r}");
-        }
-        let mut line = String::from("moves:");
-        for (j, mv) in g.moves.iter().enumerate() {
-            if j % 2 == 0 {
-                line.push_str(&format!(" {}.", j / 2 + 1));
+    for (i, game) in games.iter().enumerate() {
+        match format {
+            PgnFormat::Text => {
+                flawless::out_line!("game {}", i + 1);
+                for (name, value) in &game.headers {
+                    flawless::out_line!("[{name} \"{value}\"]");
+                }
+                if let Some(result) = &game.result {
+                    flawless::out_line!("result: {result}");
+                }
+                let mut line = String::from("moves:");
+                for (j, mv) in game.moves.iter().enumerate() {
+                    if j % 2 == 0 {
+                        line.push_str(&format!(" {}.", j / 2 + 1));
+                    }
+                    line.push(' ');
+                    line.push_str(mv);
+                }
+                flawless::out_line!("{line}");
+                match flawless::pgn::replay(game) {
+                    Ok(pos) => flawless::out_line!("final: {}", pos.to_fen()),
+                    Err(e) => {
+                        flawless::err_line!("error: {e}");
+                        failed = true;
+                    }
+                }
             }
-            line.push(' ');
-            line.push_str(mv);
-        }
-        flawless::out_line!("{line}");
-        match flawless::pgn::replay(g) {
-            Ok(pos) => flawless::out_line!("final: {}", pos.to_fen()),
-            Err(e) => {
-                flawless::err_line!("error: {e}");
-                failed = true;
-            }
+            PgnFormat::Uci | PgnFormat::Json => match flawless::pgn::replay_with_uci(game) {
+                Ok((pos, uci_moves)) => {
+                    let position = pgn_position_command(game, &uci_moves);
+                    if format == PgnFormat::Uci {
+                        flawless::out_line!("{position}");
+                    } else {
+                        flawless::out_line!(
+                            "{}",
+                            pgn_json_record(i + 1, game, &uci_moves, &position, &pos.to_fen())
+                        );
+                    }
+                }
+                Err(e) => {
+                    flawless::err_line!("game {}: {e}", i + 1);
+                    failed = true;
+                }
+            },
         }
     }
     if failed {

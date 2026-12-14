@@ -26,7 +26,16 @@ cargo +1.80 build --release   # force the MSRV toolchain instead of the pinned o
 Launching the executable **without arguments starts UCI mode** — the form conventional UCI GUIs use
 when they start a custom engine. Explicit subcommands remain available and unchanged.
 
-Commands (CLI): `perft <depth> [fen]` · `divide <depth> [fen]` · `bench` · `bench_eval` · `eval [fen]` · `moves` · `hash` · `uci` · `--version` · `--help` / `-h`.
+Commands (CLI): `perft <depth> [fen]` · `divide <depth> [fen]` · `bench` · `bench_eval` · `eval [fen]` · `features` · `moves` · `hash` · `pgn [--format text|json|uci] <file|->` · `kpk-init-status` · `selfcheck` · `uci` · `--version` · `--help` / `-h`.
+
+### PGN import and export formats
+
+`flawless pgn <file|->` validates and replays each game's main line (including games with a `FEN` start header). Comments, NAGs, move numbers, and nested variations are removed; malformed comments/variations and illegal SAN fail explicitly. The default `text` format prints the headers, main-line SAN, and final FEN. `--format json` emits one versioned JSON object per game (JSON Lines) with headers, result, SAN/UCI moves, a ready-to-send UCI `position` command, and final FEN. `--format uci` emits that `position` command on each line, making PGN games easy to replay through the engine's UCI interface. Input `-` reads PGN from stdin.
+
+```bash
+./target/release/flawless pgn --format json games.pgn
+./target/release/flawless pgn --format uci games.pgn
+```
 
 ## Using FlawLessChess in a chess GUI
 
@@ -42,17 +51,17 @@ release-candidate report.
 
 ## What works (V1 scope)
 
-Standard chess legal move generation · FEN · PGN export from match tooling (no PGN reader exists) ·
-UCI (MultiPV, Hash, Threads=1, ponder, Skill Level / UCI_LimitStrength / UCI_Elo, UCI_ShowWDL,
+Standard chess legal move generation · FEN · PGN import/replay (SAN main line, comments and nested variations) and PGN export from match tooling ·
+UCI (MultiPV, Hash, Threads=1, ponder, embedded and external opening books, Skill Level / UCI_LimitStrength / UCI_Elo, UCI_ShowWDL,
 Debug Log File) ·
 perft · iterative-deepening alpha-beta with aspiration windows, transposition table, quiescence search,
-move ordering, null-move pruning, late-move reductions · classical tapered evaluation · benchmark CLI ·
+move ordering, null-move pruning, late-move reductions · classical tapered evaluation · exact KPK endgame tablebase · benchmark CLI ·
 Windows + Linux release builds · CI.
 
 ## What does NOT work / is deferred
 
 SMP search (`Threads` is capped at 1 and reports as such) · NNUE (classical eval only; NNUE is a
-documented future step) · Chess960 · opening books · syzygy tablebases · any claim of an official
+documented future step) · Chess960 · external Syzygy/DTZ tablebases · any claim of an official
 CCRL/CEGT rating (none exists — all probes so far are in-sandbox internal estimates with pinned
 opponents; do not present them as official ratings).
 
@@ -77,7 +86,7 @@ opponents; do not present them as official ratings).
 - `Debug Log File <path>` mirrors the complete UCI traffic (`>> ` sent / `<< ` received) into the given
   file; an empty value closes it and a failure to open keeps the previous log active.
 - `go searchmoves` is strict (owner decision, 2026-11-22): the search is restricted to the legal moves the list names. A list with no legal move (illegal, malformed, or stale) answers `bestmove 0000` with an `info string`, and nothing is searched; the engine never widens to other moves. A bare `searchmoves` with no move after it keeps the unrestricted search and is announced. The list ends at the next `go` keyword. The UCI text does not say what an empty intersection means; this is the chosen reading (see DESIGN_LOG 2026-11-22).
-- Classical evaluation only; no opening book; no tablebases.
+- Classical evaluation only; the only internal endgame tablebase is exact KPK; Syzygy/DTZ files are not supported.
 - Search strength is not calibrated; no official rating exists.
 - Windows artifact integrity and GUI playability are verified only when the release-candidate
   checklist in `docs/audit/2026-11-19-v0.1.0-release-candidate.md` is completed.
