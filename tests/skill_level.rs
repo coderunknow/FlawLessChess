@@ -16,7 +16,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -272,14 +272,21 @@ fn skill_depth_cap_keeps_updating_under_go_infinite() {
     // Wait for the cap to be reached (depth 6), then keep watching: further depth-6
     // updates must keep arriving (the re-search at the cap) before any stop.
     wait_for(&mut child, &rx, "info depth 6 ", Duration::from_secs(30));
-    // Bounded observation window — the stream continues until stop by design.
+    // Bounded observation window — the stream continues until stop by design. A quiet
+    // gap must not end the window early (CodeRabbit, PR #32): updates arrive after
+    // completed iterations, not at a fixed cadence. Only a disconnect may break early.
     let deadline = Instant::now() + Duration::from_millis(1500);
     let mut at_cap = 0usize;
-    while Instant::now() < deadline {
-        match rx.recv_timeout(Duration::from_millis(300)) {
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        match rx.recv_timeout(remaining.min(Duration::from_millis(300))) {
             Ok(l) if l.starts_with("info depth 6 ") => at_cap += 1,
             Ok(_) => {}
-            Err(_) => break,
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
         }
     }
     assert!(
@@ -289,6 +296,56 @@ fn skill_depth_cap_keeps_updating_under_go_infinite() {
     );
     send(&mut child, "stop");
     wait_for(&mut child, &rx, "bestmove", Duration::from_secs(5));
+    send(&mut child, "quit");
+    let _ = child.wait();
+}
+
+#[test]
+fn weakened_final_update_reports_the_completed_depth() {
+    // CodeRabbit, PR #32: the post-pick progress update must report the COMPLETED depth
+    // (best.depth), not the loop variable past the cap — skill 0 + `go depth 1` used to
+    // display `info depth 2` for depth-1 scores.
+    let lines = search_session(
+        &setup(Some(0), "position startpos"),
+        "go depth 1",
+        Duration::from_secs(30),
+    );
+    let depths = info_depths(&lines);
+    assert_eq!(
+        depths.last().copied(),
+        Some(1),
+        "final update must report the completed depth 1: {lines:?}"
+    );
+}
+
+#[test]
+fn setoption_strength_during_search_stops_the_running_search() {
+    // Codex review, PR #32: strength knobs stop the active search before applying
+    // (the `hash`/`clear hash` precedent) — `cmd_go` snapshots the strength at spawn,
+    // so a running search would otherwise finish under the old setting.
+    let (mut child, rx) = start();
+    send(&mut child, "uci");
+    wait_for(&mut child, &rx, "uciok", Duration::from_secs(10));
+    for c in setup(None, "position startpos") {
+        send(&mut child, &c);
+    }
+    send(&mut child, "isready");
+    wait_for(&mut child, &rx, "readyok", Duration::from_secs(10));
+    send(&mut child, "go movetime 10000");
+    thread::sleep(Duration::from_millis(150));
+    send(&mut child, "setoption name Skill Level value 0");
+    // The superseded search must answer promptly.
+    wait_for(&mut child, &rx, "bestmove", Duration::from_secs(2));
+    // The next search runs at the new strength: skill 0 caps the depth at 6.
+    send(&mut child, "position startpos");
+    send(&mut child, "go movetime 400");
+    let lines = wait_for(&mut child, &rx, "bestmove", Duration::from_secs(30));
+    let depths = info_depths(&lines);
+    let max = depths.iter().max().copied().unwrap_or(0);
+    assert!(
+        max <= 6,
+        "skill 0 set during search must apply to the next one (depth cap 6, got {max}): {lines:?}"
+    );
     send(&mut child, "quit");
     let _ = child.wait();
 }

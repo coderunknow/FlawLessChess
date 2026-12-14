@@ -1282,7 +1282,10 @@ impl<'a> Searcher<'a> {
                     #[cfg(feature = "alloc-probe")]
                     let cb0 = alloc_probe::sample();
                     cb(&SearchProgress {
-                        depth,
+                        // The completed depth (`best.depth`), not the loop variable: on cap
+                        // exit `depth` is already past the last completed iteration (CodeRabbit,
+                        // PR #32) — reporting it showed `info depth 2` for depth-1 scores.
+                        depth: best.depth,
                         multipv: 1,
                         score_cp: best.score_cp,
                         nodes: self.nodes,

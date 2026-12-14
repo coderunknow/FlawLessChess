@@ -1394,8 +1394,15 @@ impl UciEngine {
             // Handicapped play (0..=20). Values above the maximum are clamped to full strength
             // instead of rejected: GUI strength sliders overshoot, and clamping keeps the
             // engine playing legally either way.
+            // Strength knobs stop the active search first (the `hash`/`clear hash`
+            // precedent): `cmd_go` snapshots the effective strength at spawn, so a
+            // running search would otherwise finish under the old setting (Codex review,
+            // PR #32). The superseded search answers `bestmove` as usual.
             "skill level" => match value.parse::<u32>() {
-                Ok(v) => self.skill_level = v.min(SKILL_FULL_LEVEL),
+                Ok(v) => {
+                    self.stop_and_join();
+                    self.skill_level = v.min(SKILL_FULL_LEVEL);
+                }
                 Err(_) => {
                     crate::out_line!(
                         "info string option Skill Level expects 0..{SKILL_FULL_LEVEL}, got {value:?}"
@@ -1403,8 +1410,14 @@ impl UciEngine {
                 }
             },
             "uci_limitstrength" => match value.to_ascii_lowercase().as_str() {
-                "true" | "1" | "on" => self.uci_limit_strength = true,
-                "false" | "0" | "off" => self.uci_limit_strength = false,
+                "true" | "1" | "on" => {
+                    self.stop_and_join();
+                    self.uci_limit_strength = true;
+                }
+                "false" | "0" | "off" => {
+                    self.stop_and_join();
+                    self.uci_limit_strength = false;
+                }
                 other => {
                     crate::out_line!(
                         "info string option UCI_LimitStrength expects true/false, got {other:?}"
@@ -1412,7 +1425,10 @@ impl UciEngine {
                 }
             },
             "uci_elo" => match value.parse::<u32>() {
-                Ok(v) => self.uci_elo = v.clamp(UCI_ELO_MIN, UCI_ELO_MAX),
+                Ok(v) => {
+                    self.stop_and_join();
+                    self.uci_elo = v.clamp(UCI_ELO_MIN, UCI_ELO_MAX);
+                }
                 Err(_) => {
                     crate::out_line!(
                         "info string option UCI_Elo expects {UCI_ELO_MIN}..{UCI_ELO_MAX}, got {value:?}"
