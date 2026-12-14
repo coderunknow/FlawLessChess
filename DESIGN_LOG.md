@@ -1518,3 +1518,19 @@ unaffected because it never reaches the cap.
   candidate's exact-head final gate and post-change pinned A/B are still pending; no performance or
   strength claim is made. Existing canonical rating evidence is incomplete and unrelated to these
   UCI settings.
+
+## 2026-12-14 — UCI follow-up pinned A/B result (source `a5bfd282`)
+
+- Compared the frozen `efb5dfb4b0bc4ceba0103767fe71f090eca9f6d6` release binary
+  (SHA-256 `6ad8809640e65bcebfbf281275d187d9a0ffe75aacd0f3667f1ee31ac92e1b36`) against the
+  candidate source `a5bfd28202f562c90cd586e3aed414529e10c836` release binary (SHA-256
+  `c8d1ce9dd7f6356c7abb6e2ad4785f55b2a35b707ebba6520574462f34d92099`). Five taskset-pinned
+  pairs alternated execution order, Rust 1.100.1, 12 positions/d10/one thread/16 MiB TT.
+- Every run matched signature `3bf8b925538adbe2` and 49,989,600 nodes. Baseline mean 976,447 NPS,
+  median 966,468; candidate mean 968,441, median 975,628. Ratio of means −0.82%, median ratio
+  +0.95%, candidate wins 2/5. This is **inconclusive / no demonstrated throughput change**; no
+  performance-regression, speedup, strength, or Elo claim is supported by five noisy samples.
+- Raw stdout and TSV: `benches/nps-ab-2026-12-14-followup-candidate/README.md`. Full exact pre-change
+  reference: `benches/nps-ab-2026-12-14-followup-baseline/`.
+- Comprehensive exact-head local gate, hosted CI, and CodeRabbit review are still pending at this
+  point; the previous PR checks do not validate this candidate.

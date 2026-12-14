@@ -3529,3 +3529,15 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
 - Rating status remains fail-closed: Batch A `topple-0.2.1` shard 5 is missing and Batch B
   `akimbo-0.1.1` has no committed confirmatory evidence. No evidence was fabricated and completed
   Batch A shard 9 was not rerun.
+
+## 2026-12-14 (UTC) — follow-up benchmark result (source `a5bfd282`)
+
+- Built the committed candidate release binary at `a5bfd28202f562c90cd586e3aed414529e10c836`;
+  SHA-256 `c8d1ce9dd7f6356c7abb6e2ad4785f55b2a35b707ebba6520574462f34d92099`; embedded source SHA
+  matched the commit. Baseline was exact pre-change `efb5dfb4b0bc4ceba0103767fe71f090eca9f6d6`,
+  binary SHA-256 `6ad8809640e65bcebfbf281275d187d9a0ffe75aacd0f3667f1ee31ac92e1b36`.
+- Five taskset-cpu-0 pairs alternated order. All 10 runs matched signature `3bf8b925538adbe2` and
+  49,989,600 nodes. Baseline mean/median 976,447/966,468 NPS; candidate 968,441/975,628; mean ratio
+  −0.82%, median ratio +0.95%, candidate wins 2/5. Conclusion: inconclusive/no demonstrated
+  throughput change. Exact raw outputs: `benches/nps-ab-2026-12-14-followup-candidate/`.
+- Comprehensive exact-head local final gate, hosted CI, and CodeRabbit review remain to be completed.

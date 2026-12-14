@@ -10,7 +10,7 @@ All notable changes are documented here. SemVer 2.0.0. Versions before the V1 re
 
 ### Tests
 - New clock-plan unit coverage checks zero-value identity, side-specific subtraction, saturation, option bounds, exact `movetime`, and the `ponderhit` snapshot.
-- UCI process tests cover option advertisement, invalid-value retention, and `OwnBook` disable/re-enable; the legacy `Book` setter remains exercised.
+- UCI process tests cover option advertisement, invalid-value retention, and `OwnBook` disable/re-enable; the legacy `Book` setter remains exercised. Five interleaved, CPU-pinned A/B pairs preserved the fixed-benchmark signature and node count; throughput evidence is inconclusive (mean NPS −0.82%, 2/5 wins), with no strength claim.
 
 ## [Unreleased] — transient-history safety and PGN JSONL/UCI export (2026-12-14)
 
