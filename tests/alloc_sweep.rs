@@ -79,6 +79,7 @@ fn alloc_depth_sweep() {
             bank_ms: 0,
             infinite: false,
             ponder: false,
+            endless: false,
             fixed_time: false,
             clock_origin: None,
             rebase_nodes_on_hit: false,

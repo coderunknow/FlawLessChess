@@ -61,6 +61,7 @@ fn search_depth(fen: &str) -> (String, u64, i32) {
         bank_ms: 0,
         infinite: false,
         ponder: false,
+        endless: false,
         fixed_time: false,
         clock_origin: None,
         rebase_nodes_on_hit: false,

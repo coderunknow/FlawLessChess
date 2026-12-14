@@ -221,6 +221,14 @@ pub struct SearchLimits {
     pub bank_ms: u64,
     pub infinite: bool,
     pub ponder: bool,
+    /// The request asked for endless analysis: `go infinite` or a bare `go`. Captured at
+    /// parse time and NEVER mutated afterwards (`ponderhit` flips `infinite`/`ponder` on the
+    /// shared limits, so a live `infinite && !ponder` read is racy and was true for a
+    /// converted `go ponder depth 1` — an endless depth-1 re-search that the MultiPV stop
+    /// check (`depth > 1`) could not kill). Only this flag may trigger re-searching AT the
+    /// depth cap (Codex review, PR #32: skill-capped `go infinite` keeps updating until
+    /// `stop`); every other `go` form ends at its cap and holds bestmove as before.
+    pub endless: bool,
     /// True for `go movetime N`: the budget is a fixed per-move time, not a clock slice.
     /// Such a search runs iterative deepening until the hard deadline instead of stopping
     /// early on the growth prediction (which is meant only to protect clock budgets).
@@ -254,6 +262,7 @@ impl Default for SearchLimits {
             bank_ms: 0,
             infinite: false,
             ponder: false,
+            endless: false,
             fixed_time: false,
             clock_origin: None,
             rebase_nodes_on_hit: false,
@@ -1038,6 +1047,16 @@ impl<'a> Searcher<'a> {
 
         let mut prev_score = 0i32;
         let mut depth = 1i32;
+        // `go infinite` / bare `go` (Codex review, PR #32): keep producing analysis until
+        // `stop` even when a strength-limiting depth cap (Skill Level / UCI_LimitStrength)
+        // bounds the iterations — re-search AT the cap instead of falling silent while the
+        // engine holds bestmove. Read the parse-time `endless` flag (immutable): `ponderhit`
+        // rewrites the live `infinite`/`ponder` fields of the shared limits — a converted
+        // `go ponder depth 1` then reads `infinite && !ponder` as true, which re-searched
+        // depth 1 forever and, under MultiPV (stop is only checked above depth 1), could
+        // not be killed (fuzz_interleave seed 11). The clamp below re-checks `stop` too, so
+        // any cap loop stays killable regardless of future flag changes.
+        let endless = self.lim().endless;
         // Adaptive time management state (RC3): the previous iteration's best move/score
         // feed the criticality signal; its measured cost feeds the iteration-start guard.
         let mut prev_iter_move: Option<Move> = None;
@@ -1046,12 +1065,7 @@ impl<'a> Searcher<'a> {
             let iter_start = Instant::now();
             let max_depth = self.lim().max_depth;
             if depth > max_depth {
-                // `go infinite` must keep producing analysis until `stop` (Codex review, PR
-                // #32): a strength-limiting depth cap (Skill Level / UCI_LimitStrength) would
-                // otherwise end the iteration stream early and leave the GUI staring at a
-                // frozen eval while the engine silently holds bestmove. Keep re-searching AT
-                // the cap instead of ending the loop; a bounded search still ends at its cap.
-                if self.lim().infinite {
+                if endless && !self.stop.load(Ordering::Relaxed) {
                     depth = max_depth;
                 } else {
                     break;

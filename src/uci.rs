@@ -932,6 +932,15 @@ impl UciEngine {
                     && nodes.is_none()
                     && mate_in.is_none()),
             ponder,
+            // Parse-time snapshot: `go infinite` / bare `go` only. `ponderhit` mutates
+            // `infinite`/`ponder` below, so this must not be recomputed from live fields.
+            endless: (infinite
+                || (own_clock.is_none()
+                    && movetime.is_none()
+                    && depth.is_none()
+                    && nodes.is_none()
+                    && mate_in.is_none()))
+                && !ponder,
             clock_origin: None,
             rebase_nodes_on_hit: false,
             mate_in,
@@ -945,6 +954,7 @@ impl UciEngine {
             bank_ms: limits.bank_ms,
             infinite: limits.infinite,
             ponder: limits.ponder,
+            endless: limits.endless,
             fixed_time: limits.fixed_time,
             clock_origin: None,
             rebase_nodes_on_hit: false,
