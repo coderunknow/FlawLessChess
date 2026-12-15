@@ -3566,7 +3566,22 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   complete suite passed (135 checks), matching CI's `fetch-depth: 0` environment.
 - Code review covered the changed PGN parser/CLI, UCI options/clock snapshot, tracked/untracked move
   history, profiler counter, regression tests, and workflow credential/action changes. No new source
-  defect was confirmed in this pass. The consolidated final gate, fresh hosted CI after evidence
-  commit, and CodeRabbit review on the final head remain pending.
-- The independent V1 rating gate remains **NOT PASSED** (missing Batch A/topple shard 5, Batch
-  B/akimbo evidence, and a blocked prospective-power gate); no rating data or claim was created.
+  defect was confirmed in this pass. Both older CodeRabbit inline findings from review commit
+  `6fa3891` were checked against current source and are fixed in `4f91ea6`: PGN UCI/JSON exports
+  reject position commands over `MAX_INPUT_LINE_BYTES`, and the UCI compatibility tests assert a
+  successful child exit before returning.
+- The consolidated final gate then completed on PR head `29e1f133f70fd5756edfad08dc290bd2413b7db3`
+  (tree `ea46e107ae632c103abd898199f7b0826096e016`): clean at start and end, every recorded step
+  returned 0, `FAILS=0`. This includes fmt, debug/release Clippy and builds, release/debug Rust tests,
+  all `scripts/test_*.py` suites, seeded perft/legal/search and UCI fuzz/differential checks,
+  resource/clock/self-play probes, and both full-game legality runs. The release binary SHA-256 was
+  `4da6fdfb09bc9a317c35ac617d35e2daae90e36d193870fedc8fe281b67a1fcd`; full summary:
+  `/tmp/flawless-final-gate-29e1f13/summary.txt` (ephemeral local output).
+- Hosted checks on `29e1f13`, including `ubuntu-latest` and `windows-latest`, all passed. CodeRabbit's
+  exact-head check completed successfully with zero annotations. PR #33 remains open/draft and
+  mergeable; the worktree was clean, and `29e1f13` adds no source/test/script/workflow changes beyond
+  the benchmarked source head `e85a122`.
+- The independent V1 rating gate remains **NOT PASSED**: Batch A/topple-0.2.1 shard 5 (slots 20–23)
+  is missing, Batch B/akimbo-0.1.1 confirmatory evidence is absent, and prospective power is blocked.
+  No rating data or claim was created; do not merge, tag, dispatch confirmatory runs, or claim a
+  project rating until the registered evidence gate is satisfied.
