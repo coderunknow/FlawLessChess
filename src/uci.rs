@@ -2401,6 +2401,50 @@ mod tests {
         let (s0, h0) = clock_limits(WHITE, 0, 0, 0, 0, Some(40));
         assert_eq!((s0, h0), (0, 0));
     }
+
+    #[test]
+    fn ponderhit_requests_node_cap_rebase() {
+        const CAP: u64 = 100_000;
+        let mut engine = UciEngine::new();
+        let limits = Arc::new(Mutex::new(SearchLimits {
+            max_nodes: CAP,
+            infinite: true,
+            ponder: true,
+            ..SearchLimits::default()
+        }));
+        let (done_tx, done) = channel();
+        let worker_thread = thread::spawn(|| {});
+        let eval_gen = engine.eval_gen;
+        engine.worker = Some(WorkerHandle {
+            join: worker_thread,
+            done,
+            stop: Arc::new(AtomicBool::new(false)),
+            limits: limits.clone(),
+            hold: Arc::new(AtomicBool::new(true)),
+            printed: Arc::new(AtomicBool::new(false)),
+            fallback: None,
+            consumed: Arc::new(AtomicBool::new(false)),
+            flush: Arc::new(Mutex::new(())),
+            eval_gen,
+        });
+
+        engine.handle_line("ponderhit");
+
+        let shared = limits.lock().unwrap();
+        assert!(!shared.ponder, "ponderhit must clear the ponder state");
+        assert!(
+            !shared.infinite,
+            "a finite node cap must become active after ponderhit"
+        );
+        assert!(
+            shared.rebase_nodes_on_hit,
+            "ponderhit must signal the search thread to rebase the spent node cap"
+        );
+        drop(shared);
+        let worker = engine.worker.take().expect("fake worker");
+        worker.join.join().expect("fake worker thread exits");
+        drop(done_tx);
+    }
 }
 
 #[cfg(test)]

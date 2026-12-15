@@ -6,10 +6,13 @@
 > `e5445c2` returned `FAILS=1` only because the FEN fuzz oracle disagreed with the intentional
 > one-based FEN rule; the oracle correction was validated by a clean exact-head gate on `1b7bbd5`
 > (`FAILS=0`). Hosted checks on `1b7bbd5` passed except `windows-latest`, where a protocol regression
-> asserted wall time (50 ms) and observed 284.1 µs after the ponder hit. A test-only correction on
-> the current branch now asserts final node-count growth directly and passed three focused release runs;
-> the full exact-head gate, refreshed hosted checks, and fresh CodeRabbit review remain pending. PR #33
-> remains the sole existing PR, OPEN/DRAFT/MERGEABLE. V1 rating gate remains **NOT
+> asserted wall time (50 ms) and observed 284.1 µs after the ponder hit. CodeRabbit's review of `997805d`
+> found the first node-count replacement used a stale progress sample and could false-pass. The current
+> test-only patch addresses this with deterministic unit tests for node-cap rebasing at a known hit
+> count and UCI handoff, while the process test covers held-search/release behavior; formatting and all
+> three focused release tests pass. The full exact-head gate, refreshed hosted checks, and fresh review
+> of the disposition remain pending. PR #33 remains the sole existing PR, OPEN/DRAFT/MERGEABLE. V1
+> rating gate remains **NOT
 > PASSED**; do not merge while registered evidence is incomplete. See `STATUS.md`, `AGENTS_LOG.md`, and
 > `docs/audit/2026-12-15-pgn-text-move-numbering.md` for the audit trail.
 >

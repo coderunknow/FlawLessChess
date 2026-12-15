@@ -3660,10 +3660,15 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   test's 50 ms wall-time assertion observed 284.1 microseconds after `ponderhit`. The test did not
   capture final node count, so this run does not establish whether the engine rebased the cap; the
   assertion was schedule-dependent and not a direct check of the node-count contract.
-- Reworked that regression to assert the final `info nodes` count is at least `CAP` beyond the last
-  pre-hit count, retaining a bounded `read_until` timeout. This removes the wall-time assumption and
-  directly verifies the F-52 contract. Rust formatting passed; the focused release test passed three
-  consecutive runs (0.45 s, 0.48 s, 0.43 s). This is a test-only follow-up; no engine source changed.
-- Exact-head consolidated gate, hosted checks, and fresh CodeRabbit review on this test-only
-  follow-up remain pending. GitHub's automatic PR run on `1b7bbd5` had no CodeRabbit review result at
-  inspection; PR #33 remained OPEN/DRAFT/MERGEABLE. Rating gate remains NOT PASSED; do not merge.
+- Manual CodeRabbit review completed on `997805d` (review summary comment `7700011880`; inline finding
+  `4926943805`, `tests/protocol_regressions.rs:476`): the initial replacement compared the final node
+  count with an earlier progress sample, not the actual `ponderhit` boundary. The reviewer supplied a
+  valid false-pass example. Verified and rejected that assertion; do not count the initial test-only
+  change as a direct cap-rebase check.
+- Corrected the design: the process-level regression now verifies the search stays held beyond its
+  initial node allowance and returns after `ponderhit`; deterministic unit tests set a known hit-time
+  count and verify exactly `CAP` additional nodes (`search::node_cap_tests::ponder_node_cap_rebases_from_known_hit_count`), and verify `cmd_ponderhit` sets the shared rebase flag (`uci::tests::ponderhit_requests_node_cap_rebase`). Rust formatting and all three focused release tests passed (two unit tests plus the process test).
+- The corrected follow-up adds only test code (including `#[cfg(test)]` modules in `src/search.rs` and
+  `src/uci.rs`); production search/UCI behavior is unchanged. Exact-head consolidated gate, refreshed
+  hosted checks, and a fresh review of the disposition are pending. PR #33 remains OPEN/DRAFT/MERGEABLE;
+  rating gate remains NOT PASSED; do not merge.

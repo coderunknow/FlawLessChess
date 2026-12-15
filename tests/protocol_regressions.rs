@@ -434,14 +434,11 @@ fn legal_searchmoves_are_respected_without_widening_notice() {
     e.quit_and_expect_exit(Duration::from_secs(10));
 }
 
-/// Regression (F-52): the node cap of `go ponder nodes N` counts from `ponderhit` (S-07), even when
-/// the ponder search already ran past N before the hit. The old code kept the cap spent during
-/// pondering, so the search returned at once after the hit. The hit comes only after the search
-/// has passed CAP, so the old code returns at once and the fixed code must spend at least CAP more
-/// nodes. Assert the node-count contract rather than wall time: runner speed and scheduling vary
-/// across platforms, while the node budget is deterministic.
+/// Process-level regression (F-52): `go ponder nodes N` must stay held after the initial node
+/// allowance is exceeded, and `ponderhit` must release the result. Exact rebase arithmetic is
+/// tested deterministically with a known hit-time node count in `search::node_cap_tests`.
 #[test]
-fn ponder_node_cap_counts_from_ponderhit_when_pondering_passed_it() {
+fn ponder_search_stays_held_after_node_cap_until_hit() {
     const CAP: u64 = 100_000;
     let mut e = Engine::start();
     e.send("uci");
@@ -450,8 +447,8 @@ fn ponder_node_cap_counts_from_ponderhit_when_pondering_passed_it() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send("position startpos");
     e.send(&format!("go ponder nodes {CAP}"));
-    let mut nodes_before_hit = 0;
-    while nodes_before_hit <= CAP {
+    let mut nodes_seen = 0;
+    while nodes_seen <= CAP {
         let lines = e.read_until("info depth", Duration::from_secs(120));
         if let Some(n) = lines
             .iter()
@@ -459,24 +456,11 @@ fn ponder_node_cap_counts_from_ponderhit_when_pondering_passed_it() {
             .find(|l| l.starts_with("info depth"))
             .and_then(|l| info_nodes(l))
         {
-            nodes_before_hit = n;
+            nodes_seen = n;
         }
     }
     e.send("ponderhit");
-    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(60)));
-    let nodes_after_hit = lines
-        .iter()
-        .rev()
-        .find_map(|line| {
-            line.strip_prefix("info nodes ")
-                .and_then(|n| n.trim().parse::<u64>().ok())
-        })
-        .expect("final `info nodes` line before bestmove");
-    assert!(
-        nodes_after_hit >= nodes_before_hit.saturating_add(CAP),
-        "node cap was not rebased from ponderhit: pondering reported {nodes_before_hit} nodes, \
-         final search reported {nodes_after_hit}; expected at least {CAP} additional nodes"
-    );
+    e.read_until("bestmove", search_budget(Duration::from_secs(60)));
     e.quit_and_expect_exit(Duration::from_secs(10));
 }
 

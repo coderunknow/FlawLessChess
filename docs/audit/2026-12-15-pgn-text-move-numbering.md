@@ -68,8 +68,13 @@ The exact-head consolidated gate, full repository audit, PR review, and hosted c
   `ponder_node_cap_counts_from_ponderhit_when_pondering_passed_it`: a 50 ms elapsed-time assertion
   observed 284.1 µs after `ponderhit` despite a pre-hit report of 143,184 nodes. Because the test did
   not inspect final node count, the failure was not enough to diagnose engine cap handling.
-- Replaced the wall-time assertion with a deterministic requirement that final `info nodes` be at
-  least `CAP` beyond the latest pre-hit count, preserving the existing bounded read timeout. This
-  test-only follow-up passed three consecutive focused release runs (0.45 s, 0.48 s, 0.43 s) and
-  formatting check. A new exact-head full gate, hosted-check refresh, and review are required on that
-  test-only follow-up; no strength or rating claim is made.
+- The manual CodeRabbit review on `997805d` (inline comment `4926943805`) correctly found that the
+  first node-count replacement compared the final count to a stale progress sample, not the actual
+  hit-time count, and could false-pass if ponder advanced by CAP before the command was processed.
+  The finding was verified and the assertion was not accepted as a cap-rebase proof.
+- Corrected the test design: the process-level regression covers continued ponder/held-bestmove
+  behavior after the initial node allowance; `search::node_cap_tests::ponder_node_cap_rebases_from_known_hit_count`
+  checks exactly CAP additional nodes from a deterministic hit-time count; and
+  `uci::tests::ponderhit_requests_node_cap_rebase` verifies the UCI handoff flag. `cargo fmt --all
+  -- --check` and all three focused release tests passed. The patch is test-only; no search behavior
+  changed. A fresh exact-head gate, hosted checks, and review of the disposition are pending.

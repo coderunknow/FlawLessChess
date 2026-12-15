@@ -5354,3 +5354,51 @@ mod order_profile_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod node_cap_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    /// F-52: the rebase is evaluated at a known hit-time node count, independent of scheduler
+    /// delay between a progress line and the GUI's `ponderhit` command. The new allowance is
+    /// exactly CAP nodes beyond that boundary; the original ponder budget has already been spent.
+    #[test]
+    fn ponder_node_cap_rebases_from_known_hit_count() {
+        const CAP: u64 = 100_000;
+        let hit_nodes = CAP + 42_000;
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits {
+            max_nodes: CAP,
+            rebase_nodes_on_hit: true,
+            ..SearchLimits::default()
+        }));
+        let mut tt = TranspositionTable::new(1);
+        let mut histories = crate::history::Histories::new();
+        let mut searcher = Searcher::new(&mut tt, &stop, limits.clone(), &mut histories);
+        assert_eq!(searcher.node_cap, CAP);
+
+        // This is the first node check after `ponderhit` at a known cumulative node count.
+        searcher.nodes = hit_nodes;
+        assert!(
+            !searcher.node_cap_reached(),
+            "the pre-hit node allowance must be rebased, not spent"
+        );
+        let rebased_cap = hit_nodes + CAP;
+        assert_eq!(searcher.node_cap, rebased_cap);
+        assert!(
+            !limits.lock().unwrap().rebase_nodes_on_hit,
+            "the shared rebase request must be consumed exactly once"
+        );
+
+        searcher.nodes = rebased_cap - 1;
+        assert!(!searcher.node_cap_reached(), "one node remains in the cap");
+        searcher.nodes = rebased_cap;
+        assert!(
+            searcher.node_cap_reached(),
+            "the rebased cap must stop search"
+        );
+        assert!(stop.load(Ordering::Relaxed), "cap exhaustion must set stop");
+    }
+}
