@@ -3672,3 +3672,23 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   `src/uci.rs`); production search/UCI behavior is unchanged. Exact-head consolidated gate, refreshed
   hosted checks, and a fresh review of the disposition are pending. PR #33 remains OPEN/DRAFT/MERGEABLE;
   rating gate remains NOT PASSED; do not merge.
+
+## 2026-12-15 (UTC) — generated STATUS attribution refresh for source test modules
+
+- Hosted run `49507910105` on exact head `a7182a9a71dd83e11a7b93bd1a5b8e717bc008c5` failed the
+  `Python harness + estimator regression tests` step on both Ubuntu and Windows. The only failing
+  suite was `scripts/test_run_table.py`: the generated STATUS attribution still named `811e846`, but
+  the latest `src/` change is `a7182a9` because this commit added `#[cfg(test)]` modules in `src/search.rs`
+  and `src/uci.rs`. The Python 3.12/3.14 runners reported the same stale generated line. Anchor builds,
+  calibration, Deliberate-verify, CCRL fetch, MSRV, and Windows x64 artifact checks passed.
+- Ran `scripts/refresh_run_table.py --write`; it updated only the generated attribution to `a7182a9`.
+  `scripts/test_run_table.py` then passed all 135 checks, and `git diff --check` passed.
+- The local consolidated gate had been launched on `a7182a9` (clean start) but was stopped while the
+  debug suite was still running so the generated-block correction could be committed; no final summary
+  exists, so that attempt is neither a pass nor a failure. The exact-head gate must run on the new
+  clean commit that includes the refreshed table; do not reuse the earlier `1b7bbd5` gate for the new
+  test modules.
+- CodeRabbit's `997805d` review finding `4926943805` was addressed in `a7182a9`, replied to, and its
+  thread resolved. The remaining hosted test failure was only the generated table mismatch; a fresh
+  review of the final post-refresh head is still needed. PR #33 remains OPEN/DRAFT/MERGEABLE and the
+  V1 rating gate remains NOT PASSED; do not merge.

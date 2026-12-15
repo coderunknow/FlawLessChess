@@ -77,4 +77,10 @@ The exact-head consolidated gate, full repository audit, PR review, and hosted c
   checks exactly CAP additional nodes from a deterministic hit-time count; and
   `uci::tests::ponderhit_requests_node_cap_rebase` verifies the UCI handoff flag. `cargo fmt --all
   -- --check` and all three focused release tests passed. The patch is test-only; no search behavior
-  changed. A fresh exact-head gate, hosted checks, and review of the disposition are pending.
+  changed. The finding was replied to and its review thread was resolved. Hosted run `49507910105`
+  on `a7182a9` subsequently failed its Python step on Ubuntu and Windows because the generated
+  `STATUS.md` quick-run attribution still named `811e846`, even though the added `#[cfg(test)]` modules
+  made `a7182a9` the last `src/` change. `scripts/refresh_run_table.py --write` refreshed only that
+  attribution; `scripts/test_run_table.py` now passes all 135 checks. The exact gate run on `a7182a9`
+  was stopped before completion, and fresh exact-head validation, hosted checks, and review on the
+  post-refresh commit remain pending.
