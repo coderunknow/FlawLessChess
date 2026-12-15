@@ -30,7 +30,7 @@ Commands (CLI): `perft <depth> [fen]` · `divide <depth> [fen]` · `bench` · `b
 
 ### PGN import and export formats
 
-`flawless pgn <file|->` validates and replays each game's main line (including games with a `FEN` start header). Comments, NAGs, move numbers, and nested variations are removed; malformed comments/variations and illegal SAN fail explicitly. The default `text` format prints the headers, main-line SAN, and final FEN. `--format json` emits one versioned JSON object per game (JSON Lines) with headers, result, SAN/UCI moves, a ready-to-send UCI `position` command, and final FEN. `--format uci` emits that `position` command on each line, making PGN games easy to replay through the engine's UCI interface. Input `-` reads PGN from stdin.
+`flawless pgn <file|->` validates and replays each game's main line (including games with a `FEN` start header). Comments, NAGs, move numbers, and nested variations are removed; malformed comments/variations and illegal SAN fail explicitly. The default `text` format prints the headers, main-line SAN, and final FEN; its move-number display follows the FEN's side to move and one-based fullmove number (for example, a Black-to-move FEN at move 42 starts with `42...`). FEN fullmove numbers of zero are rejected. `--format json` emits one versioned JSON object per game (JSON Lines) with headers, result, SAN/UCI moves, a ready-to-send UCI `position` command, and final FEN. `--format uci` emits that `position` command on each line, making PGN games easy to replay through the engine's UCI interface. Input `-` reads PGN from stdin.
 
 ```bash
 ./target/release/flawless pgn --format json games.pgn
@@ -48,6 +48,15 @@ Engine-level playability is checked with a standard UCI client (python-chess): f
 end with a real clock, and option handling and protocol replies are tested (`scripts/selfplay_games.py`,
 `scripts/uci_protocol_probe.py`). Playing in a graphical GUI has not been verified by the project; see the
 release-candidate report.
+
+### UCI book and clock options
+
+`OwnBook` is the advertised, standard book toggle (default `true`); the former `Book` setter remains
+accepted as an alias for existing clients. `Move Overhead` accepts 0–5000 ms (default `0`) and reserves
+that amount from only the engine's side-to-move clock when deriving a clock-based search budget. It does
+not reduce an explicit `go movetime N` budget. For `go ponder` with a clock, `ponderhit` uses the overhead
+value captured when that `go` began. For example, a GUI can send `setoption name Move Overhead value 100`
+to reserve 100 ms per move for communication and scheduling delay.
 
 ## What works (V1 scope)
 

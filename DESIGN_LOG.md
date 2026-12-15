@@ -1534,3 +1534,13 @@ unaffected because it never reaches the cap.
   reference: `benches/nps-ab-2026-12-14-followup-baseline/`.
 - Comprehensive exact-head local gate, hosted CI, and CodeRabbit review are still pending at this
   point; the previous PR checks do not validate this candidate.
+
+## 2026-12-15 — PGN text move numbering follows the FEN start position
+
+The PGN text formatter must not infer move number or side-to-move from the index of the SAN token:
+that assumes a standard initial position and mislabels games that begin from a custom FEN. The
+renderer now starts from the parsed FEN (or standard start position), emits `N...` for an initial
+Black move, emits `N.` for White, and advances the fullmove counter after Black. FEN fullmove zero
+is rejected because the counter is one-based. Regression coverage pins both sides at move 42,
+a subsequent Black-to-move line, and the zero boundary. This only changes PGN presentation/FEN
+input validation; no search behavior or strength claim is involved.

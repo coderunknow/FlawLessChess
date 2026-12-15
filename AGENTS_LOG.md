@@ -3585,3 +3585,25 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   is missing, Batch B/akimbo-0.1.1 confirmatory evidence is absent, and prospective power is blocked.
   No rating data or claim was created; do not merge, tag, dispatch confirmatory runs, or claim a
   project rating until the registered evidence gate is satisfied.
+
+## 2026-12-15 (UTC) — fresh audit finding: PGN FEN move numbering
+
+- Rechecked actual worktree/branch before editing: branch `arena/957159a7-flawlesschess`, `HEAD`
+  `457298ed1bb4497ed14ee9d734039a67c1533197` (PR #33 head), previously clean. The existing
+  performance artifact comparison remains the frozen `a8463006` baseline vs `e85a122` candidate.
+- Reproduced a new CLI defect on the PR release binary: PGN text output numbered a legal move from
+  a Black-to-move FEN at fullmove 42 as `1. O-O`; White-to-move fullmove 42 was also reset to 1.
+  Replay/FEN state itself was correct. Root cause: the formatter derived move numbers from SAN
+  token indices instead of the parsed starting position.
+- Fix in progress: expose the parsed PGN start position for numbering, follow side/fullmove while
+  rendering text, preserve the compact format for Black replies, and reject FEN fullmove zero
+  (fullmove numbering is one-based). Added Python end-to-end cases for `42... O-O 43. Ke2 Rf7`,
+  White at 42, and zero rejection; added a Rust FEN boundary test. Updated README and added
+  `docs/audit/2026-12-15-pgn-text-move-numbering.md`.
+- Focused validation to date: Rust PGN unit filter passed (17 tests); zero-fullmove Rust test passed;
+  release build completed; `scripts/test_pgn_reader.py` passed with zero failures after correcting
+  an initially over-escaped fixture and adjusting its expected partial text on FEN error. A prior
+  pre-fix run failed exactly the two move-number assertions. `cargo fmt --all` completed.
+- This code affects PGN CLI formatting and FEN validation only, not search/move generation; no
+  search throughput benchmark is applicable. The exact-head full gate, broad audit, hosted checks,
+  independent review, and PR state refresh remain pending. Rating gate remains NOT PASSED.

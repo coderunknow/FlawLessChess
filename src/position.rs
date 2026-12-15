@@ -374,11 +374,14 @@ impl Position {
                     .to_string(),
             );
         }
-        // fullmove number
+        // The fullmove counter is one-based in FEN and increments after Black's move.
         if fields.len() >= 6 {
             pos.fullmove = fields[5]
                 .parse::<u32>()
                 .map_err(|_| "fen: bad fullmove number".to_string())?;
+            if pos.fullmove == 0 {
+                return Err("fen: fullmove number must be at least 1".to_string());
+            }
         }
         // legality: exactly one king per side, kings not adjacent, side not in check w/o it being their turn to move... (basic)
         let pawns_home = (pos.pieces[WHITE * 6 + PAWN] & (RANK_1 | RANK_8))
@@ -1222,6 +1225,16 @@ mod ep_legality_tests {
     fn fen_with_extra_trailing_field_is_refused() {
         assert!(Position::from_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1").is_ok());
         assert!(Position::from_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1 extra").is_err());
+    }
+
+    #[test]
+    fn fen_rejects_a_zero_fullmove_number() {
+        let err = match Position::from_fen("8/8/8/8/8/8/8/K6k w - - 0 0") {
+            Err(err) => err,
+            Ok(_) => panic!("FEN fullmove numbering starts at one"),
+        };
+        assert!(err.contains("fullmove number must be at least 1"), "{err}");
+        assert!(Position::from_fen("8/8/8/8/8/8/8/K6k w - - 0 1").is_ok());
     }
 
     #[test]

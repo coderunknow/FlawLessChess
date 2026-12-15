@@ -2044,3 +2044,26 @@ that exceeds the budget — in practice only pathological queen-rich trees (the 
 shows normal search stays ≥2.9× clear), but the budget is a chosen constant, not a theorem;
 the pins above are what keeps it honest. `go depth 3+` on the finding FEN remains slow for
 reasons the quiet layers no longer dominate.
+
+## F-2026-12-15-a — FIXED (PGN text numbering ignores a custom FEN start)
+
+**Found:** fresh audit of PR #33 on 2026-12-15 UTC. **Pre-fix symptom:** text output for the legal
+PGN `[FEN "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 42"]` / `42... O-O *` returned success but said
+`moves: 1. O-O`; the White-to-move FEN at fullmove 42 also restarted at 1. Replay and final FEN were
+correct, so the defect was isolated to text presentation.
+
+**Cause:** `cmd_pgn` derived move markers from the SAN token index, assuming the standard White-to-move
+start position and fullmove 1, instead of using the FEN side/fullmove fields that `pgn::replay` already
+honored.
+
+**Fix:** text rendering now reads the PGN starting position, emits an initial `N...` for Black, emits
+`N.` for White, and increments the fullmove after Black. FEN fullmove 0 is rejected as invalid
+(one-based field). Existing partial output on replay errors is retained. No move-generator or search
+behavior changed.
+
+**Regression and verification:** Rust unit test pins start side/fullmove; FEN unit test checks 0 is
+rejected and 1 accepted; `scripts/test_pgn_reader.py` covers a three-ply Black-start line at move 42,
+White at move 42, and PGN FEN zero rejection. Pre-fix run failed both 42-numbering assertions. After the
+fix, PGN unit tests passed 18/18, zero-boundary test 1/1, release build succeeded, and the complete PGN
+reader script passed with 0 failures. The exact-head full gate, hosted CI, and independent review are
+still pending at the time of this ledger entry; no rating or strength claim follows.

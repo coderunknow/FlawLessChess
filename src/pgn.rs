@@ -402,6 +402,19 @@ fn san_base(pos: &Position, legal: &MoveList, m: Move) -> String {
     s
 }
 
+/// Starting position for a game. Uses its `FEN` header when present, otherwise the standard start.
+pub fn start_position(game: &PgnGame) -> Result<Position, String> {
+    match game.header("FEN") {
+        Some(fen) => Position::from_fen(fen).map_err(|e| {
+            format!(
+                "pgn: bad FEN header for game {:?}: {e}",
+                game.header("Event")
+            )
+        }),
+        None => Ok(Position::startpos()),
+    }
+}
+
 /// Replay a game's main line. Starts from the `FEN` header when present, else the standard start
 /// position. Returns the final position. An illegal or unmatched SAN token is an error.
 pub fn replay(game: &PgnGame) -> Result<Position, String> {
@@ -416,15 +429,7 @@ pub fn replay_with_uci(game: &PgnGame) -> Result<(Position, Vec<String>), String
 }
 
 fn replay_main_line(game: &PgnGame, mut on_move: impl FnMut(Move)) -> Result<Position, String> {
-    let mut pos = match game.header("FEN") {
-        Some(fen) => Position::from_fen(fen).map_err(|e| {
-            format!(
-                "pgn: bad FEN header for game {:?}: {e}",
-                game.header("Event")
-            )
-        })?,
-        None => Position::startpos(),
-    };
+    let mut pos = start_position(game)?;
     for (i, token) in game.moves.iter().enumerate() {
         let want = normalize_san(token);
         let legal = crate::movegen::generate_legal(&mut pos);
@@ -531,6 +536,17 @@ mod tests {
         let games = parse_games(text).expect("parse");
         let pos = replay(&games[0]).expect("replay");
         assert_eq!(pos.to_fen(), "8/8/8/8/8/8/8/1K5k b - - 1 1");
+    }
+
+    #[test]
+    fn start_position_preserves_fen_side_and_fullmove() {
+        let text = r#"[FEN "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 42"]
+
+42... O-O *"#;
+        let games = parse_games(text).expect("parse");
+        let start = start_position(&games[0]).expect("FEN start");
+        assert_eq!(start.side, crate::types::BLACK);
+        assert_eq!(start.fullmove, 42);
     }
 
     #[test]

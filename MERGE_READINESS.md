@@ -1,8 +1,16 @@
 # MERGE_READINESS — PR #33 status and historical gate ledger
 
-> **Audit checkpoint (2026-12-15 UTC; verified PR head `29e1f133f70fd5756edfad08dc290bd2413b7db3`):**
+> **Fresh audit follow-up (2026-12-15 UTC; local worktree based on `457298ed1bb4497ed14ee9d734039a67c1533197`):**
+> PGN text move-numbering from custom FENs was found and fixed; zero FEN fullmove is now rejected.
+> Focused tests, release build, and the PGN Python integration suite pass, but changes are not yet
+> committed and have not passed the exact-head final gate, hosted CI, or fresh review. PR #33 remains
+> the sole existing PR; no duplicate was created. The V1 rating gate is still **NOT PASSED** and the
+> checklist policy below forbids merging while required evidence is incomplete. See `STATUS.md` and
+> `docs/audit/2026-12-15-pgn-text-move-numbering.md` for the finding and focused evidence.
+>
+> **Previous completed audit checkpoint (2026-12-15 UTC; PR head `29e1f133f70fd5756edfad08dc290bd2413b7db3`):**
 > PR #33 was open/draft and mergeable on `arena/957159a7-flawlesschess`; its benchmarked source head
-> is `e85a122a635520d5232f282404d2fa3552a42bd9`. The audit commit adds documentation/evidence only.
+> was `e85a122a635520d5232f282404d2fa3552a42bd9`. The audit commit added documentation/evidence only.
 > The exact-head consolidated local final gate completed with `FAILS=0` and a clean end check; all
 > hosted checks passed, and CodeRabbit completed with zero annotations. The fresh baseline and
 > five-pair A/B evidence are recorded in `benches/nps-ab-2026-12-15-mission-{baseline,ab}/`. The

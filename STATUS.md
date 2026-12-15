@@ -2,7 +2,14 @@
 
 **Project state: `ACTIVE / INCOMPLETE`**. The V1 strict 2,000 rating gate remains **NOT PASSED**; no official rating or strength claim is made. The registered evidence is still incomplete: Batch A/topple-0.2.1 lacks shard 5 (slots 20–23), Batch B/akimbo-0.1.1 has no committed confirmatory runs, and the prospective power gate is blocked. This is separate from the UCI/PGN compatibility work below; benchmark evidence is not a substitute for rating evidence.
 
-**Current branch:** `arena/957159a7-flawlesschess`, based on `main` at `a8463006e320986057f6e618bc27afd136ef5282`; PR #33 is open/draft. The latest complete validation checkpoint is audit head `29e1f133f70fd5756edfad08dc290bd2413b7db3`; benchmarked source head remains `e85a122a635520d5232f282404d2fa3552a42bd9`.
+**Current branch:** `arena/957159a7-flawlesschess`, based on `main` at `a8463006e320986057f6e618bc27afd136ef5282`; existing PR #33 is open/draft. At the start of the fresh audit follow-up the remote PR head was `457298ed1bb4497ed14ee9d734039a67c1533197` (matching local HEAD); the worktree now has uncommitted PGN/FEN correctness, regression-test, and documentation changes. The last complete consolidated gate remains `29e1f133f70fd5756edfad08dc290bd2413b7db3`; its result does not cover this follow-up.
+
+## 2026-12-15 fresh audit follow-up (in progress)
+
+- Reproduced a text-output defect: a PGN with a Black-to-move FEN at fullmove 42 printed `moves: 1. O-O`; White-to-move at 42 also restarted at 1. Root cause was SAN-token-index numbering in the CLI, not replay.
+- Implemented FEN-based side/fullmove numbering (including the initial `N...` marker for Black), centralized PGN start-position parsing, and made FEN fullmove zero fail closed. Added CLI regression cases for Black at 42 across a three-ply line, White at 42, and zero rejection; added a Rust boundary test; documented the behavior in README and `docs/audit/2026-12-15-pgn-text-move-numbering.md`.
+- Focused validation currently passes: PGN unit filter 18/18, zero-fullmove unit test 1/1, `cargo fmt --all -- --check`, release build, and all `scripts/test_pgn_reader.py` checks (0 failures). These are not the exact-head final gate.
+- Full source/workflow audit, exact-head gate, fresh hosted checks and CodeRabbit review remain pending. Do not merge while registered rating evidence remains incomplete; rating gate remains NOT PASSED.
 
 ## 2026-12-15 mission audit (completed on PR head `29e1f13`)
 

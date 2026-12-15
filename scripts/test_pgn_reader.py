@@ -183,6 +183,44 @@ def main() -> int:
         f"rc={proc.returncode} got={final_fen(proc)!r}",
     )
 
+    # Text output must number moves from a custom FEN's side/fullmove fields, not restart at 1.
+    black_to_move_fen = "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 42"
+    black_to_move = chess.Board(black_to_move_fen)
+    black_to_move.push_san("O-O")
+    black_to_move.push_san("Ke2")
+    black_to_move.push_san("Rf7")
+    black_pgn = f'[FEN "{black_to_move_fen}"]\n\n42... O-O 43. Ke2 Rf7 *\n'
+    proc = run_pgn(None, black_pgn)
+    check(
+        proc.returncode == 0
+        and "moves: 42... O-O 43. Ke2 Rf7" in proc.stdout
+        and final_fen(proc) == black_to_move.fen(),
+        "text output preserves black-to-move FEN numbering",
+        f"rc={proc.returncode} stdout={proc.stdout!r} stderr={proc.stderr[-200:]!r}",
+    )
+    zero_fullmove_fen = "8/8/8/8/8/8/8/K6k w - - 0 0"
+    zero_fullmove_pgn = f'[FEN "{zero_fullmove_fen}"]\n\n*\n'
+    proc = run_pgn(None, zero_fullmove_pgn)
+    check(
+        proc.returncode == 1
+        and "final:" not in proc.stdout
+        and "fullmove number must be at least 1" in proc.stderr,
+        "a PGN FEN header with fullmove number zero fails closed",
+        f"rc={proc.returncode} stdout={proc.stdout!r} stderr={proc.stderr[-200:]!r}",
+    )
+    white_to_move_fen = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 42"
+    white_to_move = chess.Board(white_to_move_fen)
+    white_to_move.push_san("O-O")
+    white_pgn = f'[FEN "{white_to_move_fen}"]\n\n42. O-O *\n'
+    proc = run_pgn(None, white_pgn)
+    check(
+        proc.returncode == 0
+        and "moves: 42. O-O" in proc.stdout
+        and final_fen(proc) == white_to_move.fen(),
+        "text output preserves the FEN fullmove number for White",
+        f"rc={proc.returncode} stdout={proc.stdout!r} stderr={proc.stderr[-200:]!r}",
+    )
+
     # Headerless movetext is accepted.
     proc = run_pgn(None, "1. e4 e5 2. Nf3 1-0\n")
     check(

@@ -760,6 +760,13 @@ fn cmd_pgn(args: &[String]) {
     for (i, game) in games.iter().enumerate() {
         match format {
             PgnFormat::Text => {
+                // Number the SAN from a FEN start when available. If it is malformed, preserve
+                // the existing partial text output; replay below reports the actual error.
+                let start = flawless::pgn::start_position(game);
+                let mut side = start
+                    .as_ref()
+                    .map_or(flawless::types::WHITE, |pos| pos.side);
+                let mut fullmove = start.as_ref().map_or(1, |pos| pos.fullmove);
                 flawless::out_line!("game {}", i + 1);
                 for (name, value) in &game.headers {
                     flawless::out_line!("[{name} \"{value}\"]");
@@ -768,12 +775,19 @@ fn cmd_pgn(args: &[String]) {
                     flawless::out_line!("result: {result}");
                 }
                 let mut line = String::from("moves:");
-                for (j, mv) in game.moves.iter().enumerate() {
-                    if j % 2 == 0 {
-                        line.push_str(&format!(" {}.", j / 2 + 1));
+                for (i, mv) in game.moves.iter().enumerate() {
+                    if side == flawless::types::WHITE {
+                        line.push_str(&format!(" {fullmove}."));
+                    } else if i == 0 {
+                        // A PGN starting from a Black-to-move FEN needs its initial move marker.
+                        line.push_str(&format!(" {fullmove}..."));
                     }
                     line.push(' ');
                     line.push_str(mv);
+                    if side == flawless::types::BLACK {
+                        fullmove = fullmove.saturating_add(1);
+                    }
+                    side = 1 - side;
                 }
                 flawless::out_line!("{line}");
                 match flawless::pgn::replay(game) {

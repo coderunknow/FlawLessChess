@@ -1,0 +1,48 @@
+# Audit finding: PGN text numbering ignored FEN start fields
+
+**Found:** 2026-12-15 UTC during the fresh audit of PR #33.
+**Status:** Fixed in the current worktree; full exact-head validation and hosted review are pending.
+
+## Requirement and feature coverage
+
+The existing PR scope was independently checked against the requirement for at least two integrated, tested, documented features:
+
+| Feature | Acceptance criteria | Integration and regression evidence | Documentation |
+|---|---|---|---|
+| UCI opening-book and clock compatibility | Advertise standard `OwnBook` while retaining `Book` as an alias; default remains enabled. `Move Overhead` is bounded to 0–5000 ms, subtracts only from the engine's clock, leaves explicit `movetime` unchanged, and is snapshotted for `ponderhit`. | `tests/book_uci.rs`, `tests/uci_compat.rs`, and UCI unit tests in `src/uci.rs` cover advertisement, toggling, malformed/out-of-range values, side selection, saturation, movetime identity, and ponder snapshot. | `README.md` UCI option section; `CHANGELOG.md`; UCI module/API comments. |
+| PGN import and export | Parse and legally replay main lines; preserve FEN starts; support text, JSONL, and reusable UCI `position` output; reject malformed SAN and oversized exported commands. | `scripts/test_pgn_reader.py` exercises CLI integration, python-chess expected positions, malformed input, JSON validity, UCI replay, and line-limit boundaries; `src/pgn.rs` unit tests cover parser and SAN edge cases. | `README.md` PGN section; `CHANGELOG.md`; `src/pgn.rs` scope/contract documentation. |
+
+Both features predate this follow-up. This audit added a PGN text-numbering correction and one-based FEN boundary validation, rather than adding a third independent feature.
+
+## Reproduction and cause
+
+The text renderer in `cmd_pgn` numbered SAN tokens from their zero-based index (`j / 2 + 1`). That silently assumed every game starts with White to move on fullmove 1, even though PGN replay already accepts a custom `FEN` header and starts from its side/fullmove fields.
+
+With this FEN and legal one-move main line:
+
+```text
+[FEN "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 42"]
+
+42... O-O *
+```
+
+the pre-fix CLI returned success and printed `moves: 1. O-O`. A corresponding White-to-move FEN at fullmove 42 also printed move 1. The defect was presentation-only: SAN replay and the final position were correct.
+
+## Fix and acceptance criteria
+
+- Text output derives the initial side and fullmove number from the game's FEN (or the standard start position when absent).
+- A Black-to-move first ply prints `N...`; a White-to-move ply prints `N.`; subsequent numbering advances after Black's move and preserves the existing compact notation for Black replies.
+- Existing legal replay, result/header output, and error handling remain intact.
+- A FEN fullmove number of zero is rejected; FEN fullmove numbering is one-based.
+
+The renderer now follows `Position.side` and `Position.fullmove`; Black increments the display counter with saturation, matching the engine's move application behavior at `u32::MAX`. `pgn::start_position` centralizes parsing of a PGN's initial position. FEN parsing now rejects zero explicitly.
+
+## Regression coverage and validation so far
+
+- `scripts/test_pgn_reader.py` covers a Black-to-move FEN at move 42 through `42... O-O 43. Ke2 Rf7`, a White-to-move FEN at move 42, and rejection of a PGN FEN with fullmove zero. `python-chess` independently constructs the expected final positions for the legal lines.
+- `src/position.rs` unit test pins zero rejection and acceptance of fullmove 1.
+- Targeted Rust tests passed: PGN unit tests (18 passed) and the zero-fullmove test (1 passed). `cargo fmt --all -- --check` passed.
+- `cargo build --release --locked` and the complete `scripts/test_pgn_reader.py` suite passed after the numbering fix (0 failures). An earlier run before the implementation reproduced both 42-to-1 numbering failures; a first malformed test fixture was corrected before the passing run.
+- No engine-search or move-generation code changed, so a performance benchmark is not relevant to this CLI-only formatting/parser fix. No engine-strength claim is implied.
+
+The exact-head consolidated gate, full repository audit, PR review, and hosted checks must be rerun after all edits; the results above are focused evidence only.
