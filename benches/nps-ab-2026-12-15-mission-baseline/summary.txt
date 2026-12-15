@@ -1,0 +1,12 @@
+elapsed_mean_s=49.622
+elapsed_median_s=49.12
+elapsed_best_s=48.39
+elapsed_range_s=48.39-51.54
+nps_mean=1008006.4
+nps_median=1017662
+nps_best=1033094
+nps_range=969829-1033094
+signature=3bf8b925538adbe2
+nodes_total=49989600
+binary_sha256=ac09103ec9bcb9d21ff1e9ab14de71ffbf6adecfda8c30524a903abf09b2432e
+source_sha=a8463006e320986057f6e618bc27afd136ef5282

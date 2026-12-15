@@ -1,0 +1,24 @@
+captured_utc=2026-12-15T05:32:34+00:00
+candidate_commit=e85a122a635520d5232f282404d2fa3552a42bd9
+candidate_tree=424a9668cc4270a5cc47aba0dd7fc273db8e20fb
+worktree_status=clean
+
+--- cargo ---
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+
+--- rustc ---
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+
+--- host ---
+Linux e2b.local 6.1.158+ #1 SMP PREEMPT_DYNAMIC Mon May 11 18:48:24 UTC 2026 x86_64 GNU/Linux
+model name	: Intel(R) Xeon(R) Processor @ 2.60GHz
+2
+Cpus_allowed_list:	0-1
+candidate_binary_sha256=6dc9eddb1ecc8a59299026ae4b189d525b4f20a28e48659a97e383f3d47601ab
+baseline_binary_sha256=ac09103ec9bcb9d21ff1e9ab14de71ffbf6adecfda8c30524a903abf09b2432e

@@ -1,10 +1,14 @@
 # MERGE_READINESS — PR #33 status and historical gate ledger
 
-> **Live status (2026-12-14 UTC):** PR #33 is open/draft on `arena/957159a7-flawlesschess`; this
-> branch is being extended with additional UCI hardening. The strict rating gate is **NOT PASSED**:
-> canonical Batch A shard 5 and Batch B confirmatory evidence are missing. The historical
-> PR-specific checklists below are not the current candidate's merge verdict. See
-> `STATUS.md` and PR #33 for the live status; do not merge while any required evidence is incomplete.
+> **Live status (2026-12-15 UTC):** PR #33 is open/draft on `arena/957159a7-flawlesschess`,
+> currently at `e85a122a635520d5232f282404d2fa3552a42bd9`. Fresh local Rust and Python gates pass;
+> exact-head frozen baseline and five-pair A/B evidence are recorded in
+> `benches/nps-ab-2026-12-15-mission-{baseline,ab}/`. The consolidated final gate, post-evidence
+> hosted CI, and fresh CodeRabbit review are still pending. The strict V1 rating gate remains
+> **NOT PASSED**: Batch A/topple-0.2.1 shard 5 and Batch B/akimbo-0.1.1 evidence are missing, and
+> prospective power is blocked. Do not merge while any required evidence is incomplete. Historical
+> PR-specific checklists below are not the current candidate's detailed gate report; see `STATUS.md`
+> and PR #33 for the current audit state.
 
 Policy (mission §7): an item is checked ONLY with verifiable evidence. Unmet items stay
 unchecked; the mission stays `ACTIVE / INCOMPLETE` until every applicable item is verified.

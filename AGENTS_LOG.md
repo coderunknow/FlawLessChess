@@ -3541,3 +3541,32 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   −0.82%, median ratio +0.95%, candidate wins 2/5. Conclusion: inconclusive/no demonstrated
   throughput change. Exact raw outputs: `benches/nps-ab-2026-12-14-followup-candidate/`.
 - Comprehensive exact-head local final gate, hosted CI, and CodeRabbit review remain to be completed.
+
+## 2026-12-15 (UTC) — fresh PR #33 mission audit checkpoint (head `e85a122`)
+
+- Confirmed the selected planned scope from the active `STATUS.md` and PR #33: standard UCI
+  `OwnBook` compatibility plus bounded `Move Overhead`; the PR also includes PGN JSONL/UCI exports,
+  transient-history correctness, and CI/workflow hardening. No unrelated feature was selected.
+- Froze a fresh pre-change baseline before candidate comparison at `a8463006e320986057f6e618bc27afd136ef5282`
+  (tree `66630ca7d84be634a6697e5d356a6e05794f6bb5`), Rust 1.100.1, release/locked/offline,
+  binary SHA-256 `ac09103ec9bcb9d21ff1e9ab14de71ffbf6adecfda8c30524a903abf09b2432e`. Five CPU-0-pinned
+  runs all matched signature `3bf8b925538adbe2` / 49,989,600 nodes. Frozen best values: 48.39 s
+  and 1,033,094 NPS. Raw inputs and outputs: `benches/nps-ab-2026-12-15-mission-baseline/`.
+- Ran five alternating-order pairs against exact PR head `e85a122a635520d5232f282404d2fa3552a42bd9`
+  (tree `424a9668cc4270a5cc47aba0dd7fc273db8e20fb`, binary SHA-256
+  `6dc9eddb1ecc8a59299026ae4b189d525b4f20a28e48659a97e383f3d47601ab`). All ten runs retained the
+  same signature and node count. Candidate NPS: −0.30% by ratio of means, −0.63% by ratio of medians,
+  2/5 paired wins; five timing pairs are noisy, so no general speedup or strength claim is made.
+  Raw paired records: `benches/nps-ab-2026-12-15-mission-ab/`.
+- Fresh local gates on `e85a122`: `cargo fmt --all -- --check`; debug Clippy; release all-features
+  Clippy; release build; `cargo test --release --locked --no-fail-fast`; `cargo test --locked
+  --no-fail-fast`; and release all-features tests — all exit 0. All 42 Python suites in the CI loop
+  plus dedicated `test_pgn_reader.py` and `test_fuzz_legal_corpus.py` passed. `test_run_table.py`
+  initially failed because the sandbox clone was shallow; after `git fetch --unshallow origin`, the
+  complete suite passed (135 checks), matching CI's `fetch-depth: 0` environment.
+- Code review covered the changed PGN parser/CLI, UCI options/clock snapshot, tracked/untracked move
+  history, profiler counter, regression tests, and workflow credential/action changes. No new source
+  defect was confirmed in this pass. The consolidated final gate, fresh hosted CI after evidence
+  commit, and CodeRabbit review on the final head remain pending.
+- The independent V1 rating gate remains **NOT PASSED** (missing Batch A/topple shard 5, Batch
+  B/akimbo evidence, and a blocked prospective-power gate); no rating data or claim was created.
