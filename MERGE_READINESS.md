@@ -2,14 +2,15 @@
 
 > **Fresh audit follow-up (2026-12-15 UTC; source commit `811e8465700a05c6063d60331162257025f066a1`):**
 > PGN text move-numbering from custom FENs was found and fixed; zero FEN fullmove is now rejected.
-> Focused tests, release build, the PGN Python integration suite, and the generated quick-run table's
-> 135-check suite pass. Exact-head `scripts/final_gate.sh` on docs head `e5445c2` completed cleanly at
-> start/end but returned `FAILS=1` because `fen_extremes_s101` treated python-chess's acceptance of
-> fullmove zero as a required engine behavior. That conflicts with the intentional one-based FEN rule;
-> `scripts/fuzz_fen_extremes.py`'s oracle has been corrected; the targeted seed-101 fuzz rerun and PGN integration suite pass, while exact-head revalidation is pending.
-> Hosted checks on `e5445c2` passed (three docs-scope jobs skipped); CodeRabbit review is still pending.
-> PR #33 remains the sole existing PR, OPEN/DRAFT/MERGEABLE. The V1 rating gate remains **NOT PASSED**;
-> do not merge while registered evidence is incomplete. See `STATUS.md`, `AGENTS_LOG.md`, and
+> Focused PGN tests and the generated quick-run table's 135-check suite pass. The exact-head gate on
+> `e5445c2` returned `FAILS=1` only because the FEN fuzz oracle disagreed with the intentional
+> one-based FEN rule; the oracle correction was validated by a clean exact-head gate on `1b7bbd5`
+> (`FAILS=0`). Hosted checks on `1b7bbd5` passed except `windows-latest`, where a protocol regression
+> asserted wall time (50 ms) and observed 284.1 µs after the ponder hit. A test-only correction on
+> the current branch now asserts final node-count growth directly and passed three focused release runs;
+> the full exact-head gate, refreshed hosted checks, and fresh CodeRabbit review remain pending. PR #33
+> remains the sole existing PR, OPEN/DRAFT/MERGEABLE. V1 rating gate remains **NOT
+> PASSED**; do not merge while registered evidence is incomplete. See `STATUS.md`, `AGENTS_LOG.md`, and
 > `docs/audit/2026-12-15-pgn-text-move-numbering.md` for the audit trail.
 >
 > **Previous completed audit checkpoint (2026-12-15 UTC; PR head `29e1f133f70fd5756edfad08dc290bd2413b7db3`):**

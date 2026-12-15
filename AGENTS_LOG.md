@@ -3645,3 +3645,25 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   and CCRL fetch passed, with three docs-scope jobs skipped. The existing CodeRabbit request had no
   completed review at inspection. PR #33 remained OPEN/DRAFT/MERGEABLE. Rating gate remains NOT PASSED;
   do not merge with evidence incomplete.
+
+## 2026-12-15 (UTC) — exact gate pass on oracle correction; Windows timing-test follow-up
+
+- The fresh consolidated gate passed on commit `1b7bbd5b9c0a4201c6d93242cd5f1777664ab2eb`, tree
+  `34b6a53fe320eadab9e85b72c06f6aac9e496dda`, clean at start/end: `FAILS=0`. This validates the
+  one-based fullmove oracle correction and all Rust, Python, differential, UCI, clock, resource,
+  self-play, and full-game gates on that exact tree. Release binary SHA-256:
+  `8a5ba8df839278f7df78f61bf4225f9a6342d92ebda81de9181d2a7f23339c57`.
+- Hosted run `49498794604` on `1b7bbd5` passed Ubuntu, MSRV 1.80, Windows x64 artifact, and the
+  `anchor-verify` build/calibration/Deliberate-verify jobs; CCRL fetch `49498794587` passed. The
+  `windows-latest` job alone failed in `Tests (release)` at
+  `ponder_node_cap_counts_from_ponderhit_when_pondering_passed_it`: after 143,184 ponder nodes, the
+  test's 50 ms wall-time assertion observed 284.1 microseconds after `ponderhit`. The test did not
+  capture final node count, so this run does not establish whether the engine rebased the cap; the
+  assertion was schedule-dependent and not a direct check of the node-count contract.
+- Reworked that regression to assert the final `info nodes` count is at least `CAP` beyond the last
+  pre-hit count, retaining a bounded `read_until` timeout. This removes the wall-time assumption and
+  directly verifies the F-52 contract. Rust formatting passed; the focused release test passed three
+  consecutive runs (0.45 s, 0.48 s, 0.43 s). This is a test-only follow-up; no engine source changed.
+- Exact-head consolidated gate, hosted checks, and fresh CodeRabbit review on this test-only
+  follow-up remain pending. GitHub's automatic PR run on `1b7bbd5` had no CodeRabbit review result at
+  inspection; PR #33 remained OPEN/DRAFT/MERGEABLE. Rating gate remains NOT PASSED; do not merge.

@@ -437,8 +437,9 @@ fn legal_searchmoves_are_respected_without_widening_notice() {
 /// Regression (F-52): the node cap of `go ponder nodes N` counts from `ponderhit` (S-07), even when
 /// the ponder search already ran past N before the hit. The old code kept the cap spent during
 /// pondering, so the search returned at once after the hit. The hit comes only after the search
-/// has passed CAP, so the old code returns at once and the fixed code must spend about CAP more
-/// nodes. The lower time bound is far above the old return time and far below the fixed run time.
+/// has passed CAP, so the old code returns at once and the fixed code must spend at least CAP more
+/// nodes. Assert the node-count contract rather than wall time: runner speed and scheduling vary
+/// across platforms, while the node budget is deterministic.
 #[test]
 fn ponder_node_cap_counts_from_ponderhit_when_pondering_passed_it() {
     const CAP: u64 = 100_000;
@@ -461,14 +462,20 @@ fn ponder_node_cap_counts_from_ponderhit_when_pondering_passed_it() {
             nodes_before_hit = n;
         }
     }
-    let hit = std::time::Instant::now();
     e.send("ponderhit");
-    e.read_until("bestmove", search_budget(Duration::from_secs(60)));
-    let spent = hit.elapsed();
+    let lines = e.read_until("bestmove", search_budget(Duration::from_secs(60)));
+    let nodes_after_hit = lines
+        .iter()
+        .rev()
+        .find_map(|line| {
+            line.strip_prefix("info nodes ")
+                .and_then(|n| n.trim().parse::<u64>().ok())
+        })
+        .expect("final `info nodes` line before bestmove");
     assert!(
-        spent >= Duration::from_millis(50),
-        "node cap was already spent before ponderhit (pondering ran to {nodes_before_hit} nodes): \
-         bestmove came {spent:?} after the hit"
+        nodes_after_hit >= nodes_before_hit.saturating_add(CAP),
+        "node cap was not rebased from ponderhit: pondering reported {nodes_before_hit} nodes, \
+         final search reported {nodes_after_hit}; expected at least {CAP} additional nodes"
     );
     e.quit_and_expect_exit(Duration::from_secs(10));
 }

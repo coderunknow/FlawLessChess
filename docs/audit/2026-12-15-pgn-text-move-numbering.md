@@ -1,7 +1,7 @@
 # Audit finding: PGN text numbering ignored FEN start fields
 
 **Found:** 2026-12-15 UTC during the fresh audit of PR #33.
-**Status:** Product fix is in source commit `811e8465700a05c6063d60331162257025f066a1`. Exact-head gate on docs head `e5445c2` completed with one FEN-fuzz oracle mismatch (not a product defect); the oracle was corrected, its targeted rerun and the PGN integration suite pass, and a fresh exact-head gate/review is pending.
+**Status:** Product fix is in source commit `811e8465700a05c6063d60331162257025f066a1`. The exact-head gate on `e5445c2` exposed a FEN-fuzz oracle mismatch (not a product defect); after correction, the gate on `1b7bbd5` passed `FAILS=0`. Hosted Windows CI then exposed a wall-time assertion in an unrelated ponder-node regression; the test now checks actual node-count growth and passes three focused release runs. A fresh exact-head gate, hosted checks, and review for that final test change remain pending.
 
 ## Requirement and feature coverage
 
@@ -55,6 +55,21 @@ The exact-head consolidated gate, full repository audit, PR review, and hosted c
   engine comparison position. The engine's `fen: fullmove number must be at least 1` refusal is the
   intended one-based FEN contract and is explicitly covered above; no product failure was found.
 - Corrected `oracle_valid` to exclude fullmove values below 1 from its valid-position set while still
-  exercising those FENs against the engine. This is a test-oracle correction only; the targeted
-  fuzzer and exact-head consolidated gate must pass on the resulting commit before this audit can be
-  reported complete.
+  exercising those FENs against the engine. This is a test-oracle correction only; its targeted
+  rerun passed (400 cases, zero failures).
+
+## Exact-head gate and hosted check follow-up (2026-12-15 UTC)
+
+- The consolidated gate on commit `1b7bbd5b9c0a4201c6d93242cd5f1777664ab2eb`, tree
+  `34b6a53fe320eadab9e85b72c06f6aac9e496dda`, completed cleanly at start/end with `FAILS=0`.
+  Release artifact SHA-256: `8a5ba8df839278f7df78f61bf4225f9a6342d92ebda81de9181d2a7f23339c57`.
+- Hosted checks on that commit passed Ubuntu, MSRV 1.80, Windows x64 artifact, CCRL fetch, and the
+  anchor build/calibration/Deliberate-verify jobs. `windows-latest` failed in
+  `ponder_node_cap_counts_from_ponderhit_when_pondering_passed_it`: a 50 ms elapsed-time assertion
+  observed 284.1 µs after `ponderhit` despite a pre-hit report of 143,184 nodes. Because the test did
+  not inspect final node count, the failure was not enough to diagnose engine cap handling.
+- Replaced the wall-time assertion with a deterministic requirement that final `info nodes` be at
+  least `CAP` beyond the latest pre-hit count, preserving the existing bounded read timeout. This
+  test-only follow-up passed three consecutive focused release runs (0.45 s, 0.48 s, 0.43 s) and
+  formatting check. A new exact-head full gate, hosted-check refresh, and review are required on that
+  test-only follow-up; no strength or rating claim is made.
