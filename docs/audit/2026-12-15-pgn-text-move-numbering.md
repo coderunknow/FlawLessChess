@@ -1,7 +1,7 @@
 # Audit finding: PGN text numbering ignored FEN start fields
 
 **Found:** 2026-12-15 UTC during the fresh audit of PR #33.
-**Status:** Fixed in the current worktree; full exact-head validation and hosted review are pending.
+**Status:** Fixed in source commit `811e8465700a05c6063d60331162257025f066a1`; exact-head validation, hosted checks on the final docs head, and fresh review are pending.
 
 ## Requirement and feature coverage
 

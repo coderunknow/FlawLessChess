@@ -3607,3 +3607,18 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
 - This code affects PGN CLI formatting and FEN validation only, not search/move generation; no
   search throughput benchmark is applicable. The exact-head full gate, broad audit, hosted checks,
   independent review, and PR state refresh remain pending. Rating gate remains NOT PASSED.
+
+## 2026-12-15 (UTC) — generated STATUS attribution refresh before the exact gate
+
+- After source commit `811e8465700a05c6063d60331162257025f066a1`, a read-only check of
+  `scripts/test_run_table.py` showed the generated quick-run banner still attributed the branch to
+  `4f91ea6`, the prior `src/` change. This is the documented history-dependent table contract, not
+  a code regression. The first exact-gate process was stopped during `test_release` before completion;
+  it is not counted as a pass or failure.
+- Ran `scripts/refresh_run_table.py --write` against the committed summary fixture; it updated only
+  the generated attribution in `STATUS.md` to `811e846`. `scripts/test_run_table.py` then passed all
+  135 checks (including exact generated-block comparison, branch-resolution tests, and fail-closed
+  fixture cases).
+- The STATUS/MERGE_READINESS live notes and audit finding now distinguish the committed source fix
+  from the pending exact gate. The gate must run from a clean worktree after this docs-only update is
+  committed; hosted checks/review must be verified on the final head. Rating gate remains NOT PASSED.

@@ -1,12 +1,13 @@
 # MERGE_READINESS — PR #33 status and historical gate ledger
 
-> **Fresh audit follow-up (2026-12-15 UTC; local worktree based on `457298ed1bb4497ed14ee9d734039a67c1533197`):**
+> **Fresh audit follow-up (2026-12-15 UTC; source commit `811e8465700a05c6063d60331162257025f066a1`):**
 > PGN text move-numbering from custom FENs was found and fixed; zero FEN fullmove is now rejected.
-> Focused tests, release build, and the PGN Python integration suite pass, but changes are not yet
-> committed and have not passed the exact-head final gate, hosted CI, or fresh review. PR #33 remains
-> the sole existing PR; no duplicate was created. The V1 rating gate is still **NOT PASSED** and the
-> checklist policy below forbids merging while required evidence is incomplete. See `STATUS.md` and
-> `docs/audit/2026-12-15-pgn-text-move-numbering.md` for the finding and focused evidence.
+> Focused tests, release build, and the PGN Python integration suite pass. The source commit is pushed
+> to PR #33; the mandatory generated quick-run attribution was refreshed and its 135-check suite
+> passed. The exact-head consolidated final gate, hosted CI on the final docs head, and fresh review
+> remain pending. PR #33 remains the sole existing PR; no duplicate was created. The V1 rating gate
+> is still **NOT PASSED** and the checklist policy below forbids merging while required evidence is
+> incomplete. See `STATUS.md` and `docs/audit/2026-12-15-pgn-text-move-numbering.md` for evidence.
 >
 > **Previous completed audit checkpoint (2026-12-15 UTC; PR head `29e1f133f70fd5756edfad08dc290bd2413b7db3`):**
 > PR #33 was open/draft and mergeable on `arena/957159a7-flawlesschess`; its benchmarked source head
