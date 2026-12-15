@@ -2,14 +2,15 @@
 
 **Project state: `ACTIVE / INCOMPLETE`**. The V1 strict 2,000 rating gate remains **NOT PASSED**; no official rating or strength claim is made. The registered evidence is still incomplete: Batch A/topple-0.2.1 lacks shard 5 (slots 20–23), Batch B/akimbo-0.1.1 has no committed confirmatory runs, and the prospective power gate is blocked. This is separate from the UCI/PGN compatibility work below; benchmark evidence is not a substitute for rating evidence.
 
-**Current branch:** `arena/957159a7-flawlesschess`, based on `main` at `a8463006e320986057f6e618bc27afd136ef5282`; existing PR #33 is open/draft. The fresh audit follow-up is committed at `811e8465700a05c6063d60331162257025f066a1`, pushed to the PR branch; the generated hosted quick-run attribution now points to that source change. The last complete consolidated gate remains `29e1f133f70fd5756edfad08dc290bd2413b7db3`; its result does not cover this follow-up.
+**Current branch:** `arena/957159a7-flawlesschess`, based on `main` at `a8463006e320986057f6e618bc27afd136ef5282`; existing PR #33 is open/draft. The PGN source fix is `811e8465700a05c6063d60331162257025f066a1`; its generated hosted quick-run attribution remains current. The exact-head gate on `e5445c2c76e978ce4524d9ad2b4a9de46e7902b3` returned `FAILS=1` solely because the FEN fuzz oracle counted python-chess's permissive fullmove-zero acceptance as an engine requirement. The oracle correction is committed in the current follow-up; its focused reruns pass, and the consolidated exact-head gate plus hosted review/checks on the current head are pending.
 
-## 2026-12-15 fresh audit follow-up (in progress)
+## 2026-12-15 fresh audit follow-up (gate remediation in progress)
 
 - Reproduced a text-output defect: a PGN with a Black-to-move FEN at fullmove 42 printed `moves: 1. O-O`; White-to-move at 42 also restarted at 1. Root cause was SAN-token-index numbering in the CLI, not replay.
 - Implemented FEN-based side/fullmove numbering (including the initial `N...` marker for Black), centralized PGN start-position parsing, and made FEN fullmove zero fail closed. Added CLI regression cases for Black at 42 across a three-ply line, White at 42, and zero rejection; added a Rust boundary test; documented the behavior in README and `docs/audit/2026-12-15-pgn-text-move-numbering.md`.
-- Focused validation currently passes: PGN unit filter 18/18, zero-fullmove unit test 1/1, `cargo fmt --all -- --check`, release build, and all `scripts/test_pgn_reader.py` checks (0 failures). These are not the exact-head final gate.
-- Full source/workflow audit, exact-head gate on the final documentation head, fresh hosted checks, and CodeRabbit review remain pending. Do not merge while registered rating evidence remains incomplete; rating gate remains NOT PASSED.
+- Focused validation passed: PGN unit filter 18/18, zero-fullmove unit test 1/1, `cargo fmt --all -- --check`, release build, and `scripts/test_pgn_reader.py` (0 failures).
+- Exact-head `scripts/final_gate.sh` on `e5445c2` completed with clean start/end and `FAILS=1`: all stages passed except `fen_extremes_s101`. Its only failure was python-chess accepting a FEN with fullmove zero while the engine correctly rejects zero under the one-based FEN rule. The fuzzer's valid-position oracle was corrected to align with that rule; the targeted seed-101/400-case fuzzer rerun and `scripts/test_pgn_reader.py` now pass. The consolidated exact-head gate on the correction commit is pending. Do not count the `e5445c2` gate as a pass or rely on older gate results.
+- Fresh hosted checks on `e5445c2`: Ubuntu, Windows, MSRV, Windows x64 release artifact, Deliberate-verify, and CCRL fetch passed; three docs-scope jobs skipped. PR #33 remained OPEN/DRAFT/MERGEABLE; a completed CodeRabbit review was not observed. The strict V1 rating gate remains **NOT PASSED**; do not merge while registered rating evidence is incomplete.
 
 ## 2026-12-15 mission audit (completed on PR head `29e1f13`)
 

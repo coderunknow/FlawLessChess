@@ -2,12 +2,15 @@
 
 > **Fresh audit follow-up (2026-12-15 UTC; source commit `811e8465700a05c6063d60331162257025f066a1`):**
 > PGN text move-numbering from custom FENs was found and fixed; zero FEN fullmove is now rejected.
-> Focused tests, release build, and the PGN Python integration suite pass. The source commit is pushed
-> to PR #33; the mandatory generated quick-run attribution was refreshed and its 135-check suite
-> passed. The exact-head consolidated final gate, hosted CI on the final docs head, and fresh review
-> remain pending. PR #33 remains the sole existing PR; no duplicate was created. The V1 rating gate
-> is still **NOT PASSED** and the checklist policy below forbids merging while required evidence is
-> incomplete. See `STATUS.md` and `docs/audit/2026-12-15-pgn-text-move-numbering.md` for evidence.
+> Focused tests, release build, the PGN Python integration suite, and the generated quick-run table's
+> 135-check suite pass. Exact-head `scripts/final_gate.sh` on docs head `e5445c2` completed cleanly at
+> start/end but returned `FAILS=1` because `fen_extremes_s101` treated python-chess's acceptance of
+> fullmove zero as a required engine behavior. That conflicts with the intentional one-based FEN rule;
+> `scripts/fuzz_fen_extremes.py`'s oracle has been corrected; the targeted seed-101 fuzz rerun and PGN integration suite pass, while exact-head revalidation is pending.
+> Hosted checks on `e5445c2` passed (three docs-scope jobs skipped); CodeRabbit review is still pending.
+> PR #33 remains the sole existing PR, OPEN/DRAFT/MERGEABLE. The V1 rating gate remains **NOT PASSED**;
+> do not merge while registered evidence is incomplete. See `STATUS.md`, `AGENTS_LOG.md`, and
+> `docs/audit/2026-12-15-pgn-text-move-numbering.md` for the audit trail.
 >
 > **Previous completed audit checkpoint (2026-12-15 UTC; PR head `29e1f133f70fd5756edfad08dc290bd2413b7db3`):**
 > PR #33 was open/draft and mergeable on `arena/957159a7-flawlesschess`; its benchmarked source head

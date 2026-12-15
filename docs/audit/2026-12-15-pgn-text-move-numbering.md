@@ -1,7 +1,7 @@
 # Audit finding: PGN text numbering ignored FEN start fields
 
 **Found:** 2026-12-15 UTC during the fresh audit of PR #33.
-**Status:** Fixed in source commit `811e8465700a05c6063d60331162257025f066a1`; exact-head validation, hosted checks on the final docs head, and fresh review are pending.
+**Status:** Product fix is in source commit `811e8465700a05c6063d60331162257025f066a1`. Exact-head gate on docs head `e5445c2` completed with one FEN-fuzz oracle mismatch (not a product defect); the oracle was corrected, its targeted rerun and the PGN integration suite pass, and a fresh exact-head gate/review is pending.
 
 ## Requirement and feature coverage
 
@@ -46,3 +46,15 @@ The renderer now follows `Position.side` and `Position.fullmove`; Black incremen
 - No engine-search or move-generation code changed, so a performance benchmark is not relevant to this CLI-only formatting/parser fix. No engine-strength claim is implied.
 
 The exact-head consolidated gate, full repository audit, PR review, and hosted checks must be rerun after all edits; the results above are focused evidence only.
+
+## Exact-head gate follow-up (2026-12-15 UTC)
+
+- `scripts/final_gate.sh` ran on `e5445c2c76e978ce4524d9ad2b4a9de46e7902b3` (tree
+  `3b4bcd43bab2d5352525a85ab34d8d1a48bb702f`), clean at start/end. It returned `FAILS=1` solely
+  because `scripts/fuzz_fen_extremes.py` counted a python-chess-accepted fullmove-zero FEN as a valid
+  engine comparison position. The engine's `fen: fullmove number must be at least 1` refusal is the
+  intended one-based FEN contract and is explicitly covered above; no product failure was found.
+- Corrected `oracle_valid` to exclude fullmove values below 1 from its valid-position set while still
+  exercising those FENs against the engine. This is a test-oracle correction only; the targeted
+  fuzzer and exact-head consolidated gate must pass on the resulting commit before this audit can be
+  reported complete.

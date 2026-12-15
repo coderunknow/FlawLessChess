@@ -3622,3 +3622,26 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
 - The STATUS/MERGE_READINESS live notes and audit finding now distinguish the committed source fix
   from the pending exact gate. The gate must run from a clean worktree after this docs-only update is
   committed; hosted checks/review must be verified on the final head. Rating gate remains NOT PASSED.
+
+## 2026-12-15 (UTC) — exact-head gate result and FEN fuzz-oracle correction
+
+- Completed `scripts/final_gate.sh` on exact commit `e5445c2c76e978ce4524d9ad2b4a9de46e7902b3`,
+  tree `3b4bcd43bab2d5352525a85ab34d8d1a48bb702f`, clean at start/end. The result was `FAILS=1`;
+  every step passed except `fen_extremes_s101` (`seed=101`, 400 cases). The failing case was
+  `Kq6/8/8/8/8/1N1r4/Ppq5/bk6 w - - 0 0`: python-chess accepts fullmove zero, while the engine
+  correctly refuses it with `fen: fullmove number must be at least 1`. This is the intended FEN
+  contract already covered by PGN/FEN regressions, not a product defect.
+- Root cause: `scripts/fuzz_fen_extremes.py::oracle_valid` treated python-chess's permissive zero
+  fullmove handling as the comparison oracle even though FEN fullmove numbering is one-based. Updated
+  the oracle to exclude fullmove values below 1 from its valid-position set while still sending the
+  generated FEN to the engine, where refusal is expected. Targeted rerun passed (`seed=101`, 400 cases,
+  zero failures); `scripts/test_pgn_reader.py` also passed with zero failures. A fresh exact-head gate on
+  the correction commit remains pending; the `e5445c2` result is not a passing gate.
+- All remaining `e5445c2` steps passed: formatting, debug/release Clippy and builds, release/debug Rust
+  tests, all Python suites (including PGN reader and 395 workflow-injection checks), perft/legal/search
+  differentials, UCI fuzz/protocol/resource probes, clocks/self-play, full games, and clean head/tree
+  verification. Release SHA-256: `b0f8132ee530854aa5bebd2d5075f660daa6022cdeb88d6edf0043ae33a85aab`.
+- Hosted CI was refreshed on `e5445c2`; Ubuntu, Windows, MSRV, Windows x64 artifact, Deliberate-verify,
+  and CCRL fetch passed, with three docs-scope jobs skipped. The existing CodeRabbit request had no
+  completed review at inspection. PR #33 remained OPEN/DRAFT/MERGEABLE. Rating gate remains NOT PASSED;
+  do not merge with evidence incomplete.
