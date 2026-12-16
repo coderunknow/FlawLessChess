@@ -698,6 +698,49 @@ fn pgn_position_command(
     Ok(command)
 }
 
+#[cfg(test)]
+mod pgn_position_command_tests {
+    use super::pgn_position_command;
+    use flawless::pgn::PgnGame;
+
+    fn moves_for_command_len(target_len: usize) -> Vec<String> {
+        let payload_len = target_len - "position startpos moves".len();
+        let promotion_moves = (0..=payload_len / 6)
+            .find(|&count| (payload_len - count * 6) % 5 == 0)
+            .expect("the selected command length has a 4/5-byte token decomposition");
+        let ordinary_moves = (payload_len - promotion_moves * 6) / 5;
+        let mut moves = vec!["e2e4".to_string(); ordinary_moves];
+        moves.extend(vec!["a7a8q".to_string(); promotion_moves]);
+        moves
+    }
+
+    #[test]
+    fn maximum_position_command_round_trips_with_crlf_framing() {
+        let game = PgnGame {
+            headers: Vec::new(),
+            moves: Vec::new(),
+            result: None,
+        };
+        let uci_moves = moves_for_command_len(flawless::uci::MAX_INPUT_LINE_BYTES);
+        let command = pgn_position_command(&game, &uci_moves)
+            .expect("a command at the input payload limit is exportable");
+        assert_eq!(command.len(), flawless::uci::MAX_INPUT_LINE_BYTES);
+
+        let wire = format!("{command}\r\n");
+        let mut input = std::io::Cursor::new(wire.into_bytes());
+        let mut buf = Vec::new();
+        assert!(matches!(
+            flawless::uci::read_bounded_line(
+                &mut input,
+                &mut buf,
+                flawless::uci::MAX_INPUT_LINE_BYTES
+            ),
+            Ok(flawless::uci::LineRead::Line)
+        ));
+        assert_eq!(buf, command.as_bytes());
+    }
+}
+
 fn pgn_json_record(
     index: usize,
     game: &flawless::pgn::PgnGame,

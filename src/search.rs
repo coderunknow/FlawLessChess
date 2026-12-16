@@ -1610,24 +1610,24 @@ impl<'a> Searcher<'a> {
     }
 
     /// Walk the TT to recover a principal variation. Does not mutate `pos`.
-    /// `from_root` marks the PV head extraction for the actual root position; for child
-    /// continuations (MultiPV tails) the restricted-root override must not apply.
+    /// `from_root` marks the PV head extraction for the actual root position. The primary's
+    /// `root_best` supplies that head because helpers share the TT; for child continuations
+    /// (MultiPV tails), the root override must not apply.
     fn extract_pv(&self, pos: &Position, max_len: i32, from_root: bool) -> Vec<Move> {
         let mut pos = pos.clone();
         let mut pv = Vec::with_capacity(16);
         for i in 0..max_len.clamp(0, MAX_PLY) {
             if i == 0 && from_root {
-                if let Some(ref only) = self.root_moves {
-                    // Root PV head must come from the restricted set, never a stale TT hit.
-                    match self.root_best {
-                        Some(m) if only.contains(&m) => {
-                            pv.push(m);
-                            pos.make_move(m);
-                            continue;
-                        }
-                        _ => break,
-                    }
-                }
+                // The root move must match this searcher's score, not a helper's shared-TT move.
+                // For restricted searches, also keep it inside the requested searchmoves set.
+                let root_move = match (self.root_moves.as_ref(), self.root_best) {
+                    (Some(only), Some(m)) if only.contains(&m) => m,
+                    (None, Some(m)) => m,
+                    _ => break,
+                };
+                pv.push(root_move);
+                pos.make_move(root_move);
+                continue;
             }
             let key = pos.hash;
             // PV extraction only needs the move; the extension context is the one the search
@@ -3091,6 +3091,41 @@ mod smp_tests {
         assert_eq!(primary_moves.moves(), roots.as_slice());
         assert_eq!(helper_moves.moves(), rotated.as_slice());
         assert_ne!(helper_moves.move_at(0), primary_moves.move_at(0));
+    }
+
+    #[test]
+    fn unrestricted_root_pv_uses_the_primary_move_not_the_shared_tt_move() {
+        let mut pos = Position::startpos();
+        let legal = generate_legal(&mut pos);
+        let primary_move = legal.move_at(0);
+        let helper_move = legal.move_at(1);
+        assert_ne!(primary_move, helper_move);
+
+        let tt = TranspositionTable::new(1);
+        tt.store(crate::tt::StoreRequest {
+            key: pos.hash,
+            best_move: Some(helper_move),
+            score: 0,
+            depth: 1,
+            bound: BOUND_EXACT,
+            ply: 0,
+            halfmove: pos.halfmove,
+            ext_remaining: EXT_BUDGET as u8,
+        });
+        assert_eq!(
+            tt.probe_move(pos.hash, pos.halfmove, EXT_BUDGET as u8),
+            Some(helper_move),
+            "fixture must model a helper replacing the shared root TT move"
+        );
+
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let mut history = crate::history::Histories::new();
+        let mut primary = Searcher::new(&tt, &stop, limits, &mut history);
+        primary.root_best = Some(primary_move);
+
+        let pv = primary.extract_pv(&pos, 2, true);
+        assert_eq!(pv, vec![primary_move]);
     }
 
     #[test]

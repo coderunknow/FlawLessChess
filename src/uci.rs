@@ -197,8 +197,9 @@ pub struct UciEngine {
     uci_elo: u32,
 }
 
-/// Longest accepted input line. Real GUIs send far shorter lines (a 500-move `position` command is
-/// about 3 KB); longer lines are discarded without unbounded buffering.
+/// Longest accepted input payload, excluding LF and an optional CR in CRLF framing. Real GUIs send
+/// far shorter lines (a 500-move `position` command is about 3 KB); longer lines are discarded
+/// without unbounded buffering.
 pub const MAX_INPUT_LINE_BYTES: usize = 64 * 1024;
 
 /// Result of [`read_bounded_line`].
@@ -208,9 +209,10 @@ pub enum LineRead {
     Eof,
 }
 
-/// Read one `\n`-terminated line as raw bytes, keeping at most `max` bytes. A longer line is
-/// consumed completely and reported as `TooLong`. A final line without a newline is returned as a
-/// line; end of input with nothing buffered is `Eof`.
+/// Read one `\n`-terminated line as bytes, keeping at most `max` content bytes. A single `\r`
+/// immediately before `\n` is CRLF framing and does not count toward the limit or remain in `buf`.
+/// A longer line is consumed completely and reported as `TooLong`. A final line without a newline
+/// is returned as a line; end of input with nothing buffered is `Eof`.
 pub fn read_bounded_line<R: BufRead>(
     reader: &mut R,
     buf: &mut Vec<u8>,
@@ -220,40 +222,63 @@ pub fn read_bounded_line<R: BufRead>(
     let mut too_long = false;
     let mut saw_bytes = false;
     loop {
-        let (finished, used) = {
+        let (finished, used, eof) = {
             let avail = reader.fill_buf()?;
             if avail.is_empty() {
-                return Ok(match (saw_bytes, too_long) {
-                    (false, _) => LineRead::Eof,
-                    (true, true) => LineRead::TooLong,
-                    (true, false) => LineRead::Line,
-                });
-            }
-            saw_bytes = true;
-            let (chunk, newline) = match avail.iter().position(|&b| b == b'\n') {
-                Some(i) => (&avail[..i], true),
-                None => (avail, false),
-            };
-            if !too_long {
-                if buf.len() + chunk.len() > max {
-                    too_long = true;
-                    buf.clear();
-                } else {
-                    buf.extend_from_slice(chunk);
+                (false, 0, true)
+            } else {
+                saw_bytes = true;
+                let (chunk, newline) = match avail.iter().position(|&b| b == b'\n') {
+                    Some(i) => (&avail[..i], true),
+                    None => (avail, false),
+                };
+                if !too_long {
+                    // Allow one provisional byte for a CR that belongs to a CRLF terminator.
+                    // It is removed below before enforcing the content limit.
+                    if buf.len().saturating_add(chunk.len()) > max.saturating_add(1) {
+                        too_long = true;
+                        buf.clear();
+                    } else {
+                        buf.extend_from_slice(chunk);
+                    }
                 }
+                (
+                    newline,
+                    if newline {
+                        chunk.len() + 1
+                    } else {
+                        chunk.len()
+                    },
+                    false,
+                )
             }
-            (
-                newline,
-                if newline {
-                    chunk.len() + 1
-                } else {
-                    chunk.len()
-                },
-            )
         };
+
+        if eof {
+            if !saw_bytes {
+                return Ok(LineRead::Eof);
+            }
+            if too_long {
+                return Ok(LineRead::TooLong);
+            }
+            return Ok(if buf.len() > max {
+                buf.clear();
+                LineRead::TooLong
+            } else {
+                LineRead::Line
+            });
+        }
+
         reader.consume(used);
         if finished {
-            return Ok(if too_long {
+            if too_long {
+                return Ok(LineRead::TooLong);
+            }
+            if buf.last() == Some(&b'\r') {
+                buf.pop();
+            }
+            return Ok(if buf.len() > max {
+                buf.clear();
                 LineRead::TooLong
             } else {
                 LineRead::Line
@@ -2329,7 +2354,10 @@ mod tests {
             read_bounded_line(&mut input, &mut buf, 64),
             Ok(LineRead::Line)
         ));
-        assert_eq!(buf, b"\xff\xfe x\r");
+        assert_eq!(
+            buf, b"\xff\xfe x",
+            "CRLF framing is not part of the line content"
+        );
         assert!(matches!(
             read_bounded_line(&mut input, &mut buf, 64),
             Ok(LineRead::Line)
@@ -2358,6 +2386,48 @@ mod tests {
             Ok(LineRead::Line)
         ));
         assert_eq!(buf, b"ok", "the line after an oversized one is read intact");
+    }
+
+    #[test]
+    fn bounded_line_reader_accepts_max_content_bytes_with_crlf() {
+        use std::io::Cursor;
+        const MAX: usize = 64;
+        let mut data = vec![b'a'; MAX];
+        data.extend_from_slice(b"\r\nnext\r\n");
+        let mut input = Cursor::new(data);
+        let mut buf = Vec::new();
+
+        assert!(matches!(
+            read_bounded_line(&mut input, &mut buf, MAX),
+            Ok(LineRead::Line)
+        ));
+        assert_eq!(buf, vec![b'a'; MAX]);
+        assert!(matches!(
+            read_bounded_line(&mut input, &mut buf, MAX),
+            Ok(LineRead::Line)
+        ));
+        assert_eq!(buf, b"next", "the CR is framing, not command content");
+    }
+
+    #[test]
+    fn bounded_line_reader_rejects_oversized_crlf_content_and_resyncs() {
+        use std::io::Cursor;
+        const MAX: usize = 64;
+        let mut data = vec![b'a'; MAX + 1];
+        data.extend_from_slice(b"\r\nnext\r\n");
+        let mut input = Cursor::new(data);
+        let mut buf = Vec::new();
+
+        assert!(matches!(
+            read_bounded_line(&mut input, &mut buf, MAX),
+            Ok(LineRead::TooLong)
+        ));
+        assert!(buf.is_empty());
+        assert!(matches!(
+            read_bounded_line(&mut input, &mut buf, MAX),
+            Ok(LineRead::Line)
+        ));
+        assert_eq!(buf, b"next");
     }
 
     #[test]
