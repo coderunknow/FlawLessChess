@@ -1,0 +1,24 @@
+build_commit=0573549f6f0cc2f74faac50eef3ef793eabd2908 (clean detached worktree at current PR head)
+build_tree=cc59f7fdbf3596c62118ad43bdc630071f902a33
+last_src_commit=30c56b2bddc571c4542fca580542ed1743b88951
+last_src_commit_tree=4b090d2131904c739363c1df3636090f02420366
+source_tree=2fc502a0d542605e21b59d304f4f90a71ae00d9c
+candidate_binary=target/release/flawless
+candidate_binary_sha256=ef5357de6d9d379854b8e6f5a2ae84a5e87698cd0129f52db6a146717668df10
+baseline_commit=6f86a1393267ad0573f256a134c49d77766ee039
+baseline_tree=4d6ea751c996be6463333fe5f58827e0e4211db3
+baseline_binary=/tmp/flawless-pr33-audit-baseline-target/release/flawless
+baseline_binary_sha256=c8fc1d2db5b42d50c0135f66db6fe6f4a67958e2e946c3f856d6d3d467b9f65b
+rustc=1.100.1 (20ddd01716a87c0fcf06ae4752d85a4abc15bcdf)
+cargo=1.100.1 (3acc79c0c 2026-11-05)
+cargo_lock_sha256=2ed964d13ea02b0aed4aa3646027e3ed3c596790514d69833cf7c3207acccf0f
+build=cargo build --release --locked --offline (both commits, no optional features)
+release_profile=lto=fat, codegen-units=1, debug=false
+host=x86_64-unknown-linux-gnu; Linux 6.1.158+; Intel Xeon Processor @ 2.60 GHz
+cpu_topology=CPUs 0 and 1 are sibling logical CPUs on one physical core; two CPUs online
+benchmark=12 built-in FENs; depth 10; Hash 16 MiB; release; same source-specific defaults
+baseline_and_candidate_threads_1_affinity=taskset CPU 0
+candidate_threads_2_affinity=taskset CPUs 0,1
+plan=10 interleaved triplets; order rotates baseline, candidate Threads 1, candidate Threads 2
+metric=elapsed seconds and aggregate reported NPS; Threads 2 does more helper work, so its raw NPS is not a direct fixed-node speedup measure
+no_strength_claim=true

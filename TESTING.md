@@ -61,8 +61,9 @@ tests prove the shared node budget is exact under worker contention and that `po
 finite budget exactly once. `tests/uci_compat.rs` covers the advertised range, invalid values, the
 maximum (64) with a legal result and one global node cap, two-worker `searchmoves` restriction, and
 ponderhit behavior. `flawless bench --threads N` uses the same twelve depth-10 positions and reports
-the worker count; the exact source/toolchain/config baseline and candidate A/B evidence are in
-`benches/ci-release-audit-baseline-2026-12-16/` and the matching candidate evidence directory.
+the worker count. The frozen baseline is in `benches/ci-release-audit-baseline-2026-12-16/`; the
+original pre-review candidate sample remains in `benches/ci-release-audit-candidate-2026-12-16/`,
+and the clean post-review candidate rerun is in `benches/ci-release-audit-candidate-2026-12-14/`.
 
 The quiescence quiet-layer budget is pinned by `tests/quiescence_budget.rs` (pathology
 node count + mate, exact Kiwipete/startpos envelope maxima).
