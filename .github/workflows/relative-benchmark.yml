@@ -61,6 +61,9 @@ jobs:
       seed: ${{ steps.resolve.outputs.seed }}
       variants: ${{ steps.resolve.outputs.variants }}
       suites: ${{ steps.resolve.outputs.suites }}
+      # The extended job records the candidate module configuration in its environment;
+      # forward the resolver's validated request-level value as a job output.
+      modules: ${{ steps.resolve.outputs.modules }}
       # How the baseline is obtained. "pinned" is the frozen pre-PR reference commit;
       # "same-commit" is the CANDIDATE's own binary at the candidate commit, run in a
       # second configuration. The paired module comparison needs the latter: it

@@ -1,0 +1,53 @@
+captured_utc=2026-12-15T13:05:00Z
+phase=pre-implementation frozen starting-point baseline
+source_commit=6f86a1393267ad0573f256a134c49d77766ee039
+source_tree=4d6ea751c996be6463333fe5f58827e0e4211db3
+source_worktree_status=clean
+binary_path=/tmp/flawless-smp-base-target-6f86a13/release/flawless
+binary_sha256=c8fc1d2db5b42d50c0135f66db6fe6f4a67958e2e946c3f856d6d3d467b9f65b
+build_command=CARGO_TARGET_DIR=/tmp/flawless-smp-base-target-6f86a13 cargo build --release --locked --offline --manifest-path /tmp/flawless-smp-base-6f86a13/Cargo.toml
+build_profile=release; features=default; cargo_host_target=x86_64-unknown-linux-gnu; target_cpu=compiler default (no explicit target-cpu); lto=fat; codegen-units=1
+bench_command=taskset -c 0 /tmp/flawless-smp-base-target-6f86a13/release/flawless bench
+bench_config=name=bench depth=10 positions=12 threads=1 hash_mb=16 tt_entries=2097152
+runs=10; sequential repeated runs; no other benchmark arm interleaved
+cpu_pin=0
+
+--- rustc ---
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+
+--- cargo ---
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+
+--- host ---
+Linux e2b.local 6.1.158+ #1 SMP PREEMPT_DYNAMIC Mon May 11 18:48:24 UTC 2026 x86_64 GNU/Linux
+CPU(s):                                  2
+Model name:                              Intel(R) Xeon(R) Processor @ 2.60GHz
+Thread(s) per core:                      2
+Core(s) per socket:                      1
+Socket(s):                               1
+online_cpus=2
+allowed_cpus=0,1
+cpu_frequency_governor=unavailable
+load_average=0.13 0.31 0.66 1/81 108891
+
+--- source status ---
+
+--- startup process sample ---
+    PID    PPID     ELAPSED %CPU CMD
+   1229       1    01:25:38  1.1 /usr/bin/envd
+     14       2    01:25:47  0.0 [rcu_preempt]
+     13       2    01:25:47  0.0 [ksoftirqd/0]
+     20       2    01:25:47  0.0 [ksoftirqd/1]
+    284       1    01:25:47  0.0 /lib/systemd/systemd-journald
+  79391       2       25:53  0.0 [kworker/u4:1-flush-254:0]
+    252       2    01:25:47  0.0 [jbd2/vda-8]
+  57231       2       50:04  0.0 [kworker/1:2-events]
+     40       2    01:25:47  0.0 [kworker/1:1H-kblockd]
+ 100227       2       15:23  0.0 [kworker/u4:0-ext4-rsv-conversion]
+      1       0    01:25:47  0.0 /sbin/init

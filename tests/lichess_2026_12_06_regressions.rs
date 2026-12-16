@@ -37,14 +37,14 @@ fn breakdown(fen: &str) -> flawless::eval::EvalBreakdown {
 
 fn search_best_move(fen: &str, depth: i32) -> (Move, i32) {
     let mut pos = Position::from_fen(fen).expect("test FEN");
-    let mut tt = TranspositionTable::new(16);
+    let tt = TranspositionTable::new(16);
     let stop = AtomicBool::new(false);
     let limits = Arc::new(Mutex::new(SearchLimits {
         max_depth: depth,
         ..SearchLimits::default()
     }));
     let mut hist = flawless::history::Histories::new();
-    let mut searcher = Searcher::new(&mut tt, &stop, limits, &mut hist);
+    let mut searcher = Searcher::new(&tt, &stop, limits, &mut hist);
     let result = searcher.search_root(&mut pos, None, 1, &mut |_| {});
     (result.best_move, result.score_cp)
 }

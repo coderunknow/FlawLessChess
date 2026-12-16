@@ -75,6 +75,8 @@ pub fn debug_log_clear() {
 /// Largest Hash the engine accepts. `TranspositionTable` caps its size at 2^27 eight-byte entries
 /// (1 GiB), so larger requests would silently allocate 1 GiB; they are rejected instead.
 pub const MAX_HASH_MB: usize = 1024;
+/// Maximum supported SMP worker count (one primary plus up to 63 Lazy SMP helpers).
+pub const MAX_THREADS: usize = 64;
 /// `go perft` accepts depths 0..=64 (the same ceiling the search clamps `go depth` to); a
 /// larger request is a malformed diagnostic, not a search bound.
 const MAX_UCI_PERFT_DEPTH: u32 = 64;
@@ -151,6 +153,7 @@ pub struct UciEngine {
     /// with the TT.
     histories: Option<crate::history::Histories>,
     hash_mb: usize,
+    threads: usize,
     multi_pv: usize,
     /// Opening book enable flag (UCI option `OwnBook`, default on). `Book` remains a
     /// compatibility alias for existing scripts; both names control this same state.
@@ -418,6 +421,8 @@ struct WorkerHandle {
     )>,
     stop: Arc<AtomicBool>,
     limits: Arc<Mutex<SearchLimits>>,
+    /// Shared aggregate node cap for SMP; `ponderhit` rebases its finite budget here.
+    parallel_nodes: Option<Arc<crate::search::SharedNodeCounter>>,
     /// True while `go infinite` / `go ponder` / a bare `go` is waiting for an external
     /// signal: bestmove must NOT be printed until `stop`/`ponderhit` (UCI).
     hold: Arc<AtomicBool>,
@@ -448,7 +453,7 @@ struct WorkerHandle {
 /// finished-but-uncollected worker's result channel. Warm-generation state is
 /// preserved as-is.
 fn rehome_worker_tt(
-    mut tt: TranspositionTable,
+    tt: TranspositionTable,
     worker_eval_gen: u64,
     engine_eval_gen: u64,
 ) -> TranspositionTable {
@@ -467,6 +472,7 @@ impl UciEngine {
             tt: Some(tt),
             histories: Some(crate::history::Histories::new()),
             hash_mb,
+            threads: 1,
             multi_pv: 1,
             book_enabled: true,
             move_overhead_ms: 0,
@@ -540,7 +546,7 @@ impl UciEngine {
                 crate::out_line!("id name {ENGINE_NAME}");
                 crate::out_line!("id author coderunknow (Apache-2.0)");
                 crate::out_line!("option name Hash type spin default 64 min 1 max 1024");
-                crate::out_line!("option name Threads type spin default 1 min 1 max 1");
+                crate::out_line!("option name Threads type spin default 1 min 1 max {MAX_THREADS}");
                 crate::out_line!("option name MultiPV type spin default 1 min 1 max 256");
                 crate::out_line!("option name OwnBook type check default true");
                 crate::out_line!(
@@ -1041,6 +1047,7 @@ impl UciEngine {
         let mut pos = self.pos.clone();
         let stop_for_search = stop.clone();
         let multi_pv = self.multi_pv;
+        let threads = self.threads;
         let show_wdl = self.show_wdl;
         let book = if book_ok && self.book_enabled {
             Some(self.book.clone())
@@ -1048,96 +1055,141 @@ impl UciEngine {
             None
         };
         let start_instant = Instant::now();
+        if threads > 1 {
+            // SMP helper creation happens before the primary's first node. Preserve one common
+            // clock origin so allocating/spawning the requested workers is charged to the move.
+            if let Ok(mut limits) = shared_limits.lock() {
+                limits.clock_origin = Some(start_instant);
+            }
+        }
         let (tx, rx) = channel();
         let mut histories = self.histories.take().unwrap_or_default();
+        let parallel_nodes = if threads > 1 {
+            Some(Arc::new(crate::search::SharedNodeCounter::new(
+                limits.max_nodes,
+                limits.infinite,
+            )))
+        } else {
+            None
+        };
 
         let limits_for_thread = shared_limits.clone();
+        let parallel_nodes_for_thread = parallel_nodes.clone();
         let hold_for_thread = hold.clone();
         let printed_for_thread = printed.clone();
         let flush_for_thread = flush.clone();
         let spawned = thread::Builder::new()
             .stack_size(SEARCH_STACK_BYTES)
             .spawn(move || {
-            let mut tt = tt;
-            let searched = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let mut searcher = Searcher::new(
-                    &mut tt,
-                    &stop_for_search,
-                    limits_for_thread.clone(),
-                    &mut histories,
-                );
-                searcher.set_book(book);
-                searcher.search_root(&mut pos, search_moves, multi_pv, &mut |progress: &SearchProgress| {
-                    let elapsed = start_instant.elapsed().as_millis() as u64;
-                    let nps = nps_of(progress.nodes, elapsed);
-                    // `hashfull` is the standard UCI field for TT saturation in permille; the
-                    // searcher samples it at each depth boundary.
-                    let hashfull = progress.hashfull;
-                    // `UCI_ShowWDL`: append the display-model triple right after `score`
-                    // (Stockfish field placement), so GUIs that parse wdl find it next to
-                    // the score it derives from. Off by default: standard output unchanged.
-                    let wdl_field = if show_wdl {
-                        let (w, d, l) = crate::wdl::wdl_per_mille(progress.score_cp);
-                        format!(" wdl {w} {d} {l}")
-                    } else {
-                        String::new()
+                let searched = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let mut report = |progress: &SearchProgress| {
+                        let elapsed = start_instant.elapsed().as_millis() as u64;
+                        let nps = nps_of(progress.nodes, elapsed);
+                        // `hashfull` is the standard UCI field for TT saturation in permille; the
+                        // searcher samples it at each depth boundary.
+                        let hashfull = progress.hashfull;
+                        // `UCI_ShowWDL`: append the display-model triple right after `score`
+                        // (Stockfish field placement), so GUIs that parse wdl find it next to
+                        // the score it derives from. Off by default: standard output unchanged.
+                        let wdl_field = if show_wdl {
+                            let (w, d, l) = crate::wdl::wdl_per_mille(progress.score_cp);
+                            format!(" wdl {w} {d} {l}")
+                        } else {
+                            String::new()
+                        };
+                        crate::out_line!(
+                            "info depth {} seldepth {} multipv {} score {}{} nodes {} nps {} hashfull {} time {} pv {}",
+                            progress.depth,
+                            progress.seldepth,
+                            progress.multipv,
+                            format_score(progress.score_cp),
+                            wdl_field,
+                            progress.nodes,
+                            nps,
+                            hashfull,
+                            elapsed,
+                            progress.pv.iter().map(|m| m.to_uci()).collect::<Vec<_>>().join(" ")
+                        );
+                        let _ = std::io::stdout().flush();
                     };
-                    crate::out_line!(
-                        "info depth {} seldepth {} multipv {} score {}{} nodes {} nps {} hashfull {} time {} pv {}",
-                        progress.depth,
-                        progress.seldepth,
-                        progress.multipv,
-                        format_score(progress.score_cp),
-                        wdl_field,
-                        progress.nodes,
-                        nps,
-                        hashfull,
-                        elapsed,
-                        progress.pv.iter().map(|m| m.to_uci()).collect::<Vec<_>>().join(" ")
-                    );
-                    let _ = std::io::stdout().flush();
-                })
-            }));
-            // Print bestmove directly from the worker so it appears as soon as the
-            // search ends, even if the GUI sends no further commands (UCI protocol).
-            match searched {
-                Ok(result) => {
-                    // The search is over: stamp it so the bank accrual can charge only
-                    // the move's own think time, never the wait for collection.
-                    let ended = std::time::Instant::now();
-                    // One critical section covers the hold-check/print AND the channel
-                    // publish, so a concurrent ponderhit can never see "not printed yet"
-                    // and "no message yet" at the same time: exactly one side prints.
-                    let _g = lock_ignoring_poison(&flush_for_thread);
-                    // For infinite/ponder searches the main thread prints bestmove
-                    // after stop/ponderhit; otherwise we print as soon as we're done.
-                    if !hold_for_thread.load(Ordering::Acquire)
-                        && !printed_for_thread.swap(true, Ordering::AcqRel)
-                    {
-                        print_bestmove(&result);
-                        let _ = std::io::stdout().flush();
+                    if threads > 1 {
+                        let node_counter = parallel_nodes_for_thread
+                            .expect("SMP search has a shared node counter");
+                        let (result, tt, searched_histories) = crate::search::search_root_lazy_smp(
+                            tt,
+                            pos,
+                            crate::search::SmpSearchParams {
+                                root_moves: search_moves,
+                                multi_pv,
+                                thread_count: threads,
+                                stop: Arc::clone(&stop_for_search),
+                                limits: limits_for_thread.clone(),
+                                histories: std::mem::take(&mut histories),
+                                book,
+                                node_counter,
+                            },
+                            &mut report,
+                        );
+                        histories = searched_histories;
+                        (result, tt, histories)
+                    } else {
+                        let result = {
+                            let mut searcher = Searcher::new(
+                                &tt,
+                                &stop_for_search,
+                                limits_for_thread.clone(),
+                                &mut histories,
+                            );
+                            searcher.set_book(book);
+                            searcher.search_root(
+                                &mut pos,
+                                search_moves,
+                                multi_pv,
+                                &mut report,
+                            )
+                        };
+                        (result, tt, histories)
                     }
-                    let _ = tx.send((result, tt, histories, ended));
-                }
-                Err(_) => {
-                    // Search thread panicked; unblock the GUI with a legal fallback.
-                    // The marker goes to stdout so GUIs and the match runner can see it.
-                    crate::out_line!("info string search thread panicked; emitting fallback bestmove");
-                    let _g = lock_ignoring_poison(&flush_for_thread);
-                    if !hold_for_thread.load(Ordering::Acquire)
-                        && !printed_for_thread.swap(true, Ordering::AcqRel)
-                    {
-                        match fallback_move {
-                            Some(m) => crate::out_line!("bestmove {m}"),
-                            None => crate::out_line!("bestmove 0000"),
+                }));
+                // Print bestmove directly from the worker so it appears as soon as the
+                // search ends, even if the GUI sends no further commands (UCI protocol).
+                match searched {
+                    Ok((result, tt, histories)) => {
+                        // The search is over: stamp it so the bank accrual can charge only
+                        // the move's own think time, never the wait for collection.
+                        let ended = std::time::Instant::now();
+                        // One critical section covers the hold-check/print AND the channel
+                        // publish, so a concurrent ponderhit can never see "not printed yet"
+                        // and "no message yet" at the same time: exactly one side prints.
+                        let _g = lock_ignoring_poison(&flush_for_thread);
+                        // For infinite/ponder searches the main thread prints bestmove
+                        // after stop/ponderhit; otherwise we print as soon as we're done.
+                        if !hold_for_thread.load(Ordering::Acquire)
+                            && !printed_for_thread.swap(true, Ordering::AcqRel)
+                        {
+                            print_bestmove(&result);
+                            let _ = std::io::stdout().flush();
                         }
-                        let _ = std::io::stdout().flush();
+                        let _ = tx.send((result, tt, histories, ended));
                     }
-                    // TT is lost; the main thread recreates it on join failure.
+                    Err(_) => {
+                        // Search thread panicked; unblock the GUI with a legal fallback.
+                        // The marker goes to stdout so GUIs and the match runner can see it.
+                        crate::out_line!("info string search thread panicked; emitting fallback bestmove");
+                        let _g = lock_ignoring_poison(&flush_for_thread);
+                        if !hold_for_thread.load(Ordering::Acquire)
+                            && !printed_for_thread.swap(true, Ordering::AcqRel)
+                        {
+                            match fallback_move {
+                                Some(m) => crate::out_line!("bestmove {m}"),
+                                None => crate::out_line!("bestmove 0000"),
+                            }
+                            let _ = std::io::stdout().flush();
+                        }
+                        // TT is lost; the main thread recreates it on join failure.
+                    }
                 }
-            }
-        })
-            ;
+            });
         let handle = match spawned {
             Ok(handle) => handle,
             Err(e) => {
@@ -1185,6 +1237,7 @@ impl UciEngine {
             done: rx,
             stop,
             limits: shared_limits,
+            parallel_nodes,
             hold,
             printed,
             fallback: fallback_move,
@@ -1262,6 +1315,12 @@ impl UciEngine {
                     // A node cap on a ponder search counts from the hit in every branch (F-52).
                     if lim.max_nodes != u64::MAX {
                         lim.rebase_nodes_on_hit = true;
+                        if let Some(counter) = worker.parallel_nodes.as_ref() {
+                            counter.rebase_after_ponderhit();
+                            // SMP's shared counter owns the exact aggregate rebase; the legacy
+                            // per-searcher rebase remains active only for the one-worker path.
+                            lim.rebase_nodes_on_hit = false;
+                        }
                     }
                     lim.ponder = false;
                 }
@@ -1371,11 +1430,23 @@ impl UciEngine {
                     )
                 }
             },
-            "threads" => {
-                if value != "1" {
-                    crate::out_line!("info string option Threads: this build is single-threaded; value {value:?} ignored (1 thread used)");
+            "threads" => match value
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .filter(|&n| (1..=MAX_THREADS).contains(&n))
+            {
+                Some(n) => {
+                    if n != self.threads {
+                        self.stop_and_join();
+                        self.threads = n;
+                    }
+                    crate::out_line!("info string Threads set to {n}");
                 }
-            }
+                None => crate::out_line!(
+                    "info string option Threads expects 1..={MAX_THREADS}, got {value:?}"
+                ),
+            },
             "multipv" => match value
                 .parse::<usize>()
                 .ok()
@@ -1642,7 +1713,7 @@ fn setoption_value_substring(line: &str) -> &str {
 }
 
 /// Stack for the search worker: recursion reaches MAX_PLY plies, and each ply holds move lists.
-const SEARCH_STACK_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const SEARCH_STACK_BYTES: usize = 16 * 1024 * 1024;
 
 /// Cap on the accrued think-time bank. Per-decision drawing is additionally bounded by
 /// half the soft→hard headroom (`search::effective_soft_ms`), so the cap only limits how
@@ -2420,6 +2491,7 @@ mod tests {
             done,
             stop: Arc::new(AtomicBool::new(false)),
             limits: limits.clone(),
+            parallel_nodes: None,
             hold: Arc::new(AtomicBool::new(true)),
             printed: Arc::new(AtomicBool::new(false)),
             fallback: None,

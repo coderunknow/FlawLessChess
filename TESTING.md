@@ -55,6 +55,15 @@ the engine's own clock before `clock_limits` runs. Unit tests pin zero-overhead 
 side selection, saturation, invalid-option retention, `ponderhit` snapshot consistency, and exact
 `movetime` behavior. `tests/uci_compat.rs` verifies the real protocol option line and malformed-value
 responses; `tests/book_uci.rs` verifies disabling and restoring book moves.
+
+2026-12-16 SMP coverage: UCI `Threads` defaults to 1 and accepts 1–64 workers. `src/search.rs`
+tests prove the shared node budget is exact under worker contention and that `ponderhit` rebases a
+finite budget exactly once. `tests/uci_compat.rs` covers the advertised range, invalid values, the
+maximum (64) with a legal result and one global node cap, two-worker `searchmoves` restriction, and
+ponderhit behavior. `flawless bench --threads N` uses the same twelve depth-10 positions and reports
+the worker count; the exact source/toolchain/config baseline and candidate A/B evidence are in
+`benches/ci-release-audit-baseline-2026-12-16/` and the matching candidate evidence directory.
+
 The quiescence quiet-layer budget is pinned by `tests/quiescence_budget.rs` (pathology
 node count + mate, exact Kiwipete/startpos envelope maxima).
 Deep/black-box fuzzing (e.g. cargo-fuzz/libFuzzer): NOT performed (no network access to crates.io; zero-dependency policy).
@@ -65,13 +74,15 @@ CI additionally runs a UCI handshake + perft d3 sanity on every push/PR (both OS
 
 ## Static quality
 
-`cargo fmt --check` · `cargo clippy --all-targets -- -D warnings` · `cargo test` ·
-`cargo build --release` (Linux + Windows in CI) · `cargo deny`-style dependency audit (zero deps ⇒ trivial) ·
+`cargo fmt --check` · debug/release `cargo clippy --all-targets -- -D warnings` ·
+`cargo test` · `cargo build --release` (Linux + Windows in CI) · `python3 scripts/lint_workflows.py`
+(pinned actionlint over every `.yml`/`.yaml` workflow, wired as a hosted CI job) ·
+`cargo deny`-style dependency audit (zero deps ⇒ trivial) ·
 license scan (zero deps + Apache-2.0 headers).
 
 ## CI
 
-`.github/workflows/ci.yml` — Ubuntu and Windows matrix: format, release Clippy with default and all features, locked release tests with default and all features, all `scripts/test_*.py` harness suites, release build, PGN reader and legal-position corpus regressions, fail-closed benchmark signature and self-check, UCI/protocol/full-game/resource probes, and perft sanity. Separate jobs check Rust 1.80 and build, inspect, smoke-test, hash, and upload the mandatory Windows x64 artifact. Candidate-specific hosted results should be recorded only after the checks finish; older run records below retain their original scope.
+`.github/workflows/ci.yml` — a dedicated Ubuntu workflow-lint job checks all workflow files using the exact-pinned actionlint package; the Ubuntu/Windows matrix runs format, release Clippy with default and all features, locked release tests with default and all features, all `scripts/test_*.py` harness suites, release build, PGN reader and legal-position corpus regressions, fail-closed benchmark signature and self-check, UCI/protocol/full-game/resource probes, and perft sanity. Separate jobs check Rust 1.80 and build, inspect, smoke-test, hash, and upload the mandatory Windows x64 artifact. Candidate-specific hosted results should be recorded only after the checks finish; older run records below retain their original scope.
 
 ## PGN reader/output-format regression suite
 

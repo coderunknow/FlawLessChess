@@ -31,6 +31,19 @@ fn run_batch(mode: &str, input: &[u8]) -> Vec<String> {
 }
 
 #[test]
+fn bench_thread_option_rejects_values_above_the_supported_limit() {
+    let output = Command::new(env!("CARGO_BIN_EXE_flawless"))
+        .args(["bench", "--threads", "65"])
+        .output()
+        .expect("run bench option validation");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("bench --threads expects 1..=64"),
+        "invalid benchmark thread count should explain the allowed range: {output:?}"
+    );
+}
+
+#[test]
 fn moves_answers_every_line_when_one_is_not_utf8() {
     let mut bytes = format!("{START}\n").into_bytes();
     bytes.extend_from_slice(&[0xFF, b'\n']);

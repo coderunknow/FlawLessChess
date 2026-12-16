@@ -19,14 +19,15 @@ cargo +1.80 build --release   # force the MSRV toolchain instead of the pinned o
 ./target/release/flawless                  # no arguments: UCI mode on stdin/stdout (for GUIs)
 ./target/release/flawless uci              # same as above, explicit
 ./target/release/flawless perft 6          # perft from startpos
-./target/release/flawless bench            # fixed-depth-10 search benchmark + signature
+./target/release/flawless bench            # fixed-depth-10 single-thread search benchmark
+./target/release/flawless bench --threads 2 # same positions with two Lazy SMP workers
 ./target/release/flawless --help           # list the commands
 ```
 
 Launching the executable **without arguments starts UCI mode** — the form conventional UCI GUIs use
 when they start a custom engine. Explicit subcommands remain available and unchanged.
 
-Commands (CLI): `perft <depth> [fen]` · `divide <depth> [fen]` · `bench` · `bench_eval` · `eval [fen]` · `features` · `moves` · `hash` · `pgn [--format text|json|uci] <file|->` · `kpk-init-status` · `selfcheck` · `uci` · `--version` · `--help` / `-h`.
+Commands (CLI): `perft <depth> [fen]` · `divide <depth> [fen]` · `bench [--threads N]` · `bench_eval` · `eval [fen]` · `features` · `moves` · `hash` · `pgn [--format text|json|uci] <file|->` · `kpk-init-status` · `selfcheck` · `uci` · `--version` · `--help` / `-h`.
 
 ### PGN import and export formats
 
@@ -58,19 +59,34 @@ not reduce an explicit `go movetime N` budget. For `go ponder` with a clock, `po
 value captured when that `go` began. For example, a GUI can send `setoption name Move Overhead value 100`
 to reserve 100 ms per move for communication and scheduling delay.
 
+### Multithreaded search and benchmarking
+
+The standard UCI `Threads` option accepts 1–64 workers (default 1). Values above the advertised
+maximum are rejected without changing the current setting. With more than one worker, the engine
+runs Lazy SMP: the primary search owns protocol output and the final result, while helpers use
+private histories and share the transposition table and a search-wide node counter. Thus `go nodes N`
+remains one aggregate node budget rather than N nodes per worker; a finite ponder budget is rebased at
+`ponderhit`. Search scaling depends on the position and hardware, and multi-threaded search is not a
+playing-strength claim.
+
+`flawless bench --threads N` runs the same twelve fixed depth-10 positions with N workers (1–64); the
+reported configuration includes the worker count. Compare runs only with matching source, toolchain,
+position set, depth, Hash, and hardware. The benchmark is a throughput/reproducibility check, not a
+rating measurement.
+
 ## What works (V1 scope)
 
 Standard chess legal move generation · FEN · PGN import/replay (SAN main line, comments and nested variations) and PGN export from match tooling ·
-UCI (MultiPV, Hash, Threads=1, ponder, OwnBook, Move Overhead, embedded and external opening books, Skill Level / UCI_LimitStrength / UCI_Elo, UCI_ShowWDL,
-Debug Log File) ·
+UCI (MultiPV, Hash, Threads=1..64, ponder, OwnBook, Move Overhead, embedded and external opening books, Skill Level / UCI_LimitStrength / UCI_Elo, UCI_ShowWDL,
+Debug Log File) · Lazy SMP with a shared atomic transposition table and aggregate node budget ·
 perft · iterative-deepening alpha-beta with aspiration windows, transposition table, quiescence search,
 move ordering, null-move pruning, late-move reductions · classical tapered evaluation · exact KPK endgame tablebase · benchmark CLI ·
 Windows + Linux release builds · CI.
 
 ## What does NOT work / is deferred
 
-SMP search (`Threads` is capped at 1 and reports as such) · NNUE (classical eval only; NNUE is a
-documented future step) · Chess960 · external Syzygy/DTZ tablebases · any claim of an official
+NNUE (classical eval only; NNUE is a documented future step) · Chess960 · external Syzygy/DTZ
+tablebases · any claim of an official
 CCRL/CEGT rating (none exists — all probes so far are in-sandbox internal estimates with pinned
 opponents; do not present them as official ratings).
 
@@ -81,7 +97,8 @@ opponents; do not present them as official ratings).
 
 ## Known limitations (pre-V1)
 
-- Single-threaded search (`Threads` is fixed at 1).
+- `Threads` defaults to 1 and accepts up to 64 workers. Lazy SMP can improve throughput on some
+  hardware/positions, but scaling is workload-dependent and is not evidence of playing strength.
 - `Hash` accepts 1–1024 MiB. The transposition table is capped at 1 GiB (2^27 entries), so larger values are rejected with an `info string` on stdout. The table size is a power of two, so a request is rounded down (`Hash 100` allocates 64 MiB); the engine prints an `info string` that states the size it allocated.
 - A `setoption` sent while a search is running ends that search (its `bestmove` is printed) before the option is applied. UCI expects GUIs to send options only when idle.
 - Optional strength/play-style features (all **off by default**; the full-strength search is untouched):

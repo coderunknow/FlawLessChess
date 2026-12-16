@@ -19,7 +19,7 @@ fn main() {
         Some("-h") | Some("--help") => print_help(),
         Some("perft") => cmd_perft(&args[2..]),
         Some("divide") => cmd_divide(&args[2..]),
-        Some("bench") => cmd_bench(),
+        Some("bench") => cmd_bench(&args[2..]),
         Some("eval") => cmd_eval(&args[2..]),
         Some("features") => cmd_features(),
         Some("bench_eval") => cmd_bench_eval(),
@@ -54,7 +54,7 @@ fn print_help() {
     flawless::out_line!("  uci                       UCI mode");
     flawless::out_line!("  perft <depth> [fen]       count leaf nodes of the legal-move tree");
     flawless::out_line!("  divide <depth> [fen]      perft split by root move");
-    flawless::out_line!("  bench                     fixed-depth search benchmark + signature");
+    flawless::out_line!("  bench [--threads N]       fixed-depth search benchmark + signature");
     flawless::out_line!(
         "  kpk-init-status [mode]    KPK table state; modes: --probe-only, --cold-go, --warm-go"
     );
@@ -157,13 +157,28 @@ const BENCH_POSITIONS: [&str; 12] = [
     "r1b1kb1r/pp1p1ppp/2n2n2/q1pp4/3P4/2PB1N2/PP3PPP/RNBQ1RK1 w kq - 0 1",
 ];
 
-fn cmd_bench() {
-    use flawless::search::{SearchLimits, Searcher};
+fn cmd_bench(args: &[String]) {
+    use flawless::search::{search_root_lazy_smp, SearchLimits, Searcher, SmpSearchParams};
     use flawless::tt::TranspositionTable;
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex};
 
     const DEPTH: i32 = 10;
+    let thread_count = match args {
+        [] => 1,
+        [flag, value] if flag == "--threads" => value
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| (1..=flawless::uci::MAX_THREADS).contains(&n))
+            .unwrap_or_else(|| {
+                flawless::err_line!("bench --threads expects 1..={}", flawless::uci::MAX_THREADS);
+                std::process::exit(2);
+            }),
+        _ => {
+            flawless::err_line!("usage: flawless bench [--threads N]");
+            std::process::exit(2);
+        }
+    };
     let positions = BENCH_POSITIONS;
 
     flawless::attack::init_attacks();
@@ -212,14 +227,30 @@ fn cmd_bench() {
                     mate_in: None,
                     skill_level: flawless::uci::SKILL_FULL_LEVEL,
                 }));
-                let mut tt = TranspositionTable::new(16);
-                let result = Searcher::new(
-                    &mut tt,
-                    &stop,
-                    limits,
-                    &mut flawless::history::Histories::new(),
-                )
-                .search_root(&mut pos, None, 1, &mut |_| {});
+                let tt = TranspositionTable::new(16);
+                let result = if thread_count == 1 {
+                    Searcher::new(&tt, &stop, limits, &mut flawless::history::Histories::new())
+                        .search_root(&mut pos, None, 1, &mut |_| {})
+                } else {
+                    let node_counter =
+                        Arc::new(flawless::search::SharedNodeCounter::new(u64::MAX, false));
+                    let (result, _tt, _histories) = search_root_lazy_smp(
+                        tt,
+                        pos,
+                        SmpSearchParams {
+                            root_moves: None,
+                            multi_pv: 1,
+                            thread_count,
+                            stop,
+                            limits,
+                            histories: flawless::history::Histories::new(),
+                            book: None,
+                            node_counter,
+                        },
+                        &mut |_| {},
+                    );
+                    result
+                };
                 total_nodes += result.nodes;
                 let bm = result.best_move.to_uci();
                 fnv(fen.as_bytes());
@@ -280,7 +311,7 @@ fn cmd_bench() {
     flawless::out_line!("  bench_signature: {signature:016x}");
     flawless::out_line!("  nodes_total: {total_nodes}");
     flawless::out_line!(
-        "  config: name=bench depth={DEPTH} positions={} threads=1 hash_mb=16 tt_entries=2097152",
+        "  config: name=bench depth={DEPTH} positions={} threads={thread_count} hash_mb=16 tt_entries=2097152",
         positions.len()
     );
 }
@@ -355,9 +386,9 @@ fn cmd_search_profile(args: &[String]) {
             mate_in: None,
             skill_level: flawless::uci::SKILL_FULL_LEVEL,
         }));
-        let mut tt = TranspositionTable::new(16);
+        let tt = TranspositionTable::new(16);
         let mut hist = flawless::history::Histories::new();
-        let mut searcher = Searcher::new(&mut tt, &stop, limits, &mut hist);
+        let mut searcher = Searcher::new(&tt, &stop, limits, &mut hist);
         let result = searcher.search_root(&mut pos, None, 1, &mut |_| {});
         total_nodes += result.nodes;
         total.add_from(&searcher.prof);
@@ -515,9 +546,9 @@ fn cmd_kpk_init_status(args: &[String]) {
                     mate_in: None,
                     skill_level: flawless::uci::SKILL_FULL_LEVEL,
                 }));
-                let mut tt = flawless::tt::TranspositionTable::new(4);
+                let tt = flawless::tt::TranspositionTable::new(4);
                 let result = flawless::search::Searcher::new(
-                    &mut tt,
+                    &tt,
                     &stop,
                     limits,
                     &mut flawless::history::Histories::new(),

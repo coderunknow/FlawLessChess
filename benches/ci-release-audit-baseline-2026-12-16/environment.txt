@@ -1,0 +1,17 @@
+baseline_commit=6f86a1393267ad0573f256a134c49d77766ee039
+baseline_tree=4d6ea751c996be6463333fe5f58827e0e4211db3
+benchmark=/tmp/flawless-pr33-audit-baseline-6f86/target/release/flawless
+command=taskset --cpu-list 0 /tmp/flawless-pr33-audit-baseline-6f86/target/release/flawless bench
+build=cargo build --release --locked --offline
+toolchain=rustc 1.100.1 (20ddd0171 2026-11-25)
+rustc_commit=20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+host=x86_64-unknown-linux-gnu
+utc=2026-12-16T08:19:02Z
+taskset_affinity=CPU 0 (single logical CPU; sibling CPU 1 shares the same physical core)
+bench_config=12 built-in FENs; depth 10; Threads 1/default; Hash 16 MiB; release; no features
+rustflags=<unset>
+cargo_profile=release (lto=fat, codegen-units=1, debug=false)
+kernel=Linux 6.1.158+ x86_64 GNU/Linux
+cpu=Intel(R) Xeon(R) Processor @ 2.60GHz
+cpu_topology=0,0,0;1,0,0;
+cargo_lock_sha256=2ed964d13ea02b0aed4aa3646027e3ed3c596790514d69833cf7c3207acccf0f

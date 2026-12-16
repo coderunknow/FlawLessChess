@@ -577,20 +577,20 @@ fn mixed_searchmoves_restricts_to_the_legal_named_move() {
     e.quit_and_expect_exit(Duration::from_secs(10));
 }
 
-/// Regression (AUDIT-UCI-04): the build is single-threaded. A `Threads` value other than 1 must be
-/// reported to the GUI on stdout (an `info string`), not only on stderr, and must not change
-/// the search (the engine still answers with a legal move).
+/// Regression (AUDIT-UCI-04): a `Threads` value outside the advertised bounds must be
+/// reported to the GUI on stdout (an `info string`), not only on stderr. Thread counts in range
+/// are now supported by Lazy SMP.
 #[test]
-fn threads_other_than_one_is_reported_on_stdout() {
+fn threads_above_supported_max_are_reported_on_stdout() {
     let mut e = Engine::start();
     e.send("uci");
     let uci = e.read_until("uciok", Duration::from_secs(10));
     assert!(
         uci.iter()
-            .any(|l| l == "option name Threads type spin default 1 min 1 max 1"),
-        "Threads option is not advertised as 1..1: {uci:?}"
+            .any(|l| l == "option name Threads type spin default 1 min 1 max 64"),
+        "Threads option is not advertised with SMP bounds: {uci:?}"
     );
-    e.send("setoption name Threads value 4");
+    e.send("setoption name Threads value 65");
     e.send("isready");
     let lines = e.read_until("readyok", Duration::from_secs(10));
     assert!(

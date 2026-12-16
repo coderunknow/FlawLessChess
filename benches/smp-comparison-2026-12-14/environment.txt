@@ -1,0 +1,64 @@
+captured_utc=2026-12-15T14:14:58Z
+experiment=interleaved candidate fixed-depth comparison; no starting-point baseline rerun
+starting_point_baseline_artifacts=/home/user/FlawLessChess/benches/nps-ab-2026-12-14-smp-freeze
+starting_point_commit=6f86a1393267ad0573f256a134c49d77766ee039
+starting_point_binary_sha256=c8fc1d2db5b42d50c0135f66db6fe6f4a67958e2e946c3f856d6d3d467b9f65b
+starting_point_median_seconds=46.08
+starting_point_median_nps=1084953
+candidate_head=6f86a1393267ad0573f256a134c49d77766ee039
+candidate_worktree_status=dirty (source changes under test are uncommitted)
+candidate_source_patch_sha256=485949868580032f5ef93280f2abf074d6186cedd95637b09708ea1abd966f66
+candidate_binary=/home/user/FlawLessChess/target/release/flawless
+candidate_binary_sha256=8633da6bbf37e336bf9e20d26ec4781f8a41d053a6b2067c40e0bcfccc659364
+bench_command=flawless bench [--threads N]
+bench_config=depth=10; positions=12; hash_mb=16; fresh table per position
+arms=Threads 1 pinned to CPU 0; Threads 2 pinned to CPUs 0,1
+runs=10 paired runs; order alternates Threads 1/2 then 2/1
+primary_metric=fixed-depth elapsed seconds; parallel NPS is not directly comparable because helpers do additional work
+build_profile=release; features=default; target=x86_64-unknown-linux-gnu; LTO=fat; codegen-units=1
+
+--- rustc ---
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+
+--- cargo ---
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+
+--- host ---
+Linux e2b.local 6.1.158+ #1 SMP PREEMPT_DYNAMIC Mon May 11 18:48:24 UTC 2026 x86_64 GNU/Linux
+CPU(s):                                  2
+Model name:                              Intel(R) Xeon(R) Processor @ 2.60GHz
+Thread(s) per core:                      2
+Core(s) per socket:                      1
+Socket(s):                               1
+online_cpus=2
+allowed_cpus=0,1
+load_average=0.38 0.84 1.01 1/83 175770
+
+--- starting point baseline summary ---
+# Frozen starting-point benchmark summary
+
+- Runs: 10; all source/binary fingerprints, node totals and signatures verified.
+- Nodes per run: 49,989,600; signature: `3bf8b925538adbe2`.
+- NPS (higher is better): min=1028782, median=1084953, mean=1081220.1, max=1140224.
+- Elapsed seconds (lower is better): min=43.84, median=46.08, mean=46.289, max=48.59.
+- Raw per-run outputs and full host/toolchain provenance are in this directory.
+- This is the pre-implementation single-thread benchmark only; it is not strength evidence and does not assess multi-thread scaling.
+
+| Run | NPS | Elapsed (s) |
+|---:|---:|---:|
+| 1 | 1028782 | 48.59 |
+| 2 | 1106897 | 45.16 |
+| 3 | 1032710 | 48.41 |
+| 4 | 1054608 | 47.40 |
+| 5 | 1047637 | 47.72 |
+| 6 | 1129329 | 44.26 |
+| 7 | 1102108 | 45.36 |
+| 8 | 1075882 | 46.46 |
+| 9 | 1140224 | 43.84 |
+| 10 | 1094024 | 45.69 |
