@@ -68,8 +68,8 @@ fn search_depth(fen: &str) -> (String, u64, i32) {
         mate_in: None,
         skill_level: flawless::uci::SKILL_FULL_LEVEL,
     }));
-    let mut tt = TranspositionTable::new(16);
-    let result = Searcher::new(&mut tt, &stop, limits, &mut Histories::new()).search_root(
+    let tt = TranspositionTable::new(16);
+    let result = Searcher::new(&tt, &stop, limits, &mut Histories::new()).search_root(
         &mut pos,
         None,
         1,

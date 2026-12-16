@@ -45,9 +45,9 @@ fn search_depth(fen: &str, depth: i32) -> (String, u64, u32) {
         mate_in: None,
         skill_level: flawless::uci::SKILL_FULL_LEVEL,
     }));
-    let mut tt = TranspositionTable::new(16);
+    let tt = TranspositionTable::new(16);
     let mut hist = Histories::new();
-    let mut searcher = Searcher::new(&mut tt, &stop, limits, &mut hist);
+    let mut searcher = Searcher::new(&tt, &stop, limits, &mut hist);
     let result = searcher.search_root(&mut pos, None, 1, &mut |_| {});
     (
         result.best_move.to_uci(),

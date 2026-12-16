@@ -1,0 +1,7 @@
+Fresh reviewed-candidate benchmark statistics (10 runs per arm)
+baseline: best_elapsed_s=38.04; max_nps=1314265; median_elapsed_s=41.94; median_nps=1192056.0; signatures=3bf8b925538adbe2; nodes=49989600
+thread1: best_elapsed_s=39.31; max_nps=1271719; median_elapsed_s=41.95; median_nps=1191612.5; signatures=3bf8b925538adbe2; nodes=49989600
+thread2: best_elapsed_s=30.57; max_nps=2562607; median_elapsed_s=33.02; median_nps=2363674.0; signatures=57de8bff8513f7b0,a5705924fdd4b5d1,b53c2913fffb8380,d8c8c38e7376ae48,e8df534ec142d30d; nodes=72398347,75673867,76895024,77882872,79823409,79887677,80965945,81995028,82431894,84659273
+baseline_all_30 (frozen + prior paired + reviewed paired): best_elapsed_s=37.71; max_nps=1325460; median_elapsed_s=40.40; median_nps=1237260.5
+paired_baseline_over_thread1: median=0.9970x; mean=1.0037x; range=0.9428x..1.0700x; thread1_faster=5/10
+paired_thread1_over_thread2: median=1.2591x; mean=1.2648x; range=1.1909x..1.3464x; thread2_faster=10/10

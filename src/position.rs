@@ -115,6 +115,7 @@ pub struct Undo {
     pub fullmove: u32,
     pub hash: u64,
     pub ep_included: bool,
+    pub(crate) history_pushed: bool,
 }
 
 // ---------------- Position ----------------
@@ -373,11 +374,14 @@ impl Position {
                     .to_string(),
             );
         }
-        // fullmove number
+        // The fullmove counter is one-based in FEN and increments after Black's move.
         if fields.len() >= 6 {
             pos.fullmove = fields[5]
                 .parse::<u32>()
                 .map_err(|_| "fen: bad fullmove number".to_string())?;
+            if pos.fullmove == 0 {
+                return Err("fen: fullmove number must be at least 1".to_string());
+            }
         }
         // legality: exactly one king per side, kings not adjacent, side not in check w/o it being their turn to move... (basic)
         let pawns_home = (pos.pieces[WHITE * 6 + PAWN] & (RANK_1 | RANK_8))
@@ -551,18 +555,32 @@ impl Position {
     /// Apply a legal move, returning the undo record. The move MUST be legal (pseudo-legal or castle);
     /// legality is verified by callers via make + own-king check.
     pub fn make_move(&mut self, m: Move) -> Undo {
+        self.make_move_with_history(m, true)
+    }
+
+    /// Apply a temporary move for legality probes or perft, whose callers never consult repetition
+    /// history. The undo record keeps the real game/search history untouched on both make and unmake.
+    #[inline]
+    pub(crate) fn make_move_untracked(&mut self, m: Move) -> Undo {
+        self.make_move_with_history(m, false)
+    }
+
+    #[inline]
+    fn make_move_with_history(&mut self, m: Move, record_history: bool) -> Undo {
         #[cfg(feature = "profile-search")]
         {
             crate::prof::timers::bump(&crate::prof::timers::MAKE_CALLS);
-            crate::prof::timers::time(&crate::prof::timers::MAKE_NS, || self.make_move_inner(m))
+            crate::prof::timers::time(&crate::prof::timers::MAKE_NS, || {
+                self.make_move_inner(m, record_history)
+            })
         }
         #[cfg(not(feature = "profile-search"))]
         {
-            self.make_move_inner(m)
+            self.make_move_inner(m, record_history)
         }
     }
 
-    fn make_move_inner(&mut self, m: Move) -> Undo {
+    fn make_move_inner(&mut self, m: Move, record_history: bool) -> Undo {
         let mut undo = Undo {
             captured: -1,
             ep_captured: false,
@@ -572,6 +590,7 @@ impl Position {
             fullmove: self.fullmove,
             hash: self.hash,
             ep_included: self.ep_included,
+            history_pushed: record_history,
         };
         let us = self.side;
         let them = 1 - us;
@@ -703,7 +722,9 @@ impl Position {
 
         #[cfg(feature = "alloc-probe")]
         let _mkp = crate::ALLOC_COUNT.load(std::sync::atomic::Ordering::Relaxed);
-        self.history.push(self.hash);
+        if record_history {
+            self.history.push(self.hash);
+        }
         #[cfg(feature = "alloc-probe")]
         crate::search::alloc_probe::MAKE_ALL.fetch_add(
             crate::ALLOC_COUNT
@@ -714,7 +735,7 @@ impl Position {
         undo
     }
 
-    /// Undo a move previously applied by [`Position::make_move`].
+    /// Undo a move applied by [`Position::make_move`] or [`Position::make_move_untracked`].
     pub fn unmake_move(&mut self, m: Move, undo: &Undo) {
         #[cfg(feature = "profile-search")]
         crate::prof::timers::time(&crate::prof::timers::UNMAKE_NS, || {
@@ -725,7 +746,10 @@ impl Position {
     }
 
     fn unmake_move_inner(&mut self, m: Move, undo: &Undo) {
-        self.history.pop();
+        if undo.history_pushed {
+            let popped = self.history.pop();
+            debug_assert_eq!(popped, Some(self.hash));
+        }
         let them = self.side;
         let us = 1 - them; // the mover
 
@@ -1204,6 +1228,16 @@ mod ep_legality_tests {
     }
 
     #[test]
+    fn fen_rejects_a_zero_fullmove_number() {
+        let err = match Position::from_fen("8/8/8/8/8/8/8/K6k w - - 0 0") {
+            Err(err) => err,
+            Ok(_) => panic!("FEN fullmove numbering starts at one"),
+        };
+        assert!(err.contains("fullmove number must be at least 1"), "{err}");
+        assert!(Position::from_fen("8/8/8/8/8/8/8/K6k w - - 0 1").is_ok());
+    }
+
+    #[test]
     fn insufficient_material_matches_the_fide_dead_positions() {
         // FIDE dead positions: no pawns, rooks or queens, and either one minor piece at most, or
         // only bishops that all stand on one colour. Square colour = (file + rank) % 2 with a1 = 0:
@@ -1386,5 +1420,47 @@ mod repetition_window_tests {
         assert_eq!(pos.halfmove, 0);
         assert_matches_full_history(&pos);
         assert_eq!(pos.repetition_count(), 0);
+    }
+}
+
+#[cfg(test)]
+mod untracked_move_tests {
+    use super::*;
+
+    #[test]
+    fn untracked_make_and_unmake_preserve_nested_game_history() {
+        let mut pos = Position::startpos();
+        let original_history = pos.history.clone();
+        let original_fen = pos.to_fen();
+        let e4 = Move::from_uci("e2e4").expect("parse e4");
+        let e5 = Move::from_uci("e7e5").expect("parse e5");
+
+        // An untracked child must not pop the tracked parent's history entry.
+        let undo_e4 = pos.make_move(e4);
+        let tracked_history = pos.history.clone();
+        let undo_e5 = pos.make_move_untracked(e5);
+        assert_eq!(pos.history, tracked_history);
+        pos.unmake_move(e5, &undo_e5);
+        assert_eq!(pos.history, tracked_history);
+        pos.unmake_move(e4, &undo_e4);
+        assert_eq!(pos.history, original_history);
+        assert_eq!(pos.to_fen(), original_fen);
+
+        // Conversely, a tracked child in a temporary branch must pop only its own entry; the
+        // untracked parent must not pop the root game history when it is undone.
+        let undo_e4 = pos.make_move_untracked(e4);
+        let undo_e5 = pos.make_move(e5);
+        assert_eq!(pos.history.len(), original_history.len() + 1);
+        pos.unmake_move(e5, &undo_e5);
+        assert_eq!(pos.history, original_history);
+        pos.unmake_move(e4, &undo_e4);
+        assert_eq!(pos.history, original_history);
+        assert_eq!(pos.to_fen(), original_fen);
+
+        // Ordinary game/search moves still push exactly one repetition-history entry.
+        let undo = pos.make_move(e4);
+        assert_eq!(pos.history.len(), original_history.len() + 1);
+        pos.unmake_move(e4, &undo);
+        assert_eq!(pos.history, original_history);
     }
 }

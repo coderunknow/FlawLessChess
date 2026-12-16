@@ -19,7 +19,7 @@ fn main() {
         Some("-h") | Some("--help") => print_help(),
         Some("perft") => cmd_perft(&args[2..]),
         Some("divide") => cmd_divide(&args[2..]),
-        Some("bench") => cmd_bench(),
+        Some("bench") => cmd_bench(&args[2..]),
         Some("eval") => cmd_eval(&args[2..]),
         Some("features") => cmd_features(),
         Some("bench_eval") => cmd_bench_eval(),
@@ -54,7 +54,7 @@ fn print_help() {
     flawless::out_line!("  uci                       UCI mode");
     flawless::out_line!("  perft <depth> [fen]       count leaf nodes of the legal-move tree");
     flawless::out_line!("  divide <depth> [fen]      perft split by root move");
-    flawless::out_line!("  bench                     fixed-depth search benchmark + signature");
+    flawless::out_line!("  bench [--threads N]       fixed-depth search benchmark + signature");
     flawless::out_line!(
         "  kpk-init-status [mode]    KPK table state; modes: --probe-only, --cold-go, --warm-go"
     );
@@ -66,7 +66,7 @@ fn print_help() {
     );
     flawless::out_line!("  bench_eval                evaluation timing benchmark");
     flawless::out_line!("  moves                     read FENs on stdin, print legal moves");
-    flawless::out_line!("  pgn <file|->              parse a PGN, replay it, print the final FEN");
+    flawless::out_line!("  pgn [--format text|json|uci] <file|->  validate/replay PGN games");
     flawless::out_line!("  hash [fen]                print Zobrist hash (FEN arg or stdin)");
     flawless::out_line!("  version | --version       print the engine version");
     flawless::out_line!("  -h | --help               print this help");
@@ -157,13 +157,28 @@ const BENCH_POSITIONS: [&str; 12] = [
     "r1b1kb1r/pp1p1ppp/2n2n2/q1pp4/3P4/2PB1N2/PP3PPP/RNBQ1RK1 w kq - 0 1",
 ];
 
-fn cmd_bench() {
-    use flawless::search::{SearchLimits, Searcher};
+fn cmd_bench(args: &[String]) {
+    use flawless::search::{search_root_lazy_smp, SearchLimits, Searcher, SmpSearchParams};
     use flawless::tt::TranspositionTable;
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex};
 
     const DEPTH: i32 = 10;
+    let thread_count = match args {
+        [] => 1,
+        [flag, value] if flag == "--threads" => value
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| (1..=flawless::uci::MAX_THREADS).contains(&n))
+            .unwrap_or_else(|| {
+                flawless::err_line!("bench --threads expects 1..={}", flawless::uci::MAX_THREADS);
+                std::process::exit(2);
+            }),
+        _ => {
+            flawless::err_line!("usage: flawless bench [--threads N]");
+            std::process::exit(2);
+        }
+    };
     let positions = BENCH_POSITIONS;
 
     flawless::attack::init_attacks();
@@ -212,14 +227,30 @@ fn cmd_bench() {
                     mate_in: None,
                     skill_level: flawless::uci::SKILL_FULL_LEVEL,
                 }));
-                let mut tt = TranspositionTable::new(16);
-                let result = Searcher::new(
-                    &mut tt,
-                    &stop,
-                    limits,
-                    &mut flawless::history::Histories::new(),
-                )
-                .search_root(&mut pos, None, 1, &mut |_| {});
+                let tt = TranspositionTable::new(16);
+                let result = if thread_count == 1 {
+                    Searcher::new(&tt, &stop, limits, &mut flawless::history::Histories::new())
+                        .search_root(&mut pos, None, 1, &mut |_| {})
+                } else {
+                    let node_counter =
+                        Arc::new(flawless::search::SharedNodeCounter::new(u64::MAX, false));
+                    let (result, _tt, _histories) = search_root_lazy_smp(
+                        tt,
+                        pos,
+                        SmpSearchParams {
+                            root_moves: None,
+                            multi_pv: 1,
+                            thread_count,
+                            stop,
+                            limits,
+                            histories: flawless::history::Histories::new(),
+                            book: None,
+                            node_counter,
+                        },
+                        &mut |_| {},
+                    );
+                    result
+                };
                 total_nodes += result.nodes;
                 let bm = result.best_move.to_uci();
                 fnv(fen.as_bytes());
@@ -280,7 +311,7 @@ fn cmd_bench() {
     flawless::out_line!("  bench_signature: {signature:016x}");
     flawless::out_line!("  nodes_total: {total_nodes}");
     flawless::out_line!(
-        "  config: name=bench depth={DEPTH} positions={} threads=1 hash_mb=16 tt_entries=2097152",
+        "  config: name=bench depth={DEPTH} positions={} threads={thread_count} hash_mb=16 tt_entries=2097152",
         positions.len()
     );
 }
@@ -355,9 +386,9 @@ fn cmd_search_profile(args: &[String]) {
             mate_in: None,
             skill_level: flawless::uci::SKILL_FULL_LEVEL,
         }));
-        let mut tt = TranspositionTable::new(16);
+        let tt = TranspositionTable::new(16);
         let mut hist = flawless::history::Histories::new();
-        let mut searcher = Searcher::new(&mut tt, &stop, limits, &mut hist);
+        let mut searcher = Searcher::new(&tt, &stop, limits, &mut hist);
         let result = searcher.search_root(&mut pos, None, 1, &mut |_| {});
         total_nodes += result.nodes;
         total.add_from(&searcher.prof);
@@ -515,9 +546,9 @@ fn cmd_kpk_init_status(args: &[String]) {
                     mate_in: None,
                     skill_level: flawless::uci::SKILL_FULL_LEVEL,
                 }));
-                let mut tt = flawless::tt::TranspositionTable::new(4);
+                let tt = flawless::tt::TranspositionTable::new(4);
                 let result = flawless::search::Searcher::new(
-                    &mut tt,
+                    &tt,
                     &stop,
                     limits,
                     &mut flawless::history::Histories::new(),
@@ -563,15 +594,219 @@ fn cmd_moves(_args: &[String]) {
     });
 }
 
-/// Parse a PGN file (or `-` for stdin), replay each game's main line, print headers, moves and
-/// the final FEN. A parse or illegal-move error is reported on stderr and exits 1.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PgnFormat {
+    Text,
+    Json,
+    Uci,
+}
+
+fn parse_pgn_args(args: &[String]) -> Result<(PgnFormat, &str), String> {
+    let mut format = PgnFormat::Text;
+    let mut format_seen = false;
+    let mut path: Option<&str> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        let specified_format = if arg == "--format" {
+            i += 1;
+            let value = args
+                .get(i)
+                .ok_or_else(|| "pgn: --format needs text, json, or uci".to_string())?
+                .as_str();
+            i += 1;
+            Some(value)
+        } else if let Some(value) = arg.strip_prefix("--format=") {
+            i += 1;
+            Some(value)
+        } else {
+            None
+        };
+        if let Some(value) = specified_format {
+            if format_seen {
+                return Err("pgn: --format may be specified only once".to_string());
+            }
+            format = match value {
+                "text" => PgnFormat::Text,
+                "json" => PgnFormat::Json,
+                "uci" => PgnFormat::Uci,
+                _ => return Err(format!("pgn: unsupported output format {value:?}")),
+            };
+            format_seen = true;
+            continue;
+        }
+        if arg == "-h" || arg == "--help" {
+            return Err("pgn: use `flawless pgn --help` without an input file".to_string());
+        }
+        if arg.starts_with("--") && arg != "-" {
+            return Err(format!("pgn: unknown option {arg:?}"));
+        }
+        if path.replace(arg).is_some() {
+            return Err("pgn: exactly one input file is required".to_string());
+        }
+        i += 1;
+    }
+    let path = path.ok_or_else(|| "pgn: missing input file (use `-` for stdin)".to_string())?;
+    Ok((format, path))
+}
+
+/// Append a valid JSON string without a serialization dependency in the shipped crate.
+fn push_json_string(out: &mut String, value: &str) {
+    use std::fmt::Write as _;
+
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{08}' => out.push_str("\\b"),
+            '\u{0c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c <= '\u{1f}' => {
+                write!(out, "\\u{:04x}", c as u32).expect("writing to String cannot fail");
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn pgn_position_command(
+    game: &flawless::pgn::PgnGame,
+    uci_moves: &[String],
+) -> Result<String, String> {
+    let mut command = match game.header("FEN") {
+        Some(fen) => format!("position fen {fen}"),
+        None => "position startpos".to_string(),
+    };
+    if !uci_moves.is_empty() {
+        command.push_str(" moves");
+        for mv in uci_moves {
+            command.push(' ');
+            command.push_str(mv);
+        }
+    }
+    if command.len() > flawless::uci::MAX_INPUT_LINE_BYTES {
+        return Err(format!(
+            "position command is {} bytes; UCI input limit is {} bytes",
+            command.len(),
+            flawless::uci::MAX_INPUT_LINE_BYTES
+        ));
+    }
+    Ok(command)
+}
+
+#[cfg(test)]
+mod pgn_position_command_tests {
+    use super::pgn_position_command;
+    use flawless::pgn::PgnGame;
+
+    fn moves_for_command_len(target_len: usize) -> Vec<String> {
+        let payload_len = target_len - "position startpos moves".len();
+        let promotion_moves = (0..=payload_len / 6)
+            .find(|&count| (payload_len - count * 6) % 5 == 0)
+            .expect("the selected command length has a 4/5-byte token decomposition");
+        let ordinary_moves = (payload_len - promotion_moves * 6) / 5;
+        let mut moves = vec!["e2e4".to_string(); ordinary_moves];
+        moves.extend(vec!["a7a8q".to_string(); promotion_moves]);
+        moves
+    }
+
+    #[test]
+    fn maximum_position_command_round_trips_with_crlf_framing() {
+        let game = PgnGame {
+            headers: Vec::new(),
+            moves: Vec::new(),
+            result: None,
+        };
+        let uci_moves = moves_for_command_len(flawless::uci::MAX_INPUT_LINE_BYTES);
+        let command = pgn_position_command(&game, &uci_moves)
+            .expect("a command at the input payload limit is exportable");
+        assert_eq!(command.len(), flawless::uci::MAX_INPUT_LINE_BYTES);
+
+        let wire = format!("{command}\r\n");
+        let mut input = std::io::Cursor::new(wire.into_bytes());
+        let mut buf = Vec::new();
+        assert!(matches!(
+            flawless::uci::read_bounded_line(
+                &mut input,
+                &mut buf,
+                flawless::uci::MAX_INPUT_LINE_BYTES
+            ),
+            Ok(flawless::uci::LineRead::Line)
+        ));
+        assert_eq!(buf, command.as_bytes());
+    }
+}
+
+fn pgn_json_record(
+    index: usize,
+    game: &flawless::pgn::PgnGame,
+    uci_moves: &[String],
+    position_command: &str,
+    final_fen: &str,
+) -> String {
+    let mut out = String::new();
+    out.push_str("{\"schema_version\":1,\"game\":");
+    out.push_str(&index.to_string());
+    out.push_str(",\"headers\":[");
+    for (i, (name, value)) in game.headers.iter().enumerate() {
+        if i != 0 {
+            out.push(',');
+        }
+        out.push_str("{\"name\":");
+        push_json_string(&mut out, name);
+        out.push_str(",\"value\":");
+        push_json_string(&mut out, value);
+        out.push('}');
+    }
+    out.push_str("],\"result\":");
+    if let Some(result) = &game.result {
+        push_json_string(&mut out, result);
+    } else {
+        out.push_str("null");
+    }
+    out.push_str(",\"moves_san\":[");
+    for (i, mv) in game.moves.iter().enumerate() {
+        if i != 0 {
+            out.push(',');
+        }
+        push_json_string(&mut out, mv);
+    }
+    out.push_str("],\"moves_uci\":[");
+    for (i, mv) in uci_moves.iter().enumerate() {
+        if i != 0 {
+            out.push(',');
+        }
+        push_json_string(&mut out, mv);
+    }
+    out.push_str("],\"position_command\":");
+    push_json_string(&mut out, position_command);
+    out.push_str(",\"final_fen\":");
+    push_json_string(&mut out, final_fen);
+    out.push('}');
+    out
+}
+
+/// Parse a PGN file (or `-` for stdin). `--format json` writes one JSON object per game;
+/// `--format uci` writes a directly reusable UCI `position` command per game.
 fn cmd_pgn(args: &[String]) {
     use std::io::Read as _;
-    flawless::attack::init_attacks();
-    let Some(path) = args.first() else {
-        flawless::err_line!("usage: pgn <file|->");
-        std::process::exit(2);
+    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+        flawless::out_line!("usage: pgn [--format text|json|uci] <file|->");
+        return;
+    }
+    let (format, path) = match parse_pgn_args(args) {
+        Ok(parsed) => parsed,
+        Err(e) => {
+            flawless::err_line!("error: {e}");
+            flawless::err_line!("usage: pgn [--format text|json|uci] <file|->");
+            std::process::exit(2);
+        }
     };
+    flawless::attack::init_attacks();
     let text = if path == "-" {
         let mut s = String::new();
         if std::io::stdin().read_to_string(&mut s).is_err() {
@@ -596,29 +831,71 @@ fn cmd_pgn(args: &[String]) {
         }
     };
     let mut failed = false;
-    for (i, g) in games.iter().enumerate() {
-        flawless::out_line!("game {}", i + 1);
-        for (name, value) in &g.headers {
-            flawless::out_line!("[{name} \"{value}\"]");
-        }
-        if let Some(r) = &g.result {
-            flawless::out_line!("result: {r}");
-        }
-        let mut line = String::from("moves:");
-        for (j, mv) in g.moves.iter().enumerate() {
-            if j % 2 == 0 {
-                line.push_str(&format!(" {}.", j / 2 + 1));
+    for (i, game) in games.iter().enumerate() {
+        match format {
+            PgnFormat::Text => {
+                // Number the SAN from a FEN start when available. If it is malformed, preserve
+                // the existing partial text output; replay below reports the actual error.
+                let start = flawless::pgn::start_position(game);
+                let mut side = start
+                    .as_ref()
+                    .map_or(flawless::types::WHITE, |pos| pos.side);
+                let mut fullmove = start.as_ref().map_or(1, |pos| pos.fullmove);
+                flawless::out_line!("game {}", i + 1);
+                for (name, value) in &game.headers {
+                    flawless::out_line!("[{name} \"{value}\"]");
+                }
+                if let Some(result) = &game.result {
+                    flawless::out_line!("result: {result}");
+                }
+                let mut line = String::from("moves:");
+                for (i, mv) in game.moves.iter().enumerate() {
+                    if side == flawless::types::WHITE {
+                        line.push_str(&format!(" {fullmove}."));
+                    } else if i == 0 {
+                        // A PGN starting from a Black-to-move FEN needs its initial move marker.
+                        line.push_str(&format!(" {fullmove}..."));
+                    }
+                    line.push(' ');
+                    line.push_str(mv);
+                    if side == flawless::types::BLACK {
+                        fullmove = fullmove.saturating_add(1);
+                    }
+                    side = 1 - side;
+                }
+                flawless::out_line!("{line}");
+                match flawless::pgn::replay(game) {
+                    Ok(pos) => flawless::out_line!("final: {}", pos.to_fen()),
+                    Err(e) => {
+                        flawless::err_line!("error: {e}");
+                        failed = true;
+                    }
+                }
             }
-            line.push(' ');
-            line.push_str(mv);
-        }
-        flawless::out_line!("{line}");
-        match flawless::pgn::replay(g) {
-            Ok(pos) => flawless::out_line!("final: {}", pos.to_fen()),
-            Err(e) => {
-                flawless::err_line!("error: {e}");
-                failed = true;
-            }
+            PgnFormat::Uci | PgnFormat::Json => match flawless::pgn::replay_with_uci(game) {
+                Ok((pos, uci_moves)) => {
+                    let position = match pgn_position_command(game, &uci_moves) {
+                        Ok(position) => position,
+                        Err(e) => {
+                            flawless::err_line!("game {}: {e}", i + 1);
+                            failed = true;
+                            continue;
+                        }
+                    };
+                    if format == PgnFormat::Uci {
+                        flawless::out_line!("{position}");
+                    } else {
+                        flawless::out_line!(
+                            "{}",
+                            pgn_json_record(i + 1, game, &uci_moves, &position, &pos.to_fen())
+                        );
+                    }
+                }
+                Err(e) => {
+                    flawless::err_line!("game {}: {e}", i + 1);
+                    failed = true;
+                }
+            },
         }
     }
     if failed {

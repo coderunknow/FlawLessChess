@@ -439,7 +439,7 @@ fn keeps_legal(pos: &mut Position, m: Move, ctx: &LegalCtx) -> bool {
     // En passant removes a second piece, opening lines (rank or diagonal) that describe no
     // other case here: only the exact post-move test decides it.
     if ep_capture {
-        let undo = pos.make_move(m);
+        let undo = pos.make_move_untracked(m);
         #[cfg(feature = "profile-search")]
         crate::prof::timers::bump(&crate::prof::timers::MAKE_LEGAL);
         let ok = !pos.is_attacked(pos.king_sq(ctx.us), ctx.them);
@@ -458,7 +458,7 @@ fn keeps_legal(pos: &mut Position, m: Move, ctx: &LegalCtx) -> bool {
         // blocking was dropped). Every other king move rewrites only the king and whatever
         // it captures, which `attackers_to` sees exactly as the post-move `is_attacked`.
         if (m.to as i32 - m.from as i32).abs() == 2 {
-            let undo = pos.make_move(m);
+            let undo = pos.make_move_untracked(m);
             #[cfg(feature = "profile-search")]
             crate::prof::timers::bump(&crate::prof::timers::MAKE_LEGAL);
             let ok = !pos.is_attacked(pos.king_sq(ctx.us), ctx.them);
@@ -772,7 +772,7 @@ pub fn perft(pos: &mut Position, depth: u32) -> u64 {
             || m.from == ksq
             || (pinned >> m.from) & 1 != 0
             || (pos.ep >= 0 && m.to as i8 == pos.ep);
-        let undo = pos.make_move(m);
+        let undo = pos.make_move_untracked(m);
         if needs_test {
             if !pos.is_attacked(pos.king_sq(us), them) {
                 nodes += perft(pos, depth - 1);
@@ -850,7 +850,7 @@ pub fn perft_divide_limited(pos: &mut Position, depth: u32, visit_limit: u64) ->
             || m.from == ksq
             || (pinned >> m.from) & 1 != 0
             || (pos.ep >= 0 && m.to as i8 == pos.ep);
-        let undo = pos.make_move(m);
+        let undo = pos.make_move_untracked(m);
         let legal = if needs_test {
             !pos.is_attacked(pos.king_sq(us), them)
         } else {
@@ -909,7 +909,7 @@ fn perft_budgeted(pos: &mut Position, depth: u32, state: &mut PerftBudget) -> u6
             || m.from == ksq
             || (pinned >> m.from) & 1 != 0
             || (pos.ep >= 0 && m.to as i8 == pos.ep);
-        let undo = pos.make_move(m);
+        let undo = pos.make_move_untracked(m);
         if needs_test {
             if !pos.is_attacked(pos.king_sq(us), them) {
                 nodes = nodes.saturating_add(perft_budgeted(pos, depth - 1, state));

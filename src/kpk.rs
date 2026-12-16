@@ -1418,14 +1418,9 @@ mod tests {
             mate_in: None,
             skill_level: crate::uci::SKILL_FULL_LEVEL,
         }));
-        let mut tt = TranspositionTable::new(16);
-        let result = Searcher::new(
-            &mut tt,
-            &stop,
-            limits,
-            &mut crate::history::Histories::new(),
-        )
-        .search_root(&mut pos, None, 1, &mut |_| {});
+        let tt = TranspositionTable::new(16);
+        let result = Searcher::new(&tt, &stop, limits, &mut crate::history::Histories::new())
+            .search_root(&mut pos, None, 1, &mut |_| {});
         assert_eq!(
             result.best_move.to_uci(),
             "e7e8q",

@@ -1,8 +1,8 @@
 //! Search: iterative deepening + alpha-beta (PVS) + aspiration windows + quiescence
 //! + transposition table + null-move pruning + LMR + move ordering.
 //!
-//! Single-threaded by design. `Threads` is capped at 1 in v1; search state lives entirely
-//! in [`Searcher`] so a future parallel search can instance per thread.
+//! Each worker keeps its own search state in [`Searcher`]. UCI `Threads` above one uses Lazy SMP:
+//! helpers have private histories and share the atomic transposition table and node budget.
 //!
 //! Draws honored inside search: repetition (2-fold along the search path), fifty-move rule,
 //! insufficient material; checkmate/stalemate handled by the no-legal-moves branch, which is
@@ -104,7 +104,7 @@ pub const QUIET_LAYER_BUDGET: u32 = 65_536;
 use crate::position::Position;
 use crate::tt::{TranspositionTable, BOUND_EXACT, BOUND_LOWER, BOUND_UPPER};
 use crate::types::*;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -297,8 +297,138 @@ pub struct SearchProgress {
     pub pv: Vec<Move>,
 }
 
+/// Aggregate node accounting for Lazy SMP workers. Finite `go nodes N` searches reserve each
+/// node with a compare/exchange so the whole search stops at exactly N, not N per worker. Unlimited
+/// searches batch the count in 128-node chunks to avoid turning the counter into a cache-line
+/// bottleneck; each worker flushes its remainder before returning.
+pub struct SharedNodeCounter {
+    nodes: AtomicU64,
+    cap: AtomicU64,
+    mode: AtomicU8,
+    inactive_claims: AtomicU64,
+    limit_amount: u64,
+}
+
+const NODE_COUNT_UNLIMITED: u8 = 0;
+const NODE_COUNT_INACTIVE: u8 = 1;
+const NODE_COUNT_REBASE_PENDING: u8 = 2;
+const NODE_COUNT_REBASING: u8 = 3;
+const NODE_COUNT_LIMITED: u8 = 4;
+
+impl SharedNodeCounter {
+    /// Create a search-wide counter. `infinite` leaves a finite node cap inactive until a
+    /// `ponderhit`; the UCI layer calls [`Self::rebase_after_ponderhit`] at that transition.
+    pub fn new(max_nodes: u64, infinite: bool) -> Self {
+        let mode = if max_nodes == u64::MAX {
+            NODE_COUNT_UNLIMITED
+        } else if infinite {
+            NODE_COUNT_INACTIVE
+        } else {
+            NODE_COUNT_LIMITED
+        };
+        Self {
+            nodes: AtomicU64::new(0),
+            cap: AtomicU64::new(max_nodes),
+            mode: AtomicU8::new(mode),
+            inactive_claims: AtomicU64::new(0),
+            limit_amount: max_nodes,
+        }
+    }
+
+    /// Rebase a pondered finite node budget on the first node boundary after the hit. The small
+    /// state machine prevents another worker from claiming a post-hit node before the baseline is
+    /// captured, so the cap remains exact across all workers.
+    pub fn rebase_after_ponderhit(&self) {
+        // This transition participates in the same sequentially consistent order as inactive
+        // claim registration/rechecks below; weaker orderings allow a registered claim to miss
+        // the transition while the rebasing worker also misses that claim.
+        let _ = self.mode.compare_exchange(
+            NODE_COUNT_INACTIVE,
+            NODE_COUNT_REBASE_PENDING,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        );
+    }
+
+    pub fn total_nodes(&self) -> u64 {
+        self.nodes.load(Ordering::Relaxed)
+    }
+
+    /// Claim one node. `Some(true)` means it was atomically included in the aggregate; `Some(false)`
+    /// means the unlimited-search caller should add it to its local batch; `None` means the exact
+    /// shared cap was already reached.
+    fn claim_node(&self) -> Option<bool> {
+        loop {
+            match self.mode.load(Ordering::Acquire) {
+                NODE_COUNT_UNLIMITED => return Some(false),
+                NODE_COUNT_INACTIVE => {
+                    // Register before rechecking the mode. The shared SeqCst order ensures either
+                    // this claim sees the rebase state, or the rebaser sees this registration and
+                    // waits for its node increment before taking the baseline (no store-buffering
+                    // gap between the two atomics on weakly ordered CPUs).
+                    self.inactive_claims.fetch_add(1, Ordering::SeqCst);
+                    if self.mode.load(Ordering::SeqCst) != NODE_COUNT_INACTIVE {
+                        self.inactive_claims.fetch_sub(1, Ordering::SeqCst);
+                        continue;
+                    }
+                    self.nodes.fetch_add(1, Ordering::Relaxed);
+                    self.inactive_claims.fetch_sub(1, Ordering::SeqCst);
+                    return Some(true);
+                }
+                NODE_COUNT_REBASE_PENDING => {
+                    if self
+                        .mode
+                        .compare_exchange(
+                            NODE_COUNT_REBASE_PENDING,
+                            NODE_COUNT_REBASING,
+                            Ordering::SeqCst,
+                            Ordering::SeqCst,
+                        )
+                        .is_ok()
+                    {
+                        // SC polling pairs with registrations and their decrement; a zero here
+                        // proves every accepted pre-hit claim reached `nodes` before this snapshot.
+                        while self.inactive_claims.load(Ordering::SeqCst) != 0 {
+                            std::hint::spin_loop();
+                        }
+                        let base = self.nodes.load(Ordering::Relaxed);
+                        self.cap
+                            .store(base.saturating_add(self.limit_amount), Ordering::Relaxed);
+                        self.mode.store(NODE_COUNT_LIMITED, Ordering::Release);
+                    }
+                }
+                NODE_COUNT_REBASING => std::hint::spin_loop(),
+                NODE_COUNT_LIMITED => {
+                    let cap = self.cap.load(Ordering::Relaxed);
+                    let mut count = self.nodes.load(Ordering::Relaxed);
+                    loop {
+                        if count >= cap {
+                            return None;
+                        }
+                        match self.nodes.compare_exchange_weak(
+                            count,
+                            count.saturating_add(1),
+                            Ordering::Relaxed,
+                            Ordering::Relaxed,
+                        ) {
+                            Ok(_) => return Some(true),
+                            Err(observed) => count = observed,
+                        }
+                    }
+                }
+                _ => unreachable!("invalid shared-node counter state"),
+            }
+        }
+    }
+
+    fn add_batched(&self, nodes: u64) {
+        debug_assert_eq!(self.mode.load(Ordering::Relaxed), NODE_COUNT_UNLIMITED);
+        self.nodes.fetch_add(nodes, Ordering::Relaxed);
+    }
+}
+
 pub struct Searcher<'a> {
-    pub tt: &'a mut TranspositionTable,
+    pub tt: &'a TranspositionTable,
     stop: &'a AtomicBool,
     limits: Arc<Mutex<SearchLimits>>,
     eval: ClassicalEvaluator,
@@ -331,6 +461,15 @@ pub struct Searcher<'a> {
     htn_moves: Option<Vec<Move>>,
     lmr: [[i32; 256]; MAX_PLY as usize + 1],
     nodes: u64,
+    /// Shared SMP node count/cap; absent on the single-threaded path.
+    shared_nodes: Option<Arc<SharedNodeCounter>>,
+    /// Locally accumulated, unflushed nodes for unlimited SMP searches (flushed every 128 nodes).
+    shared_nodes_pending: u64,
+    /// Helper root-order rotation. Zero is the primary searcher's historical order.
+    helper_root_rotation: usize,
+    /// The helper's rotated legal root order, used as the tie-break at ply zero in the main
+    /// alpha-beta search (which regenerates its candidates instead of consuming `roots`).
+    helper_root_order: Option<Vec<Move>>,
     /// `max_nodes` from the limits at construction. Enforced exactly, per node, by
     /// `node_cap_reached`; `go ponder` ignores it until `ponderhit`.
     node_cap: u64,
@@ -355,7 +494,7 @@ pub struct Searcher<'a> {
     /// Embedded opening book (see `crate::book`), consulted only at the root of a non-fixed,
     /// single-PV, unrestricted search. `None` (the default for every non-UCI caller) disables the
     /// book entirely, so CLI/bench/eval and the test suite behave exactly as before.
-    book: Option<crate::book::Book>,
+    book: Option<Arc<crate::book::Book>>,
     /// Check extensions consumed along the current search line, indexed by ply. `ext_path[ply]`
     /// counts every extension granted to reach this node; a node may extend only while the total
     /// stays under [`EXT_BUDGET`] (bounded-extension rule, see that constant).
@@ -443,10 +582,20 @@ const EVAL_CACHE_SLOTS: usize = 1 << 16;
 
 impl<'a> Searcher<'a> {
     pub fn new(
-        tt: &'a mut TranspositionTable,
+        tt: &'a TranspositionTable,
         stop: &'a AtomicBool,
         limits: Arc<Mutex<SearchLimits>>,
         hist: &'a mut crate::history::Histories,
+    ) -> Self {
+        Self::new_with_evaluator(tt, stop, limits, hist, ClassicalEvaluator::frozen())
+    }
+
+    fn new_with_evaluator(
+        tt: &'a TranspositionTable,
+        stop: &'a AtomicBool,
+        limits: Arc<Mutex<SearchLimits>>,
+        hist: &'a mut crate::history::Histories,
+        eval: ClassicalEvaluator,
     ) -> Self {
         let node_cap = match limits.lock() {
             Ok(l) => l.max_nodes,
@@ -456,9 +605,9 @@ impl<'a> Searcher<'a> {
             tt,
             stop,
             limits,
-            // Frozen at construction (2026-12-05): the KPK overlay mode is
-            // captured once per search so it cannot change mid-search.
-            eval: ClassicalEvaluator::frozen(),
+            // The coordinator freezes one evaluator before spawning SMP workers, then copies
+            // that snapshot into each searcher so a concurrent first `isready` cannot mix modes.
+            eval,
             killers: [[None; 2]; MAX_PLY as usize],
             counters: [[None; 64 * 64]; 2],
             ablate: crate::ablation::mask(),
@@ -468,6 +617,10 @@ impl<'a> Searcher<'a> {
             htn_moves: None,
             lmr: build_lmr_table(),
             nodes: 0,
+            shared_nodes: None,
+            shared_nodes_pending: 0,
+            helper_root_rotation: 0,
+            helper_root_order: None,
             node_cap,
             seldepth: 0,
             ext_path: [0; MAX_PLY as usize + 1],
@@ -493,7 +646,37 @@ impl<'a> Searcher<'a> {
     }
 
     pub fn nodes(&self) -> u64 {
-        self.nodes
+        self.reported_nodes()
+    }
+
+    /// Attach the shared aggregate counter used by every worker in a Lazy SMP search.
+    ///
+    /// A private counter for each helper changes the meaning of UCI `nodes` from a global cap to
+    /// a per-thread cap. Callers must pass the same `Arc` to all workers in the search.
+    pub fn set_shared_node_counter(&mut self, counter: Arc<SharedNodeCounter>) {
+        self.shared_nodes = Some(counter);
+    }
+
+    fn set_helper_root_rotation(&mut self, rotation: usize) {
+        self.helper_root_rotation = rotation;
+    }
+
+    #[inline]
+    fn reported_nodes(&self) -> u64 {
+        self.shared_nodes.as_ref().map_or(self.nodes, |counter| {
+            counter
+                .total_nodes()
+                .saturating_add(self.shared_nodes_pending)
+        })
+    }
+
+    fn flush_shared_nodes(&mut self) {
+        if self.shared_nodes_pending != 0 {
+            if let Some(counter) = &self.shared_nodes {
+                counter.add_batched(self.shared_nodes_pending);
+                self.shared_nodes_pending = 0;
+            }
+        }
     }
 
     /// Null-move search is a selective-search heuristic, not a legal path from the game's
@@ -511,6 +694,7 @@ impl<'a> Searcher<'a> {
         if self.nodes & 127 != 127 {
             return;
         }
+        self.flush_shared_nodes();
         self.rebase_node_cap_on_hit();
         if self.should_stop_now() {
             self.stop.store(true, Ordering::Relaxed);
@@ -541,6 +725,22 @@ impl<'a> Searcher<'a> {
     /// `ponderhit` the cap is inert, as for any infinite search; it applies after the hit.
     #[inline]
     fn node_cap_reached(&mut self) -> bool {
+        if let Some(counter) = &self.shared_nodes {
+            if self.stop.load(Ordering::Relaxed) {
+                return true;
+            }
+            match counter.claim_node() {
+                Some(true) => return false,
+                Some(false) => {
+                    self.shared_nodes_pending = self.shared_nodes_pending.saturating_add(1);
+                    return false;
+                }
+                None => {
+                    self.stop.store(true, Ordering::Relaxed);
+                    return true;
+                }
+            }
+        }
         if self.nodes < self.node_cap {
             return false;
         }
@@ -749,6 +949,8 @@ impl<'a> Searcher<'a> {
         prev_move: Option<Move>,
     ) {
         #[cfg(feature = "profile-search")]
+        crate::prof::timers::bump(&crate::prof::timers::ORDER_CALLS);
+        #[cfg(feature = "profile-search")]
         let _o0 = std::time::Instant::now();
         // Ordering packs every candidate into ONE `u64` sort word and sorts the words, so each
         // insertion step moves one contiguous 8-byte value instead of three parallel array
@@ -761,18 +963,18 @@ impl<'a> Searcher<'a> {
         //   bits  0..3    promotion (`PROMO_NONE` = 0)
         //   bits  3..9    destination square   (absolute)
         //   bits  9..15   origin square        (absolute)
-        //   bits 15..27   colour-relative tie key (S-14), COMPLEMENTED so that "larger word"
-        //                 means "better move" for the ascending-key tie rule too:
-        //                 (!((from' << 6) | to')) & 0xFFF, with from'/to' colour-mirrored
+        //   bits 15..27   tie key, COMPLEMENTED so that "larger word" means "better move": the
+        //                 colour-relative key (S-14) at ordinary nodes, or a helper's rotated
+        //                 root ordinal at ply zero
         //   bits 27..32   zero padding
         //   bits 32..64   score, sign-bit-flipped so unsigned order == descending signed order
         //
         // Only `word >> SORT_SHIFT` (score in the high half, complemented tie key in the low 12
         // bits, SORT_SHIFT == 15) participates in the comparison, so the move payload can never
         // influence the order. Because the key is stored complemented, ONE unsigned comparison on
-        // the packed word already encodes "higher score first, then ascending tie key" (S-14:
-        // generation order is by absolute square, a colour mirror reverses it, and LMR reduces by
-        // move index, so generation order made a position and its mirror search differently).
+        // the packed word already encodes "higher score first, then preferred tie key". Ordinary
+        // nodes use S-14's colour-relative key; a helper at ply zero uses its rotated root ordinal
+        // so that the rotation reaches the actual single-PV candidate ordering.
         // Exact ties keep insertion order because the loop uses a strict `<`.
         const SORT_SHIFT: u32 = 15;
         let mirror = pos.side != WHITE;
@@ -788,10 +990,21 @@ impl<'a> Searcher<'a> {
         for i in 0..n {
             let mv = moves.move_at(i);
             let score = self.move_order_score(pos, mv, tt_move, ply, prev_move);
-            let f = if mirror { mv.from ^ 56 } else { mv.from };
-            let t = if mirror { mv.to ^ 56 } else { mv.to };
-            let key = (((f & 63) as u64) << 6) | (t & 63) as u64;
-            // Complemented: ascending tie key must be "better", i.e. a larger packed word.
+            let root_rank = if ply == 0 {
+                self.helper_root_order
+                    .as_ref()
+                    .and_then(|order| order.iter().position(|&candidate| candidate == mv))
+            } else {
+                None
+            };
+            let key = if let Some(rank) = root_rank {
+                rank as u64
+            } else {
+                let f = if mirror { mv.from ^ 56 } else { mv.from };
+                let t = if mirror { mv.to ^ 56 } else { mv.to };
+                (((f & 63) as u64) << 6) | (t & 63) as u64
+            };
+            // Complemented: the preferred tie key must be "better", i.e. a larger packed word.
             let sort_key = !key & 0xFFF;
             let word = (((score as u32) ^ 0x8000_0000) as u64) << 32
                 | sort_key << SORT_SHIFT
@@ -901,6 +1114,10 @@ impl<'a> Searcher<'a> {
     /// sets this once per `go` (to `Some(book)` only when the book is enabled and the search
     /// is non-fixed); every other caller leaves it `None`.
     pub fn set_book(&mut self, book: Option<crate::book::Book>) {
+        self.book = book.map(Arc::new);
+    }
+
+    fn set_shared_book(&mut self, book: Option<Arc<crate::book::Book>>) {
         self.book = book;
     }
 
@@ -910,6 +1127,29 @@ impl<'a> Searcher<'a> {
         pos: &mut Position,
         root_moves: Option<Vec<Move>>,
         multi_pv: usize,
+        cb: &mut dyn FnMut(&SearchProgress),
+    ) -> SearchResult {
+        self.search_root_inner(pos, root_moves, multi_pv, true, cb)
+    }
+
+    /// SMP workers share the generation established by their coordinator; each worker must not
+    /// age the common TT independently.
+    pub(crate) fn search_root_with_shared_tt(
+        &mut self,
+        pos: &mut Position,
+        root_moves: Option<Vec<Move>>,
+        multi_pv: usize,
+        cb: &mut dyn FnMut(&SearchProgress),
+    ) -> SearchResult {
+        self.search_root_inner(pos, root_moves, multi_pv, false, cb)
+    }
+
+    fn search_root_inner(
+        &mut self,
+        pos: &mut Position,
+        root_moves: Option<Vec<Move>>,
+        multi_pv: usize,
+        advance_tt_generation: bool,
         cb: &mut dyn FnMut(&SearchProgress),
     ) -> SearchResult {
         self.progress_side = pos.side;
@@ -930,7 +1170,9 @@ impl<'a> Searcher<'a> {
         } else {
             None
         };
-        self.tt.new_search();
+        if advance_tt_generation {
+            self.tt.new_search();
+        }
         self.killers = [[None; 2]; MAX_PLY as usize];
         self.counters = [[None; 64 * 64]; 2];
         self.root_best = None;
@@ -946,18 +1188,27 @@ impl<'a> Searcher<'a> {
         let mut roots: Vec<Move> = legal.iter().copied().collect();
         // Root order is the tie-break order for equal scores (S-14): use the colour-relative key.
         roots.sort_by_key(|&m| relative_move_key(pos.side, m));
+        // Lazy SMP helpers rotate the otherwise deterministic root order so they explore different
+        // principal variations and populate shared interior TT bounds while the primary worker
+        // retains the historical tie-break order.
+        if self.helper_root_rotation != 0 && !roots.is_empty() {
+            let rotation = self.helper_root_rotation % roots.len();
+            roots.rotate_left(rotation);
+        }
         if let Some(ref only) = root_moves {
             // `searchmoves` is strict (owner decision, 2026-11-22): the root set is exactly the legal
             // moves that the list names. If that intersection is empty, the root set is empty and
             // the search returns `Move::NULL` below. It never widens to all legal moves.
             roots.retain(|m| only.contains(m));
         }
+        self.helper_root_order = (self.helper_root_rotation != 0).then(|| roots.clone());
         self.root_moves = if root_moves.is_some() {
             Some(roots.clone())
         } else {
             None
         };
         if roots.is_empty() {
+            self.flush_shared_nodes();
             return SearchResult {
                 best_move: Move::NULL,
                 ponder_move: None,
@@ -968,7 +1219,7 @@ impl<'a> Searcher<'a> {
                 },
                 depth: 0,
                 seldepth: 0,
-                nodes: 0,
+                nodes: self.reported_nodes(),
                 pv: vec![],
             };
         }
@@ -1011,7 +1262,7 @@ impl<'a> Searcher<'a> {
                             depth: 1,
                             multipv: 1,
                             score_cp: 0,
-                            nodes: self.nodes,
+                            nodes: self.reported_nodes(),
                             seldepth: 1,
                             hashfull: self.tt.hashfull_permille(),
                             pv: pv.clone(),
@@ -1022,7 +1273,7 @@ impl<'a> Searcher<'a> {
                             score_cp: 0,
                             depth: 1,
                             seldepth: 1,
-                            nodes: self.nodes,
+                            nodes: self.reported_nodes(),
                             pv,
                         };
                     }
@@ -1098,7 +1349,7 @@ impl<'a> Searcher<'a> {
                         score_cp: first.1,
                         depth,
                         seldepth: self.seldepth,
-                        nodes: self.nodes,
+                        nodes: self.reported_nodes(),
                         pv: vec![first.0],
                     };
                 }
@@ -1148,7 +1399,7 @@ impl<'a> Searcher<'a> {
                         score_cp: score,
                         depth,
                         seldepth: self.seldepth,
-                        nodes: self.nodes,
+                        nodes: self.reported_nodes(),
                         pv,
                     };
                     prev_score = score;
@@ -1158,7 +1409,7 @@ impl<'a> Searcher<'a> {
                         depth,
                         multipv: 1,
                         score_cp: score,
-                        nodes: self.nodes,
+                        nodes: self.reported_nodes(),
                         seldepth: self.seldepth,
                         // Sampled here, at a depth boundary: `hashfull_permille` reads the first
                         // 1000 entries, so calling it once per completed depth is free at the
@@ -1288,7 +1539,7 @@ impl<'a> Searcher<'a> {
                         depth: best.depth,
                         multipv: 1,
                         score_cp: best.score_cp,
-                        nodes: self.nodes,
+                        nodes: self.reported_nodes(),
                         seldepth: self.seldepth,
                         hashfull: self.tt.hashfull_permille(),
                         pv: best.pv.clone(),
@@ -1303,7 +1554,8 @@ impl<'a> Searcher<'a> {
         }
         self.root_moves = None;
         best.seldepth = self.seldepth;
-        best.nodes = self.nodes;
+        self.flush_shared_nodes();
+        best.nodes = self.reported_nodes();
         best
     }
 
@@ -1348,7 +1600,7 @@ impl<'a> Searcher<'a> {
                 depth,
                 multipv: (i + 1) as i32,
                 score_cp: *score,
-                nodes: self.nodes,
+                nodes: self.reported_nodes(),
                 seldepth: self.seldepth,
                 hashfull: self.tt.hashfull_permille(),
                 pv,
@@ -1358,24 +1610,24 @@ impl<'a> Searcher<'a> {
     }
 
     /// Walk the TT to recover a principal variation. Does not mutate `pos`.
-    /// `from_root` marks the PV head extraction for the actual root position; for child
-    /// continuations (MultiPV tails) the restricted-root override must not apply.
+    /// `from_root` marks the PV head extraction for the actual root position. The primary's
+    /// `root_best` supplies that head because helpers share the TT; for child continuations
+    /// (MultiPV tails), the root override must not apply.
     fn extract_pv(&self, pos: &Position, max_len: i32, from_root: bool) -> Vec<Move> {
         let mut pos = pos.clone();
         let mut pv = Vec::with_capacity(16);
         for i in 0..max_len.clamp(0, MAX_PLY) {
             if i == 0 && from_root {
-                if let Some(ref only) = self.root_moves {
-                    // Root PV head must come from the restricted set, never a stale TT hit.
-                    match self.root_best {
-                        Some(m) if only.contains(&m) => {
-                            pv.push(m);
-                            pos.make_move(m);
-                            continue;
-                        }
-                        _ => break,
-                    }
-                }
+                // The root move must match this searcher's score, not a helper's shared-TT move.
+                // For restricted searches, also keep it inside the requested searchmoves set.
+                let root_move = match (self.root_moves.as_ref(), self.root_best) {
+                    (Some(only), Some(m)) if only.contains(&m) => m,
+                    (None, Some(m)) => m,
+                    _ => break,
+                };
+                pv.push(root_move);
+                pos.make_move(root_move);
+                continue;
             }
             let key = pos.hash;
             // PV extraction only needs the move; the extension context is the one the search
@@ -2679,6 +2931,350 @@ impl<'a> Searcher<'a> {
     }
 }
 
+/// Inputs for [`search_root_lazy_smp`]. The primary worker alone publishes progress/results;
+/// helpers search the same position with rotated root orders and share the atomic TT and node
+/// counter.
+pub struct SmpSearchParams {
+    /// Optional strict root-move subset; every worker receives the same allowed set.
+    pub root_moves: Option<Vec<Move>>,
+    /// Number of principal variations searched by every worker.
+    pub multi_pv: usize,
+    /// Total workers, including the primary, in `2..=crate::uci::MAX_THREADS`.
+    pub thread_count: usize,
+    /// Shared cancellation flag for the primary and all helpers.
+    pub stop: Arc<AtomicBool>,
+    /// Search limits shared by workers; finite node limits are enforced by `node_counter`.
+    pub limits: Arc<Mutex<SearchLimits>>,
+    /// Persistent primary history; helpers receive private clones.
+    pub histories: crate::history::Histories,
+    /// Opening-book snapshot; the coordinator shares it immutably among workers.
+    pub book: Option<crate::book::Book>,
+    /// Aggregate node count and cap shared by all workers.
+    pub node_counter: Arc<SharedNodeCounter>,
+}
+
+/// Run a Lazy SMP search. The table generation advances once before any worker starts. The
+/// primary keeps deterministic root ordering and owns persistent histories; helpers use private
+/// history copies, rotate their root ordering, and never publish protocol output. The primary's
+/// result remains authoritative, while helper TT writes improve later iterations.
+pub fn search_root_lazy_smp(
+    tt: TranspositionTable,
+    mut pos: Position,
+    mut params: SmpSearchParams,
+    cb: &mut dyn FnMut(&SearchProgress),
+) -> (SearchResult, TranspositionTable, crate::history::Histories) {
+    assert!(
+        (2..=crate::uci::MAX_THREADS).contains(&params.thread_count),
+        "Lazy SMP requires 2..={} workers",
+        crate::uci::MAX_THREADS
+    );
+    // Snapshot evaluation semantics before any worker is created. `isready` can warm the KPK
+    // overlay concurrently, but every worker sharing this TT must use the same generation.
+    let eval = ClassicalEvaluator::frozen();
+    let tt = Arc::new(tt);
+    tt.new_search();
+    let shared_book = params.book.take().map(Arc::new);
+    let helper_multi_pv = params.multi_pv;
+    let mut helpers = Vec::with_capacity(params.thread_count - 1);
+    for helper_index in 1..params.thread_count {
+        let helper_tt = Arc::clone(&tt);
+        let helper_stop = Arc::clone(&params.stop);
+        let helper_limits = Arc::clone(&params.limits);
+        let helper_nodes = Arc::clone(&params.node_counter);
+        let mut helper_pos = pos.clone();
+        let helper_moves = params.root_moves.clone();
+        let helper_book = shared_book.clone();
+        let helper_eval = eval;
+        let mut helper_history = params.histories.clone();
+        let spawned = std::thread::Builder::new()
+            .name(format!("search-helper-{helper_index}"))
+            .stack_size(crate::uci::SEARCH_STACK_BYTES)
+            .spawn(move || {
+                let mut searcher = Searcher::new_with_evaluator(
+                    helper_tt.as_ref(),
+                    &helper_stop,
+                    helper_limits,
+                    &mut helper_history,
+                    helper_eval,
+                );
+                searcher.set_shared_node_counter(helper_nodes);
+                searcher.set_helper_root_rotation(helper_index);
+                searcher.set_shared_book(helper_book);
+                let searched = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    searcher.search_root_with_shared_tt(
+                        &mut helper_pos,
+                        helper_moves,
+                        helper_multi_pv,
+                        &mut |_| {},
+                    )
+                }));
+                // Unlimited searches batch up to 127 local nodes. Flush even if the worker is
+                // about to resume an internal panic so the aggregate result does not lose its tail.
+                searcher.flush_shared_nodes();
+                if let Err(payload) = searched {
+                    std::panic::resume_unwind(payload);
+                }
+            });
+        match spawned {
+            Ok(helper) => helpers.push((helper_index, helper)),
+            Err(error) => crate::out_line!(
+                "info string Lazy SMP helper {helper_index} could not start ({error}); continuing with fewer workers"
+            ),
+        }
+    }
+
+    let mut histories = std::mem::take(&mut params.histories);
+    let main_search = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut searcher = Searcher::new_with_evaluator(
+            tt.as_ref(),
+            &params.stop,
+            Arc::clone(&params.limits),
+            &mut histories,
+            eval,
+        );
+        searcher.set_shared_node_counter(Arc::clone(&params.node_counter));
+        searcher.set_shared_book(shared_book);
+        searcher.search_root_with_shared_tt(&mut pos, params.root_moves.take(), params.multi_pv, cb)
+    }));
+
+    // A completed primary iteration (or a primary panic) ends the parallel search. All workers
+    // share this stop flag, and joining them before returning makes TT re-homing safe.
+    params.stop.store(true, Ordering::Relaxed);
+    for (helper_index, helper) in helpers {
+        if helper.join().is_err() {
+            crate::out_line!("info string Lazy SMP helper {helper_index} panicked");
+        }
+    }
+    let mut result = match main_search {
+        Ok(result) => result,
+        Err(payload) => std::panic::resume_unwind(payload),
+    };
+    result.nodes = params.node_counter.total_nodes();
+    let tt = match Arc::try_unwrap(tt) {
+        Ok(tt) => tt,
+        Err(_) => unreachable!("all Lazy SMP helpers were joined before TT re-homing"),
+    };
+    (result, tt, histories)
+}
+
+#[cfg(test)]
+mod smp_tests {
+    use super::*;
+    use std::thread;
+
+    #[test]
+    fn helper_rotation_changes_the_unrestricted_single_pv_root_tie_order() {
+        let mut pos = Position::startpos();
+        let mut roots: Vec<_> = generate_legal(&mut pos).iter().copied().collect();
+        roots.sort_by_key(|&mv| relative_move_key(pos.side, mv));
+        let mut rotated = roots.clone();
+        rotated.rotate_left(1);
+
+        let tt = TranspositionTable::new(1);
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let mut primary_history = crate::history::Histories::new();
+        let mut helper_history = crate::history::Histories::new();
+        let primary = Searcher::new(&tt, &stop, Arc::clone(&limits), &mut primary_history);
+        let mut helper = Searcher::new(&tt, &stop, limits, &mut helper_history);
+        helper.set_helper_root_rotation(1);
+        helper.helper_root_order = Some(rotated.clone());
+
+        let mut primary_moves = generate_legal(&mut pos);
+        let mut helper_moves = generate_legal(&mut pos);
+        primary.order_and_score(&pos, &mut primary_moves, None, 0, None);
+        helper.order_and_score(&pos, &mut helper_moves, None, 0, None);
+
+        // In startpos every move has the same history/order score, so the tie-break exposes the
+        // root order directly. The primary keeps S-14's canonical order; the helper gets the
+        // rotated order that unrestricted single-PV search actually consumes.
+        assert_eq!(primary_moves.moves(), roots.as_slice());
+        assert_eq!(helper_moves.moves(), rotated.as_slice());
+        assert_ne!(helper_moves.move_at(0), primary_moves.move_at(0));
+    }
+
+    #[test]
+    fn unrestricted_root_pv_uses_the_primary_move_not_the_shared_tt_move() {
+        let mut pos = Position::startpos();
+        let legal = generate_legal(&mut pos);
+        let primary_move = legal.move_at(0);
+        let helper_move = legal.move_at(1);
+        assert_ne!(primary_move, helper_move);
+
+        let tt = TranspositionTable::new(1);
+        tt.store(crate::tt::StoreRequest {
+            key: pos.hash,
+            best_move: Some(helper_move),
+            score: 0,
+            depth: 1,
+            bound: BOUND_EXACT,
+            ply: 0,
+            halfmove: pos.halfmove,
+            ext_remaining: EXT_BUDGET as u8,
+        });
+        assert_eq!(
+            tt.probe_move(pos.hash, pos.halfmove, EXT_BUDGET as u8),
+            Some(helper_move),
+            "fixture must model a helper replacing the shared root TT move"
+        );
+
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let mut history = crate::history::Histories::new();
+        let mut primary = Searcher::new(&tt, &stop, limits, &mut history);
+        primary.root_best = Some(primary_move);
+
+        let pv = primary.extract_pv(&pos, 2, true);
+        assert_eq!(pv, vec![primary_move]);
+    }
+
+    #[test]
+    fn smp_searchers_keep_the_coordinators_frozen_evaluator_mode() {
+        let snapshot = ClassicalEvaluator::with_overlay_for_test(false);
+        let worker_snapshots = [snapshot; 2];
+        let tt = TranspositionTable::new(1);
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let mut primary_history = crate::history::Histories::new();
+        let mut helper_history = crate::history::Histories::new();
+        let primary = Searcher::new_with_evaluator(
+            &tt,
+            &stop,
+            Arc::clone(&limits),
+            &mut primary_history,
+            worker_snapshots[0],
+        );
+        let helper = Searcher::new_with_evaluator(
+            &tt,
+            &stop,
+            limits,
+            &mut helper_history,
+            worker_snapshots[1],
+        );
+
+        assert!(!primary.eval.overlay_frozen());
+        assert!(!helper.eval.overlay_frozen());
+    }
+
+    #[test]
+    fn shared_node_cap_is_exact_across_workers() {
+        const LIMIT: u64 = 25_000;
+        let counter = Arc::new(SharedNodeCounter::new(LIMIT, false));
+        let workers: Vec<_> = (0..8)
+            .map(|_| {
+                let counter = Arc::clone(&counter);
+                thread::spawn(move || while counter.claim_node().is_some() {})
+            })
+            .collect();
+        for worker in workers {
+            worker.join().expect("node-counter worker panicked");
+        }
+        assert_eq!(counter.total_nodes(), LIMIT);
+    }
+
+    #[test]
+    fn ponder_node_cap_rebases_once_then_enforces_the_full_shared_budget() {
+        const BEFORE_HIT: u64 = 137;
+        const LIMIT: u64 = 511;
+        let counter = Arc::new(SharedNodeCounter::new(LIMIT, true));
+        for _ in 0..BEFORE_HIT {
+            assert_eq!(counter.claim_node(), Some(true));
+        }
+        counter.rebase_after_ponderhit();
+        let workers: Vec<_> = (0..6)
+            .map(|_| {
+                let counter = Arc::clone(&counter);
+                thread::spawn(move || while counter.claim_node().is_some() {})
+            })
+            .collect();
+        for worker in workers {
+            worker.join().expect("ponder node-counter worker panicked");
+        }
+        assert_eq!(counter.total_nodes(), BEFORE_HIT + LIMIT);
+    }
+
+    #[test]
+    fn ponder_node_rebase_accounts_for_claims_racing_the_hit() {
+        const LIMIT: u64 = 1_024;
+        const WORKERS: usize = 8;
+        for _ in 0..8 {
+            let counter = Arc::new(SharedNodeCounter::new(LIMIT, true));
+            let barrier = Arc::new(std::sync::Barrier::new(WORKERS + 1));
+            let hit = Arc::new(AtomicBool::new(false));
+            let workers: Vec<_> = (0..WORKERS)
+                .map(|_| {
+                    let counter = Arc::clone(&counter);
+                    let barrier = Arc::clone(&barrier);
+                    let hit = Arc::clone(&hit);
+                    thread::spawn(move || {
+                        barrier.wait();
+                        while !hit.load(Ordering::Acquire) {
+                            if counter.claim_node().is_none() {
+                                break;
+                            }
+                        }
+                        while counter.claim_node().is_some() {}
+                    })
+                })
+                .collect();
+
+            barrier.wait();
+            while counter.total_nodes() < 128 {
+                std::hint::spin_loop();
+            }
+            counter.rebase_after_ponderhit();
+            hit.store(true, Ordering::Release);
+
+            for worker in workers {
+                worker.join().expect("racing ponder worker panicked");
+            }
+            assert_eq!(counter.mode.load(Ordering::Acquire), NODE_COUNT_LIMITED);
+            assert_eq!(
+                counter.total_nodes(),
+                counter.cap.load(Ordering::Relaxed),
+                "the node baseline must include every accepted pre-hit claim"
+            );
+        }
+    }
+
+    #[test]
+    fn lazy_smp_uses_one_aggregate_node_budget_and_returns_a_legal_move() {
+        const LIMIT: u64 = 2_048;
+        let counter = Arc::new(SharedNodeCounter::new(LIMIT, false));
+        let limits = SearchLimits {
+            max_depth: 64,
+            max_nodes: LIMIT,
+            soft_ms: u64::MAX,
+            hard_ms: u64::MAX,
+            ..SearchLimits::default()
+        };
+        let limits = Arc::new(Mutex::new(limits));
+        let stop = Arc::new(AtomicBool::new(false));
+        let start = Position::startpos();
+        let (result, _tt, _histories) = search_root_lazy_smp(
+            TranspositionTable::new(1),
+            start.clone(),
+            SmpSearchParams {
+                root_moves: None,
+                multi_pv: 1,
+                thread_count: 2,
+                stop: Arc::clone(&stop),
+                limits,
+                histories: crate::history::Histories::new(),
+                book: None,
+                node_counter: Arc::clone(&counter),
+            },
+            &mut |_| {},
+        );
+        let mut legal_position = start;
+        let legal = generate_legal(&mut legal_position);
+        assert!(legal.iter().any(|&mv| mv == result.best_move));
+        assert_eq!(result.nodes, LIMIT);
+        assert_eq!(counter.total_nodes(), LIMIT);
+        assert!(stop.load(Ordering::Relaxed));
+    }
+}
+
 /// Colour-relative sort key of a move: squares are read from the side to move (black squares are
 /// mirrored with `^ 56`), so a move and its colour mirror get the same key. Used only to order
 /// equal move scores (S-14); see `order_and_score`.
@@ -3087,13 +3683,13 @@ mod draw_rule_tests {
     /// Root search restricted to a single move: that move is the only root move, so it is
     /// searched with the full window and its score is its exact value.
     fn run_restricted(pos: &mut Position, mv: Move, depth: i32) -> SearchResult {
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits {
             max_depth: depth,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         s.search_root(pos, Some(vec![mv]), 1, &mut |_| {})
     }
 
@@ -3166,13 +3762,13 @@ mod draw_rule_tests {
     }
 
     fn run(pos: &mut Position, depth: i32) -> SearchResult {
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits {
             max_depth: depth,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         s.search_root(pos, None, 1, &mut |_| {})
     }
 
@@ -3183,13 +3779,13 @@ mod draw_rule_tests {
     #[test]
     fn searchmoves_with_no_legal_move_searches_nothing() {
         let mut pos = Position::startpos();
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits {
             max_depth: 2,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         let illegal = Move::from_uci("e2e5").expect("parse");
         let r = s.search_root(&mut pos, Some(vec![illegal]), 1, &mut |_| {});
         assert_eq!(
@@ -3207,13 +3803,13 @@ mod draw_rule_tests {
     #[test]
     fn searchmoves_result_is_always_inside_the_requested_set() {
         let mut pos = Position::startpos();
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits {
             max_depth: 3,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         let named = vec![
             Move::from_uci("a2a3").expect("parse"),
             Move::from_uci("h2h4").expect("parse"),
@@ -3239,7 +3835,7 @@ mod draw_rule_tests {
             Position::startpos().hash,
             "clock must be unhashed"
         );
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         tt.store(crate::tt::StoreRequest {
             key: pos.hash,
             best_move: None,
@@ -3252,7 +3848,7 @@ mod draw_rule_tests {
         });
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut searcher = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut searcher = Searcher::new(&tt, &stop, limits, leaked_hist());
         let _ = searcher.search(&mut pos, 2, -100, -99, 1, None);
         assert!(
             searcher.nodes() > 1,
@@ -3279,10 +3875,10 @@ mod draw_rule_tests {
             "setup must match the historical position"
         );
 
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut searcher = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut searcher = Searcher::new(&tt, &stop, limits, leaked_hist());
         searcher.null_move_search = true;
         let _ = searcher.search(&mut pos, 0, -INF_SCORE, INF_SCORE, 1, None);
         assert!(
@@ -3303,10 +3899,10 @@ mod draw_rule_tests {
             crate::movegen::in_check(&pos),
             "setup: white must be in check"
         );
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         let score = s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0);
         assert!(
             score > 300,
@@ -3322,10 +3918,10 @@ mod draw_rule_tests {
         // White Q + K versus a bare king: no captures, no check, many quiet moves.
         let mut pos = Position::from_fen("k7/8/8/8/8/8/8/K1Q5 w - - 0 1").expect("fen");
         assert!(!crate::movegen::in_check(&pos));
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         let score = s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0);
         assert_ne!(
             score, DRAW_SCORE,
@@ -3344,10 +3940,10 @@ mod draw_rule_tests {
         let mut pos = Position::from_fen("k7/2Q5/1K6/8/8/8/8/8 b - - 0 1").expect("fen");
         assert!(!crate::movegen::in_check(&pos));
         assert!(!crate::movegen::has_legal_move(&mut pos));
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         assert_eq!(s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0), DRAW_SCORE);
     }
 
@@ -3358,10 +3954,10 @@ mod draw_rule_tests {
         let mut pos = Position::from_fen("k7/1Q6/1K6/8/8/8/8/8 b - - 0 1").expect("fen");
         assert!(crate::movegen::in_check(&pos));
         assert!(!crate::movegen::has_legal_move(&mut pos));
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         assert_eq!(s.quiesce(&mut pos, -INF_SCORE, INF_SCORE, 0), -MATE_SCORE);
     }
 
@@ -3390,18 +3986,18 @@ mod draw_rule_tests {
         ];
         for fen in fens {
             let mut pos = Position::from_fen(fen).expect("fen");
-            let mut tt = TranspositionTable::new(4);
+            let tt = TranspositionTable::new(4);
             let stop = AtomicBool::new(false);
             let limits = Arc::new(Mutex::new(SearchLimits::default()));
-            let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+            let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
             let fast = s.quiesce_with_moves(&mut pos, -INF_SCORE, INF_SCORE, 0, None, 2);
 
             let mut pos2 = Position::from_fen(fen).expect("fen");
             let list = generate_legal(&mut pos2);
-            let mut tt2 = TranspositionTable::new(4);
+            let tt2 = TranspositionTable::new(4);
             let stop2 = AtomicBool::new(false);
             let limits2 = Arc::new(Mutex::new(SearchLimits::default()));
-            let mut s2 = Searcher::new(&mut tt2, &stop2, limits2, leaked_hist());
+            let mut s2 = Searcher::new(&tt2, &stop2, limits2, leaked_hist());
             let historical =
                 s2.quiesce_with_moves(&mut pos2, -INF_SCORE, INF_SCORE, 0, Some(list), 2);
 
@@ -3423,10 +4019,10 @@ mod draw_rule_tests {
         // With beta = -50, a stand-pat-first bug would return -50 instead of the draw score.
         let mut pos = Position::from_fen("8/8/8/8/8/8/8/K1k1N3 w - - 0 1").expect("fen");
         assert!(pos.insufficient_material(), "setup: dead position");
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         let score = s.quiesce_with_moves(&mut pos, -INF_SCORE, -50, 0, None, 2);
         assert_eq!(
             score, DRAW_SCORE,
@@ -3445,10 +4041,10 @@ mod draw_rule_tests {
             play(&mut pos, m);
         }
         assert!(pos.is_repetition(), "setup: position has repeated");
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         // The startpos evaluator reads 0; with beta = -30 a stand-pat-first bug would
         // return -30 (beta) instead of the draw score.
         let score = s.quiesce_with_moves(&mut pos, -INF_SCORE, -30, 4, None, 2);
@@ -3494,13 +4090,13 @@ mod draw_rule_tests {
             Position::from_fen("8/6p1/6p1/6B1/1r5P/1k4K1/4q3/8 b - - 98 40").expect("fen");
         let check = Move::from_uci("b4g4").expect("move");
         let r = {
-            let mut tt = TranspositionTable::new(4);
+            let tt = TranspositionTable::new(4);
             let stop = AtomicBool::new(false);
             let limits = Arc::new(Mutex::new(SearchLimits {
                 max_depth: 1,
                 ..SearchLimits::default()
             }));
-            let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+            let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
             s.search_root(&mut pos, Some(vec![check]), 1, &mut |_| {})
         };
         assert_eq!(r.best_move, check);
@@ -3514,13 +4110,13 @@ mod draw_rule_tests {
     fn multipv_root_claim_survives_restricted_clock_resetting_move() {
         let mut pos = Position::from_fen("7k/8/8/8/5K2/8/P7/q7 w - - 99 74").expect("fen");
         let pawn_move = Move::from_uci("a2a3").expect("move");
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits {
             max_depth: 2,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         let mut progress = Vec::new();
         let r = s.search_root(&mut pos, Some(vec![pawn_move]), 2, &mut |p| {
             progress.push(p.clone());
@@ -3537,13 +4133,13 @@ mod draw_rule_tests {
         let legal = generate_legal(&mut pos);
         assert!(has_claiming_move(&pos, &legal));
 
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits {
             max_depth: 1,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         let r = s.search_root(&mut pos, None, 2, &mut |_| {});
         assert!(r.score_cp > DRAW_SCORE, "positive score was lost: {r:?}");
     }
@@ -3561,13 +4157,13 @@ mod draw_rule_tests {
             let legal = generate_legal(&mut pos);
             assert_eq!(legal.len(), 4);
             assert!(!has_claiming_move(&pos, &legal));
-            let mut tt = TranspositionTable::new(4);
+            let tt = TranspositionTable::new(4);
             let stop = AtomicBool::new(false);
             let limits = Arc::new(Mutex::new(SearchLimits {
                 max_depth: 1,
                 ..SearchLimits::default()
             }));
-            let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+            let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
             let capture = Move::from_uci("e7d7").expect("capture");
             let r = s.search_root(&mut pos, Some(vec![capture]), 2, &mut |_| {});
             assert_eq!(r.best_move, capture);
@@ -3584,7 +4180,7 @@ mod draw_rule_tests {
     fn tt_score_does_not_cross_clock_before_extended_quiescence_claim() {
         let mut pos =
             Position::from_fen("8/6p1/6p1/6B1/1r5P/1k4K1/4q3/8 b - - 97 40").expect("fen");
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         tt.store(crate::tt::StoreRequest {
             key: pos.hash,
             best_move: Some(Move::from_uci("b4g4").expect("move")),
@@ -3599,7 +4195,7 @@ mod draw_rule_tests {
 
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         let _ = s.search(&mut pos, 1, MATE_BOUND, MATE_BOUND + 1, 0, None);
         assert!(
             s.nodes() > 1,
@@ -3613,10 +4209,10 @@ mod draw_rule_tests {
     /// at the 100-halfmove position with a draw.
     #[test]
     fn qsearch_honors_intended_claim_and_keeps_mate_precedence() {
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits::default()));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         let mut claim =
             Position::from_fen("8/6p1/6p1/6B1/6rP/1k4K1/4q3/8 w - - 99 40").expect("claim fen");
         assert_eq!(s.quiesce(&mut claim, -INF_SCORE, INF_SCORE, 1), DRAW_SCORE);
@@ -3671,25 +4267,25 @@ mod queen_trap_tests {
 
     fn run_root(fen: &str, depth: i32) -> SearchResult {
         let mut pos = position(fen);
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits {
             max_depth: depth,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         s.search_root(&mut pos, None, 1, &mut |_| {})
     }
 
     fn run_quiesce(fen: &str) -> (i32, i32) {
         let mut pos = position(fen);
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits {
             max_depth: 1,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         let sp = s.static_eval(&pos);
         let q = s.quiesce(&mut pos, -MATE_BOUND, MATE_BOUND, 0);
         (sp, q)
@@ -3848,13 +4444,13 @@ mod queen_trap_tests {
 
     fn run_root_moves(fen: &str, depth: i32, only: Vec<crate::types::Move>) -> i32 {
         let mut pos = position(fen);
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits {
             max_depth: depth,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         s.search_root(&mut pos, Some(only), 1, &mut |_| {}).score_cp
     }
 
@@ -3896,13 +4492,13 @@ mod queen_trap_tests {
     fn rfp_does_not_seal_an_attacked_queen() {
         let fen = "3rr1k1/pp3ppp/1qbQ4/2n1P3/8/3P1N1P/PPPB2P1/1R1K1B1R w - - 1 19";
         let mut pos = position(fen);
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits {
             max_depth: 3,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         let sp = s.static_eval(&pos);
         let beta = sp - 200;
         let score = s.search(&mut pos, 1, beta - 1, beta, 0, None);
@@ -3918,13 +4514,13 @@ mod queen_trap_tests {
     fn rfp_still_applies_without_an_attacked_queen() {
         let fen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
         let mut pos = position(fen);
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits {
             max_depth: 3,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         let sp = s.static_eval(&pos);
         let beta = sp - 500;
         let score = s.search(&mut pos, 3, beta - 1, beta, 0, None);
@@ -4074,13 +4670,13 @@ mod queen_trap_tests {
     #[test]
     fn searchmoves_strictness_holds_with_attacked_queen() {
         let mut pos = position("3rr1k1/pp3ppp/1qbQ4/2n1P3/8/3P1N1P/PPPB2P1/1R1K1B1R w - - 1 19");
-        let mut tt = TranspositionTable::new(4);
+        let tt = TranspositionTable::new(4);
         let stop = AtomicBool::new(false);
         let limits = Arc::new(Mutex::new(SearchLimits {
             max_depth: 2,
             ..SearchLimits::default()
         }));
-        let mut s = Searcher::new(&mut tt, &stop, limits, leaked_hist());
+        let mut s = Searcher::new(&tt, &stop, limits, leaked_hist());
         let illegal = Move::from_uci("e2e5").expect("parse");
         let r = s.search_root(&mut pos, Some(vec![illegal]), 1, &mut |_| {});
         assert_eq!(r.best_move, Move::NULL);
@@ -5062,9 +5658,9 @@ mod skill_tests {
             skill_level: skill,
             ..Default::default()
         }));
-        let mut tt = crate::tt::TranspositionTable::new(4);
+        let tt = crate::tt::TranspositionTable::new(4);
         let hist = leaked_hist();
-        let mut searcher = Searcher::new(&mut tt, &stop, limits, hist);
+        let mut searcher = Searcher::new(&tt, &stop, limits, hist);
         searcher.set_book(book);
         searcher.search_root(&mut pos, None, 1, &mut |_| {})
     }
@@ -5325,5 +5921,78 @@ mod eval_cache_tests {
             a2, a1,
             "revisit of the first clock must return its own entry"
         );
+    }
+}
+
+#[cfg(all(test, feature = "profile-search"))]
+mod order_profile_tests {
+    use super::*;
+
+    #[test]
+    fn ordering_timer_counts_calls() {
+        let mut pos = Position::startpos();
+        let mut moves = crate::movegen::generate_legal(&mut pos);
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let tt = crate::tt::TranspositionTable::new(1);
+        let mut histories = crate::history::Histories::new();
+        let searcher = Searcher::new(&tt, &stop, limits, &mut histories);
+        let before = crate::prof::timers::ORDER_CALLS.load(std::sync::atomic::Ordering::Relaxed);
+
+        searcher.order_and_score(&pos, &mut moves, None, 0, None);
+
+        let after = crate::prof::timers::ORDER_CALLS.load(std::sync::atomic::Ordering::Relaxed);
+        assert!(
+            after > before,
+            "one order_and_score call must increment ORDER_CALLS"
+        );
+    }
+}
+
+#[cfg(test)]
+mod node_cap_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    /// F-52: the rebase is evaluated at a known hit-time node count, independent of scheduler
+    /// delay between a progress line and the GUI's `ponderhit` command. The new allowance is
+    /// exactly CAP nodes beyond that boundary; the original ponder budget has already been spent.
+    #[test]
+    fn ponder_node_cap_rebases_from_known_hit_count() {
+        const CAP: u64 = 100_000;
+        let hit_nodes = CAP + 42_000;
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits {
+            max_nodes: CAP,
+            rebase_nodes_on_hit: true,
+            ..SearchLimits::default()
+        }));
+        let tt = TranspositionTable::new(1);
+        let mut histories = crate::history::Histories::new();
+        let mut searcher = Searcher::new(&tt, &stop, limits.clone(), &mut histories);
+        assert_eq!(searcher.node_cap, CAP);
+
+        // This is the first node check after `ponderhit` at a known cumulative node count.
+        searcher.nodes = hit_nodes;
+        assert!(
+            !searcher.node_cap_reached(),
+            "the pre-hit node allowance must be rebased, not spent"
+        );
+        let rebased_cap = hit_nodes + CAP;
+        assert_eq!(searcher.node_cap, rebased_cap);
+        assert!(
+            !limits.lock().unwrap().rebase_nodes_on_hit,
+            "the shared rebase request must be consumed exactly once"
+        );
+
+        searcher.nodes = rebased_cap - 1;
+        assert!(!searcher.node_cap_reached(), "one node remains in the cap");
+        searcher.nodes = rebased_cap;
+        assert!(
+            searcher.node_cap_reached(),
+            "the rebased cap must stop search"
+        );
+        assert!(stop.load(Ordering::Relaxed), "cap exhaustion must set stop");
     }
 }

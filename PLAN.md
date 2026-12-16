@@ -1,4 +1,7 @@
-# FlawLessChess — Session Plan (2026-12-10, branch `arena/8916e2f0-flawlesschess`)
+# Historical session plan — 2026-12-10 (`arena/8916e2f0-flawlesschess`)
+
+> Superseded by the active branch work recorded in `STATUS.md` and PR #33. The branch, baseline,
+> and completion claims below are a dated snapshot, not instructions or live status.
 
 ## Context
 - Branch: `arena/8916e2f0-flawlesschess`, base commit `b4ca6529d389bc4052aac915f498dca4f3d9487b`

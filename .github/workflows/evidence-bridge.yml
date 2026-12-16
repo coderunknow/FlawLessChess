@@ -44,8 +44,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: true # required by the git commit/push step below
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
 
@@ -321,7 +322,7 @@ jobs:
       # above fails, so an Actions-side aggregation is never lost again.
       - name: Upload aggregate artifact (mirror)
         if: always() && steps.gate.outputs.run == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: bridge-evidence-mirror-${{ github.run_id }}
           path: benches/evidence/

@@ -95,9 +95,9 @@ fn bench_search_heap_allocation_audit() {
                     mate_in: None,
                     skill_level: flawless::uci::SKILL_FULL_LEVEL,
                 }));
-                let mut tt = TranspositionTable::new(16);
+                let tt = TranspositionTable::new(16);
                 let mut hist = Histories::new();
-                let mut searcher = Searcher::new(&mut tt, &stop, limits, &mut hist);
+                let mut searcher = Searcher::new(&tt, &stop, limits, &mut hist);
                 let setup_allocs = ALLOCS.load(Ordering::Relaxed) - setup_start;
                 ALLOCS.store(0, Ordering::Relaxed);
                 ALLOC_BYTES.store(0, Ordering::Relaxed);

@@ -27,6 +27,7 @@
 
 use crate::eval::MATE_BOUND;
 use crate::types::Move;
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 
 pub const BOUND_NONE: u8 = 0;
 pub const BOUND_EXACT: u8 = 1;
@@ -82,12 +83,19 @@ pub struct ProbeResult {
 }
 
 pub struct TranspositionTable {
-    entries: Box<[u64]>,
+    // Keep large Hash tables lazily committed while storing each packed entry in its atomic type.
+    // A single AtomicU64 gives each entry a coherent publication unit for all SMP workers.
+    entries: Box<[AtomicU64]>,
     len_mask: usize,
-    generation: u8,
-    pub stores: u64,
-    pub probes: u64,
-    pub hits: u64,
+    generation: AtomicU8,
+    // These counters are test-only: keeping them out of production avoids one contended atomic
+    // increment on every TT probe/store when multiple search workers share the table.
+    #[cfg(test)]
+    pub stores: AtomicU64,
+    #[cfg(test)]
+    pub probes: AtomicU64,
+    #[cfg(test)]
+    pub hits: AtomicU64,
 }
 
 /// The allocator refused a transposition table of `bytes` bytes.
@@ -127,19 +135,20 @@ pub fn effective_table_mib(size_mb: usize) -> usize {
 
 /// Allocates `n` zeroed table entries, or reports a refused allocation.
 ///
-/// This is the only `unsafe` in `src/` (test code has one FFI block, see F-18). Its purpose:
-/// `std::alloc::alloc_zeroed` returns a null pointer on refusal instead of aborting, and it
-/// returns zeroed pages that the OS commits lazily.
+/// This function contains the raw-allocation unsafe block in `src/tt.rs`; `src/types.rs` and
+/// `src/search.rs` also have separately documented unsafe slice construction over initialized
+/// `MaybeUninit` prefixes. Here, `std::alloc::alloc_zeroed` returns null on refusal instead of
+/// aborting, and returns zeroed pages that the OS commits lazily.
 ///
 /// Invariants:
 ///
-/// - `layout` is `Layout::array::<u64>(n)`, so it is valid for `n` entries; `n == 0` never reaches
-///   the allocator.
-/// - A non-null result points to `layout.size()` bytes, aligned to `align_of::<u64>()`, allocated
-///   by the global allocator and zeroed. An all-zero bit pattern is a valid `u64`, so the `n`
-///   elements are initialized.
-/// - `Box<[u64]>` frees its memory with `Layout::array::<u64>(len)` for the same `len`, which is
-///   the layout used here, so the allocation is released with the matching layout.
+/// - `layout` is `Layout::array::<AtomicU64>(n)`, so it is valid for `n` entries; `n == 0` never
+///   reaches the allocator.
+/// - A non-null result points to `layout.size()` bytes, aligned for `AtomicU64`, allocated by the
+///   global allocator and zeroed. Zero is a valid `AtomicU64` value, so all `n` entries are
+///   initialized before they are exposed.
+/// - `Box<[AtomicU64]>` frees its memory with `Layout::array::<AtomicU64>(len)` for the same `len`,
+///   which is the layout used here, so the allocation is released with the matching layout.
 /// - A null result is checked before the pointer is used. The error path allocates nothing.
 ///
 /// Fallback: on `Err` the caller keeps its current table (see `try_resize`), and `setoption Hash`
@@ -149,17 +158,18 @@ pub fn effective_table_mib(size_mb: usize) -> usize {
 /// process test `hash_allocation_refusal_does_not_abort_the_engine`.
 ///
 /// Benchmark: BENCHMARKING.md (first-`go` time and resident memory, before and after this change).
-fn zeroed_entries(n: usize) -> Result<Box<[u64]>, TableAllocError> {
+fn zeroed_entries(n: usize) -> Result<Box<[AtomicU64]>, TableAllocError> {
     if n == 0 {
         // A zero-size allocation is not valid for `alloc_zeroed` (invariant 1), so no allocation.
         return Ok(Vec::new().into_boxed_slice());
     }
-    let bytes = n.saturating_mul(8);
-    let layout = std::alloc::Layout::array::<u64>(n).map_err(|_| TableAllocError { bytes })?;
+    let bytes = n.saturating_mul(std::mem::size_of::<AtomicU64>());
+    let layout =
+        std::alloc::Layout::array::<AtomicU64>(n).map_err(|_| TableAllocError { bytes })?;
     // SAFETY: see the invariants above. `n >= 1` here, so `layout` has nonzero size. The null
     // check runs before the pointer is used.
     unsafe {
-        let ptr = std::alloc::alloc_zeroed(layout) as *mut u64;
+        let ptr = std::alloc::alloc_zeroed(layout) as *mut AtomicU64;
         if ptr.is_null() {
             return Err(TableAllocError { bytes });
         }
@@ -172,10 +182,13 @@ impl TranspositionTable {
         let mut tt = TranspositionTable {
             entries: Box::new([]),
             len_mask: 0,
-            generation: 1,
-            stores: 0,
-            probes: 0,
-            hits: 0,
+            generation: AtomicU8::new(1),
+            #[cfg(test)]
+            stores: AtomicU64::new(0),
+            #[cfg(test)]
+            probes: AtomicU64::new(0),
+            #[cfg(test)]
+            hits: AtomicU64::new(0),
         };
         tt.resize(size_mb);
         tt
@@ -192,10 +205,13 @@ impl TranspositionTable {
         let mut tt = TranspositionTable {
             entries: Box::new([]),
             len_mask: 0,
-            generation: 1,
-            stores: 0,
-            probes: 0,
-            hits: 0,
+            generation: AtomicU8::new(1),
+            #[cfg(test)]
+            stores: AtomicU64::new(0),
+            #[cfg(test)]
+            probes: AtomicU64::new(0),
+            #[cfg(test)]
+            hits: AtomicU64::new(0),
         };
         tt.try_resize(size_mb)?;
         Ok(tt)
@@ -213,25 +229,34 @@ impl TranspositionTable {
         self.len_mask = entries - 1;
         // The entries are already zero; only the counters and the generation need resetting.
         // (`clear()` would write every entry and commit every page.)
-        self.generation = 1;
-        self.stores = 0;
-        self.probes = 0;
-        self.hits = 0;
+        self.generation.store(1, Ordering::Relaxed);
+        #[cfg(test)]
+        {
+            self.stores.store(0, Ordering::Relaxed);
+            self.probes.store(0, Ordering::Relaxed);
+            self.hits.store(0, Ordering::Relaxed);
+        }
         Ok(())
     }
 
-    pub fn clear(&mut self) {
-        self.entries.fill(0);
-        self.generation = 1;
-        self.stores = 0;
-        self.probes = 0;
-        self.hits = 0;
+    pub fn clear(&self) {
+        for entry in self.entries.iter() {
+            entry.store(0, Ordering::Relaxed);
+        }
+        self.generation.store(1, Ordering::Relaxed);
+        #[cfg(test)]
+        {
+            self.stores.store(0, Ordering::Relaxed);
+            self.probes.store(0, Ordering::Relaxed);
+            self.hits.store(0, Ordering::Relaxed);
+        }
     }
 
-    /// Called at the start of a new search: age entries into the next generation.
-    pub fn new_search(&mut self) {
-        self.generation = (self.generation + 1) & 0b111111;
-        if self.generation == 0 {
+    /// Called once before a new search: age entries into the next generation. SMP workers share
+    /// the generation established by their coordinator and do not call this independently.
+    pub fn new_search(&self) {
+        let previous = self.generation.fetch_add(1, Ordering::Relaxed);
+        if previous.wrapping_add(1) & 0b111111 == 0 {
             self.clear();
         }
     }
@@ -302,10 +327,11 @@ impl TranspositionTable {
     /// Probe a position at its exact halfmove clock and remaining extension budget. Both are
     /// mixed into the TT key, so a bound searched under another clock or extension policy cannot
     /// be mistaken for this node's value.
-    pub fn probe(&mut self, key: u64, ply: i32, halfmove: u16, ext_remaining: u8) -> ProbeResult {
-        self.probes += 1;
+    pub fn probe(&self, key: u64, ply: i32, halfmove: u16, ext_remaining: u8) -> ProbeResult {
+        #[cfg(test)]
+        self.probes.fetch_add(1, Ordering::Relaxed);
         let key = Self::contextual_key(key, halfmove, ext_remaining);
-        let e = Self::unpack(self.entries[self.index(key)]);
+        let e = Self::unpack(self.entries[self.index(key)].load(Ordering::Relaxed));
         if e.bound() == BOUND_NONE || e.key16 != (key >> 48) as u16 {
             return ProbeResult {
                 best_move: None,
@@ -314,7 +340,8 @@ impl TranspositionTable {
                 bound: BOUND_NONE,
             };
         }
-        self.hits += 1;
+        #[cfg(test)]
+        self.hits.fetch_add(1, Ordering::Relaxed);
         let best_move = if e.move16 != 0 {
             Some(Move::from_u16(e.move16))
         } else {
@@ -344,13 +371,10 @@ impl TranspositionTable {
         if n == 0 {
             return 0;
         }
-        let gen = self.generation;
-        let used = self
-            .entries
-            .iter()
-            .take(n)
-            .filter(|&&v| {
-                let e = Self::unpack(v);
+        let gen = self.generation.load(Ordering::Relaxed);
+        let used = (0..n)
+            .filter(|&i| {
+                let e = Self::unpack(self.entries[i].load(Ordering::Relaxed));
                 e.bound() != BOUND_NONE && e.generation() == gen
             })
             .count();
@@ -362,7 +386,7 @@ impl TranspositionTable {
     /// Cheap best-move probe in the same halfmove context (no stats, for PV extraction).
     pub fn probe_move(&self, key: u64, halfmove: u16, ext_remaining: u8) -> Option<Move> {
         let key = Self::contextual_key(key, halfmove, ext_remaining);
-        let e = Self::unpack(self.entries[self.index(key)]);
+        let e = Self::unpack(self.entries[self.index(key)].load(Ordering::Relaxed));
         if e.bound() == BOUND_NONE || e.key16 != (key >> 48) as u16 || e.move16 == 0 {
             None
         } else {
@@ -370,7 +394,7 @@ impl TranspositionTable {
         }
     }
 
-    pub fn store(&mut self, req: StoreRequest) {
+    pub fn store(&self, req: StoreRequest) {
         let StoreRequest {
             key,
             best_move,
@@ -387,10 +411,12 @@ impl TranspositionTable {
         // alpha-beta search depth, not a clock- or extension-horizon estimate.
         let key = Self::contextual_key(key, halfmove, ext_remaining);
         let idx = self.index(key);
-        let old = Self::unpack(self.entries[idx]);
+        let generation = self.generation.load(Ordering::Relaxed);
+        let slot = &self.entries[idx];
+        let old = Self::unpack(slot.load(Ordering::Relaxed));
         let replace = old.bound() == BOUND_NONE
             || depth_v >= old.depth_val()
-            || old.generation() != self.generation;
+            || old.generation() != generation;
         if !replace {
             return;
         }
@@ -399,10 +425,15 @@ impl TranspositionTable {
             move16: best_move.map(|m| m.to_u16()).unwrap_or(0),
             score: Self::adjust_score_to_tt(score, ply),
             depth: depth_v as i8,
-            bound_gen: (bound & 0b11) | ((self.generation & 0b111111) << 2),
+            bound_gen: (bound & 0b11) | ((generation & 0b111111) << 2),
         };
-        self.entries[idx] = Self::pack(&entry);
-        self.stores += 1;
+        // This is intentionally one relaxed atomic store, not a lock/CAS around the replacement
+        // heuristic. Concurrent writers may occasionally let a shallower entry win a race, which
+        // only reduces a future cutoff; the packed key, depth, bound, score and move are always read
+        // from one complete, internally consistent 64-bit record.
+        slot.store(Self::pack(&entry), Ordering::Relaxed);
+        #[cfg(test)]
+        self.stores.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -412,7 +443,7 @@ mod tests {
 
     #[test]
     fn store_and_probe_roundtrip() {
-        let mut tt = TranspositionTable::new(1);
+        let tt = TranspositionTable::new(1);
         let key = 0xDEADBEEFCAFEBABEu64;
         tt.store(StoreRequest {
             key,
@@ -430,6 +461,99 @@ mod tests {
         assert_eq!(p.best_move, Some(Move::new(12, 28)));
     }
 
+    #[test]
+    fn concurrent_probes_never_observe_a_mixed_packed_entry() {
+        use std::sync::Arc;
+        use std::thread;
+
+        let tt = Arc::new(TranspositionTable::new(1));
+        let key = 0xA11C_E55E_D00D_F00Du64;
+        let mut writers = Vec::new();
+        for worker in 0..6u8 {
+            let tt = Arc::clone(&tt);
+            writers.push(thread::spawn(move || {
+                for iteration in 0..4000u32 {
+                    let marker = (worker.wrapping_add(iteration as u8)) & 63;
+                    let mv = Move::new(marker, marker.wrapping_add(1) & 63);
+                    tt.store(StoreRequest {
+                        key,
+                        best_move: Some(mv),
+                        score: i32::from(marker),
+                        depth: i32::from(marker),
+                        bound: BOUND_EXACT,
+                        ply: 0,
+                        halfmove: 0,
+                        ext_remaining: 0,
+                    });
+                    let probe = tt.probe(key, 0, 0, 0);
+                    if let Some(score) = probe.score {
+                        let marker = score as u8;
+                        assert!((0..=63).contains(&score));
+                        assert_eq!(probe.depth, score, "score/depth came from different stores");
+                        assert_eq!(
+                            probe.best_move,
+                            Some(Move::new(marker, marker.wrapping_add(1) & 63)),
+                            "move/score came from different stores"
+                        );
+                        assert_eq!(probe.bound, BOUND_EXACT);
+                    }
+                }
+            }));
+        }
+        for writer in writers {
+            writer.join().expect("TT writer panicked");
+        }
+    }
+
+    #[test]
+    fn concurrent_clear_and_store_never_publish_a_torn_entry() {
+        use std::sync::Arc;
+        use std::thread;
+
+        let tt = Arc::new(TranspositionTable::new(1));
+        let key = 0xC1EA_7E57_0000_0001u64;
+        let mut workers = Vec::new();
+        for worker in 0..4u8 {
+            let tt = Arc::clone(&tt);
+            workers.push(thread::spawn(move || {
+                for iteration in 0..3000u32 {
+                    let marker = (worker.wrapping_add(iteration as u8)) & 63;
+                    tt.store(StoreRequest {
+                        key,
+                        best_move: Some(Move::new(marker, marker.wrapping_add(1) & 63)),
+                        score: i32::from(marker),
+                        depth: i32::from(marker),
+                        bound: BOUND_EXACT,
+                        ply: 0,
+                        halfmove: 0,
+                        ext_remaining: 0,
+                    });
+                    let probe = tt.probe(key, 0, 0, 0);
+                    if let Some(score) = probe.score {
+                        let marker = score as u8;
+                        assert!((0..=63).contains(&score));
+                        assert_eq!(probe.depth, score);
+                        assert_eq!(
+                            probe.best_move,
+                            Some(Move::new(marker, marker.wrapping_add(1) & 63))
+                        );
+                        assert_eq!(probe.bound, BOUND_EXACT);
+                    }
+                }
+            }));
+        }
+        let clear_tt = Arc::clone(&tt);
+        let clearer = thread::spawn(move || {
+            for _ in 0..16 {
+                clear_tt.clear();
+            }
+        });
+        for worker in workers {
+            worker.join().expect("TT clear/store worker panicked");
+        }
+        clearer.join().expect("TT clearer panicked");
+    }
+
     /// Regression (TT extension-budget context, 2026-12-03): a bound produced
     /// with `ext_remaining` extension budget left must not be reused in a node
     /// with a different remaining budget — the two nodes follow different
@@ -437,7 +561,7 @@ mod tests {
     /// module docs ("Why the extension budget is part of the key").
     #[test]
     fn extension_budget_context_separates_entries() {
-        let mut tt = TranspositionTable::new(1);
+        let tt = TranspositionTable::new(1);
         let key = 0x0F1E2D3C4B5A6978u64;
         tt.store(StoreRequest {
             key,
@@ -460,7 +584,7 @@ mod tests {
 
     #[test]
     fn mate_scores_are_ply_relative() {
-        let mut tt = TranspositionTable::new(1);
+        let tt = TranspositionTable::new(1);
         let key = 0x1122334455667788u64;
         tt.store(StoreRequest {
             key,
@@ -480,7 +604,7 @@ mod tests {
 
     #[test]
     fn wrong_key_misses() {
-        let mut tt = TranspositionTable::new(1);
+        let tt = TranspositionTable::new(1);
         tt.store(StoreRequest {
             key: 0xAAAABBBBCCCCDDDDu64,
             best_move: None,
@@ -502,7 +626,7 @@ mod tests {
     fn tt_entries_are_scoped_to_the_exact_halfmove_clock() {
         let key = 0x0102030405060708u64;
         let mv = Move::new(12, 28);
-        let mut tt = TranspositionTable::new(1);
+        let tt = TranspositionTable::new(1);
         tt.store(StoreRequest {
             key,
             best_move: Some(mv),
@@ -531,7 +655,7 @@ mod tests {
 
         // Entries immediately before and at the claim boundary remain isolated by exact clock
         // context; no nominal-depth estimate is used to decide score reuse.
-        let mut boundary = TranspositionTable::new(1);
+        let boundary = TranspositionTable::new(1);
         boundary.store(StoreRequest {
             key,
             best_move: Some(mv),
@@ -549,7 +673,7 @@ mod tests {
 
     #[test]
     fn depth_preferred_replacement() {
-        let mut tt = TranspositionTable::new(1);
+        let tt = TranspositionTable::new(1);
         let key = 0x123456789ABCDEF0u64;
         tt.store(StoreRequest {
             key,
@@ -612,7 +736,7 @@ mod mate_score_range_tests {
 
     #[test]
     fn stored_mate_probe_returns_exact_score_at_high_ply() {
-        let mut tt = TranspositionTable::new(1);
+        let tt = TranspositionTable::new(1);
         let key = 0x9E37_79B9_7F4A_7C15u64;
         tt.store(StoreRequest {
             key,
@@ -635,18 +759,22 @@ mod mate_score_range_tests {
     #[test]
     fn hashfull_counts_only_current_generation_entries() {
         // Small table: the sample is capped by the table length, not by 1000.
-        let mut tt = TranspositionTable::new(1);
+        let tt = TranspositionTable::new(1);
         assert_eq!(tt.hashfull_permille(), 0, "fresh table is empty");
         let n = tt.entries.len().min(1000);
+        let generation = tt.generation.load(Ordering::Relaxed);
         // Fill a known prefix of the sampled region directly, in the current generation.
         for i in 0..n {
-            tt.entries[i] = TranspositionTable::pack(&Entry {
-                key16: 1,
-                move16: 0,
-                score: 0,
-                depth: 1,
-                bound_gen: BOUND_EXACT | ((tt.generation & 0b111111) << 2),
-            });
+            tt.entries[i].store(
+                TranspositionTable::pack(&Entry {
+                    key16: 1,
+                    move16: 0,
+                    score: 0,
+                    depth: 1,
+                    bound_gen: BOUND_EXACT | ((generation & 0b111111) << 2),
+                }),
+                Ordering::Relaxed,
+            );
         }
         assert_eq!(
             tt.hashfull_permille(),
@@ -655,9 +783,13 @@ mod mate_score_range_tests {
         );
         // Age every entry: they no longer describe this search, so saturation drops to zero.
         for i in 0..n {
-            let bound = (tt.entries[i] & 0b11) as u8;
-            tt.entries[i] = (tt.entries[i] & !0xFF00_0000_0000_0000)
-                | ((u64::from(bound | ((tt.generation + 1) & 0b111111) << 2)) << 56);
+            let word = tt.entries[i].load(Ordering::Relaxed);
+            let bound = (word & 0b11) as u8;
+            tt.entries[i].store(
+                (word & !0xFF00_0000_0000_0000)
+                    | ((u64::from(bound | ((generation + 1) & 0b111111) << 2)) << 56),
+                Ordering::Relaxed,
+            );
         }
         assert_eq!(
             tt.hashfull_permille(),
@@ -666,9 +798,13 @@ mod mate_score_range_tests {
         );
         // Half occupied, half stale: the rounding is floor, so 0.5 permille-of-1000 is 500.
         for i in 0..n / 2 {
-            let bound = (tt.entries[i] & 0b11) as u8;
-            tt.entries[i] = (tt.entries[i] & !0xFF00_0000_0000_0000)
-                | ((u64::from(bound | (tt.generation & 0b111111) << 2)) << 56);
+            let word = tt.entries[i].load(Ordering::Relaxed);
+            let bound = (word & 0b11) as u8;
+            tt.entries[i].store(
+                (word & !0xFF00_0000_0000_0000)
+                    | ((u64::from(bound | (generation & 0b111111) << 2)) << 56),
+                Ordering::Relaxed,
+            );
         }
         if n > 1 {
             assert_eq!(tt.hashfull_permille(), ((n / 2) * 1000 / n) as u32);
@@ -678,19 +814,24 @@ mod mate_score_range_tests {
         let empty = TranspositionTable {
             entries: Box::new([]),
             len_mask: 0,
-            generation: 1,
-            stores: 0,
-            probes: 0,
-            hits: 0,
+            generation: AtomicU8::new(1),
+            stores: AtomicU64::new(0),
+            probes: AtomicU64::new(0),
+            hits: AtomicU64::new(0),
         };
         assert_eq!(empty.hashfull_permille(), 0);
     }
 
     #[test]
     fn zeroed_entries_are_zero_and_sized() {
+        assert_eq!(std::mem::size_of::<AtomicU64>(), 8);
+        assert_eq!(
+            std::mem::align_of::<AtomicU64>(),
+            std::mem::align_of::<u64>()
+        );
         let t = zeroed_entries(4096).expect("4096 entries");
         assert_eq!(t.len(), 4096);
-        assert!(t.iter().all(|&v| v == 0));
+        assert!(t.iter().all(|entry| entry.load(Ordering::Relaxed) == 0));
         assert_eq!(zeroed_entries(0).expect("empty table").len(), 0);
     }
 
@@ -704,12 +845,21 @@ mod mate_score_range_tests {
     fn try_resize_sets_the_entry_count_and_resets_counters() {
         let mut tt = TranspositionTable::try_new(1).expect("1 MiB");
         assert_eq!(tt.entries.len(), 1024 * 1024 / 8);
-        tt.stores = 5;
-        tt.hits = 3;
+        tt.stores.store(5, Ordering::Relaxed);
+        tt.hits.store(3, Ordering::Relaxed);
         tt.try_resize(2).expect("2 MiB");
         assert_eq!(tt.entries.len(), 2 * 1024 * 1024 / 8);
-        assert_eq!((tt.stores, tt.hits), (0, 0));
-        assert!(tt.entries.iter().all(|&v| v == 0));
+        assert_eq!(
+            (
+                tt.stores.load(Ordering::Relaxed),
+                tt.hits.load(Ordering::Relaxed)
+            ),
+            (0, 0)
+        );
+        assert!(tt
+            .entries
+            .iter()
+            .all(|entry| entry.load(Ordering::Relaxed) == 0));
     }
 }
 

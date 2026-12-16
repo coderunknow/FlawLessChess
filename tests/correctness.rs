@@ -376,19 +376,18 @@ fn search_score(
         mate_in: None,
         skill_level: flawless::uci::SKILL_FULL_LEVEL,
     }));
-    let mut tt = TranspositionTable::new(4);
+    let tt = TranspositionTable::new(4);
     let moves = searchmoves.map(|v| {
         v.iter()
             .map(|s| flawless::types::Move::from_uci(s).unwrap())
             .collect::<Vec<_>>()
     });
-    Searcher::new(
-        &mut tt,
-        &stop,
-        limits,
-        &mut flawless::history::Histories::new(),
+    Searcher::new(&tt, &stop, limits, &mut flawless::history::Histories::new()).search_root(
+        &mut pos,
+        moves,
+        1,
+        &mut |_| {},
     )
-    .search_root(&mut pos, moves, 1, &mut |_| {})
 }
 
 // FIDE: checkmate ends the game immediately — it takes precedence over the
@@ -431,9 +430,9 @@ fn mate_beats_repetition_rule() {
         mate_in: None,
         skill_level: flawless::uci::SKILL_FULL_LEVEL,
     }));
-    let mut tt = flawless::tt::TranspositionTable::new(4);
+    let tt = flawless::tt::TranspositionTable::new(4);
     let result = flawless::search::Searcher::new(
-        &mut tt,
+        &tt,
         &stop,
         limits,
         &mut flawless::history::Histories::new(),
@@ -900,7 +899,7 @@ fn fresh_search(fen: &str, max_depth: i32, max_nodes: u64) -> (i32, u64, Move) {
     use std::sync::{Arc, Mutex};
     attack::init_attacks();
     let mut pos = Position::from_fen(fen).expect("fen");
-    let mut tt = TranspositionTable::new(16);
+    let tt = TranspositionTable::new(16);
     let stop = AtomicBool::new(false);
     let limits = SearchLimits {
         max_depth,
@@ -908,7 +907,7 @@ fn fresh_search(fen: &str, max_depth: i32, max_nodes: u64) -> (i32, u64, Move) {
         ..SearchLimits::default()
     };
     let mut hist = flawless::history::Histories::new();
-    let mut s = Searcher::new(&mut tt, &stop, Arc::new(Mutex::new(limits)), &mut hist);
+    let mut s = Searcher::new(&tt, &stop, Arc::new(Mutex::new(limits)), &mut hist);
     let r = s.search_root(&mut pos, None, 1, &mut |_| {});
     (r.score_cp, s.nodes(), r.best_move)
 }
@@ -921,7 +920,7 @@ fn fresh_search_pv(fen: &str, max_depth: i32, max_nodes: u64) -> (i32, u64, Vec<
     use std::sync::{Arc, Mutex};
     attack::init_attacks();
     let mut pos = Position::from_fen(fen).expect("fen");
-    let mut tt = TranspositionTable::new(16);
+    let tt = TranspositionTable::new(16);
     let stop = AtomicBool::new(false);
     let limits = SearchLimits {
         max_depth,
@@ -929,7 +928,7 @@ fn fresh_search_pv(fen: &str, max_depth: i32, max_nodes: u64) -> (i32, u64, Vec<
         ..SearchLimits::default()
     };
     let mut hist = flawless::history::Histories::new();
-    let mut s = Searcher::new(&mut tt, &stop, Arc::new(Mutex::new(limits)), &mut hist);
+    let mut s = Searcher::new(&tt, &stop, Arc::new(Mutex::new(limits)), &mut hist);
     let r = s.search_root(&mut pos, None, 1, &mut |_| {});
     (r.score_cp, s.nodes(), r.pv)
 }
@@ -944,7 +943,7 @@ fn fresh_search_tt(fen: &str, max_depth: i32, tt_mb: usize) -> (i32, i32, Move, 
     use std::sync::{Arc, Mutex};
     attack::init_attacks();
     let mut pos = Position::from_fen(fen).expect("fen");
-    let mut tt = TranspositionTable::new(tt_mb);
+    let tt = TranspositionTable::new(tt_mb);
     let stop = AtomicBool::new(false);
     let limits = SearchLimits {
         max_depth,
@@ -952,7 +951,7 @@ fn fresh_search_tt(fen: &str, max_depth: i32, tt_mb: usize) -> (i32, i32, Move, 
         ..SearchLimits::default()
     };
     let mut hist = flawless::history::Histories::new();
-    let mut s = Searcher::new(&mut tt, &stop, Arc::new(Mutex::new(limits)), &mut hist);
+    let mut s = Searcher::new(&tt, &stop, Arc::new(Mutex::new(limits)), &mut hist);
     let r = s.search_root(&mut pos, None, 1, &mut |_| {});
     (r.score_cp, r.depth, r.best_move, r.pv)
 }
@@ -1016,8 +1015,15 @@ fn searched_principal_variation_is_fully_legal() {
         ("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 8),
     ];
     let mut total_pv_moves = 0usize;
+    // This invariant does not require an unbounded depth-10 search. A deterministic node budget
+    // bounds runtime while still producing multi-ply PVs across all five position classes.
+    const NODE_BUDGET: u64 = 1_000_000;
     for (fen, depth) in cases {
-        let (_, _, pv) = fresh_search_pv(fen, *depth, u64::MAX);
+        let (_, nodes, pv) = fresh_search_pv(fen, *depth, NODE_BUDGET);
+        assert!(
+            nodes <= NODE_BUDGET,
+            "{fen}: PV probe exceeded its deterministic node budget ({nodes} > {NODE_BUDGET})"
+        );
         assert!(
             !pv.is_empty(),
             "{fen}: search returned an empty PV at depth {depth}"

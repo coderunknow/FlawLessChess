@@ -1,10 +1,38 @@
-# MERGE_READINESS checklist — PR #1 (Flawless V1)
+# MERGE_READINESS — PR #33 status and historical gate ledger
+
+> **Fresh audit follow-up (2026-12-15 UTC; source commit `811e8465700a05c6063d60331162257025f066a1`):**
+> PGN text move-numbering from custom FENs was found and fixed; zero FEN fullmove is now rejected.
+> Focused PGN tests and the generated quick-run table's 135-check suite pass. The exact-head gate on
+> `e5445c2` returned `FAILS=1` only because the FEN fuzz oracle disagreed with the intentional
+> one-based FEN rule; the oracle correction was validated by a clean exact-head gate on `1b7bbd5`
+> (`FAILS=0`). Hosted checks on `1b7bbd5` passed except `windows-latest`, where a protocol regression
+> asserted wall time (50 ms) and observed 284.1 µs after the ponder hit. CodeRabbit's review of `997805d`
+> found the first node-count replacement used a stale progress sample and could false-pass; that finding
+> was fixed with deterministic search/UCI tests, replied to, and resolved. Hosted run `49507910105` on
+> `a7182a9` then failed only the generated STATUS quick-run table check on both Ubuntu and Windows:
+> the source-change attribution still said `811e846`. The table has now been refreshed to `a7182a9`,
+> and its 135-check suite passes. The local gate on `a7182a9` was stopped before completion; a clean
+> exact-head gate, hosted checks, and fresh review on the post-refresh commit remain pending. PR #33
+> remains the sole existing PR, OPEN/DRAFT/MERGEABLE. V1 rating gate remains **NOT
+> PASSED**; do not merge while registered evidence is incomplete. See `STATUS.md`, `AGENTS_LOG.md`, and
+> `docs/audit/2026-12-15-pgn-text-move-numbering.md` for the audit trail.
+>
+> **Previous completed audit checkpoint (2026-12-15 UTC; PR head `29e1f133f70fd5756edfad08dc290bd2413b7db3`):**
+> PR #33 was open/draft and mergeable on `arena/957159a7-flawlesschess`; its benchmarked source head
+> was `e85a122a635520d5232f282404d2fa3552a42bd9`. The audit commit added documentation/evidence only.
+> The exact-head consolidated local final gate completed with `FAILS=0` and a clean end check; all
+> hosted checks passed, and CodeRabbit completed with zero annotations. The fresh baseline and
+> five-pair A/B evidence are recorded in `benches/nps-ab-2026-12-15-mission-{baseline,ab}/`. The
+> strict V1 rating gate remains **NOT PASSED**: Batch A/topple-0.2.1 shard 5 and Batch B/akimbo-0.1.1
+> confirmatory evidence are missing, and prospective power is blocked. Do not merge while required
+> evidence is incomplete. Historical PR-specific checklists below are not the current candidate's
+> detailed gate report; see `STATUS.md`, `AGENTS_LOG.md`, and PR #33 for the latest audit state.
 
 Policy (mission §7): an item is checked ONLY with verifiable evidence. Unmet items stay
 unchecked; the mission stays `ACTIVE / INCOMPLETE` until every applicable item is verified.
 Never merge/tag/release without explicit user authorization (§9).
 
-Current PR head: see `git log --oneline -1` / `gh pr view 1 --json headRefOid`.
+Current PR head: query PR #33 with `gh pr view 33 --json headRefOid`.
 
 ## PR #15 — `arena/a3e3704b-flawlesschess` (perf: quiesce tactical-movegen + king_safety gating + sphere_mask table)
 

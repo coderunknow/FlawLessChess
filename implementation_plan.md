@@ -1,6 +1,9 @@
-# PR #6 Implementation Plan (current state)
+# Historical PR #6 implementation plan (superseded)
 
-## Current state
+> This file records the earlier PR #6 plan. It is not the active branch plan; see `STATUS.md` and
+> PR #33 for the current candidate and gates.
+
+## Snapshot state at the time
 
 - Branch `arena/247fe7df-flawlesschess`, PR #6 (draft), base `main` = `6ab5b33`.
 - Time management fix: DONE (removed the predictive early stop).

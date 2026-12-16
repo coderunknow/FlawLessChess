@@ -115,15 +115,23 @@ def oracle_valid(fen):
         b = chess.Board(fen)
     except ValueError:
         return False
+    fields = fen.split()
+    # FEN fullmove numbering is one-based. python-chess accepts a counter of zero, but the engine
+    # correctly rejects it; do not treat that permissive behavior as an engine/oracle mismatch.
+    if len(fields) >= 6:
+        try:
+            if int(fields[5]) < 1:
+                return False
+        except ValueError:
+            return False
     # python-chess accepts a castling field such as `KK`; the FEN grammar does not (each of KQkq at
     # most once), and the engine refuses it. The oracle must agree with the grammar, not the library.
-    castling = fen.split()[2] if len(fen.split()) > 2 else "-"
+    castling = fields[2] if len(fields) > 2 else "-"
     if castling != "-" and (len(set(castling)) != len(castling) or not set(castling) <= set("KQkq")):
         return False
     # An en-passant target exists only right after a double pawn push: the pawn's origin square is
     # empty and the halfmove clock is 0 (the push resets it). python-chess checks neither; the
     # engine refuses both (F-52), so the oracle must agree with the engine here too.
-    fields = fen.split()
     if len(fields) >= 4 and fields[3] != "-":
         if len(fields) >= 5 and fields[4] != "0":
             return False

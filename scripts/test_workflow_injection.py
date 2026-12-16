@@ -306,6 +306,123 @@ def test_workflow_files_covers_yaml_extension() -> None:
         canary.unlink(missing_ok=True)
 
 
+def test_ci_covers_all_python_regression_suites() -> None:
+    """The executed CI loop must include every regression suite (not just mention it)."""
+    workflow = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8")) or {}
+    steps = ((workflow.get("jobs") or {}).get("test") or {}).get("steps") or []
+    by_name = {
+        step.get("name"): step
+        for step in steps
+        if isinstance(step, dict) and isinstance(step.get("name"), str)
+    }
+    suite_step = by_name.get("Python harness + estimator regression tests") or {}
+    run = suite_step.get("run") or ""
+    match = re.search(r"for suite in (?P<paths>[^;\n]+); do", run)
+    check(match is not None, "ci.yml must execute a discoverable Python suite loop")
+    loop_suites = set(match.group("paths").split()) if match else set()
+
+    # These integration suites need a release executable and intentionally run after its build.
+    dedicated_steps = {
+        "scripts/test_pgn_reader.py": "PGN reader and output-format regression tests",
+        "scripts/test_fuzz_legal_corpus.py": "Legal-position differential corpus regression tests",
+    }
+    executed = set(loop_suites)
+    for path, step_name in dedicated_steps.items():
+        step = by_name.get(step_name) or {}
+        command = step.get("run") or ""
+        check(
+            re.search(rf"(?:^|[\s\"']){re.escape(path)}(?:[\s\"']|$)", command) is not None,
+            f"ci.yml must execute {path} in its dedicated post-build step",
+        )
+        executed.add(path)
+
+    expected = {f"scripts/{p.name}" for p in (ROOT / "scripts").glob("test_*.py")}
+    missing = sorted(expected - executed)
+    stale = sorted(executed - expected)
+    check(not missing, f"ci.yml omits executed Python regression suites: {missing}")
+    check(not stale, f"ci.yml lists Python regression suites that no longer exist: {stale}")
+
+
+def test_ci_runs_the_pinned_workflow_linter() -> None:
+    """Workflow syntax linting stays wired into CI, not just available locally."""
+    workflow = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8")) or {}
+    job = (workflow.get("jobs") or {}).get("workflow-lint") or {}
+    steps = job.get("steps") or []
+    lint_commands = [step.get("run", "") for step in steps if isinstance(step, dict)]
+    check(
+        job.get("runs-on") == "ubuntu-latest",
+        "ci.yml must run workflow linting on a supported Linux runner",
+    )
+    check(
+        any("scripts/lint_workflows.py" in command for command in lint_commands),
+        "ci.yml must execute the repository's pinned workflow-lint wrapper",
+    )
+    check(
+        (ROOT / "scripts" / "lint_workflows.py").is_file(),
+        "the workflow-lint command referenced by CI must exist",
+    )
+
+
+def test_actions_are_sha_pinned_and_checkout_credentials_are_scoped() -> None:
+    """External actions are immutable refs; checkouts do not persist read-only tokens."""
+    pinned_action = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}$")
+    for path in workflow_files():
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        workflow_permissions = workflow.get("permissions") or {}
+        for job_name, job in (workflow.get("jobs") or {}).items():
+            if not isinstance(job, dict):
+                continue
+            permissions = job.get("permissions", workflow_permissions)
+            if not isinstance(permissions, dict):
+                permissions = {}
+            contents = permissions.get("contents")
+            steps = job.get("steps") or []
+            run_body = "\n".join(
+                step.get("run", "") for step in steps if isinstance(step, dict)
+            )
+            pushes_with_git = re.search(r"\bgit\s+push\b", run_body) is not None
+            persisted_checkouts: list[bool] = []
+            for index, step in enumerate(steps):
+                if not isinstance(step, dict):
+                    continue
+                uses = step.get("uses")
+                if not isinstance(uses, str) or uses.startswith("./") or uses.startswith("docker://"):
+                    continue
+                check(
+                    bool(pinned_action.fullmatch(uses)),
+                    f"{path.name}:{job_name}/step{index} action is not pinned to a full commit SHA: {uses!r}",
+                )
+                if uses.startswith("actions/checkout@"):
+                    persisted = (step.get("with") or {}).get("persist-credentials")
+                    check(
+                        isinstance(persisted, bool),
+                        f"{path.name}:{job_name}/step{index} checkout must explicitly set persist-credentials",
+                    )
+                    if isinstance(persisted, bool):
+                        persisted_checkouts.append(persisted)
+                        if persisted:
+                            check(
+                                contents == "write",
+                                f"{path.name}:{job_name}/step{index} persists credentials without contents:write",
+                            )
+                        elif contents != "write":
+                            check(
+                                persisted is False,
+                                f"{path.name}:{job_name}/step{index} read-only checkout must not persist its token",
+                            )
+            if persisted_checkouts:
+                if contents == "write":
+                    check(
+                        any(persisted_checkouts) == pushes_with_git,
+                        f"{path.name}:{job_name} write-token persistence must match its git-push need",
+                    )
+                else:
+                    check(
+                        not any(persisted_checkouts),
+                        f"{path.name}:{job_name} read-only job must not persist checkout credentials",
+                    )
+
+
 def test_relative_benchmark_caller_passes_explicit_ablation() -> None:
     """Review 2026-12-05: relative_benchmark.py refuses a non-empty
     FLAWLESS_ABLATE in the runner environment (the ablation mask is an explicit
@@ -326,6 +443,33 @@ def test_relative_benchmark_caller_passes_explicit_ablation() -> None:
     check(
         '--baseline-ablate ""' in rb,
         "relative-benchmark must keep the explicit empty baseline mask",
+    )
+
+
+def test_relative_benchmark_exports_resolved_modules_to_extended_job() -> None:
+    """Regression for the undeclared job-output wiring in relative-benchmark.yml.
+
+    The resolver writes a step-level `modules` output, and the extended job uses
+    `needs.request.outputs.modules` as the candidate environment identity. The
+    request job must explicitly promote that step output to a job output; a
+    step output is not automatically visible through the `needs` context.
+    """
+    workflow = yaml.safe_load(
+        (WORKFLOWS / "relative-benchmark.yml").read_text(encoding="utf-8")
+    ) or {}
+    jobs = workflow.get("jobs") or {}
+    request = jobs.get("request") or {}
+    extended = jobs.get("extended") or {}
+    outputs = request.get("outputs") or {}
+    extended_env = extended.get("env") or {}
+
+    check(
+        outputs.get("modules") == "${{ steps.resolve.outputs.modules }}",
+        "relative-benchmark request job must export the resolver's validated `modules` output",
+    )
+    check(
+        extended_env.get("FLAWLESS_MODULES") == "${{ needs.request.outputs.modules }}",
+        "relative-benchmark extended job must consume the declared request `modules` output",
     )
 
 
@@ -405,7 +549,11 @@ def main() -> int:
     test_workflows_parse_and_declare_a_concurrency_policy()
     test_verification_workflows_do_not_skip_or_poison()
     test_workflow_files_covers_yaml_extension()
+    test_ci_covers_all_python_regression_suites()
+    test_ci_runs_the_pinned_workflow_linter()
+    test_actions_are_sha_pinned_and_checkout_credentials_are_scoped()
     test_relative_benchmark_caller_passes_explicit_ablation()
+    test_relative_benchmark_exports_resolved_modules_to_extended_job()
     test_deliberate_verify_gate_selection()
     print(f"workflow injection checks: {PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0

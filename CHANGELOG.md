@@ -2,6 +2,57 @@
 
 All notable changes are documented here. SemVer 2.0.0. Versions before the V1 release gate are `0.x`.
 
+## [Unreleased] — Lazy SMP and workflow linting (2026-12-16)
+
+### Added
+- **UCI `Threads` now supports 1–64 workers (default 1)** through Lazy SMP. Helpers use private histories, share an atomic transposition table, and participate in one exact aggregate `go nodes` limit; pondered finite node budgets are rebased at `ponderhit`.
+- **`flawless bench --threads N`** runs the fixed twelve-position, depth-10 benchmark at a selected worker count and records `threads=N` in its evidence fingerprint.
+- CI now lints every GitHub Actions workflow with the exact-pinned `@kjanat/actionlint@1.17.1` package. A small Python wrapper is shared by local and CI runs, and regression tests pin discovery, version selection, fail-closed behavior, and CI wiring.
+
+### Fixed
+- `relative-benchmark.yml` consumed `needs.request.outputs.modules` without declaring the request job output. The resolver output is now forwarded explicitly, with a workflow regression that checks producer and consumer together.
+- README capability/limitation notes now describe the supported SMP range instead of claiming the engine is single-threaded.
+
+### Tests
+- Release Rust suite (319 unit tests plus integration binaries) and debug/release all-target Clippy passed on the candidate; workflow linter (11 files), workflow-injection tests (406 checks), and the new wrapper tests (5) passed locally.
+- A fresh same-configuration benchmark comparison against the frozen PR-head baseline is in progress; no speedup or playing-strength claim is made until it is analyzed.
+
+## [Unreleased] — standard UCI book/time options (2026-12-14)
+
+### Added
+- **`OwnBook`** is now the advertised, standard opening-book toggle. The previous `Book` setter remains accepted as a compatibility alias but is no longer advertised as a separate option.
+- **`Move Overhead`** (0–5000 ms, default 0) reserves configured GUI/network time from the engine's own clock budget. Explicit `go movetime` requests stay exact, and a `ponderhit` reuses the setting snapshotted for its original `go ponder`.
+
+### Tests
+- New clock-plan unit coverage checks zero-value identity, side-specific subtraction, saturation, option bounds, exact `movetime`, and the `ponderhit` snapshot.
+- UCI process tests cover option advertisement, invalid-value retention, and `OwnBook` disable/re-enable; the legacy `Book` setter remains exercised. Five interleaved, CPU-pinned A/B pairs preserved the fixed-benchmark signature and node count; throughput evidence is inconclusive (mean NPS −0.82%, 2/5 wins), with no strength claim.
+
+## [Unreleased] — transient-history safety and PGN JSONL/UCI export (2026-12-14)
+
+### Fixed
+- **Transient legal-move and perft probes no longer mutate game history.** Move application now
+  distinguishes search/game moves that enter the repetition history from temporary legality and
+  perft probes that only need board state. Undo records which path was taken and only pops a hash
+  when the move actually pushed one; nested tracked/untracked sequences are covered in
+  `src/position.rs` and `tests/transient_history.rs`.
+- **PGN structure errors now fail explicitly.** Unterminated brace comments and unmatched opening
+  or closing variation parentheses return parse errors instead of silently accepting truncated
+  movetext.
+- **Search-ordering profiling calls are counted.** `profile-search` previously emitted a nonzero
+  ordering timer with a zero call count; a feature-gated regression test now exercises the real
+  ordering function and verifies the counter increments.
+
+### Added
+- `flawless pgn --format json <file|->` emits versioned JSON Lines, with escaped headers,
+  result, SAN/UCI main-line moves, replayable UCI `position` command, and final FEN. The
+  `--format uci` form emits one position command per game, including custom FEN starts.
+- A python-chess-backed CLI oracle suite is run in CI on Linux and Windows, covering randomized
+  replay equivalence, all output formats, escaping, custom FENs, and malformed PGN/arguments.
+
+### Tests
+- Focused Rust PGN/history/profiler tests, the PGN Python oracle, legal-position corpus, and workflow-injection regressions passed. Default/all-features release and debug validation, locked release build, and local regression suites passed for the candidate.
+- At the time of this entry, the clean exact-head comprehensive final gate and hosted CI were still pending. Five interleaved pinned A/B pairs preserved the benchmark signature and 49,989,600-node count; the candidate's mean NPS was +0.64% vs. baseline and won 3/5 pairs. Treat this as inconclusive/no robust throughput gain, not a strength or rating result.
+
 ## [Unreleased] — optional UCI features: Skill Level, UCI_ShowWDL, Debug Log File, eval cache (2026-12-13, branch `arena/c658a58b-flawlesschess`)
 
 ### Added

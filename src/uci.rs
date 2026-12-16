@@ -2,8 +2,8 @@
 //!
 //! Implemented commands: uci, isready, ucinewgame, position, go (depth/nodes/mate/movetime/
 //! wtime..btime, winc/binc, movestogo, searchmoves, perft, infinite, ponder), stop, ponderhit,
-//! quit, register, setoption (Hash, Threads, MultiPV, Book, Book File, Clear Hash, Ponder,
-//! Skill Level, UCI_LimitStrength, UCI_Elo, UCI_ShowWDL, Debug Log File), debug.
+//! quit, register, setoption (Hash, Threads, MultiPV, OwnBook, Move Overhead, Book File,
+//! Clear Hash, Ponder, Skill Level, UCI_LimitStrength, UCI_Elo, UCI_ShowWDL, Debug Log File), debug.
 //!
 //! Search runs on a worker thread; `go` returns immediately. `bestmove` is printed exactly
 //! once per `go`. `stop` / `ponderhit` act on the running search through shared, cheap
@@ -75,6 +75,8 @@ pub fn debug_log_clear() {
 /// Largest Hash the engine accepts. `TranspositionTable` caps its size at 2^27 eight-byte entries
 /// (1 GiB), so larger requests would silently allocate 1 GiB; they are rejected instead.
 pub const MAX_HASH_MB: usize = 1024;
+/// Maximum supported SMP worker count (one primary plus up to 63 Lazy SMP helpers).
+pub const MAX_THREADS: usize = 64;
 /// `go perft` accepts depths 0..=64 (the same ceiling the search clamps `go depth` to); a
 /// larger request is a malformed diagnostic, not a search bound.
 const MAX_UCI_PERFT_DEPTH: u32 = 64;
@@ -95,6 +97,8 @@ pub const SKILL_FULL_LEVEL: u32 = 20;
 pub const UCI_ELO_MIN: u32 = 1320;
 pub const UCI_ELO_MAX: u32 = 2850;
 pub const UCI_ELO_DEFAULT: u32 = 1500;
+/// Maximum configurable reserve for GUI/network move overhead.
+pub const MAX_MOVE_OVERHEAD_MS: u64 = 5_000;
 
 /// Map a requested `UCI_Elo` to a skill level: linear interpolation over
 /// [`UCI_ELO_MIN`]..=[`]UCI_ELO_MAX`] onto 0..=[`SKILL_FULL_LEVEL`], rounded to nearest.
@@ -105,6 +109,19 @@ pub fn elo_to_skill(elo: u32) -> u32 {
     let span = (UCI_ELO_MAX - UCI_ELO_MIN) as u64;
     let level = (u64::from(e - UCI_ELO_MIN) * u64::from(SKILL_FULL_LEVEL) + span / 2) / span;
     level.min(u64::from(SKILL_FULL_LEVEL)) as u32
+}
+
+/// Clock values parsed for one `go`, including the option value used to derive its budget.
+/// Keeping the overhead snapshot prevents a later `setoption` from changing a ponder search
+/// between `go ponder` and `ponderhit` or from subtracting the reserve twice.
+#[derive(Clone, Copy, Debug)]
+struct ClockSnapshot {
+    wtime: u64,
+    btime: u64,
+    winc: u64,
+    binc: u64,
+    movestogo: Option<u64>,
+    move_overhead_ms: u64,
 }
 
 impl Default for UciEngine {
@@ -136,10 +153,14 @@ pub struct UciEngine {
     /// with the TT.
     histories: Option<crate::history::Histories>,
     hash_mb: usize,
+    threads: usize,
     multi_pv: usize,
-    /// Opening book enable flag (UCI option `Book`, default on). When off, the embedded book is
-    /// never consulted and the engine behaves exactly as before the feature existed.
+    /// Opening book enable flag (UCI option `OwnBook`, default on). `Book` remains a
+    /// compatibility alias for existing scripts; both names control this same state.
     book_enabled: bool,
+    /// GUI/network time reserved outside the search budget. Snapshotted per `go`; fixed
+    /// `movetime` requests remain exact and are not reduced by this option.
+    move_overhead_ms: u64,
     /// Compiled opening book (see `crate::book`). Cheap to build; consulted only at the root of
     /// non-fixed searches.
     book: crate::book::Book,
@@ -151,7 +172,7 @@ pub struct UciEngine {
     /// True when the held answer is for a `go ponder` that is finite after `ponderhit` (a clock,
     /// movetime, depth or node limit was given). Such an answer is due at `ponderhit`, not at `stop`.
     pending_due_on_hit: bool,
-    last_clocks: Option<(u64, u64, u64, u64, Option<u64>)>, // wtime btime winc binc movestogo
+    last_clocks: Option<ClockSnapshot>,
     /// Banked think-time savings for the engine's own clock (ms), accrued across moves by
     /// [`UciEngine::accrue_time_bank`]. A critical position may draw on it through
     /// `SearchLimits::bank_ms` (RC3: the 2026-12-06 games overspent calm moves and then
@@ -176,9 +197,10 @@ pub struct UciEngine {
     uci_elo: u32,
 }
 
-/// Longest accepted input line. Real GUIs send far shorter lines (a 500-move `position` command is
-/// about 3 KB); longer lines are discarded without unbounded buffering.
-const MAX_INPUT_LINE_BYTES: usize = 64 * 1024;
+/// Longest accepted input payload, excluding LF and an optional CR in CRLF framing. Real GUIs send
+/// far shorter lines (a 500-move `position` command is about 3 KB); longer lines are discarded
+/// without unbounded buffering.
+pub const MAX_INPUT_LINE_BYTES: usize = 64 * 1024;
 
 /// Result of [`read_bounded_line`].
 pub enum LineRead {
@@ -187,9 +209,10 @@ pub enum LineRead {
     Eof,
 }
 
-/// Read one `\n`-terminated line as raw bytes, keeping at most `max` bytes. A longer line is
-/// consumed completely and reported as `TooLong`. A final line without a newline is returned as a
-/// line; end of input with nothing buffered is `Eof`.
+/// Read one `\n`-terminated line as bytes, keeping at most `max` content bytes. A single `\r`
+/// immediately before `\n` is CRLF framing and does not count toward the limit or remain in `buf`.
+/// A longer line is consumed completely and reported as `TooLong`. A final line without a newline
+/// is returned as a line; end of input with nothing buffered is `Eof`.
 pub fn read_bounded_line<R: BufRead>(
     reader: &mut R,
     buf: &mut Vec<u8>,
@@ -199,40 +222,63 @@ pub fn read_bounded_line<R: BufRead>(
     let mut too_long = false;
     let mut saw_bytes = false;
     loop {
-        let (finished, used) = {
+        let (finished, used, eof) = {
             let avail = reader.fill_buf()?;
             if avail.is_empty() {
-                return Ok(match (saw_bytes, too_long) {
-                    (false, _) => LineRead::Eof,
-                    (true, true) => LineRead::TooLong,
-                    (true, false) => LineRead::Line,
-                });
-            }
-            saw_bytes = true;
-            let (chunk, newline) = match avail.iter().position(|&b| b == b'\n') {
-                Some(i) => (&avail[..i], true),
-                None => (avail, false),
-            };
-            if !too_long {
-                if buf.len() + chunk.len() > max {
-                    too_long = true;
-                    buf.clear();
-                } else {
-                    buf.extend_from_slice(chunk);
+                (false, 0, true)
+            } else {
+                saw_bytes = true;
+                let (chunk, newline) = match avail.iter().position(|&b| b == b'\n') {
+                    Some(i) => (&avail[..i], true),
+                    None => (avail, false),
+                };
+                if !too_long {
+                    // Allow one provisional byte for a CR that belongs to a CRLF terminator.
+                    // It is removed below before enforcing the content limit.
+                    if buf.len().saturating_add(chunk.len()) > max.saturating_add(1) {
+                        too_long = true;
+                        buf.clear();
+                    } else {
+                        buf.extend_from_slice(chunk);
+                    }
                 }
+                (
+                    newline,
+                    if newline {
+                        chunk.len() + 1
+                    } else {
+                        chunk.len()
+                    },
+                    false,
+                )
             }
-            (
-                newline,
-                if newline {
-                    chunk.len() + 1
-                } else {
-                    chunk.len()
-                },
-            )
         };
+
+        if eof {
+            if !saw_bytes {
+                return Ok(LineRead::Eof);
+            }
+            if too_long {
+                return Ok(LineRead::TooLong);
+            }
+            return Ok(if buf.len() > max {
+                buf.clear();
+                LineRead::TooLong
+            } else {
+                LineRead::Line
+            });
+        }
+
         reader.consume(used);
         if finished {
-            return Ok(if too_long {
+            if too_long {
+                return Ok(LineRead::TooLong);
+            }
+            if buf.last() == Some(&b'\r') {
+                buf.pop();
+            }
+            return Ok(if buf.len() > max {
+                buf.clear();
                 LineRead::TooLong
             } else {
                 LineRead::Line
@@ -400,6 +446,8 @@ struct WorkerHandle {
     )>,
     stop: Arc<AtomicBool>,
     limits: Arc<Mutex<SearchLimits>>,
+    /// Shared aggregate node cap for SMP; `ponderhit` rebases its finite budget here.
+    parallel_nodes: Option<Arc<crate::search::SharedNodeCounter>>,
     /// True while `go infinite` / `go ponder` / a bare `go` is waiting for an external
     /// signal: bestmove must NOT be printed until `stop`/`ponderhit` (UCI).
     hold: Arc<AtomicBool>,
@@ -430,7 +478,7 @@ struct WorkerHandle {
 /// finished-but-uncollected worker's result channel. Warm-generation state is
 /// preserved as-is.
 fn rehome_worker_tt(
-    mut tt: TranspositionTable,
+    tt: TranspositionTable,
     worker_eval_gen: u64,
     engine_eval_gen: u64,
 ) -> TranspositionTable {
@@ -449,8 +497,10 @@ impl UciEngine {
             tt: Some(tt),
             histories: Some(crate::history::Histories::new()),
             hash_mb,
+            threads: 1,
             multi_pv: 1,
             book_enabled: true,
+            move_overhead_ms: 0,
             book: crate::book::Book::compile(),
             worker: None,
             pending_answer: None,
@@ -521,9 +571,12 @@ impl UciEngine {
                 crate::out_line!("id name {ENGINE_NAME}");
                 crate::out_line!("id author coderunknow (Apache-2.0)");
                 crate::out_line!("option name Hash type spin default 64 min 1 max 1024");
-                crate::out_line!("option name Threads type spin default 1 min 1 max 1");
+                crate::out_line!("option name Threads type spin default 1 min 1 max {MAX_THREADS}");
                 crate::out_line!("option name MultiPV type spin default 1 min 1 max 256");
-                crate::out_line!("option name Book type check default true");
+                crate::out_line!("option name OwnBook type check default true");
+                crate::out_line!(
+                    "option name Move Overhead type spin default 0 min 0 max {MAX_MOVE_OVERHEAD_MS}"
+                );
                 // No `default` token: the empty string is the default (the embedded book).
                 crate::out_line!("option name Book File type string");
                 crate::out_line!("option name Clear Hash type button");
@@ -868,12 +921,27 @@ impl UciEngine {
         // is unlimited (until stop/ponderhit), as for a bare `go`.
         let own_clock = if self.pos.side == WHITE { wtime } else { btime };
         let clock_pair = own_clock.map(|own| (wtime.unwrap_or(own), btime.unwrap_or(own)));
-        self.last_clocks = clock_pair.map(|(wt, bt)| (wt, bt, winc, binc, movestogo));
+        self.last_clocks = clock_pair.map(|(wt, bt)| ClockSnapshot {
+            wtime: wt,
+            btime: bt,
+            winc,
+            binc,
+            movestogo,
+            move_overhead_ms: self.move_overhead_ms,
+        });
 
         let (soft_ms, hard_ms) = if let Some(mt) = movetime {
             (mt, mt)
         } else if let Some((wt, bt)) = clock_pair {
-            clock_limits(self.pos.side, wt, bt, winc, binc, movestogo)
+            clock_limits_with_overhead(
+                self.pos.side,
+                wt,
+                bt,
+                winc,
+                binc,
+                movestogo,
+                self.move_overhead_ms,
+            )
         } else {
             (u64::MAX, u64::MAX)
         };
@@ -1004,6 +1072,7 @@ impl UciEngine {
         let mut pos = self.pos.clone();
         let stop_for_search = stop.clone();
         let multi_pv = self.multi_pv;
+        let threads = self.threads;
         let show_wdl = self.show_wdl;
         let book = if book_ok && self.book_enabled {
             Some(self.book.clone())
@@ -1011,96 +1080,141 @@ impl UciEngine {
             None
         };
         let start_instant = Instant::now();
+        if threads > 1 {
+            // SMP helper creation happens before the primary's first node. Preserve one common
+            // clock origin so allocating/spawning the requested workers is charged to the move.
+            if let Ok(mut limits) = shared_limits.lock() {
+                limits.clock_origin = Some(start_instant);
+            }
+        }
         let (tx, rx) = channel();
         let mut histories = self.histories.take().unwrap_or_default();
+        let parallel_nodes = if threads > 1 {
+            Some(Arc::new(crate::search::SharedNodeCounter::new(
+                limits.max_nodes,
+                limits.infinite,
+            )))
+        } else {
+            None
+        };
 
         let limits_for_thread = shared_limits.clone();
+        let parallel_nodes_for_thread = parallel_nodes.clone();
         let hold_for_thread = hold.clone();
         let printed_for_thread = printed.clone();
         let flush_for_thread = flush.clone();
         let spawned = thread::Builder::new()
             .stack_size(SEARCH_STACK_BYTES)
             .spawn(move || {
-            let mut tt = tt;
-            let searched = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let mut searcher = Searcher::new(
-                    &mut tt,
-                    &stop_for_search,
-                    limits_for_thread.clone(),
-                    &mut histories,
-                );
-                searcher.set_book(book);
-                searcher.search_root(&mut pos, search_moves, multi_pv, &mut |progress: &SearchProgress| {
-                    let elapsed = start_instant.elapsed().as_millis() as u64;
-                    let nps = nps_of(progress.nodes, elapsed);
-                    // `hashfull` is the standard UCI field for TT saturation in permille; the
-                    // searcher samples it at each depth boundary.
-                    let hashfull = progress.hashfull;
-                    // `UCI_ShowWDL`: append the display-model triple right after `score`
-                    // (Stockfish field placement), so GUIs that parse wdl find it next to
-                    // the score it derives from. Off by default: standard output unchanged.
-                    let wdl_field = if show_wdl {
-                        let (w, d, l) = crate::wdl::wdl_per_mille(progress.score_cp);
-                        format!(" wdl {w} {d} {l}")
-                    } else {
-                        String::new()
+                let searched = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let mut report = |progress: &SearchProgress| {
+                        let elapsed = start_instant.elapsed().as_millis() as u64;
+                        let nps = nps_of(progress.nodes, elapsed);
+                        // `hashfull` is the standard UCI field for TT saturation in permille; the
+                        // searcher samples it at each depth boundary.
+                        let hashfull = progress.hashfull;
+                        // `UCI_ShowWDL`: append the display-model triple right after `score`
+                        // (Stockfish field placement), so GUIs that parse wdl find it next to
+                        // the score it derives from. Off by default: standard output unchanged.
+                        let wdl_field = if show_wdl {
+                            let (w, d, l) = crate::wdl::wdl_per_mille(progress.score_cp);
+                            format!(" wdl {w} {d} {l}")
+                        } else {
+                            String::new()
+                        };
+                        crate::out_line!(
+                            "info depth {} seldepth {} multipv {} score {}{} nodes {} nps {} hashfull {} time {} pv {}",
+                            progress.depth,
+                            progress.seldepth,
+                            progress.multipv,
+                            format_score(progress.score_cp),
+                            wdl_field,
+                            progress.nodes,
+                            nps,
+                            hashfull,
+                            elapsed,
+                            progress.pv.iter().map(|m| m.to_uci()).collect::<Vec<_>>().join(" ")
+                        );
+                        let _ = std::io::stdout().flush();
                     };
-                    crate::out_line!(
-                        "info depth {} seldepth {} multipv {} score {}{} nodes {} nps {} hashfull {} time {} pv {}",
-                        progress.depth,
-                        progress.seldepth,
-                        progress.multipv,
-                        format_score(progress.score_cp),
-                        wdl_field,
-                        progress.nodes,
-                        nps,
-                        hashfull,
-                        elapsed,
-                        progress.pv.iter().map(|m| m.to_uci()).collect::<Vec<_>>().join(" ")
-                    );
-                    let _ = std::io::stdout().flush();
-                })
-            }));
-            // Print bestmove directly from the worker so it appears as soon as the
-            // search ends, even if the GUI sends no further commands (UCI protocol).
-            match searched {
-                Ok(result) => {
-                    // The search is over: stamp it so the bank accrual can charge only
-                    // the move's own think time, never the wait for collection.
-                    let ended = std::time::Instant::now();
-                    // One critical section covers the hold-check/print AND the channel
-                    // publish, so a concurrent ponderhit can never see "not printed yet"
-                    // and "no message yet" at the same time: exactly one side prints.
-                    let _g = lock_ignoring_poison(&flush_for_thread);
-                    // For infinite/ponder searches the main thread prints bestmove
-                    // after stop/ponderhit; otherwise we print as soon as we're done.
-                    if !hold_for_thread.load(Ordering::Acquire)
-                        && !printed_for_thread.swap(true, Ordering::AcqRel)
-                    {
-                        print_bestmove(&result);
-                        let _ = std::io::stdout().flush();
+                    if threads > 1 {
+                        let node_counter = parallel_nodes_for_thread
+                            .expect("SMP search has a shared node counter");
+                        let (result, tt, searched_histories) = crate::search::search_root_lazy_smp(
+                            tt,
+                            pos,
+                            crate::search::SmpSearchParams {
+                                root_moves: search_moves,
+                                multi_pv,
+                                thread_count: threads,
+                                stop: Arc::clone(&stop_for_search),
+                                limits: limits_for_thread.clone(),
+                                histories: std::mem::take(&mut histories),
+                                book,
+                                node_counter,
+                            },
+                            &mut report,
+                        );
+                        histories = searched_histories;
+                        (result, tt, histories)
+                    } else {
+                        let result = {
+                            let mut searcher = Searcher::new(
+                                &tt,
+                                &stop_for_search,
+                                limits_for_thread.clone(),
+                                &mut histories,
+                            );
+                            searcher.set_book(book);
+                            searcher.search_root(
+                                &mut pos,
+                                search_moves,
+                                multi_pv,
+                                &mut report,
+                            )
+                        };
+                        (result, tt, histories)
                     }
-                    let _ = tx.send((result, tt, histories, ended));
-                }
-                Err(_) => {
-                    // Search thread panicked; unblock the GUI with a legal fallback.
-                    // The marker goes to stdout so GUIs and the match runner can see it.
-                    crate::out_line!("info string search thread panicked; emitting fallback bestmove");
-                    let _g = lock_ignoring_poison(&flush_for_thread);
-                    if !hold_for_thread.load(Ordering::Acquire)
-                        && !printed_for_thread.swap(true, Ordering::AcqRel)
-                    {
-                        match fallback_move {
-                            Some(m) => crate::out_line!("bestmove {m}"),
-                            None => crate::out_line!("bestmove 0000"),
+                }));
+                // Print bestmove directly from the worker so it appears as soon as the
+                // search ends, even if the GUI sends no further commands (UCI protocol).
+                match searched {
+                    Ok((result, tt, histories)) => {
+                        // The search is over: stamp it so the bank accrual can charge only
+                        // the move's own think time, never the wait for collection.
+                        let ended = std::time::Instant::now();
+                        // One critical section covers the hold-check/print AND the channel
+                        // publish, so a concurrent ponderhit can never see "not printed yet"
+                        // and "no message yet" at the same time: exactly one side prints.
+                        let _g = lock_ignoring_poison(&flush_for_thread);
+                        // For infinite/ponder searches the main thread prints bestmove
+                        // after stop/ponderhit; otherwise we print as soon as we're done.
+                        if !hold_for_thread.load(Ordering::Acquire)
+                            && !printed_for_thread.swap(true, Ordering::AcqRel)
+                        {
+                            print_bestmove(&result);
+                            let _ = std::io::stdout().flush();
                         }
-                        let _ = std::io::stdout().flush();
+                        let _ = tx.send((result, tt, histories, ended));
                     }
-                    // TT is lost; the main thread recreates it on join failure.
+                    Err(_) => {
+                        // Search thread panicked; unblock the GUI with a legal fallback.
+                        // The marker goes to stdout so GUIs and the match runner can see it.
+                        crate::out_line!("info string search thread panicked; emitting fallback bestmove");
+                        let _g = lock_ignoring_poison(&flush_for_thread);
+                        if !hold_for_thread.load(Ordering::Acquire)
+                            && !printed_for_thread.swap(true, Ordering::AcqRel)
+                        {
+                            match fallback_move {
+                                Some(m) => crate::out_line!("bestmove {m}"),
+                                None => crate::out_line!("bestmove 0000"),
+                            }
+                            let _ = std::io::stdout().flush();
+                        }
+                        // TT is lost; the main thread recreates it on join failure.
+                    }
                 }
-            }
-        })
-            ;
+            });
         let handle = match spawned {
             Ok(handle) => handle,
             Err(e) => {
@@ -1148,6 +1262,7 @@ impl UciEngine {
             done: rx,
             stop,
             limits: shared_limits,
+            parallel_nodes,
             hold,
             printed,
             fallback: fallback_move,
@@ -1184,9 +1299,16 @@ impl UciEngine {
                     match self.last_clocks {
                         // Clock-based ponder: the budget becomes a clock slice now, so the
                         // growth-prediction stop applies again.
-                        Some((wt, bt, winc, binc, movestogo)) if !lim.fixed_time => {
-                            let (soft, hard) =
-                                clock_limits(self.pos.side, wt, bt, winc, binc, movestogo);
+                        Some(clock) if !lim.fixed_time => {
+                            let (soft, hard) = clock_limits_with_overhead(
+                                self.pos.side,
+                                clock.wtime,
+                                clock.btime,
+                                clock.winc,
+                                clock.binc,
+                                clock.movestogo,
+                                clock.move_overhead_ms,
+                            );
                             lim.soft_ms = soft;
                             lim.hard_ms = hard;
                             // The slice counts from the hit (F-24): time spent pondering on the
@@ -1218,6 +1340,12 @@ impl UciEngine {
                     // A node cap on a ponder search counts from the hit in every branch (F-52).
                     if lim.max_nodes != u64::MAX {
                         lim.rebase_nodes_on_hit = true;
+                        if let Some(counter) = worker.parallel_nodes.as_ref() {
+                            counter.rebase_after_ponderhit();
+                            // SMP's shared counter owns the exact aggregate rebase; the legacy
+                            // per-searcher rebase remains active only for the one-worker path.
+                            lim.rebase_nodes_on_hit = false;
+                        }
                     }
                     lim.ponder = false;
                 }
@@ -1327,11 +1455,23 @@ impl UciEngine {
                     )
                 }
             },
-            "threads" => {
-                if value != "1" {
-                    crate::out_line!("info string option Threads: this build is single-threaded; value {value:?} ignored (1 thread used)");
+            "threads" => match value
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .filter(|&n| (1..=MAX_THREADS).contains(&n))
+            {
+                Some(n) => {
+                    if n != self.threads {
+                        self.stop_and_join();
+                        self.threads = n;
+                    }
+                    crate::out_line!("info string Threads set to {n}");
                 }
-            }
+                None => crate::out_line!(
+                    "info string option Threads expects 1..={MAX_THREADS}, got {value:?}"
+                ),
+            },
             "multipv" => match value
                 .parse::<usize>()
                 .ok()
@@ -1342,12 +1482,25 @@ impl UciEngine {
                     crate::out_line!("info string option MultiPV expects 1..256, got {value:?}")
                 }
             },
-            "book" => match value.to_ascii_lowercase().as_str() {
-                "true" | "1" | "on" => self.book_enabled = true,
-                "false" | "0" | "off" => self.book_enabled = false,
-                other => {
-                    crate::out_line!("info string option Book expects true/false, got {other:?}")
+            "book" | "ownbook" => {
+                let label = if name == "ownbook" { "OwnBook" } else { "Book" };
+                match value.trim().to_ascii_lowercase().as_str() {
+                    "true" | "1" | "on" => self.book_enabled = true,
+                    "false" | "0" | "off" => self.book_enabled = false,
+                    other => crate::out_line!(
+                        "info string option {label} expects true/false, got {other:?}"
+                    ),
                 }
+            }
+            "move overhead" => match value.trim().parse::<u64>() {
+                Ok(ms) if ms <= MAX_MOVE_OVERHEAD_MS => {
+                    self.move_overhead_ms = ms;
+                    crate::out_line!("info string Move Overhead set to {ms} ms");
+                }
+                _ => crate::out_line!(
+                    "info string option Move Overhead expects 0..={MAX_MOVE_OVERHEAD_MS} ms, got {value:?}; keeping {} ms",
+                    self.move_overhead_ms
+                ),
             },
             // External book file (empty value = back to the embedded book). A rejected file
             // keeps the previous book: a typo must never leave the engine with no book at all.
@@ -1435,9 +1588,17 @@ impl UciEngine {
                     )
                 }
             },
+            // `cmd_go` snapshots this display option into the search worker; stop and join before
+            // mutating it so the active search cannot outlive the value it captured.
             "uci_showwdl" => match value.to_ascii_lowercase().as_str() {
-                "true" | "1" | "on" => self.show_wdl = true,
-                "false" | "0" | "off" => self.show_wdl = false,
+                "true" | "1" | "on" => {
+                    self.stop_and_join();
+                    self.show_wdl = true;
+                }
+                "false" | "0" | "off" => {
+                    self.stop_and_join();
+                    self.show_wdl = false;
+                }
                 other => {
                     crate::out_line!(
                         "info string option UCI_ShowWDL expects true/false, got {other:?}"
@@ -1577,7 +1738,7 @@ fn setoption_value_substring(line: &str) -> &str {
 }
 
 /// Stack for the search worker: recursion reaches MAX_PLY plies, and each ply holds move lists.
-const SEARCH_STACK_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const SEARCH_STACK_BYTES: usize = 16 * 1024 * 1024;
 
 /// Cap on the accrued think-time bank. Per-decision drawing is additionally bounded by
 /// half the soft→hard headroom (`search::effective_soft_ms`), so the cap only limits how
@@ -1608,6 +1769,26 @@ pub fn update_time_bank(bank_ms: u64, soft_ms: u64, spent_ms: u64) -> u64 {
             .saturating_sub(spent_ms - soft_ms)
             .min(TIME_BANK_CAP_MS)
     }
+}
+
+/// Derive the normal clock budget after reserving `move_overhead_ms` from the engine's own clock.
+/// The opponent's clock is untouched; `movetime` bypasses this helper because its value is already
+/// an explicit search-time budget.
+pub fn clock_limits_with_overhead(
+    side: usize,
+    wtime: u64,
+    btime: u64,
+    winc: u64,
+    binc: u64,
+    movestogo: Option<u64>,
+    move_overhead_ms: u64,
+) -> (u64, u64) {
+    let (wtime, btime) = if side == WHITE {
+        (wtime.saturating_sub(move_overhead_ms), btime)
+    } else {
+        (wtime, btime.saturating_sub(move_overhead_ms))
+    };
+    clock_limits(side, wtime, btime, winc, binc, movestogo)
 }
 
 pub fn clock_limits(
@@ -1950,6 +2131,108 @@ mod tests {
     }
 
     #[test]
+    fn move_overhead_zero_preserves_the_existing_clock_plan() {
+        for side in [WHITE, WHITE + 1] {
+            for &(wtime, btime, inc, mtg) in &[
+                (0u64, 0u64, 0u64, Some(40u64)),
+                (250, 1_000, 20, Some(40)),
+                (900_000, 600_000, 30_000, Some(1)),
+                (u64::MAX, u64::MAX / 2, u64::MAX, Some(u64::MAX)),
+            ] {
+                assert_eq!(
+                    clock_limits_with_overhead(side, wtime, btime, inc, inc, mtg, 0),
+                    clock_limits(side, wtime, btime, inc, inc, mtg),
+                    "zero Move Overhead changed the legacy plan"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn move_overhead_is_reserved_from_only_the_engine_clock() {
+        assert_eq!(
+            clock_limits_with_overhead(WHITE, 20_000, 12_000, 100, 200, Some(20), 500),
+            clock_limits(WHITE, 19_500, 12_000, 100, 200, Some(20))
+        );
+        assert_eq!(
+            clock_limits_with_overhead(WHITE + 1, 20_000, 12_000, 100, 200, Some(20), 500),
+            clock_limits(WHITE + 1, 20_000, 11_500, 100, 200, Some(20))
+        );
+        assert_eq!(
+            clock_limits_with_overhead(WHITE, 1_000, 2_000, 0, 0, Some(40), u64::MAX),
+            clock_limits(WHITE, 0, 2_000, 0, 0, Some(40))
+        );
+    }
+
+    #[test]
+    fn move_overhead_option_is_bounded_and_invalid_values_keep_the_previous_setting() {
+        let mut engine = UciEngine::new();
+        assert_eq!(engine.move_overhead_ms, 0);
+        engine.handle_line("setoption name Move Overhead value 5000");
+        assert_eq!(engine.move_overhead_ms, MAX_MOVE_OVERHEAD_MS);
+        for value in ["5001", "-1", "not-a-number", "18446744073709551616"] {
+            engine.handle_line(&format!("setoption name Move Overhead value {value}"));
+            assert_eq!(
+                engine.move_overhead_ms, MAX_MOVE_OVERHEAD_MS,
+                "invalid value {value:?} replaced the valid setting"
+            );
+        }
+        engine.handle_line("setoption name Move Overhead value 0");
+        assert_eq!(engine.move_overhead_ms, 0);
+    }
+
+    #[test]
+    fn ponderhit_uses_the_clock_overhead_snapshotted_at_go() {
+        let mut engine = UciEngine::new();
+        engine.handle_line("isready");
+        engine.handle_line("setoption name Move Overhead value 500");
+        engine.handle_line("go ponder wtime 60000 btime 60000 winc 0 binc 0 movestogo 40");
+        let limits = engine
+            .worker
+            .as_ref()
+            .expect("ponder search worker")
+            .limits
+            .clone();
+        let expected = clock_limits_with_overhead(WHITE, 60_000, 60_000, 0, 0, Some(40), 500);
+        {
+            let current = limits.lock().expect("search limits");
+            assert_eq!((current.soft_ms, current.hard_ms), expected);
+            assert!(current.ponder);
+        }
+        engine.handle_line("setoption name Move Overhead value 2500");
+        engine.handle_line("ponderhit");
+        {
+            let current = limits.lock().expect("search limits");
+            assert_eq!(
+                (current.soft_ms, current.hard_ms),
+                expected,
+                "ponderhit must reuse the setting from the original go command"
+            );
+            assert!(!current.ponder);
+        }
+        engine.handle_line("stop");
+    }
+
+    #[test]
+    fn move_overhead_does_not_change_an_explicit_movetime_budget() {
+        let mut engine = UciEngine::new();
+        engine.handle_line("setoption name Move Overhead value 5000");
+        engine.handle_line("go ponder movetime 10000");
+        let limits = engine
+            .worker
+            .as_ref()
+            .expect("ponder search worker")
+            .limits
+            .clone();
+        {
+            let current = limits.lock().expect("search limits");
+            assert_eq!((current.soft_ms, current.hard_ms), (10_000, 10_000));
+            assert!(current.fixed_time);
+        }
+        engine.handle_line("stop");
+    }
+
+    #[test]
     fn clock_limits_never_plan_past_the_usable_clock_with_large_increment() {
         // Regression (F-23): `inc/2` was added after the division and only clamped to the whole
         // clock, so with an increment larger than the clock, soft (and hard) equalled the whole
@@ -2071,7 +2354,10 @@ mod tests {
             read_bounded_line(&mut input, &mut buf, 64),
             Ok(LineRead::Line)
         ));
-        assert_eq!(buf, b"\xff\xfe x\r");
+        assert_eq!(
+            buf, b"\xff\xfe x",
+            "CRLF framing is not part of the line content"
+        );
         assert!(matches!(
             read_bounded_line(&mut input, &mut buf, 64),
             Ok(LineRead::Line)
@@ -2100,6 +2386,48 @@ mod tests {
             Ok(LineRead::Line)
         ));
         assert_eq!(buf, b"ok", "the line after an oversized one is read intact");
+    }
+
+    #[test]
+    fn bounded_line_reader_accepts_max_content_bytes_with_crlf() {
+        use std::io::Cursor;
+        const MAX: usize = 64;
+        let mut data = vec![b'a'; MAX];
+        data.extend_from_slice(b"\r\nnext\r\n");
+        let mut input = Cursor::new(data);
+        let mut buf = Vec::new();
+
+        assert!(matches!(
+            read_bounded_line(&mut input, &mut buf, MAX),
+            Ok(LineRead::Line)
+        ));
+        assert_eq!(buf, vec![b'a'; MAX]);
+        assert!(matches!(
+            read_bounded_line(&mut input, &mut buf, MAX),
+            Ok(LineRead::Line)
+        ));
+        assert_eq!(buf, b"next", "the CR is framing, not command content");
+    }
+
+    #[test]
+    fn bounded_line_reader_rejects_oversized_crlf_content_and_resyncs() {
+        use std::io::Cursor;
+        const MAX: usize = 64;
+        let mut data = vec![b'a'; MAX + 1];
+        data.extend_from_slice(b"\r\nnext\r\n");
+        let mut input = Cursor::new(data);
+        let mut buf = Vec::new();
+
+        assert!(matches!(
+            read_bounded_line(&mut input, &mut buf, MAX),
+            Ok(LineRead::TooLong)
+        ));
+        assert!(buf.is_empty());
+        assert!(matches!(
+            read_bounded_line(&mut input, &mut buf, MAX),
+            Ok(LineRead::Line)
+        ));
+        assert_eq!(buf, b"next");
     }
 
     #[test]
@@ -2213,6 +2541,51 @@ mod tests {
         assert!(s >= 1 && s <= h && h <= 1_000, "soft {s} hard {h}");
         let (s0, h0) = clock_limits(WHITE, 0, 0, 0, 0, Some(40));
         assert_eq!((s0, h0), (0, 0));
+    }
+
+    #[test]
+    fn ponderhit_requests_node_cap_rebase() {
+        const CAP: u64 = 100_000;
+        let mut engine = UciEngine::new();
+        let limits = Arc::new(Mutex::new(SearchLimits {
+            max_nodes: CAP,
+            infinite: true,
+            ponder: true,
+            ..SearchLimits::default()
+        }));
+        let (done_tx, done) = channel();
+        let worker_thread = thread::spawn(|| {});
+        let eval_gen = engine.eval_gen;
+        engine.worker = Some(WorkerHandle {
+            join: worker_thread,
+            done,
+            stop: Arc::new(AtomicBool::new(false)),
+            limits: limits.clone(),
+            parallel_nodes: None,
+            hold: Arc::new(AtomicBool::new(true)),
+            printed: Arc::new(AtomicBool::new(false)),
+            fallback: None,
+            consumed: Arc::new(AtomicBool::new(false)),
+            flush: Arc::new(Mutex::new(())),
+            eval_gen,
+        });
+
+        engine.handle_line("ponderhit");
+
+        let shared = limits.lock().unwrap();
+        assert!(!shared.ponder, "ponderhit must clear the ponder state");
+        assert!(
+            !shared.infinite,
+            "a finite node cap must become active after ponderhit"
+        );
+        assert!(
+            shared.rebase_nodes_on_hit,
+            "ponderhit must signal the search thread to rebase the spent node cap"
+        );
+        drop(shared);
+        let worker = engine.worker.take().expect("fake worker");
+        worker.join.join().expect("fake worker thread exits");
+        drop(done_tx);
     }
 }
 

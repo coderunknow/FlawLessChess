@@ -3505,3 +3505,190 @@ Tests added: `eval::king_safety_term_is_gated_on_its_module` (term exactly zero 
   book-bypass test; 8 `wdl`/`uci` unit tests). Suite **503/0**; fmt + clippy `-D warnings`
   clean; the 43 python suites + `verify_opening_subsets` + the `power_analysis --replicates
   1000` strict-assert smoke pass unchanged.
+
+## 2026-12-14 (UTC) — UCI compatibility follow-up in progress (branch `arena/957159a7-flawlesschess`)
+
+- Audited the UCI option surface and clock-planning path. The book feature was only exposed as the
+  non-standard `Book` option name; clock budgets had no configurable GUI/network reserve.
+- Candidate implementation: advertise standard `OwnBook`, retain `Book` as a setter alias, and add
+  `Move Overhead` (0–5000 ms, default 0). Overhead is removed with saturation from only the
+  engine's own clock; `movetime` stays exact; a `ClockSnapshot` preserves the original overhead for
+  `ponderhit`.
+- Added unit and real-process regressions for standard option advertisement, alias behavior,
+  invalid-value retention, zero-overhead identity, side-to-move-only subtraction, saturation,
+  explicit `movetime`, and ponder snapshot stability.
+- Frozen exact pre-change release baseline: commit `efb5dfb4b0bc4ceba0103767fe71f090eca9f6d6`,
+  tree `15f090bdf49cc5527dcddef07a337545b6bb0362`, binary SHA-256
+  `6ad8809640e65bcebfbf281275d187d9a0ffe75aacd0f3667f1ee31ac92e1b36`; five pinned runs all had
+  signature `3bf8b925538adbe2` / 49,989,600 nodes; mean 966,783 NPS. See
+  `benches/nps-ab-2026-12-14-followup-baseline/`.
+- Verification so far: `cargo fmt --all -- --check`; release Clippy with default and all features
+  (`--all-targets --locked -- -D warnings`); focused UCI/book tests (13 passed); full release and
+  debug `cargo test --locked --no-fail-fast` — all commands exited 0. Exact candidate-head
+  `scripts/final_gate.sh`, post-change pinned A/B, hosted CI and review remain pending.
+- Rating status remains fail-closed: Batch A `topple-0.2.1` shard 5 is missing and Batch B
+  `akimbo-0.1.1` has no committed confirmatory evidence. No evidence was fabricated and completed
+  Batch A shard 9 was not rerun.
+
+## 2026-12-14 (UTC) — follow-up benchmark result (source `a5bfd282`)
+
+- Built the committed candidate release binary at `a5bfd28202f562c90cd586e3aed414529e10c836`;
+  SHA-256 `c8d1ce9dd7f6356c7abb6e2ad4785f55b2a35b707ebba6520574462f34d92099`; embedded source SHA
+  matched the commit. Baseline was exact pre-change `efb5dfb4b0bc4ceba0103767fe71f090eca9f6d6`,
+  binary SHA-256 `6ad8809640e65bcebfbf281275d187d9a0ffe75aacd0f3667f1ee31ac92e1b36`.
+- Five taskset-cpu-0 pairs alternated order. All 10 runs matched signature `3bf8b925538adbe2` and
+  49,989,600 nodes. Baseline mean/median 976,447/966,468 NPS; candidate 968,441/975,628; mean ratio
+  −0.82%, median ratio +0.95%, candidate wins 2/5. Conclusion: inconclusive/no demonstrated
+  throughput change. Exact raw outputs: `benches/nps-ab-2026-12-14-followup-candidate/`.
+- Comprehensive exact-head local final gate, hosted CI, and CodeRabbit review remain to be completed.
+
+## 2026-12-15 (UTC) — fresh PR #33 mission audit checkpoint (head `e85a122`)
+
+- Confirmed the selected planned scope from the active `STATUS.md` and PR #33: standard UCI
+  `OwnBook` compatibility plus bounded `Move Overhead`; the PR also includes PGN JSONL/UCI exports,
+  transient-history correctness, and CI/workflow hardening. No unrelated feature was selected.
+- Froze a fresh pre-change baseline before candidate comparison at `a8463006e320986057f6e618bc27afd136ef5282`
+  (tree `66630ca7d84be634a6697e5d356a6e05794f6bb5`), Rust 1.100.1, release/locked/offline,
+  binary SHA-256 `ac09103ec9bcb9d21ff1e9ab14de71ffbf6adecfda8c30524a903abf09b2432e`. Five CPU-0-pinned
+  runs all matched signature `3bf8b925538adbe2` / 49,989,600 nodes. Frozen best values: 48.39 s
+  and 1,033,094 NPS. Raw inputs and outputs: `benches/nps-ab-2026-12-15-mission-baseline/`.
+- Ran five alternating-order pairs against exact PR head `e85a122a635520d5232f282404d2fa3552a42bd9`
+  (tree `424a9668cc4270a5cc47aba0dd7fc273db8e20fb`, binary SHA-256
+  `6dc9eddb1ecc8a59299026ae4b189d525b4f20a28e48659a97e383f3d47601ab`). All ten runs retained the
+  same signature and node count. Candidate NPS: −0.30% by ratio of means, −0.63% by ratio of medians,
+  2/5 paired wins; five timing pairs are noisy, so no general speedup or strength claim is made.
+  Raw paired records: `benches/nps-ab-2026-12-15-mission-ab/`.
+- Fresh local gates on `e85a122`: `cargo fmt --all -- --check`; debug Clippy; release all-features
+  Clippy; release build; `cargo test --release --locked --no-fail-fast`; `cargo test --locked
+  --no-fail-fast`; and release all-features tests — all exit 0. All 42 Python suites in the CI loop
+  plus dedicated `test_pgn_reader.py` and `test_fuzz_legal_corpus.py` passed. `test_run_table.py`
+  initially failed because the sandbox clone was shallow; after `git fetch --unshallow origin`, the
+  complete suite passed (135 checks), matching CI's `fetch-depth: 0` environment.
+- Code review covered the changed PGN parser/CLI, UCI options/clock snapshot, tracked/untracked move
+  history, profiler counter, regression tests, and workflow credential/action changes. No new source
+  defect was confirmed in this pass. Both older CodeRabbit inline findings from review commit
+  `6fa3891` were checked against current source and are fixed in `4f91ea6`: PGN UCI/JSON exports
+  reject position commands over `MAX_INPUT_LINE_BYTES`, and the UCI compatibility tests assert a
+  successful child exit before returning.
+- The consolidated final gate then completed on PR head `29e1f133f70fd5756edfad08dc290bd2413b7db3`
+  (tree `ea46e107ae632c103abd898199f7b0826096e016`): clean at start and end, every recorded step
+  returned 0, `FAILS=0`. This includes fmt, debug/release Clippy and builds, release/debug Rust tests,
+  all `scripts/test_*.py` suites, seeded perft/legal/search and UCI fuzz/differential checks,
+  resource/clock/self-play probes, and both full-game legality runs. The release binary SHA-256 was
+  `4da6fdfb09bc9a317c35ac617d35e2daae90e36d193870fedc8fe281b67a1fcd`; full summary:
+  `/tmp/flawless-final-gate-29e1f13/summary.txt` (ephemeral local output).
+- Hosted checks on `29e1f13`, including `ubuntu-latest` and `windows-latest`, all passed. CodeRabbit's
+  exact-head check completed successfully with zero annotations. PR #33 remains open/draft and
+  mergeable; the worktree was clean, and `29e1f13` adds no source/test/script/workflow changes beyond
+  the benchmarked source head `e85a122`.
+- The independent V1 rating gate remains **NOT PASSED**: Batch A/topple-0.2.1 shard 5 (slots 20–23)
+  is missing, Batch B/akimbo-0.1.1 confirmatory evidence is absent, and prospective power is blocked.
+  No rating data or claim was created; do not merge, tag, dispatch confirmatory runs, or claim a
+  project rating until the registered evidence gate is satisfied.
+
+## 2026-12-15 (UTC) — fresh audit finding: PGN FEN move numbering
+
+- Rechecked actual worktree/branch before editing: branch `arena/957159a7-flawlesschess`, `HEAD`
+  `457298ed1bb4497ed14ee9d734039a67c1533197` (PR #33 head), previously clean. The existing
+  performance artifact comparison remains the frozen `a8463006` baseline vs `e85a122` candidate.
+- Reproduced a new CLI defect on the PR release binary: PGN text output numbered a legal move from
+  a Black-to-move FEN at fullmove 42 as `1. O-O`; White-to-move fullmove 42 was also reset to 1.
+  Replay/FEN state itself was correct. Root cause: the formatter derived move numbers from SAN
+  token indices instead of the parsed starting position.
+- Fix in progress: expose the parsed PGN start position for numbering, follow side/fullmove while
+  rendering text, preserve the compact format for Black replies, and reject FEN fullmove zero
+  (fullmove numbering is one-based). Added Python end-to-end cases for `42... O-O 43. Ke2 Rf7`,
+  White at 42, and zero rejection; added a Rust FEN boundary test. Updated README and added
+  `docs/audit/2026-12-15-pgn-text-move-numbering.md`.
+- Focused validation to date: Rust PGN unit filter passed (17 tests); zero-fullmove Rust test passed;
+  release build completed; `scripts/test_pgn_reader.py` passed with zero failures after correcting
+  an initially over-escaped fixture and adjusting its expected partial text on FEN error. A prior
+  pre-fix run failed exactly the two move-number assertions. `cargo fmt --all` completed.
+- This code affects PGN CLI formatting and FEN validation only, not search/move generation; no
+  search throughput benchmark is applicable. The exact-head full gate, broad audit, hosted checks,
+  independent review, and PR state refresh remain pending. Rating gate remains NOT PASSED.
+
+## 2026-12-15 (UTC) — generated STATUS attribution refresh before the exact gate
+
+- After source commit `811e8465700a05c6063d60331162257025f066a1`, a read-only check of
+  `scripts/test_run_table.py` showed the generated quick-run banner still attributed the branch to
+  `4f91ea6`, the prior `src/` change. This is the documented history-dependent table contract, not
+  a code regression. The first exact-gate process was stopped during `test_release` before completion;
+  it is not counted as a pass or failure.
+- Ran `scripts/refresh_run_table.py --write` against the committed summary fixture; it updated only
+  the generated attribution in `STATUS.md` to `811e846`. `scripts/test_run_table.py` then passed all
+  135 checks (including exact generated-block comparison, branch-resolution tests, and fail-closed
+  fixture cases).
+- The STATUS/MERGE_READINESS live notes and audit finding now distinguish the committed source fix
+  from the pending exact gate. The gate must run from a clean worktree after this docs-only update is
+  committed; hosted checks/review must be verified on the final head. Rating gate remains NOT PASSED.
+
+## 2026-12-15 (UTC) — exact-head gate result and FEN fuzz-oracle correction
+
+- Completed `scripts/final_gate.sh` on exact commit `e5445c2c76e978ce4524d9ad2b4a9de46e7902b3`,
+  tree `3b4bcd43bab2d5352525a85ab34d8d1a48bb702f`, clean at start/end. The result was `FAILS=1`;
+  every step passed except `fen_extremes_s101` (`seed=101`, 400 cases). The failing case was
+  `Kq6/8/8/8/8/1N1r4/Ppq5/bk6 w - - 0 0`: python-chess accepts fullmove zero, while the engine
+  correctly refuses it with `fen: fullmove number must be at least 1`. This is the intended FEN
+  contract already covered by PGN/FEN regressions, not a product defect.
+- Root cause: `scripts/fuzz_fen_extremes.py::oracle_valid` treated python-chess's permissive zero
+  fullmove handling as the comparison oracle even though FEN fullmove numbering is one-based. Updated
+  the oracle to exclude fullmove values below 1 from its valid-position set while still sending the
+  generated FEN to the engine, where refusal is expected. Targeted rerun passed (`seed=101`, 400 cases,
+  zero failures); `scripts/test_pgn_reader.py` also passed with zero failures. A fresh exact-head gate on
+  the correction commit remains pending; the `e5445c2` result is not a passing gate.
+- All remaining `e5445c2` steps passed: formatting, debug/release Clippy and builds, release/debug Rust
+  tests, all Python suites (including PGN reader and 395 workflow-injection checks), perft/legal/search
+  differentials, UCI fuzz/protocol/resource probes, clocks/self-play, full games, and clean head/tree
+  verification. Release SHA-256: `b0f8132ee530854aa5bebd2d5075f660daa6022cdeb88d6edf0043ae33a85aab`.
+- Hosted CI was refreshed on `e5445c2`; Ubuntu, Windows, MSRV, Windows x64 artifact, Deliberate-verify,
+  and CCRL fetch passed, with three docs-scope jobs skipped. The existing CodeRabbit request had no
+  completed review at inspection. PR #33 remained OPEN/DRAFT/MERGEABLE. Rating gate remains NOT PASSED;
+  do not merge with evidence incomplete.
+
+## 2026-12-15 (UTC) — exact gate pass on oracle correction; Windows timing-test follow-up
+
+- The fresh consolidated gate passed on commit `1b7bbd5b9c0a4201c6d93242cd5f1777664ab2eb`, tree
+  `34b6a53fe320eadab9e85b72c06f6aac9e496dda`, clean at start/end: `FAILS=0`. This validates the
+  one-based fullmove oracle correction and all Rust, Python, differential, UCI, clock, resource,
+  self-play, and full-game gates on that exact tree. Release binary SHA-256:
+  `8a5ba8df839278f7df78f61bf4225f9a6342d92ebda81de9181d2a7f23339c57`.
+- Hosted run `49498794604` on `1b7bbd5` passed Ubuntu, MSRV 1.80, Windows x64 artifact, and the
+  `anchor-verify` build/calibration/Deliberate-verify jobs; CCRL fetch `49498794587` passed. The
+  `windows-latest` job alone failed in `Tests (release)` at
+  `ponder_node_cap_counts_from_ponderhit_when_pondering_passed_it`: after 143,184 ponder nodes, the
+  test's 50 ms wall-time assertion observed 284.1 microseconds after `ponderhit`. The test did not
+  capture final node count, so this run does not establish whether the engine rebased the cap; the
+  assertion was schedule-dependent and not a direct check of the node-count contract.
+- Manual CodeRabbit review completed on `997805d` (review summary comment `7700011880`; inline finding
+  `4926943805`, `tests/protocol_regressions.rs:476`): the initial replacement compared the final node
+  count with an earlier progress sample, not the actual `ponderhit` boundary. The reviewer supplied a
+  valid false-pass example. Verified and rejected that assertion; do not count the initial test-only
+  change as a direct cap-rebase check.
+- Corrected the design: the process-level regression now verifies the search stays held beyond its
+  initial node allowance and returns after `ponderhit`; deterministic unit tests set a known hit-time
+  count and verify exactly `CAP` additional nodes (`search::node_cap_tests::ponder_node_cap_rebases_from_known_hit_count`), and verify `cmd_ponderhit` sets the shared rebase flag (`uci::tests::ponderhit_requests_node_cap_rebase`). Rust formatting and all three focused release tests passed (two unit tests plus the process test).
+- The corrected follow-up adds only test code (including `#[cfg(test)]` modules in `src/search.rs` and
+  `src/uci.rs`); production search/UCI behavior is unchanged. Exact-head consolidated gate, refreshed
+  hosted checks, and a fresh review of the disposition are pending. PR #33 remains OPEN/DRAFT/MERGEABLE;
+  rating gate remains NOT PASSED; do not merge.
+
+## 2026-12-15 (UTC) — generated STATUS attribution refresh for source test modules
+
+- Hosted run `49507910105` on exact head `a7182a9a71dd83e11a7b93bd1a5b8e717bc008c5` failed the
+  `Python harness + estimator regression tests` step on both Ubuntu and Windows. The only failing
+  suite was `scripts/test_run_table.py`: the generated STATUS attribution still named `811e846`, but
+  the latest `src/` change is `a7182a9` because this commit added `#[cfg(test)]` modules in `src/search.rs`
+  and `src/uci.rs`. The Python 3.12/3.14 runners reported the same stale generated line. Anchor builds,
+  calibration, Deliberate-verify, CCRL fetch, MSRV, and Windows x64 artifact checks passed.
+- Ran `scripts/refresh_run_table.py --write`; it updated only the generated attribution to `a7182a9`.
+  `scripts/test_run_table.py` then passed all 135 checks, and `git diff --check` passed.
+- The local consolidated gate had been launched on `a7182a9` (clean start) but was stopped while the
+  debug suite was still running so the generated-block correction could be committed; no final summary
+  exists, so that attempt is neither a pass nor a failure. The exact-head gate must run on the new
+  clean commit that includes the refreshed table; do not reuse the earlier `1b7bbd5` gate for the new
+  test modules.
+- CodeRabbit's `997805d` review finding `4926943805` was addressed in `a7182a9`, replied to, and its
+  thread resolved. The remaining hosted test failure was only the generated table mismatch; a fresh
+  review of the final post-refresh head is still needed. PR #33 remains OPEN/DRAFT/MERGEABLE and the
+  V1 rating gate remains NOT PASSED; do not merge.

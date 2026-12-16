@@ -52,7 +52,7 @@ fn plies_to_mate(score: i32) -> i32 {
 /// Before the fix this failed for every distance >= 100 plies.
 #[test]
 fn mate_distance_is_normalised_for_every_reachable_distance() {
-    let mut tt = TranspositionTable::new(16);
+    let tt = TranspositionTable::new(16);
     let key = 0x0bad_c0de_dead_beefu64;
 
     for dist in 1..=MAX_PLY - 1 {
@@ -95,7 +95,7 @@ fn mate_distance_is_normalised_for_every_reachable_distance() {
 /// was given instead of the distance it was asked for.
 #[test]
 fn long_mate_distance_survives_a_transposition() {
-    let mut tt = TranspositionTable::new(16);
+    let tt = TranspositionTable::new(16);
     let key = 0x0123_4567_89ab_cdefu64;
     let dist = 101;
 

@@ -1489,3 +1489,58 @@ unaffected because it never reaches the cap.
 - **`Clear Hash` / `Ponder`**: pure spec compliance. Clear Hash joins the running search
   first (mirroring a Hash resize, which already does `stop_and_join`); Ponder is
   acknowledged but not enforced because the GUI already decides when to send `go ponder`.
+
+## 2026-12-14 — Standard UCI book and clock options (follow-up candidate)
+
+- **Audit findings and root causes.** UCI advertised the engine's book toggle only as the
+  non-standard `Book` name, so GUIs/scripts expecting the conventional `OwnBook` option could not
+  discover or control it. Clock budgeting had no configurable reserve for GUI/network latency,
+  which can consume the time planned for search even though the existing planner only accounts for
+  engine think time.
+- **`OwnBook` compatibility.** Advertise `OwnBook` as the canonical UCI check option and keep
+  `Book` accepted as a setter alias for existing clients. Both names mutate the same book-enabled
+  state; default remains true, preserving the previous behavior.
+- **`Move Overhead`.** Add a bounded 0–5000 ms option, default 0. Reserve it with saturating
+  subtraction from only the side-to-move engine clock before normal clock planning. Explicit
+  `movetime` stays exact. Snapshot the overhead alongside the original `go` clock fields so a
+  `ponderhit` cannot pick up a later option value or double-subtract the reserve.
+- **Regression coverage.** Unit tests pin zero-value clock-plan identity, white/black clock choice,
+  saturation, bounds/rejection retention, explicit-movetime behavior, and the `ponderhit` snapshot.
+  Real-process UCI tests verify the advertised option, invalid-value diagnostics, and
+  `OwnBook` disable/re-enable; existing `Book=false` coverage pins the compatibility alias.
+- **Baseline.** Before source edits, the exact `efb5dfb4b0bc4ceba0103767fe71f090eca9f6d6` / tree
+  `15f090bdf49cc5527dcddef07a337545b6bb0362` release binary (SHA-256
+  `6ad8809640e65bcebfbf281275d187d9a0ffe75aacd0f3667f1ee31ac92e1b36`) was run five times pinned
+  to CPU 0. Signature and 49,989,600 nodes matched every time; mean 966,783 NPS. Raw data and exact
+  configuration are in `benches/nps-ab-2026-12-14-followup-baseline/`.
+- **Validation checkpoint (2026-12-14 UTC).** Format check, default/all-feature release Clippy,
+  focused UCI tests, and full release + debug `cargo test --locked --no-fail-fast` all pass. The
+  candidate's exact-head final gate and post-change pinned A/B are still pending; no performance or
+  strength claim is made. Existing canonical rating evidence is incomplete and unrelated to these
+  UCI settings.
+
+## 2026-12-14 — UCI follow-up pinned A/B result (source `a5bfd282`)
+
+- Compared the frozen `efb5dfb4b0bc4ceba0103767fe71f090eca9f6d6` release binary
+  (SHA-256 `6ad8809640e65bcebfbf281275d187d9a0ffe75aacd0f3667f1ee31ac92e1b36`) against the
+  candidate source `a5bfd28202f562c90cd586e3aed414529e10c836` release binary (SHA-256
+  `c8d1ce9dd7f6356c7abb6e2ad4785f55b2a35b707ebba6520574462f34d92099`). Five taskset-pinned
+  pairs alternated execution order, Rust 1.100.1, 12 positions/d10/one thread/16 MiB TT.
+- Every run matched signature `3bf8b925538adbe2` and 49,989,600 nodes. Baseline mean 976,447 NPS,
+  median 966,468; candidate mean 968,441, median 975,628. Ratio of means −0.82%, median ratio
+  +0.95%, candidate wins 2/5. This is **inconclusive / no demonstrated throughput change**; no
+  performance-regression, speedup, strength, or Elo claim is supported by five noisy samples.
+- Raw stdout and TSV: `benches/nps-ab-2026-12-14-followup-candidate/README.md`. Full exact pre-change
+  reference: `benches/nps-ab-2026-12-14-followup-baseline/`.
+- Comprehensive exact-head local gate, hosted CI, and CodeRabbit review are still pending at this
+  point; the previous PR checks do not validate this candidate.
+
+## 2026-12-15 — PGN text move numbering follows the FEN start position
+
+The PGN text formatter must not infer move number or side-to-move from the index of the SAN token:
+that assumes a standard initial position and mislabels games that begin from a custom FEN. The
+renderer now starts from the parsed FEN (or standard start position), emits `N...` for an initial
+Black move, emits `N.` for White, and advances the fullmove counter after Black. FEN fullmove zero
+is rejected because the counter is one-based. Regression coverage pins both sides at move 42,
+a subsequent Black-to-move line, and the zero boundary. This only changes PGN presentation/FEN
+input validation; no search behavior or strength claim is involved.

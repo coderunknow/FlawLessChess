@@ -1,0 +1,8 @@
+Fresh PR-head pre-change benchmark baseline
+runs=10; fixed config and binary; every run passed signature/node guard
+signature=3bf8b925538adbe2; nodes=49989600
+bench_seconds_min(lower-is-better)=37.830; median=39.140; max=40.750
+nps_max(higher-is-better)=1321502; median=1277324; min=1226840
+external_wall_seconds_min=37.942; median=39.263; max=40.880
+per_run_nps=1252946,1253456,1278880,1321502,1279087,1278612,1229812,1226840,1289647,1276035
+per_run_bench_seconds=39.900,39.880,39.090,37.830,39.080,39.100,40.650,40.750,38.760,39.180

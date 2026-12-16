@@ -139,10 +139,14 @@ V1 is single-threaded by design, but:
 ## 7. UCI protocol
 
 Hand-rolled line parser (no deps), robust to malformed input (never panics; ignores/notes unknown
-commands; `err:` replies for command errors). Implemented: `uci`, `isready`, `ucinewgame`, `position
-(startpos|fen ...) [moves ...]`, `go` (depth/nodes/movetime/wtime../movestogo/searchmoves/infinite/ponder),
-`stop`, `ponderhit`, `setoption name (Hash|Threads|MultiPV)`, `register` (answer ok), `quit`, `debug`.
-Asynchronous search on a worker thread; `go` returns immediately; `bestmove` printed on completion.
+commands; `info string` replies for rejected options). Implemented: `uci`, `isready`, `ucinewgame`,
+`position (startpos|fen ...) [moves ...]`, `go` (depth/nodes/mate/movetime/clocks/searchmoves/perft/
+infinite/ponder), `stop`, `ponderhit`, `register`, `quit`, and `debug`. UCI options include `Hash`,
+`Threads=1`, `MultiPV`, `OwnBook` (the legacy `Book` setter is also accepted), `Book File`, `Move
+Overhead`, `Clear Hash`, `Ponder`, `Skill Level`, `UCI_LimitStrength`, `UCI_Elo`, `UCI_ShowWDL`,
+and `Debug Log File`. `Move Overhead` defaults to zero, reserves only the engine's own clock time,
+and does not reduce an explicit `movetime` request. Asynchronous search runs on a worker thread;
+`go` returns immediately and `bestmove` is printed on completion.
 
 ## 8. Build & distribution
 
@@ -152,7 +156,7 @@ Asynchronous search on a worker thread; `go` returns immediately; `bestmove` pri
 - Runtime SIMD dispatch: V1 keeps everything scalar/portable; the first unsafe/SIMD block will be the
   NNUE/accumulator kernel with `is_x86_feature_detected!("avx2")` + scalar fallback, documented invariants.
 - `rust-toolchain.toml` pins `1.100.1` (validated 2026-12-05; MSRV 1.80); `Cargo.lock` committed; zero dependencies ⇒ trivial license audit.
-- CI (GitHub Actions): fmt, clippy `-D warnings`, tests, Windows + Linux release builds, UCI handshake + bestmove smoke tests on both, MSRV (Rust 1.80) check job.
+- CI (GitHub Actions): fmt; release Clippy with default and all features (`-D warnings`); locked release tests with default and all features; every `scripts/test_*.py` regression suite plus PGN and legal-position oracle tests; Linux/Windows release smoke tests and artifact verification; MSRV (Rust 1.80) check job.
 
 ## 9. Rating measurement (policy)
 
@@ -168,13 +172,15 @@ Asynchronous search on a worker thread; `go` returns immediately; `bestmove` pri
 
 ## 10. PGN & CLI
 
-- Subcommands (as implemented): `uci`, `perft <depth> [fen]`, `divide <depth> [fen]`, `bench`
-  (fixed-depth-10 signature benchmark), `eval [fen]`, `bench_eval`, `moves`. No `pgn` subcommand exists
-  yet; `makefen` does not exist.
-- PGN: **write-only**, from `scripts/match.py` (game evidence records). The engine has no PGN reader
-  and none exists anywhere in this repository; there is no `pgn` subcommand and no SAN output.
-  python-chess (pinned 1.11.2, GPL-3.0+, **test-only**, never linked) is the differential oracle in
-  `scripts/` (in particular `scripts/perft_oracle.py`, `scripts/diftest.py`).
+- Subcommands include `uci`, `perft <depth> [fen]`, `divide <depth> [fen]`, `bench`, `eval [fen]`,
+  `bench_eval`, `moves`, `hash`, and `pgn [--format text|json|uci] <file|->`; `--help` lists the
+  current CLI surface. `makefen` does not exist.
+- PGN import is a zero-dependency Rust path: `src/pgn.rs` parses headers and main-line SAN, strips
+  comments/NAGs/nested variations, validates moves through the engine's legal move generator, and
+  rejects malformed structure or ambiguous/illegal SAN. `flawless pgn` prints text by default,
+  JSON Lines with SAN/UCI moves and final FEN in `--format json`, or replayable `position` commands
+  in `--format uci`. Match tooling still writes PGN/evidence records. python-chess (pinned 1.11.2,
+  GPL-3.0+, **test-only**, never linked) is the independent oracle in `scripts/`.
 
 ## 11. Rejected alternatives (kept for the record)
 

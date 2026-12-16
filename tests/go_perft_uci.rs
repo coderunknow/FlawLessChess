@@ -183,6 +183,10 @@ fn malformed_go_perft_fails_closed_without_searching() {
 
 /// The visit cap engages on an oversized request and is reported honestly.
 #[test]
+#[cfg_attr(
+    any(debug_assertions, feature = "profile-search", feature = "alloc-probe"),
+    ignore = "the 64M-visit UCI cap runs in the uninstrumented release gate; debug/instrumented traversal is excessively slow"
+)]
 fn go_perft_visit_cap_marks_the_result_partial() {
     let (mut child, rx) = start();
     handshake(&mut child, &rx);
@@ -190,11 +194,9 @@ fn go_perft_visit_cap_marks_the_result_partial() {
     // startpos perft(9) needs far more than the 64 M interior visits of its tree.
     send(&mut child, "go perft 9");
     // Profile-aware bound: the full-cap traversal is ~22 s at release interior rates
-    // (2.9 M visits/s measured on the reference box) but roughly ten times slower under
-    // `cargo test` without optimizations — the debug wait must cover it while staying
-    // bounded so a hung engine still fails loudly instead of wedging the suite.
-    let cap_wait_s = if cfg!(debug_assertions) { 900 } else { 120 };
-    let lines = until_bestmove(&rx, Duration::from_secs(cap_wait_s));
+    // (2.9 M visits/s measured on the reference box). Keep a bounded wait in the release
+    // gate; the unoptimized debug variant is explicitly ignored above.
+    let lines = until_bestmove(&rx, Duration::from_secs(120));
     let summary = lines
         .iter()
         .find(|l| l.contains("status="))

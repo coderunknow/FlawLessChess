@@ -1,0 +1,6 @@
+pair	order	baseline_seconds	baseline_nps	candidate_seconds	candidate_nps	nodes	baseline_signature	candidate_signature	candidate_nps_delta_pct
+1	baseline,candidate	48.95	1021338	49.50	1009852	49989600	3bf8b925538adbe2	3bf8b925538adbe2	-1.125
+2	candidate,baseline	49.94	1000984	50.26	994669	49989600	3bf8b925538adbe2	3bf8b925538adbe2	-0.631
+3	baseline,candidate	49.35	1013046	50.05	998694	49989600	3bf8b925538adbe2	3bf8b925538adbe2	-1.417
+4	candidate,baseline	52.07	960035	51.23	975791	49989600	3bf8b925538adbe2	3bf8b925538adbe2	1.641
+5	baseline,candidate	51.05	979189	50.97	980678	49989600	3bf8b925538adbe2	3bf8b925538adbe2	0.152

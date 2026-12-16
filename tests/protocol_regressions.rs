@@ -434,13 +434,11 @@ fn legal_searchmoves_are_respected_without_widening_notice() {
     e.quit_and_expect_exit(Duration::from_secs(10));
 }
 
-/// Regression (F-52): the node cap of `go ponder nodes N` counts from `ponderhit` (S-07), even when
-/// the ponder search already ran past N before the hit. The old code kept the cap spent during
-/// pondering, so the search returned at once after the hit. The hit comes only after the search
-/// has passed CAP, so the old code returns at once and the fixed code must spend about CAP more
-/// nodes. The lower time bound is far above the old return time and far below the fixed run time.
+/// Process-level regression (F-52): `go ponder nodes N` must stay held after the initial node
+/// allowance is exceeded, and `ponderhit` must release the result. Exact rebase arithmetic is
+/// tested deterministically with a known hit-time node count in `search::node_cap_tests`.
 #[test]
-fn ponder_node_cap_counts_from_ponderhit_when_pondering_passed_it() {
+fn ponder_search_stays_held_after_node_cap_until_hit() {
     const CAP: u64 = 100_000;
     let mut e = Engine::start();
     e.send("uci");
@@ -449,8 +447,8 @@ fn ponder_node_cap_counts_from_ponderhit_when_pondering_passed_it() {
     e.read_until("readyok", Duration::from_secs(10));
     e.send("position startpos");
     e.send(&format!("go ponder nodes {CAP}"));
-    let mut nodes_before_hit = 0;
-    while nodes_before_hit <= CAP {
+    let mut nodes_seen = 0;
+    while nodes_seen <= CAP {
         let lines = e.read_until("info depth", Duration::from_secs(120));
         if let Some(n) = lines
             .iter()
@@ -458,18 +456,11 @@ fn ponder_node_cap_counts_from_ponderhit_when_pondering_passed_it() {
             .find(|l| l.starts_with("info depth"))
             .and_then(|l| info_nodes(l))
         {
-            nodes_before_hit = n;
+            nodes_seen = n;
         }
     }
-    let hit = std::time::Instant::now();
     e.send("ponderhit");
     e.read_until("bestmove", search_budget(Duration::from_secs(60)));
-    let spent = hit.elapsed();
-    assert!(
-        spent >= Duration::from_millis(50),
-        "node cap was already spent before ponderhit (pondering ran to {nodes_before_hit} nodes): \
-         bestmove came {spent:?} after the hit"
-    );
     e.quit_and_expect_exit(Duration::from_secs(10));
 }
 
@@ -586,20 +577,20 @@ fn mixed_searchmoves_restricts_to_the_legal_named_move() {
     e.quit_and_expect_exit(Duration::from_secs(10));
 }
 
-/// Regression (AUDIT-UCI-04): the build is single-threaded. A `Threads` value other than 1 must be
-/// reported to the GUI on stdout (an `info string`), not only on stderr, and must not change
-/// the search (the engine still answers with a legal move).
+/// Regression (AUDIT-UCI-04): a `Threads` value outside the advertised bounds must be
+/// reported to the GUI on stdout (an `info string`), not only on stderr. Thread counts in range
+/// are now supported by Lazy SMP.
 #[test]
-fn threads_other_than_one_is_reported_on_stdout() {
+fn threads_above_supported_max_are_reported_on_stdout() {
     let mut e = Engine::start();
     e.send("uci");
     let uci = e.read_until("uciok", Duration::from_secs(10));
     assert!(
         uci.iter()
-            .any(|l| l == "option name Threads type spin default 1 min 1 max 1"),
-        "Threads option is not advertised as 1..1: {uci:?}"
+            .any(|l| l == "option name Threads type spin default 1 min 1 max 64"),
+        "Threads option is not advertised with SMP bounds: {uci:?}"
     );
-    e.send("setoption name Threads value 4");
+    e.send("setoption name Threads value 65");
     e.send("isready");
     let lines = e.read_until("readyok", Duration::from_secs(10));
     assert!(

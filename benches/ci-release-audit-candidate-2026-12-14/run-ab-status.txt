@@ -1,0 +1,7 @@
+runner=run_ab.sh
+exit_status=0
+started_utc=2026-12-16T09:58:45Z
+completed_utc=2026-12-16T10:18:26Z
+planned_sample=10 serial, interleaved baseline/Threads-1/Threads-2 triplets with rotating arm order
+run_outputs=run-<pair>-<arm>.txt (30 files; all identities/configurations validated by validate_runs.py)
+no_build_or_other_benchmark_overlapped=true

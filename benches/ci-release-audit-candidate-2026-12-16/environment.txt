@@ -1,0 +1,20 @@
+candidate_commit=02285f81703b12e9ae908239f83c0868feedebfd
+candidate_tree=7a0844408b7f7fa79abfce7070dc0bca73a3f6c4
+candidate_binary=/home/user/FlawLessChess/target/release/flawless
+candidate_binary_sha256=3833c984851ef0fd7b2c7da2275bfda7dae1028949d70cce51a0b9be0dd11121
+baseline_commit=6f86a1393267ad0573f256a134c49d77766ee039
+baseline_tree=4d6ea751c996be6463333fe5f58827e0e4211db3
+baseline_binary=/tmp/flawless-pr33-audit-baseline-target/release/flawless
+baseline_binary_sha256=c8fc1d2db5b42d50c0135f66db6fe6f4a67958e2e946c3f856d6d3d467b9f65b
+rustc=1.100.1 (20ddd01716a87c0fcf06ae4752d85a4abc15bcdf)
+cargo_lock_sha256=2ed964d13ea02b0aed4aa3646027e3ed3c596790514d69833cf7c3207acccf0f
+build=cargo build --release --locked --offline (both commits, no optional features)
+release_profile=lto=fat, codegen-units=1, debug=false
+host=x86_64-unknown-linux-gnu; Linux 6.1.158+; Intel Xeon Processor @ 2.60 GHz
+cpu_topology=CPUs 0 and 1 are sibling logical CPUs on one physical core
+benchmark=12 built-in FENs; depth 10; Hash 16 MiB; release; same source-specific defaults
+baseline_and_candidate_threads_1_affinity=taskset CPU 0
+candidate_threads_2_affinity=taskset CPUs 0,1
+plan=10 interleaved triplets; order rotates baseline, candidate Threads 1, candidate Threads 2
+metric=elapsed seconds and aggregate reported NPS; Threads 2 does more helper work, so its raw NPS is not a direct fixed-node speedup measure
+no_strength_claim=true

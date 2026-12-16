@@ -48,6 +48,23 @@ It replaces the earlier one-off session check that was not reproducible from the
 fail-closed malformed/mixed-form matrix, visit-cap honesty), `setoption name Book File`
 (`tests/book_uci.rs` external-book lifecycle + rejection-keeps-previous-book), and the
 standard `Clear Hash` / `Ponder` options (`clear_hash_and_ponder_options_are_advertised_and_accepted`).
+
+2026-12-14 UCI compatibility additions: `OwnBook` is advertised as the standard book toggle;
+`Book` remains accepted as a setter alias. `Move Overhead` (0–5000 ms, default 0) is reserved from
+the engine's own clock before `clock_limits` runs. Unit tests pin zero-overhead identity, white/black
+side selection, saturation, invalid-option retention, `ponderhit` snapshot consistency, and exact
+`movetime` behavior. `tests/uci_compat.rs` verifies the real protocol option line and malformed-value
+responses; `tests/book_uci.rs` verifies disabling and restoring book moves.
+
+2026-12-16 SMP coverage: UCI `Threads` defaults to 1 and accepts 1–64 workers. `src/search.rs`
+tests prove the shared node budget is exact under worker contention and that `ponderhit` rebases a
+finite budget exactly once. `tests/uci_compat.rs` covers the advertised range, invalid values, the
+maximum (64) with a legal result and one global node cap, two-worker `searchmoves` restriction, and
+ponderhit behavior. `flawless bench --threads N` uses the same twelve depth-10 positions and reports
+the worker count. The frozen baseline is in `benches/ci-release-audit-baseline-2026-12-16/`; the
+original pre-review candidate sample remains in `benches/ci-release-audit-candidate-2026-12-16/`,
+and the clean post-review candidate rerun is in `benches/ci-release-audit-candidate-2026-12-14/`.
+
 The quiescence quiet-layer budget is pinned by `tests/quiescence_budget.rs` (pathology
 node count + mate, exact Kiwipete/startpos envelope maxima).
 Deep/black-box fuzzing (e.g. cargo-fuzz/libFuzzer): NOT performed (no network access to crates.io; zero-dependency policy).
@@ -58,14 +75,22 @@ CI additionally runs a UCI handshake + perft d3 sanity on every push/PR (both OS
 
 ## Static quality
 
-`cargo fmt --check` · `cargo clippy --all-targets -- -D warnings` · `cargo test` ·
-`cargo build --release` (Linux + Windows in CI) · `cargo deny`-style dependency audit (zero deps ⇒ trivial) ·
+`cargo fmt --check` · debug/release `cargo clippy --all-targets -- -D warnings` ·
+`cargo test` · `cargo build --release` (Linux + Windows in CI) · `python3 scripts/lint_workflows.py`
+(pinned actionlint over every `.yml`/`.yaml` workflow, wired as a hosted CI job) ·
+`cargo deny`-style dependency audit (zero deps ⇒ trivial) ·
 license scan (zero deps + Apache-2.0 headers).
 
 ## CI
 
-`.github/workflows/ci.yml` — ubuntu-latest & windows-latest: fmt, clippy -D warnings, release tests,
-release build, UCI handshake, perft d3 sanity — green on PR #1 (runs 43549500632, 43550978076).
+`.github/workflows/ci.yml` — a dedicated Ubuntu workflow-lint job checks all workflow files using the exact-pinned actionlint package; the Ubuntu/Windows matrix runs format, release Clippy with default and all features, locked release tests with default and all features, all `scripts/test_*.py` harness suites, release build, PGN reader and legal-position corpus regressions, fail-closed benchmark signature and self-check, UCI/protocol/full-game/resource probes, and perft sanity. Separate jobs check Rust 1.80 and build, inspect, smoke-test, hash, and upload the mandatory Windows x64 artifact. Candidate-specific hosted results should be recorded only after the checks finish; older run records below retain their original scope.
+
+## PGN reader/output-format regression suite
+
+`/home/user/.venv/bin/python scripts/test_pgn_reader.py` uses python-chess to verify random legal PGN
+replays and checks the CLI's text, JSON Lines, and UCI `position` command outputs. It also pins FEN
+starts, comments, nested variations, illegal SAN failure, JSON escaping (including control characters),
+and unknown-format exit behavior. CI runs it after the release binary is built on both Linux and Windows.
 
 ## Running the suites (exact commands)
 

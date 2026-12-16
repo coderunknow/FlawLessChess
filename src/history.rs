@@ -112,6 +112,7 @@ pub fn capture_key_raw(attacker: usize, to: Square, captured: usize) -> usize {
 }
 
 /// Bounded history tables with gravity updates and aging.
+#[derive(Clone)]
 pub struct Histories {
     /// Butterfly history `[side][from * 64 + to]`, values in `[0, BUTTERFLY_CAP]`.
     pub(crate) butterfly: [[i32; 64 * 64]; 2],

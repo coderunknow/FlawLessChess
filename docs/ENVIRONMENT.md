@@ -1,4 +1,15 @@
-# docs/ENVIRONMENT.md — build environment record (2026-11-14)
+# docs/ENVIRONMENT.md — build environment record
+
+## Current validation toolchain (2026-12-14)
+
+- Rust 1.100.1 (`20ddd01716a87c0fcf06ae4752d85a4abc15bcdf`), matching the repository's pinned
+  toolchain.
+- Python 3.11.2 with python-chess 1.11.2 (GPL-3.0+, test oracle only) and PyYAML 6.0.4 for the
+  regression/evidence scripts; neither is an engine runtime dependency.
+- The dated sandbox, branch, and network details below are historical snapshots, not a description
+  of the current runner or a source-of-truth for the checked-out branch.
+
+## Historical sandbox snapshot (2026-11-14)
 
 ## Sandbox (this dev machine)
 
@@ -51,10 +62,10 @@ and often; never trust unpushed local state.
 - Node.js v22.22.3 + npm 10.9.8 (used for toolchain install and potentially for stockfish.wasm-based
   opponent testing; see BENCHMARKING.md).
 
-## Git / GitHub
+## Historical Git / GitHub snapshot (2026-11-14)
 
 - `git` and `gh` authenticated as `coderunknow` (token via env; never stored in repo).
-- Branch: `arena/b756c5f1-asilzkkbatwabaieokwvfotrsioiij` (current work branch).
+- Branch: `arena/b756c5f1-asilzkkbatwabaieokwvfotrsioiij` at that historical snapshot.
 - `main` contains the initial commit only; engine development happens on `arena/...` (PR #1).
 - Repository is named `coderunknow/Flawless-Chess-Engine` (externally renamed; this project did not
   rename it; old URL auto-redirects). Engine identity is **Flawless** (ADR-0002).
