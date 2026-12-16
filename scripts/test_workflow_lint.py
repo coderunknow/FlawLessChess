@@ -41,8 +41,7 @@ class WorkflowLintTests(unittest.TestCase):
                 "--no-color",
                 "-shellcheck=",
                 "-pyflakes=",
-                ".github/workflows/first.yml",
-                ".github/workflows/second.yaml",
+                *(str(path) for path in files),
             ],
         )
 
