@@ -39,6 +39,8 @@ class WorkflowLintTests(unittest.TestCase):
                 "--",
                 "actionlint",
                 "--no-color",
+                "-shellcheck=",
+                "-pyflakes=",
                 ".github/workflows/first.yml",
                 ".github/workflows/second.yaml",
             ],

@@ -1,8 +1,8 @@
 //! Search: iterative deepening + alpha-beta (PVS) + aspiration windows + quiescence
 //! + transposition table + null-move pruning + LMR + move ordering.
 //!
-//! Single-threaded by design. `Threads` is capped at 1 in v1; search state lives entirely
-//! in [`Searcher`] so a future parallel search can instance per thread.
+//! Each worker keeps its own search state in [`Searcher`]. UCI `Threads` above one uses Lazy SMP:
+//! helpers have private histories and share the atomic transposition table and node budget.
 //!
 //! Draws honored inside search: repetition (2-fold along the search path), fifty-move rule,
 //! insufficient material; checkmate/stalemate handled by the no-legal-moves branch, which is
@@ -339,11 +339,14 @@ impl SharedNodeCounter {
     /// state machine prevents another worker from claiming a post-hit node before the baseline is
     /// captured, so the cap remains exact across all workers.
     pub fn rebase_after_ponderhit(&self) {
+        // This transition participates in the same sequentially consistent order as inactive
+        // claim registration/rechecks below; weaker orderings allow a registered claim to miss
+        // the transition while the rebasing worker also misses that claim.
         let _ = self.mode.compare_exchange(
             NODE_COUNT_INACTIVE,
             NODE_COUNT_REBASE_PENDING,
-            Ordering::AcqRel,
-            Ordering::Acquire,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
         );
     }
 
@@ -359,15 +362,17 @@ impl SharedNodeCounter {
             match self.mode.load(Ordering::Acquire) {
                 NODE_COUNT_UNLIMITED => return Some(false),
                 NODE_COUNT_INACTIVE => {
-                    // Pair the mode re-check with the in-flight counter. A ponderhit transition
-                    // waits for claims that validated the old mode, then snapshots all of them.
-                    self.inactive_claims.fetch_add(1, Ordering::AcqRel);
-                    if self.mode.load(Ordering::Acquire) != NODE_COUNT_INACTIVE {
-                        self.inactive_claims.fetch_sub(1, Ordering::Release);
+                    // Register before rechecking the mode. The shared SeqCst order ensures either
+                    // this claim sees the rebase state, or the rebaser sees this registration and
+                    // waits for its node increment before taking the baseline (no store-buffering
+                    // gap between the two atomics on weakly ordered CPUs).
+                    self.inactive_claims.fetch_add(1, Ordering::SeqCst);
+                    if self.mode.load(Ordering::SeqCst) != NODE_COUNT_INACTIVE {
+                        self.inactive_claims.fetch_sub(1, Ordering::SeqCst);
                         continue;
                     }
                     self.nodes.fetch_add(1, Ordering::Relaxed);
-                    self.inactive_claims.fetch_sub(1, Ordering::Release);
+                    self.inactive_claims.fetch_sub(1, Ordering::SeqCst);
                     return Some(true);
                 }
                 NODE_COUNT_REBASE_PENDING => {
@@ -376,12 +381,14 @@ impl SharedNodeCounter {
                         .compare_exchange(
                             NODE_COUNT_REBASE_PENDING,
                             NODE_COUNT_REBASING,
-                            Ordering::AcqRel,
-                            Ordering::Acquire,
+                            Ordering::SeqCst,
+                            Ordering::SeqCst,
                         )
                         .is_ok()
                     {
-                        while self.inactive_claims.load(Ordering::Acquire) != 0 {
+                        // SC polling pairs with registrations and their decrement; a zero here
+                        // proves every accepted pre-hit claim reached `nodes` before this snapshot.
+                        while self.inactive_claims.load(Ordering::SeqCst) != 0 {
                             std::hint::spin_loop();
                         }
                         let base = self.nodes.load(Ordering::Relaxed);
@@ -460,6 +467,9 @@ pub struct Searcher<'a> {
     shared_nodes_pending: u64,
     /// Helper root-order rotation. Zero is the primary searcher's historical order.
     helper_root_rotation: usize,
+    /// The helper's rotated legal root order, used as the tie-break at ply zero in the main
+    /// alpha-beta search (which regenerates its candidates instead of consuming `roots`).
+    helper_root_order: Option<Vec<Move>>,
     /// `max_nodes` from the limits at construction. Enforced exactly, per node, by
     /// `node_cap_reached`; `go ponder` ignores it until `ponderhit`.
     node_cap: u64,
@@ -577,6 +587,16 @@ impl<'a> Searcher<'a> {
         limits: Arc<Mutex<SearchLimits>>,
         hist: &'a mut crate::history::Histories,
     ) -> Self {
+        Self::new_with_evaluator(tt, stop, limits, hist, ClassicalEvaluator::frozen())
+    }
+
+    fn new_with_evaluator(
+        tt: &'a TranspositionTable,
+        stop: &'a AtomicBool,
+        limits: Arc<Mutex<SearchLimits>>,
+        hist: &'a mut crate::history::Histories,
+        eval: ClassicalEvaluator,
+    ) -> Self {
         let node_cap = match limits.lock() {
             Ok(l) => l.max_nodes,
             Err(e) => e.into_inner().max_nodes,
@@ -585,9 +605,9 @@ impl<'a> Searcher<'a> {
             tt,
             stop,
             limits,
-            // Frozen at construction (2026-12-05): the KPK overlay mode is
-            // captured once per search so it cannot change mid-search.
-            eval: ClassicalEvaluator::frozen(),
+            // The coordinator freezes one evaluator before spawning SMP workers, then copies
+            // that snapshot into each searcher so a concurrent first `isready` cannot mix modes.
+            eval,
             killers: [[None; 2]; MAX_PLY as usize],
             counters: [[None; 64 * 64]; 2],
             ablate: crate::ablation::mask(),
@@ -600,6 +620,7 @@ impl<'a> Searcher<'a> {
             shared_nodes: None,
             shared_nodes_pending: 0,
             helper_root_rotation: 0,
+            helper_root_order: None,
             node_cap,
             seldepth: 0,
             ext_path: [0; MAX_PLY as usize + 1],
@@ -942,18 +963,18 @@ impl<'a> Searcher<'a> {
         //   bits  0..3    promotion (`PROMO_NONE` = 0)
         //   bits  3..9    destination square   (absolute)
         //   bits  9..15   origin square        (absolute)
-        //   bits 15..27   colour-relative tie key (S-14), COMPLEMENTED so that "larger word"
-        //                 means "better move" for the ascending-key tie rule too:
-        //                 (!((from' << 6) | to')) & 0xFFF, with from'/to' colour-mirrored
+        //   bits 15..27   tie key, COMPLEMENTED so that "larger word" means "better move": the
+        //                 colour-relative key (S-14) at ordinary nodes, or a helper's rotated
+        //                 root ordinal at ply zero
         //   bits 27..32   zero padding
         //   bits 32..64   score, sign-bit-flipped so unsigned order == descending signed order
         //
         // Only `word >> SORT_SHIFT` (score in the high half, complemented tie key in the low 12
         // bits, SORT_SHIFT == 15) participates in the comparison, so the move payload can never
         // influence the order. Because the key is stored complemented, ONE unsigned comparison on
-        // the packed word already encodes "higher score first, then ascending tie key" (S-14:
-        // generation order is by absolute square, a colour mirror reverses it, and LMR reduces by
-        // move index, so generation order made a position and its mirror search differently).
+        // the packed word already encodes "higher score first, then preferred tie key". Ordinary
+        // nodes use S-14's colour-relative key; a helper at ply zero uses its rotated root ordinal
+        // so that the rotation reaches the actual single-PV candidate ordering.
         // Exact ties keep insertion order because the loop uses a strict `<`.
         const SORT_SHIFT: u32 = 15;
         let mirror = pos.side != WHITE;
@@ -969,10 +990,21 @@ impl<'a> Searcher<'a> {
         for i in 0..n {
             let mv = moves.move_at(i);
             let score = self.move_order_score(pos, mv, tt_move, ply, prev_move);
-            let f = if mirror { mv.from ^ 56 } else { mv.from };
-            let t = if mirror { mv.to ^ 56 } else { mv.to };
-            let key = (((f & 63) as u64) << 6) | (t & 63) as u64;
-            // Complemented: ascending tie key must be "better", i.e. a larger packed word.
+            let root_rank = if ply == 0 {
+                self.helper_root_order
+                    .as_ref()
+                    .and_then(|order| order.iter().position(|&candidate| candidate == mv))
+            } else {
+                None
+            };
+            let key = if let Some(rank) = root_rank {
+                rank as u64
+            } else {
+                let f = if mirror { mv.from ^ 56 } else { mv.from };
+                let t = if mirror { mv.to ^ 56 } else { mv.to };
+                (((f & 63) as u64) << 6) | (t & 63) as u64
+            };
+            // Complemented: the preferred tie key must be "better", i.e. a larger packed word.
             let sort_key = !key & 0xFFF;
             let word = (((score as u32) ^ 0x8000_0000) as u64) << 32
                 | sort_key << SORT_SHIFT
@@ -1169,6 +1201,7 @@ impl<'a> Searcher<'a> {
             // the search returns `Move::NULL` below. It never widens to all legal moves.
             roots.retain(|m| only.contains(m));
         }
+        self.helper_root_order = (self.helper_root_rotation != 0).then(|| roots.clone());
         self.root_moves = if root_moves.is_some() {
             Some(roots.clone())
         } else {
@@ -2935,6 +2968,9 @@ pub fn search_root_lazy_smp(
         "Lazy SMP requires 2..={} workers",
         crate::uci::MAX_THREADS
     );
+    // Snapshot evaluation semantics before any worker is created. `isready` can warm the KPK
+    // overlay concurrently, but every worker sharing this TT must use the same generation.
+    let eval = ClassicalEvaluator::frozen();
     let tt = Arc::new(tt);
     tt.new_search();
     let shared_book = params.book.take().map(Arc::new);
@@ -2948,16 +2984,18 @@ pub fn search_root_lazy_smp(
         let mut helper_pos = pos.clone();
         let helper_moves = params.root_moves.clone();
         let helper_book = shared_book.clone();
+        let helper_eval = eval;
         let mut helper_history = params.histories.clone();
         let spawned = std::thread::Builder::new()
             .name(format!("search-helper-{helper_index}"))
             .stack_size(crate::uci::SEARCH_STACK_BYTES)
             .spawn(move || {
-                let mut searcher = Searcher::new(
+                let mut searcher = Searcher::new_with_evaluator(
                     helper_tt.as_ref(),
                     &helper_stop,
                     helper_limits,
                     &mut helper_history,
+                    helper_eval,
                 );
                 searcher.set_shared_node_counter(helper_nodes);
                 searcher.set_helper_root_rotation(helper_index);
@@ -2987,11 +3025,12 @@ pub fn search_root_lazy_smp(
 
     let mut histories = std::mem::take(&mut params.histories);
     let main_search = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let mut searcher = Searcher::new(
+        let mut searcher = Searcher::new_with_evaluator(
             tt.as_ref(),
             &params.stop,
             Arc::clone(&params.limits),
             &mut histories,
+            eval,
         );
         searcher.set_shared_node_counter(Arc::clone(&params.node_counter));
         searcher.set_shared_book(shared_book);
@@ -3022,6 +3061,65 @@ pub fn search_root_lazy_smp(
 mod smp_tests {
     use super::*;
     use std::thread;
+
+    #[test]
+    fn helper_rotation_changes_the_unrestricted_single_pv_root_tie_order() {
+        let mut pos = Position::startpos();
+        let mut roots: Vec<_> = generate_legal(&mut pos).iter().copied().collect();
+        roots.sort_by_key(|&mv| relative_move_key(pos.side, mv));
+        let mut rotated = roots.clone();
+        rotated.rotate_left(1);
+
+        let tt = TranspositionTable::new(1);
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let mut primary_history = crate::history::Histories::new();
+        let mut helper_history = crate::history::Histories::new();
+        let primary = Searcher::new(&tt, &stop, Arc::clone(&limits), &mut primary_history);
+        let mut helper = Searcher::new(&tt, &stop, limits, &mut helper_history);
+        helper.set_helper_root_rotation(1);
+        helper.helper_root_order = Some(rotated.clone());
+
+        let mut primary_moves = generate_legal(&mut pos);
+        let mut helper_moves = generate_legal(&mut pos);
+        primary.order_and_score(&pos, &mut primary_moves, None, 0, None);
+        helper.order_and_score(&pos, &mut helper_moves, None, 0, None);
+
+        // In startpos every move has the same history/order score, so the tie-break exposes the
+        // root order directly. The primary keeps S-14's canonical order; the helper gets the
+        // rotated order that unrestricted single-PV search actually consumes.
+        assert_eq!(primary_moves.moves(), roots.as_slice());
+        assert_eq!(helper_moves.moves(), rotated.as_slice());
+        assert_ne!(helper_moves.move_at(0), primary_moves.move_at(0));
+    }
+
+    #[test]
+    fn smp_searchers_keep_the_coordinators_frozen_evaluator_mode() {
+        let snapshot = ClassicalEvaluator::with_overlay_for_test(false);
+        let worker_snapshots = [snapshot; 2];
+        let tt = TranspositionTable::new(1);
+        let stop = AtomicBool::new(false);
+        let limits = Arc::new(Mutex::new(SearchLimits::default()));
+        let mut primary_history = crate::history::Histories::new();
+        let mut helper_history = crate::history::Histories::new();
+        let primary = Searcher::new_with_evaluator(
+            &tt,
+            &stop,
+            Arc::clone(&limits),
+            &mut primary_history,
+            worker_snapshots[0],
+        );
+        let helper = Searcher::new_with_evaluator(
+            &tt,
+            &stop,
+            limits,
+            &mut helper_history,
+            worker_snapshots[1],
+        );
+
+        assert!(!primary.eval.overlay_frozen());
+        assert!(!helper.eval.overlay_frozen());
+    }
 
     #[test]
     fn shared_node_cap_is_exact_across_workers() {
@@ -3058,6 +3156,50 @@ mod smp_tests {
             worker.join().expect("ponder node-counter worker panicked");
         }
         assert_eq!(counter.total_nodes(), BEFORE_HIT + LIMIT);
+    }
+
+    #[test]
+    fn ponder_node_rebase_accounts_for_claims_racing_the_hit() {
+        const LIMIT: u64 = 1_024;
+        const WORKERS: usize = 8;
+        for _ in 0..8 {
+            let counter = Arc::new(SharedNodeCounter::new(LIMIT, true));
+            let barrier = Arc::new(std::sync::Barrier::new(WORKERS + 1));
+            let hit = Arc::new(AtomicBool::new(false));
+            let workers: Vec<_> = (0..WORKERS)
+                .map(|_| {
+                    let counter = Arc::clone(&counter);
+                    let barrier = Arc::clone(&barrier);
+                    let hit = Arc::clone(&hit);
+                    thread::spawn(move || {
+                        barrier.wait();
+                        while !hit.load(Ordering::Acquire) {
+                            if counter.claim_node().is_none() {
+                                break;
+                            }
+                        }
+                        while counter.claim_node().is_some() {}
+                    })
+                })
+                .collect();
+
+            barrier.wait();
+            while counter.total_nodes() < 128 {
+                std::hint::spin_loop();
+            }
+            counter.rebase_after_ponderhit();
+            hit.store(true, Ordering::Release);
+
+            for worker in workers {
+                worker.join().expect("racing ponder worker panicked");
+            }
+            assert_eq!(counter.mode.load(Ordering::Acquire), NODE_COUNT_LIMITED);
+            assert_eq!(
+                counter.total_nodes(),
+                counter.cap.load(Ordering::Relaxed),
+                "the node baseline must include every accepted pre-hit claim"
+            );
+        }
     }
 
     #[test]

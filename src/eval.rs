@@ -385,6 +385,7 @@ pub trait Evaluator {
 /// that mode for every node; TT bounds produced under one generation are
 /// invalidated at the UCI layer when the engine initializes (see `uci`), so no
 /// stored score can mix evaluator semantics.
+#[derive(Clone, Copy)]
 pub struct ClassicalEvaluator {
     /// Whether this evaluator may consult the KPK overlay. Captured at
     /// construction from the overlay's availability and never re-read.
@@ -398,6 +399,11 @@ impl ClassicalEvaluator {
         Self {
             overlay: crate::kpk::is_ready(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_overlay_for_test(overlay: bool) -> Self {
+        Self { overlay }
     }
 
     /// The overlay mode this evaluator was frozen with (diagnostics/tests).

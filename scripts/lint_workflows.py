@@ -3,7 +3,9 @@
 
 The npm package is pinned here rather than floated by npx, so local runs and CI
 use the same checker. The checker understands this repository's supported
-GitHub concurrency `queue` key and `ubuntu-24.04` runner label.
+GitHub concurrency `queue` key and `ubuntu-24.04` runner label. Its optional
+ShellCheck and Pyflakes executables are disabled explicitly so actionlint is not
+made dependent on ambient host tools that CI does not install.
 """
 
 from __future__ import annotations
@@ -37,6 +39,8 @@ def command_for(npm: str, files: list[pathlib.Path]) -> list[str]:
         "--",
         "actionlint",
         "--no-color",
+        "-shellcheck=",
+        "-pyflakes=",
         *(str(path) for path in files),
     ]
 
